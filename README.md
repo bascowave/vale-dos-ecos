@@ -156,7 +156,7 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
-- **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
+- **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
 ## Código

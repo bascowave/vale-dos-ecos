@@ -1,7 +1,7 @@
 // Simulação autoritativa do vale. Ninguém fora deste arquivo altera o estado do jogo.
 // Todo o tempo vem de `this.agora`, então os testes podem acelerar o relógio.
 import {
-  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PATENTES, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS,
+  CONSERTO, CRIATURAS, DESGASTE_CRITICO, DESGASTE_PESA, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PATENTES, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS,
   nivelDoXp, patenteDaSoma, somaDosNiveis, type Pericia, type Slot,
 } from './conteudo.ts';
 import { LUGARES, Mapa, type Estrutura } from './mapa.ts';
@@ -180,14 +180,33 @@ export class Mundo {
   vidaMaxima(p: Jogador) { return 40 + 8 * this.nivel(p, 'combate'); }
   ataque(p: Jogador) { return 4 + 1.1 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.arma ?? '']?.ataque ?? 0) * this.estado(p, 'arma'); }
   defesa(p: Jogador) { return 0.5 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.armadura ?? '']?.defesa ?? 0) * this.estado(p, 'armadura'); }
-  /** Peça gasta por inteiro rende metade, até passar pela forja. */
-  private estado(p: Jogador, s: Slot) { return (p.d.desgaste?.[p.d.equipado[s] ?? ''] ?? 0) >= 100 ? 0.5 : 1; }
+  /** Quanto a peça ainda rende: inteira até DESGASTE_PESA, depois cai aos poucos até metade, quando quebra. */
+  private estado(p: Jogador, s: Slot) { return 1 - 0.5 * Math.max(0, (p.d.desgaste?.[p.d.equipado[s] ?? ''] ?? 0) - DESGASTE_PESA) / (100 - DESGASTE_PESA); }
   /** Só peças fabricadas (com nível exigido) se gastam: o equipamento de quem começa não dá trabalho. */
   private gastar(p: Jogador, s: Slot) {
     const k = p.d.equipado[s]; if (!k || !ITENS[k].nivel) return;
-    const m = (p.d.desgaste ??= {}), antes = m[k] ?? 0; if (antes >= 100) return;
-    m[k] = Math.min(100, antes + 100 / DURA_GOLPES);
-    if (m[k] >= 100) { this.evento(p, 'aviso', `${ITENS[k].nome} se gastou e rende metade. Conserte na forja.`); p.sujo = true; }
+    const m = (p.d.desgaste ??= {}), antes = m[k] ?? 0, depois = antes + 100 / DURA_GOLPES;
+    if (depois > 100 - 1e-6) { this.quebrar(p, s, k); return; }
+    m[k] = depois;
+    if (antes < DESGASTE_PESA && depois >= DESGASTE_PESA) this.evento(p, 'aviso', `Desgaste: ${ITENS[k].nome} já rende menos. Conserte na forja antes que quebre.`);
+    else if (antes < DESGASTE_CRITICO && depois >= DESGASTE_CRITICO) this.evento(p, 'aviso', `${ITENS[k].nome} está para quebrar! Conserte na forja.`);
+  }
+  /** A peça se perde. Se houver outra que sirva na mochila, a melhor entra no lugar: ninguém fica de mãos vazias no meio da luta. */
+  private quebrar(p: Jogador, s: Slot, k: string) {
+    delete p.d.equipado[s]; delete p.d.desgaste![k];
+    const forca = (i: string) => (ITENS[i].ataque ?? 0) + (ITENS[i].defesa ?? 0) + (ITENS[i].rapidez ?? 0);
+    const reserva = Object.keys(p.d.mochila).filter(i => ITENS[i].slot === s).sort((a, b) => forca(b) - forca(a)).find(i => this.equipar(p, i).ok);
+    const texto = `${ITENS[k].nome} quebrou por falta de conserto.${reserva ? ` No lugar, da mochila: ${ITENS[reserva].nome}.` : ''}`;
+    this.evento(p, 'aviso', texto); if (p.d.ausencia) p.d.ausencia.avisos = [...(p.d.ausencia.avisos ?? []), texto].slice(-10);
+    p.sujo = true; this.mudou(p);
+  }
+  /** Conserta as peças equipadas com ao menos `minimo`% de desgaste, da mais gasta para a menos, até onde o ouro der. */
+  private consertar(p: Jogador, minimo: number) {
+    let total = 0; const gasto = (k: string) => p.d.desgaste?.[k] ?? 0;
+    for (const k of Object.values(p.d.equipado).filter(k => gasto(k) >= minimo).sort((a, b) => gasto(b) - gasto(a))) { const custo = this.precoConserto(p, k); if (p.d.ouro < custo) continue; p.d.ouro -= custo; total += custo; delete p.d.desgaste![k]; }
+    if (total) { this.anotar(p, b => { b.ouro -= total; }); this.evento(p, 'oficio', `Equipamento consertado por ${total} de ouro.`); this.mudou(p); }
+    else this.evento(p, 'aviso', `Faltou ouro para o conserto (${this.custoConserto(p)}).`);
+    p.sujo = true;
   }
   private precoConserto(p: Jogador, k: string) { return Math.ceil(ITENS[k].preco * CONSERTO * (p.d.desgaste?.[k] ?? 0) / 100); }
   custoConserto(p: Jogador) { return Object.values(p.d.equipado).reduce((s, k) => s + this.precoConserto(p, k), 0); }
@@ -216,6 +235,7 @@ export class Mundo {
     }
     d.aparencia = lerAparencia(d.aparencia); d.historia ??= { ...novoBalanco(this.agora), contratos: 0 };
     d.instintos = { ...INSTINTOS_PADRAO, ...d.instintos }; // contas antigas ganham os instintos novos
+    for (const k in d.desgaste) if (d.desgaste[k] >= 100) d.desgaste[k] = DESGASTE_CRITICO; // de quando peça gasta não quebrava: dá tempo de chegar à forja
     if (d.vida <= 0 || !this.mapa.livre(d.x, d.y)) { d.x = this.mapa.nascimento.x; d.y = this.mapa.nascimento.y; }
     const p: Jogador = {
       ...this.corpo('j' + conta, d.x, d.y), classe: 'j', d, dur: 0, livreEm: 0, golpeEm: 0, comerEm: 0, combateEm: 0, renasceEm: 0, regenEm: this.agora + 1000,
@@ -883,6 +903,11 @@ export class Mundo {
 
     switch (passo.acao) {
       case 'coletar': case 'cacar': {
+        // Um passo longo gasta uma peça inteira: se a rotina prevê conserto e o ouro dá, não espera chegar a vez dele.
+        if (!CRIATURAS[passo.alvo!]?.chefe && e.plano.passos.some(s => s.acao === 'consertar') && Object.values(p.d.equipado).some(k => (p.d.desgaste?.[k] ?? 0) >= DESGASTE_CRITICO && p.d.ouro >= this.precoConserto(p, k))) {
+          if (this.naEstrutura(p, 'forja')) this.consertar(p, 30);
+          return;
+        }
         if (this.espaco(p) < 1) {
           if (p.d.instintos.mochila_cheia === 'parar') { falhar('mochila cheia (o instinto está em "parar").'); return; }
           p.guardando = true; return;
@@ -932,14 +957,10 @@ export class Mundo {
         this.evento(p, 'melhoria', `Mochila ampliada: agora leva ${this.capacidade(p)} unidades.`); this.proximoPasso(p); return;
       }
       case 'consertar': { // no meio de uma rotina, só vale a viagem se algo estiver bem gasto
-        const pecas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= (e.plano.repetir === 1 ? 1 : 30));
-        if (!pecas.length) { this.proximoPasso(p); return; }
+        const minimo = e.plano.repetir === 1 ? 1 : 30;
+        if (!Object.values(p.d.equipado).some(k => (p.d.desgaste?.[k] ?? 0) >= minimo)) { this.proximoPasso(p); return; }
         if (!this.naEstrutura(p, 'forja')) return;
-        let total = 0;
-        for (const k of pecas) { const custo = this.precoConserto(p, k); if (p.d.ouro < custo) continue; p.d.ouro -= custo; total += custo; delete p.d.desgaste![k]; }
-        if (total) { this.anotar(p, b => { b.ouro -= total; }); this.evento(p, 'oficio', `Equipamento consertado por ${total} de ouro.`); this.mudou(p); }
-        else this.evento(p, 'aviso', `Faltou ouro para o conserto (${this.custoConserto(p)}).`);
-        p.sujo = true; this.proximoPasso(p); return;
+        this.consertar(p, minimo); this.proximoPasso(p); return;
       }
       case 'anunciar': { // "até N à venda": repetir a rotina não empilha anúncios
         if (!this.naEstrutura(p, 'mercado')) return;

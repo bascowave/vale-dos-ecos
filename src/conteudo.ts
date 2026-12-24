@@ -221,5 +221,7 @@ export const JANELA_COMPRA = 4 * 3_600_000;
 /** Quanto cada um pode comprar de um item a cada 4 h: ninguém esvazia o mercado sozinho. */
 export const limiteDeCompra = (item: string) => (['equipamento', 'trofeu'].includes(ITENS[item].tipo) ? 10 : 400);
 export const CONSERTO = 1;              // consertar uma peça toda gasta custa esta fração do preço dela
-export const DURA_GOLPES = 3000;        // golpes dados, recebidos ou coletas até a peça se gastar por inteiro
+export const DURA_GOLPES = 3000;        // golpes dados, recebidos ou coletas até a peça quebrar
+export const DESGASTE_PESA = 60;        // % de desgaste a partir da qual a peça rende cada vez menos (metade, perto de quebrar)
+export const DESGASTE_CRITICO = 90;     // % em que a peça está para quebrar: rotinas com o passo consertar largam tudo e vão à forja
 export const PERDA_MORTE = 0.08;        // fração do ouro perdida ao cair

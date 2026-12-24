@@ -107,6 +107,7 @@ body:not(.fora) #portal { display: none; }
 .vaga { position: relative; aspect-ratio: 1; padding: 4px; background: var(--tinta); display: grid; place-items: center; } .vaga.sel { border-color: var(--humano); }
 .ic { width: 32px; height: 32px; image-rendering: pixelated; display: block; flex: none; }
 .vaga span { position: absolute; right: 3px; bottom: 0; font-size: 13px; font-weight: 700; text-shadow: 0 0 3px #000, 0 1px 0 #000; }
+.uso { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 4px; border-radius: 2px; background: linear-gradient(var(--cor, var(--eco)) 0 0) 0 / var(--resta) 100% no-repeat #0009; } .uso.gasto { --cor: var(--humano); } .uso.critico { --cor: var(--perigo); }
 .cartao { background: var(--alto); padding: 9px 11px; border-radius: 4px; display: grid; gap: 7px; } .cartao.pronto { box-shadow: inset 4px 0 0 var(--humano); } .cartao p { font-size: 15px; }
 .acoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .acoes input[type=number] { width: 76px; } .acoes select { flex: 1; min-width: 130px; } .acoes.junto { flex-wrap: nowrap; flex: none; }
 .campo { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; } .campo > input[type=number] { width: 100px; }

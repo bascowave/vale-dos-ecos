@@ -97,7 +97,7 @@ export function oportunidades(m: Mundo, p: Jogador): string[] {
   const custo = m.precoAlforje(p);
   if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro: passo ampliar_mochila.`);
   const gastas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= 60);
-  if (gastas.length) o.push(`${gastas.map(k => `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`).join(', ')}: passo consertar (${m.custoConserto(p)} de ouro). Em 100% rende metade.`);
+  if (gastas.length) o.push(`${gastas.map(k => `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`).join(', ')}: passo consertar (${m.custoConserto(p)} de ouro). Rende cada vez menos e, em 100%, quebra e se perde.`);
   const forca = (k?: string) => { const i = ITENS[k ?? '']; return i ? (i.ataque ?? 0) + (i.defesa ?? 0) + (i.rapidez ?? 0) * 100 : 0; };
   for (const [k, i] of Object.entries(ITENS)) {
     if (!i.slot || forca(k) <= forca(p.d.equipado[i.slot])) continue;
@@ -152,7 +152,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
-- Peças fabricadas se gastam com o uso e, em 100%, rendem metade: ponha o passo consertar nas rotinas longas (só vai à forja se algo passou de 30%). Peças de nível alto cobram taxa da oficina.
+- Peças fabricadas se gastam com o uso: a partir de 60% rendem cada vez menos e, em 100%, quebram e se perdem. Ponha o passo consertar em toda rotina longa: na vez dele, vai à forja se algo passou de 30%; e, se algo chegar a 90% no meio de um passo coletar ou cacar, vai na hora, desde que haja ouro. Se uma peça quebrar, a melhor reserva na mochila é equipada sozinha. Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
 - O instinto esquivar sai dos golpes anunciados; entre lutas, o personagem descansa sozinho se a vida estiver baixa.
 - Grupos têm até 5 membros. Quem está a até 20 casas do abate divide a experiência (o total cresce com o grupo) e o ouro; os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque. Quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
