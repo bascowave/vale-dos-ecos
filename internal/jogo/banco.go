@@ -190,6 +190,22 @@ var esquema = []string{
 	`CREATE INDEX IF NOT EXISTS negocios_item ON negocios (item, em)`,
 	`CREATE INDEX IF NOT EXISTS negocios_comprador ON negocios (comprador, item, em)`,
 	`CREATE TABLE IF NOT EXISTS mundo (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS economia (
+		dia INTEGER NOT NULL, origem TEXT NOT NULL, morador INTEGER NOT NULL, criado INTEGER NOT NULL DEFAULT 0, destruido INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (dia, origem, morador)) WITHOUT ROWID`,
+	`CREATE TABLE IF NOT EXISTS ocorrencias (
+		id TEXT PRIMARY KEY, modelo TEXT NOT NULL, categoria TEXT NOT NULL, inicio INTEGER NOT NULL, fim INTEGER, estado TEXT NOT NULL, fase INTEGER NOT NULL DEFAULT 0, semana INTEGER NOT NULL, dados TEXT NOT NULL, salvo INTEGER NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS ocorrencias_modelo ON ocorrencias (modelo, inicio)`,
+	`CREATE INDEX IF NOT EXISTS ocorrencias_abertas ON ocorrencias (inicio) WHERE fim IS NULL`,
+	`CREATE INDEX IF NOT EXISTS ocorrencias_semana ON ocorrencias (semana)`,
+	`CREATE TABLE IF NOT EXISTS participacoes (
+		ocorrencia TEXT NOT NULL REFERENCES ocorrencias(id) ON DELETE CASCADE, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		nivel INTEGER NOT NULL, contribuicao REAL NOT NULL, desempenho REAL NOT NULL, modo TEXT NOT NULL, modos TEXT NOT NULL, mortes INTEGER NOT NULL, elegivel INTEGER NOT NULL, pontos INTEGER NOT NULL,
+		PRIMARY KEY (ocorrencia, conta)) WITHOUT ROWID`,
+	`CREATE INDEX IF NOT EXISTS participacoes_conta ON participacoes (conta)`,
+	`CREATE TABLE IF NOT EXISTS recompensas (
+		origem TEXT NOT NULL, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, premio TEXT NOT NULL, resta TEXT NOT NULL,
+		criado INTEGER NOT NULL, pago_em INTEGER, entregue_em INTEGER, PRIMARY KEY (origem, conta)) WITHOUT ROWID`,
+	`CREATE INDEX IF NOT EXISTS recompensas_pendentes ON recompensas (conta) WHERE entregue_em IS NULL`,
 }
 
 var indicesOfertas = []string{
@@ -1119,6 +1135,301 @@ func (b *Banco) EsquecerNegocios(antesDe int64) error {
 		return fmt.Errorf("banco: esquecer negócios: %w", err)
 	}
 	return nil
+}
+
+// +======+ economia e eventos =================================================
+
+// LinhaEconomia é uma linha agregada de ouro criado e destruído por dia/origem/morador.
+type LinhaEconomia struct {
+	Origem    string `json:"origem"`
+	Morador   int    `json:"morador"`
+	Criado    int64  `json:"criado"`
+	Destruido int64  `json:"destruido"`
+}
+
+// LinhaOcorrencia representa uma ocorrência de evento gravada no SQLite.
+type LinhaOcorrencia struct {
+	ID        string `json:"id"`
+	Modelo    string `json:"modelo"`
+	Categoria string `json:"categoria"`
+	Inicio    int64  `json:"inicio"`
+	Fim       *int64 `json:"fim"`
+	Estado    string `json:"estado"`
+	Fase      int    `json:"fase"`
+	Semana    int    `json:"semana"`
+	Dados     string `json:"dados"`
+	Salvo     int64  `json:"salvo"`
+}
+
+// LinhaParticipacao reúne a participação de uma conta numa ocorrência e os metadados da ocorrência.
+type LinhaParticipacao struct {
+	Ocorrencia   string  `json:"ocorrencia"`
+	Conta        int64   `json:"conta"`
+	Nivel        int     `json:"nivel"`
+	Contribuicao float64 `json:"contribuicao"`
+	Desempenho   float64 `json:"desempenho"`
+	Modo         string  `json:"modo"`
+	Modos        string  `json:"modos"`
+	Mortes       int     `json:"mortes"`
+	Elegivel     int     `json:"elegivel"`
+	Pontos       int     `json:"pontos"`
+	Categoria    string  `json:"categoria"`
+	Modelo       string  `json:"modelo"`
+	Inicio       int64   `json:"inicio"`
+	Estado       string  `json:"estado"`
+	Nome         string  `json:"nome"`
+}
+
+// LinhaRecompensa é um prêmio de evento pendente ou já entregue.
+type LinhaRecompensa struct {
+	Origem     string `json:"origem"`
+	Conta      int64  `json:"conta"`
+	Premio     string `json:"premio"`
+	Resta      string `json:"resta"`
+	Criado     int64  `json:"criado"`
+	PagoEm     *int64 `json:"pago_em"`
+	EntregueEm *int64 `json:"entregue_em"`
+}
+
+// SomarEconomia acumula ouro criado e destruído no dia/origem/morador.
+func (b *Banco) SomarEconomia(dia int64, origem string, morador bool, criado, destruido int64) error {
+	m := 0
+	if morador {
+		m = 1
+	}
+	_, err := b.exec(`INSERT INTO economia (dia, origem, morador, criado, destruido) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (dia, origem, morador) DO UPDATE SET criado = criado + excluded.criado, destruido = destruido + excluded.destruido`,
+		dia, origem, m, criado, destruido)
+	return err
+}
+
+// Economia lista os fluxos de ouro de um dia, ordenados por volume.
+func (b *Banco) Economia(dia int64) ([]LinhaEconomia, error) {
+	linhas, err := b.query(`SELECT origem, morador, criado, destruido FROM economia WHERE dia = ? ORDER BY criado + destruido DESC`, dia)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	out := []LinhaEconomia{}
+	for linhas.Next() {
+		var l LinhaEconomia
+		if err := linhas.Scan(&l.Origem, &l.Morador, &l.Criado, &l.Destruido); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, linhas.Err()
+}
+
+// GravarOcorrencia insere ou atualiza uma ocorrência ainda aberta.
+func (b *Banco) GravarOcorrencia(o LinhaOcorrencia) error {
+	var fim any
+	if o.Fim != nil {
+		fim = *o.Fim
+	}
+	return b.medir(func() error {
+		_, err := b.exec(`INSERT INTO ocorrencias (id, modelo, categoria, inicio, fim, estado, fase, semana, dados, salvo)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET fim = excluded.fim, estado = excluded.estado, fase = excluded.fase, dados = excluded.dados, salvo = excluded.salvo WHERE fim IS NULL`,
+			o.ID, o.Modelo, o.Categoria, o.Inicio, fim, o.Estado, o.Fase, o.Semana, o.Dados, o.Salvo)
+		return err
+	})
+}
+
+func scanOcorrencia(scan func(dest ...any) error) (LinhaOcorrencia, error) {
+	var o LinhaOcorrencia
+	var fim sql.NullInt64
+	if err := scan(&o.ID, &o.Modelo, &o.Categoria, &o.Inicio, &fim, &o.Estado, &o.Fase, &o.Semana, &o.Dados, &o.Salvo); err != nil {
+		return o, err
+	}
+	if fim.Valid {
+		v := fim.Int64
+		o.Fim = &v
+	}
+	return o, nil
+}
+
+// OcorrenciasAbertas devolve todas as ocorrências sem fim registrado.
+func (b *Banco) OcorrenciasAbertas() ([]LinhaOcorrencia, error) {
+	linhas, err := b.query(`SELECT id, modelo, categoria, inicio, fim, estado, fase, semana, dados, salvo FROM ocorrencias WHERE fim IS NULL ORDER BY inicio`)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	out := []LinhaOcorrencia{}
+	for linhas.Next() {
+		o, err := scanOcorrencia(linhas.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, o)
+	}
+	return out, linhas.Err()
+}
+
+// UltimaOcorrencia devolve a ocorrência mais recente de um modelo.
+func (b *Banco) UltimaOcorrencia(modelo string) (*LinhaOcorrencia, bool) {
+	o, err := scanOcorrencia(b.queryRow(`SELECT id, modelo, categoria, inicio, fim, estado, fase, semana, dados, salvo FROM ocorrencias WHERE modelo = ? ORDER BY inicio DESC LIMIT 1`, modelo).Scan)
+	if err != nil {
+		return nil, false
+	}
+	return &o, true
+}
+
+// ExisteOcorrencia diz se já existe registro com o id informado.
+func (b *Banco) ExisteOcorrencia(id string) bool {
+	var um int
+	return b.queryRow(`SELECT 1 FROM ocorrencias WHERE id = ?`, id).Scan(&um) == nil
+}
+
+// RegistrarParticipacao grava o resultado de uma conta numa ocorrência.
+func (b *Banco) RegistrarParticipacao(p LinhaParticipacao) error {
+	_, err := b.exec(`INSERT INTO participacoes (ocorrencia, conta, nivel, contribuicao, desempenho, modo, modos, mortes, elegivel, pontos)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.Ocorrencia, p.Conta, p.Nivel, p.Contribuicao, p.Desempenho, p.Modo, p.Modos, p.Mortes, p.Elegivel, p.Pontos)
+	return err
+}
+
+const selectParticipacao = `SELECT p.ocorrencia, p.conta, p.nivel, p.contribuicao, p.desempenho, p.modo, p.modos, p.mortes, p.elegivel, p.pontos, o.categoria, o.modelo, o.inicio, o.estado, c.nome
+	FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia JOIN contas c ON c.id = p.conta`
+
+func lerParticipacoes(linhas *sql.Rows) ([]LinhaParticipacao, error) {
+	defer linhas.Close()
+	out := []LinhaParticipacao{}
+	for linhas.Next() {
+		var p LinhaParticipacao
+		if err := linhas.Scan(&p.Ocorrencia, &p.Conta, &p.Nivel, &p.Contribuicao, &p.Desempenho, &p.Modo, &p.Modos, &p.Mortes, &p.Elegivel, &p.Pontos, &p.Categoria, &p.Modelo, &p.Inicio, &p.Estado, &p.Nome); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, linhas.Err()
+}
+
+// ParticipacoesDaSemana devolve as participações da semana (opcionalmente filtradas por conta).
+func (b *Banco) ParticipacoesDaSemana(semana int, conta *int64) ([]LinhaParticipacao, error) {
+	var c any
+	if conta != nil {
+		c = *conta
+	}
+	linhas, err := b.query(selectParticipacao+` WHERE o.semana = ? AND (? IS NULL OR p.conta = ?) ORDER BY o.inicio`, semana, c, c)
+	if err != nil {
+		return nil, err
+	}
+	return lerParticipacoes(linhas)
+}
+
+// UltimasParticipacoes devolve as n participações mais recentes de uma conta.
+func (b *Banco) UltimasParticipacoes(conta int64, n int) ([]LinhaParticipacao, error) {
+	if n <= 0 {
+		n = 8
+	}
+	linhas, err := b.query(selectParticipacao+` WHERE p.conta = ? ORDER BY o.inicio DESC LIMIT ?`, conta, n)
+	if err != nil {
+		return nil, err
+	}
+	return lerParticipacoes(linhas)
+}
+
+// VitoriasDesde conta vitórias elegíveis de uma conta no modelo desde o instante informado.
+func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) int {
+	var n int
+	_ = b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+		WHERE p.conta = ? AND o.modelo = ? AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, modelo, desde).Scan(&n)
+	return n
+}
+
+func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {
+	var r LinhaRecompensa
+	var pago, entr sql.NullInt64
+	if err := scan(&r.Origem, &r.Conta, &r.Premio, &r.Resta, &r.Criado, &pago, &entr); err != nil {
+		return r, err
+	}
+	if pago.Valid {
+		v := pago.Int64
+		r.PagoEm = &v
+	}
+	if entr.Valid {
+		v := entr.Int64
+		r.EntregueEm = &v
+	}
+	return r, nil
+}
+
+// CriarRecompensa insere uma recompensa única por (origem, conta). Devolve false se já existia.
+func (b *Banco) CriarRecompensa(origem string, conta int64, premio, itens string, agoraMs int64) bool {
+	res, err := b.exec(`INSERT OR IGNORE INTO recompensas (origem, conta, premio, resta, criado) VALUES (?, ?, ?, ?, ?)`,
+		origem, conta, premio, itens, agoraMs)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
+// Recompensa busca a recompensa de uma conta para uma origem.
+func (b *Banco) Recompensa(origem string, conta int64) (*LinhaRecompensa, bool) {
+	r, err := scanRecompensa(b.queryRow(`SELECT origem, conta, premio, resta, criado, pago_em, entregue_em FROM recompensas WHERE origem = ? AND conta = ?`, origem, conta).Scan)
+	if err != nil {
+		return nil, false
+	}
+	return &r, true
+}
+
+// RecompensasPendentes lista prêmios ainda não completamente entregues de uma conta.
+func (b *Banco) RecompensasPendentes(conta int64) ([]LinhaRecompensa, error) {
+	linhas, err := b.query(`SELECT origem, conta, premio, resta, criado, pago_em, entregue_em FROM recompensas WHERE conta = ? AND entregue_em IS NULL ORDER BY criado, origem`, conta)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	out := []LinhaRecompensa{}
+	for linhas.Next() {
+		r, err := scanRecompensa(linhas.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, linhas.Err()
+}
+
+// ContasComPendencia devolve as contas que têm alguma recompensa pendente.
+func (b *Banco) ContasComPendencia() ([]int64, error) {
+	linhas, err := b.query(`SELECT DISTINCT conta FROM recompensas WHERE entregue_em IS NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	out := []int64{}
+	for linhas.Next() {
+		var id int64
+		if err := linhas.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, linhas.Err()
+}
+
+// MarcarPaga marca pago_em uma única vez. Só a primeira chamada devolve true.
+func (b *Banco) MarcarPaga(origem string, conta, agoraMs int64) bool {
+	res, err := b.exec(`UPDATE recompensas SET pago_em = ? WHERE origem = ? AND conta = ? AND pago_em IS NULL`, agoraMs, origem, conta)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
+// BaixarRecompensa atualiza os itens restantes na caixa e, quando acabar, marca entregue_em.
+func (b *Banco) BaixarRecompensa(origem string, conta int64, resta string, entregue *int64) error {
+	var e any
+	if entregue != nil {
+		e = *entregue
+	}
+	_, err := b.exec(`UPDATE recompensas SET resta = ?, entregue_em = ? WHERE origem = ? AND conta = ? AND entregue_em IS NULL`, resta, e, origem, conta)
+	return err
 }
 
 // +======+ estado global ======================================================

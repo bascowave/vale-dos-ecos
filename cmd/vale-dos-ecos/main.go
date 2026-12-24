@@ -82,7 +82,10 @@ func main() {
 	if antigas := banco.SenhasAntigas(); antigas > 0 {
 		fmt.Printf("Senhas ainda no formato antigo (scrypt): %d\n", antigas)
 	}
-	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{
+		Agora:   time.Now().UnixMilli(),
+		Eventos: os.Getenv("EVENTOS") == "1",
+	})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 
 	cfg := transporte.Config{

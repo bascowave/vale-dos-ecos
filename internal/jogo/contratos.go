@@ -747,7 +747,7 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 			p.D.Contratos = append(p.D.Contratos[:idx], p.D.Contratos[idx+1:]...)
 		}
 		n++
-		w.GanharOuro(p, x.Ouro)
+		w.GanharOuro(p, x.Ouro, "contratos")
 		w.GanharXp(p, x.Pericia, x.XP)
 		if p.D.Historia != nil {
 			p.D.Historia.Contratos++
@@ -771,7 +771,7 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 		if p.D.Historia != nil {
 			p.D.Historia.Missoes++
 		}
-		w.GanharOuro(p, g.Ouro)
+		w.GanharOuro(p, g.Ouro, "missoes")
 		for k, xp := range g.XP {
 			w.GanharXp(p, k, xp)
 		}

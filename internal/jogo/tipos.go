@@ -147,6 +147,9 @@ type DadosPersonagem struct {
 	XpModo          XpPorModo          `json:"xpModo,omitempty"`
 	Chao            []Monte            `json:"chao,omitempty"`
 	ProximoMonte    int                `json:"proximoMonte,omitempty"`
+	Fragmentos      int                `json:"fragmentos,omitempty"`
+	Titulos         []string           `json:"titulos,omitempty"`
+	Titulo          string             `json:"titulo,omitempty"`
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
 }
 
@@ -174,10 +177,11 @@ type Direcao struct {
 	Y int `json:"y"`
 }
 
-// Foco é o alvo que o jogador está mirando: atacar uma criatura ou coletar um recurso.
+// Foco é o alvo que o jogador está mirando: atacar uma criatura, coletar um recurso ou pegar um monte.
 type Foco struct {
 	Tipo string `json:"tipo"`
 	ID   string `json:"id"`
+	Auto bool   `json:"auto,omitempty"` // revide automático, sem ordem direta
 }
 
 // Progresso é a tarefa demorada em andamento (fabricar na bancada).
@@ -216,6 +220,7 @@ type Jogador struct {
 	RotaEm      int64
 	Direcao     *Direcao
 	Foco        *Foco
+	OrdemEm     int64
 	Progresso   *Progresso
 	Agressor    *CriaturaViva
 	Fuga        bool
@@ -266,8 +271,13 @@ type CriaturaViva struct {
 	PancadaEm int64             `json:"pancadaEm"`
 	LutaDesde int64             `json:"lutaDesde"`
 	TrocaEm   int64             `json:"trocaEm"`
-	Invocou   int               `json:"invocou"`
-	Furioso   bool              `json:"furioso"`
+	Invocou    int               `json:"invocou"`
+	Furioso    bool              `json:"furioso"`
+	VidaMax    float64           `json:"vidaMax"`
+	RecuperaEm int64             `json:"recuperaEm,omitempty"`
+	Evento     string            `json:"evento,omitempty"`
+	Meta       *Ponto            `json:"meta,omitempty"`
+	Rota       []int             `json:"rota,omitempty"`
 }
 
 // NoRecurso é um nó de recurso em memória (madeira, minério, erva...).
@@ -328,6 +338,7 @@ type Perfil struct {
 	Criado     int64           `json:"criado"`
 	Niveis     map[Pericia]int `json:"niveis"`
 	Patente    *int            `json:"patente"`
+	Titulo     string          `json:"titulo,omitempty"`
 	Controle   *string         `json:"controle"`
 	VidaMaxima int             `json:"vidaMaxima"`
 	Ataque     int             `json:"ataque"`

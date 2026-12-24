@@ -71,8 +71,8 @@ type GanhoProgresso struct {
 	Premissas       []string `json:"premissas"`
 }
 
-// Progresso é o estado completo do andamento do plano atual.
-type Progresso struct {
+// ProgressoPlano é o estado completo do andamento do plano atual.
+type ProgressoPlano struct {
 	Situacao        string                `json:"situacao"` // "rodando" | "pausado"
 	Atividade       string                `json:"atividade"`
 	Passo           *PassoProgresso       `json:"passo"`
@@ -165,6 +165,9 @@ func prevFuturo(m *Mundo, p *Jogador, e *EstadoPlano, i int) Previsao {
 		}
 		return prevSeg(sec, "prazo", false)
 	}
+	if s.Acao == "evento" {
+		return prevNada("depende do horário e da luta do evento")
+	}
 	if s.Acao == "seguir" && (s.Segundos == nil || *s.Segundos == 0) {
 		return prevNada("seguir sem prazo não termina sozinho")
 	}
@@ -212,6 +215,12 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
 			sec = *s.Segundos
 		}
 		return prevSeg(sec, "prazo", false)
+	}
+	if s.Acao == "evento" {
+		if e.Ocorrencia != "" {
+			return prevNada("luta de evento não tem tempo previsível")
+		}
+		return prevNada("esperando o evento abrir")
 	}
 	if e.Prazo != nil {
 		v := segDeMs(float64(*e.Prazo - m.Agora))
@@ -283,7 +292,7 @@ func arredondarGanho(g Ganho) Ganho {
 }
 
 // CalcularProgresso calcula o andamento do plano em curso (ou nil se não há plano).
-func CalcularProgresso(m *Mundo, p *Jogador) *Progresso {
+func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 	e := p.D.Plano
 	if e == nil {
 		return nil
@@ -431,7 +440,7 @@ func CalcularProgresso(m *Mundo, p *Jogador) *Progresso {
 	if concluidos > len(l) {
 		concluidos = len(l)
 	}
-	return &Progresso{
+	return &ProgressoPlano{
 		Situacao:         e.Situacao,
 		Atividade:        ativ,
 		Passo:            passoAtual,
@@ -492,7 +501,7 @@ func DizerPrevisao(v Previsao) string {
 }
 
 // ResumirProgresso resume o andamento em texto, para o agente.
-func ResumirProgresso(g *Progresso) string {
+func ResumirProgresso(g *ProgressoPlano) string {
 	listaG := func(x Ganho) string {
 		partes := []string{}
 		xpKeys := make([]string, 0, len(x.XP))

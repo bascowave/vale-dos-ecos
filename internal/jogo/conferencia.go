@@ -51,7 +51,7 @@ type faixa struct {
 }
 
 var passosViagem = map[string]bool{
-	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true,
+	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "evento": true,
 }
 
 var itensDeCriatura = func() map[string]bool {

@@ -167,7 +167,14 @@ func TestCriaturasFolhaAnimada(t *testing.T) {
 		t.Skip("web/animacao.js não encontrado:", err)
 	}
 	s := string(raw)
-	for k := range CRIATURAS {
+	todas := make(map[string]Criatura, len(CRIATURAS)+len(CRIATURAS_EVENTO))
+	for k, v := range CRIATURAS {
+		todas[k] = v
+	}
+	for k, v := range CRIATURAS_EVENTO {
+		todas[k] = v
+	}
+	for k := range todas {
 		re := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(k) + `: \{.*lado: (\d+)`)
 		m := re.FindStringSubmatch(s)
 		if m == nil {

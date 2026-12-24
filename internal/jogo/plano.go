@@ -20,6 +20,17 @@ var ACOES = []string{
 	"consertar", "seguir", "reunir_grupo", "esperar",
 }
 
+// ACOES_EVENTO só ficam visíveis aos agentes quando EVENTOS=1.
+var ACOES_EVENTO = []string{"evento", "trocar"}
+
+// TodasAcoes devolve ACOES seguidas de ACOES_EVENTO.
+func TodasAcoes() []string {
+	out := make([]string, 0, len(ACOES)+len(ACOES_EVENTO))
+	out = append(out, ACOES...)
+	out = append(out, ACOES_EVENTO...)
+	return out
+}
+
 // Atividade descreve o que o personagem está fazendo agora durante um plano.
 type Atividade string
 
@@ -144,6 +155,7 @@ type EstadoPlano struct {
 	Avancou      bool                `json:"avancou"`
 	Mortes       int                 `json:"mortes"`
 	UltimaQueda  *int64              `json:"ultimaQueda,omitempty"`
+	Ocorrencia   string              `json:"ocorrencia,omitempty"`
 	Prazo        *int64              `json:"prazo,omitempty"`
 	Ativo        int64               `json:"ativo,omitempty"`
 	AtivoPasso   int64               `json:"ativoPasso,omitempty"`
@@ -241,7 +253,7 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 				p.Item = ptrStr(id)
 			}
 		}
-		if p.Acao != "encomendar" && p.Segundos != nil && *p.Segundos > 600 {
+		if p.Acao != "encomendar" && p.Acao != "evento" && p.Segundos != nil && *p.Segundos > 600 {
 			erros = append(erros, fmt.Sprintf(`%s: "segundos" vai até 600.`, onde))
 		}
 		switch p.Acao {
@@ -372,6 +384,41 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 			if p.Segundos == nil {
 				p.Segundos = ptrInt(60)
 			}
+		case "evento":
+			alvo := ""
+			if p.Alvo != nil {
+				alvo = *p.Alvo
+			} else if p.Item != nil {
+				alvo = *p.Item
+			}
+			id, ok := Resolver(ModelosPorString, alvo)
+			if !ok {
+				opcoes := make([]string, len(IDS_MODELOS))
+				for i, mid := range IDS_MODELOS {
+					opcoes[i] = string(mid)
+				}
+				erros = append(erros, fmt.Sprintf(`%s: "%s" não existe. Opções: %s.`, onde, alvo, strings.Join(opcoes, ", ")))
+				break
+			}
+			p.Alvo = ptrStr(id)
+			p.Item = nil
+			if p.Segundos == nil {
+				p.Segundos = ptrInt(1200)
+			}
+		case "trocar":
+			alvo := ""
+			if p.Alvo != nil {
+				alvo = *p.Alvo
+			} else if p.Item != nil {
+				alvo = *p.Item
+			}
+			id, ok := Resolver(TROCAS, alvo)
+			if !ok {
+				erros = append(erros, fmt.Sprintf(`%s: "%s" não existe. Opções: %s.`, onde, alvo, strings.Join(OrdemTrocas, ", ")))
+				break
+			}
+			p.Alvo = ptrStr(id)
+			p.Item = nil
 		}
 		passos = append(passos, p)
 	}
@@ -536,6 +583,18 @@ func DescreverPasso(p Passo) string {
 		return "Seguir " + alvo + sufixo
 	case "reunir_grupo":
 		return "Reunir o grupo"
+	case "evento":
+		nome := alvoTexto(p)
+		if m, ok := MODELOS[ModeloId(nome)]; ok {
+			nome = m.Nome
+		}
+		return "Participar: " + nome
+	case "trocar":
+		nome := alvoTexto(p)
+		if tr, ok := TROCAS[nome]; ok {
+			nome = tr.Nome
+		}
+		return "Trocar fragmentos: " + nome
 	case "esperar":
 		return fmt.Sprintf("Esperar %ss", intTexto(p.Segundos))
 	}

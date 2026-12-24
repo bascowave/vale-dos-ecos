@@ -395,42 +395,9 @@ func clonarHistoria(h *HistoriaDeVida) *HistoriaDeVida {
 	}
 }
 
-// atomico desfaz alterações em memória dos jogadores online se a transação SQLite falhar.
+// atomico delega à transação atômica do Mundo (desfaz memória, efeitos e avisos se o banco falhar).
 func (m *Mercado) atomico(contas []int64, f func() error) error {
-	vistos := map[int64]bool{}
-	antes := make([]retratoMercado, 0, len(contas))
-	for _, id := range contas {
-		if vistos[id] {
-			continue
-		}
-		vistos[id] = true
-		p := m.mundo.Jogadores[id]
-		if p == nil {
-			continue
-		}
-		antes = append(antes, retratoMercado{
-			p:        p,
-			ouro:     p.D.Ouro,
-			mochila:  clonarMapaInt(p.D.Mochila),
-			cofre:    clonarMapaInt(p.D.Cofre),
-			ausencia: clonarBalanco(p.D.Ausencia),
-			historia: clonarHistoria(p.D.Historia),
-			balanco:  clonarBalanco(p.Balanco),
-		})
-	}
-	err := m.banco.Transacao(f)
-	if err != nil {
-		for _, r := range antes {
-			r.p.D.Ouro = r.ouro
-			r.p.D.Mochila = r.mochila
-			r.p.D.Cofre = r.cofre
-			r.p.D.Ausencia = r.ausencia
-			r.p.D.Historia = r.historia
-			r.p.Balanco = r.balanco
-			r.p.Sujo = true
-		}
-	}
-	return err
+	return m.mundo.Atomico(contas, f)
 }
 
 func (m *Mercado) posse(p *Jogador, item string) int {
@@ -466,6 +433,7 @@ func (m *Mercado) devolver(o Oferta, aviso string) {
 func (m *Mercado) negociar(p *Jogador, o Oferta, n int) int64 {
 	total := int64(n) * o.Preco
 	recebe := total - int64(math.Ceil(float64(total)*TAXA_MERCADO))
+	m.mundo.MedirOuro(nil, "taxa_mercado", recebe-total)
 	oQue := fmt.Sprintf("%d× %s", n, ITENS[o.Item].Nome)
 	vendi := o.Lado == LadoCompra
 	_ = m.banco.BaixarOferta(o.ID, int64(n))

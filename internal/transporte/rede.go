@@ -55,6 +55,7 @@ type conexao struct {
 	em         int64  // ms do último quadro de fichas
 	grupo      string // último JSON de grupo enviado (comparação por string, como no TS)
 	andamento  string // última chave de andamento enviada
+	eventos    int    // última versão de ocorrências enviada
 	ouvinte    *jogo.Ouvinte
 	fecharOnce sync.Once
 	vivo       atomic.Bool
@@ -71,6 +72,7 @@ type Rede struct {
 	mu         sync.Mutex // protege conexoes (handleWS e o ticker rodam fora do m.mu do mundo)
 	boasVindas string
 	quadros    int
+	eventosEm  int // próximo quadro em que a tela pode receber ocorrências
 	camera     struct {
 		x, y int
 		id   string
@@ -102,6 +104,32 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCo
 			}
 		}
 	})
+	if m.Eventos != nil {
+		m.Eventos.AddAoTerminar(func(conta int64, res jogo.ResultadoEvento) {
+			premio := ""
+			if res.Premio != nil {
+				premio = jogo.DescreverPremio(*res.Premio)
+			}
+			b, _ := json.Marshal(map[string]any{
+				"t": "resultado", "id": res.ID, "modelo": res.Modelo, "nome": res.Nome,
+				"estado": res.Estado, "elegivel": res.Elegivel, "contribuicao": int(math.Round(res.Parte * 100)),
+				"pontos": res.Pontos, "modo": jogo.MODOS_ECO[res.Modo], "mortes": res.Mortes,
+				"motivo": res.Motivo, "premio": premio,
+			})
+			msg := string(b)
+			var alvos []*conexao
+			r.mu.Lock()
+			for c := range r.conexoes {
+				alvos = append(alvos, c)
+			}
+			r.mu.Unlock()
+			for _, c := range alvos {
+				if c.p != nil && c.p.D.ID == conta {
+					r.enviar(c, msg)
+				}
+			}
+		})
+	}
 	// Sonda de vida: quem não responde pong é derrubado (como o setInterval de 30 s do TS).
 	go func() {
 		t := time.NewTicker(pingCada)
@@ -264,7 +292,7 @@ func boolMsg(m map[string]any, k string) (bool, bool) {
 }
 
 func emACOES(acao string) bool {
-	for _, a := range jogo.ACOES {
+	for _, a := range jogo.TodasAcoes() {
 		if a == acao {
 			return true
 		}
@@ -576,6 +604,15 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		if _, ok := inteiroLivre(m, "id"); !ok {
 			return nil, nil, false
 		}
+	case "eventos":
+	case "evento":
+		op, _ := m["op"].(string)
+		if op != "participar" && op != "sair" {
+			return nil, nil, false
+		}
+		if _, ok := textoMsg(m, "id", 1, 40); !ok {
+			return nil, nil, false
+		}
 	case "grimorio":
 		op, _ := m["op"].(string)
 		if op != "salvar" && op != "apagar" {
@@ -668,8 +705,8 @@ func (r *Rede) ler(c *conexao) {
 			r.enviar(c, `{"t":"erro","texto":"Pedido inválido."}`)
 			continue
 		}
-		if m["t"] == "ir" || m["t"] == "rota" {
-			c.fichas -= 2 // procurar caminho e planejar custam mais que as outras mensagens
+		if m["t"] == "ir" || m["t"] == "rota" || m["t"] == "eventos" {
+			c.fichas -= 2 // procurar caminho, planejar e consultar eventos custam mais
 		}
 		func() {
 			defer func() {
@@ -753,7 +790,7 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 	for n := 0; n <= jogo.NIVEL_MAXIMO; n++ {
 		niveis = append(niveis, jogo.XpDoNivel(n+1))
 	}
-	b, _ := json.Marshal(map[string]any{
+	payload := map[string]any{
 		"t": "mundo", "versao": versao, "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
 		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
@@ -763,7 +800,16 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 		"receitas": jogo.RECEITAS, "pericias": jogo.PERICIAS,
 		"mochila": map[string]any{"base": jogo.ESPACOS_MOCHILA, "alforje": jogo.ESPACOS_POR_ALFORJE, "precos": jogo.PRECO_ALFORJES},
 		"patentes": jogo.PATENTES, "modos": jogo.MODOS, "limites": limites, "niveis": niveis,
-	})
+	}
+	if m.Eventos != nil {
+		payload["eventos"] = map[string]any{
+			"modelos":   jogo.CatalogoEventos(),
+			"criaturas": jogo.CRIATURAS_EVENTO,
+			"faixas":    jogo.FAIXAS,
+			"modos":     jogo.MODOS_ECO,
+		}
+	}
+	b, _ := json.Marshal(payload)
 	return b
 }
 
@@ -777,6 +823,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		r.sair(c)
 		c.assiste = true
 		c.visto = map[string]int{}
+		c.eventos = 0
 		return
 	}
 	if t == "entrar" {
@@ -823,6 +870,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		r.enviar(c, string(entrou))
 		c.grupo = ""
 		c.andamento = ""
+		c.eventos = 0
 		ini := len(w.Falas) - 20
 		if ini < 0 {
 			ini = 0
@@ -899,6 +947,31 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			qtd = &q
 		}
 		erro(w.LargarItem(p, str("item"), qtd))
+	case "eventos":
+		if w.Eventos != nil {
+			b, _ := json.Marshal(w.Eventos.Pessoal(p))
+			var mm map[string]any
+			_ = json.Unmarshal(b, &mm)
+			mm["t"] = "eventos"
+			out, _ := json.Marshal(mm)
+			r.enviar(c, string(out))
+		}
+	case "evento":
+		if w.Eventos == nil {
+			erro(jogo.Falha("Os eventos estão desligados neste servidor."))
+			break
+		}
+		var res jogo.Resultado
+		if str("op") == "participar" {
+			res = w.Eventos.Inscrever(p, str("id"))
+		} else {
+			res = w.Eventos.Sair(p, str("id"))
+		}
+		if erro(res) {
+			if s, ok := res.Valor.(string); ok {
+				w.Evento(p, "ocorrencia", s)
+			}
+		}
 	case "chat":
 		grupo, _ := boolMsg(m, "grupo")
 		erro(w.Falar(p, str("texto"), false, grupo))
@@ -1380,8 +1453,36 @@ func (r *Rede) transmitir() {
 			}
 		}
 	}
+	r.ocorrencias()
 	for _, p := range w.Jogadores {
 		p.Sujo = false
+	}
+}
+
+func (r *Rede) ocorrencias() {
+	e := r.mundo.Eventos
+	if e == nil || r.quadros < r.eventosEm {
+		return
+	}
+	var lista string
+	for c := range r.conexoes {
+		if c.eventos == e.Versao || (c.p == nil && !c.assiste) {
+			continue
+		}
+		c.eventos = e.Versao
+		if lista == "" {
+			b, _ := json.Marshal(e.Vista())
+			lista = string(b)
+		}
+		seus := []string{}
+		if c.p != nil {
+			seus = e.Marcados(c.p.D.ID)
+		}
+		sb, _ := json.Marshal(seus)
+		r.enviar(c, fmt.Sprintf(`{"t":"ocorrencias","agora":%d,"lista":%s,"seus":%s}`, r.mundo.Agora, lista, sb))
+	}
+	if lista != "" {
+		r.eventosEm = r.quadros + 20
 	}
 }
 

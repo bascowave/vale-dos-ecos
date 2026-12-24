@@ -75,6 +75,15 @@ type Servidor struct {
 	concMu       sync.Mutex
 	concorrentes []jogo.Concorrente
 	lidosEm      int64
+
+	// Cache do ranking de eventos (10 s por filtro).
+	rankEvMu sync.Mutex
+	rankEv   map[string]cacheRankingEv
+}
+
+type cacheRankingEv struct {
+	em     int64
+	linhas []jogo.Colocado
 }
 
 type tentativa struct {
@@ -182,6 +191,7 @@ func montarPublicos() map[string]string {
 		"/corpo.js":                "corpo.js",
 		"/criador.js":              "criador.js",
 		"/paineis.js":              "paineis.js",
+		"/eventos.js":              "eventos.js",
 		"/icone.svg":               "icone.svg",
 		"/wiki.js":                 "wiki.js",
 		"/wiki.css":                "wiki.css",
@@ -194,6 +204,9 @@ func montarPublicos() map[string]string {
 		"/fontes/texto-700.woff2":  "fontes/texto-700.woff2",
 	}
 	for _, c := range jogo.OrdemCriaturas() {
+		m["/arte/"+c+".png"] = "arte/" + c + ".png"
+	}
+	for c := range jogo.CRIATURAS_EVENTO {
 		m["/arte/"+c+".png"] = "arte/" + c + ".png"
 	}
 	return m
@@ -510,6 +523,51 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
 		return
 	}
+	if rota == "/api/eventos/ranking" {
+		if s.mundo.Eventos == nil {
+			erroJSON(w, 404, "Os eventos estão desligados neste servidor.")
+			return
+		}
+		q := req.URL.Query()
+		modo := q.Get("modo")
+		faixa := q.Get("faixa")
+		semana := q.Get("semana")
+		if semana == "" {
+			semana = "atual"
+		}
+		if modo != "" {
+			if _, ok := jogo.MODOS_ECO[jogo.ModoEco(modo)]; !ok {
+				erroJSON(w, 400, "Esse ranking não existe.")
+				return
+			}
+		}
+		if faixa != "" {
+			if _, ok := jogo.FAIXAS[jogo.Faixa(faixa)]; !ok {
+				erroJSON(w, 400, "Esse ranking não existe.")
+				return
+			}
+		}
+		if semana != "atual" && semana != "passada" {
+			erroJSON(w, 400, "Esse ranking não existe.")
+			return
+		}
+		s.mundo.Travar()
+		todos := s.rankingDeEventos(jogo.ModoEco(modo), jogo.Faixa(faixa), semana == "passada")
+		_, conta, temConta := s.sessao(req)
+		s.mundo.Destravar()
+		linhas := make([]jogo.Colocado, 0, 20)
+		var voce any
+		for i, p := range todos {
+			if i < 20 {
+				linhas = append(linhas, p)
+			}
+			if temConta && p.Conta == conta {
+				voce = p
+			}
+		}
+		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
+		return
+	}
 	if req.Method != http.MethodPost {
 		erroJSON(w, 405, "Método não permitido.")
 		return
@@ -764,6 +822,27 @@ func aparenciaDoJSON(v any) (*jogo.Aparencia, bool) {
 func modoExiste(modo string) bool {
 	_, ok := jogo.MODOS[modo]
 	return ok
+}
+
+// rankingDeEventos cacheia o ranking de eventos por 10 s por filtro. Chamar com m.mu tomado.
+func (s *Servidor) rankingDeEventos(modo jogo.ModoEco, faixa jogo.Faixa, passada bool) []jogo.Colocado {
+	agoraMs := time.Now().UnixMilli()
+	chave := fmt.Sprintf("%s|%s|%t", modo, faixa, passada)
+	s.rankEvMu.Lock()
+	defer s.rankEvMu.Unlock()
+	if s.rankEv == nil {
+		s.rankEv = map[string]cacheRankingEv{}
+	}
+	if r, ok := s.rankEv[chave]; ok && agoraMs-r.em <= 10_000 {
+		return r.linhas
+	}
+	sem := s.mundo.Eventos.Semana()
+	if passada {
+		sem--
+	}
+	linhas := s.mundo.Eventos.Ranking(jogo.FiltroEco{Modo: modo, Faixa: faixa}, &sem)
+	s.rankEv[chave] = cacheRankingEv{em: agoraMs, linhas: linhas}
+	return linhas
 }
 
 // lerConcorrentes devolve o cache de 30 s do ranking. Chamar com m.mu tomado.

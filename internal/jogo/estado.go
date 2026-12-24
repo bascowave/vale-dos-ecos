@@ -28,7 +28,7 @@ type PlanoSaida struct {
 	Nome     *string `json:"nome"`
 	Intencao *string `json:"intencao"`
 	Origem   string  `json:"origem"`
-	Progresso
+	ProgressoPlano
 }
 
 // PosicaoSaida é a posição atual no mapa.
@@ -152,7 +152,7 @@ func DadosPlano(m *Mundo, p *Jogador) *PlanoSaida {
 		Nome:      e.Plano.Nome,
 		Intencao:  e.Plano.Intencao,
 		Origem:    e.Origem,
-		Progresso: *g,
+		ProgressoPlano: *g,
 	}
 }
 

@@ -38,7 +38,11 @@ var acorDA = map[string]bool{
 	"plano_concluido": true, "plano_falhou": true, "plano_parado": true,
 	"morte": true, "mencao": true, "humano": true, "devolvido": true,
 	"chefe": true, "convite": true, "resposta_grupo": true, "fala_grupo": true,
+	"ocorrencia": true, "evento_fim": true, "premio": true,
 }
+
+const guiaEventos = `
+Eventos: evento{alvo,segundos?} inscreve você, espera abrir por até "segundos" (padrão 1200), vai até a área e luta até o fim, comendo e voltando se cair. trocar{alvo} leva um prêmio por fragmentos de eco na mercadora. A ferramenta eventos mostra horários, requisitos, ranking e resultados.`
 
 const versaoMCP = "2025-06-18"
 
@@ -211,7 +215,7 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, ctx cont
 	case "ping":
 		return rpcResultado(id, map[string]any{})
 	case "tools/list":
-		return rpcResultado(id, map[string]any{"tools": ferramentasMCP()})
+		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil)})
 	case "tools/call":
 		nome, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
@@ -389,6 +393,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 	case "observar":
 		p := eu()
 		partes := []string{jogo.Observar(mundo, p) + m.andamento(p)}
+		if mundo.Eventos != nil {
+			partes = append(partes, jogo.LinhaDeEventos(mundo, p))
+		}
 		if c := m.conversa(p); c != "" {
 			partes = append(partes, c)
 		}
@@ -399,7 +406,11 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if !ok || !contemTexto(jogo.TEMAS, tema) {
 			return erroMCP("tema inválido; opções: " + strings.Join(jogo.TEMAS, ", "))
 		}
-		return textoMCP(jogo.Guia(mundo, eu(), tema))
+		txt := jogo.Guia(mundo, eu(), tema)
+		if tema == "planos" && mundo.Eventos != nil {
+			txt += guiaEventos
+		}
+		return textoMCP(txt)
 
 	case "objetivos":
 		j := jogo.Planejar(mundo, eu())
@@ -758,6 +769,53 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			m.zerar(p)
 			return textoMCP(m.situacao(p))
 		})
+
+	case "eventos":
+		if mundo.Eventos == nil {
+			return erroMCP("Os eventos estão desligados neste servidor.")
+		}
+		p := eu()
+		op := "calendario"
+		if v, tem := args["operacao"]; tem {
+			if s, ok := v.(string); ok && s != "" {
+				op = s
+			}
+		}
+		switch op {
+		case "calendario":
+			return comDadosMCP(jogo.ResumirCalendario(mundo, p), jogo.DadosCalendario(mundo, p))
+		case "ranking":
+			var modo jogo.ModoEco
+			var faixa jogo.Faixa
+			if v, ok := args["modo"].(string); ok && v != "" {
+				if _, valido := jogo.MODOS_ECO[jogo.ModoEco(v)]; !valido {
+					return erroMCP("modo inválido.")
+				}
+				modo = jogo.ModoEco(v)
+			}
+			if v, ok := args["faixa"].(string); ok && v != "" {
+				if _, valido := jogo.FAIXAS[jogo.Faixa(v)]; !valido {
+					return erroMCP("faixa inválida.")
+				}
+				faixa = jogo.Faixa(v)
+			}
+			d := jogo.DadosRankingEventos(mundo, p, jogo.FiltroEco{Modo: modo, Faixa: faixa})
+			return comDadosMCP(jogo.ResumirRankingEventos(d), d)
+		case "resultados":
+			return comDadosMCP(jogo.ResumirResultadosEventos(mundo, p), mundo.Eventos.Pessoal(p))
+		case "detalhe":
+			evID, _ := args["evento"].(string)
+			if _, ok := jogo.MODELOS[jogo.ModeloId(evID)]; !ok {
+				ids := make([]string, len(jogo.IDS_MODELOS))
+				for i, id := range jogo.IDS_MODELOS {
+					ids[i] = string(id)
+				}
+				return erroMCP("Informe o evento: " + strings.Join(ids, " ou ") + ".")
+			}
+			return comDadosMCP(jogo.ResumirDetalhe(jogo.ModeloId(evID)), jogo.DadosDetalhe(jogo.ModeloId(evID)))
+		default:
+			return erroMCP("operacao inválida.")
+		}
 	}
 
 	return erroMCP("Ferramenta desconhecida: " + nome)
@@ -1020,18 +1078,30 @@ func parsePlanoAgente(args map[string]any) (*jogo.Plano, *instintosParcial, stri
 }
 
 // ferramentasMCP é a lista de tools/list (inputSchema no formato JSON Schema).
-func ferramentasMCP() []map[string]any {
+func ferramentasMCP(comEventos bool) []map[string]any {
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
+	acoes := jogo.ACOES
+	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão)`
+	segDesc := "Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600"
+	if comEventos {
+		acoes = jogo.TodasAcoes()
+		ids := make([]string, len(jogo.IDS_MODELOS))
+		for i, id := range jogo.IDS_MODELOS {
+			ids[i] = string(id)
+		}
+		alvoDesc += fmt.Sprintf(". evento: %s; o passo é a inscrição, espera abrir, vai até lá e luta até o fim. trocar: o que levar por fragmentos de eco (%s)", strings.Join(ids, " ou "), strings.Join(jogo.OrdemTrocas, ", "))
+		segDesc += ". Em evento, quanto esperar a abertura (padrão 1200; até 43200)"
+	}
 	passoProps := map[string]any{
-		"acao":       map[string]any{"type": "string", "enum": jogo.ACOES, "description": "O que fazer neste passo"},
-		"alvo":       map[string]any{"type": "string", "maxLength": 40, "description": `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão)`},
+		"acao":       map[string]any{"type": "string", "enum": acoes, "description": "O que fazer neste passo"},
+		"alvo":       map[string]any{"type": "string", "maxLength": 40, "description": alvoDesc},
 		"item":       map[string]any{"type": "string", "maxLength": 40, "description": `Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, largar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais`},
 		"quantidade": map[string]any{"type": "integer", "minimum": 1, "maximum": 5000, "description": "Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar/largar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)"},
 		"preco":      map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)"},
 		"x":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada x, no lugar de alvo"},
 		"y":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada y"},
-		"segundos":   map[string]any{"type": "integer", "minimum": 1, "maximum": 43200, "description": "Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600"},
+		"segundos":   map[string]any{"type": "integer", "minimum": 1, "maximum": 43200, "description": segDesc},
 	}
 	passoSchema := map[string]any{"type": "object", "properties": passoProps, "required": []string{"acao"}}
 	guardaSchema := map[string]any{"type": "object", "properties": map[string]any{
@@ -1071,7 +1141,7 @@ func ferramentasMCP() []map[string]any {
 			"previsto_escopo": map[string]any{"type": "string"}, "premissas": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 		}},
 	}}
-	return []map[string]any{
+	tools := []map[string]any{
 		{
 			"name": "observar", "title": "Observar",
 			"description":  "Mostra o estado completo do seu personagem (vida, perícias, mochila, cofre, plano, contratos e missões em andamento), o que há por perto, oportunidades do momento e o chat recente.",
@@ -1196,4 +1266,33 @@ func ferramentasMCP() []map[string]any {
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
 	}
+	if comEventos {
+		ids := make([]string, len(jogo.IDS_MODELOS))
+		for i, id := range jogo.IDS_MODELOS {
+			ids[i] = string(id)
+		}
+		modos := make([]string, 0, len(jogo.MODOS_ECO))
+		for k := range jogo.MODOS_ECO {
+			modos = append(modos, string(k))
+		}
+		sort.Strings(modos)
+		faixas := make([]string, 0, len(jogo.FAIXAS))
+		for k := range jogo.FAIXAS {
+			faixas = append(faixas, string(k))
+		}
+		sort.Strings(faixas)
+		tools = append(tools, map[string]any{
+			"name": "eventos", "title": "Eventos do vale",
+			"description": "Minichefe e evento comunitário, com hora marcada. calendario mostra o que abre, quando e se você pode entrar; detalhe explica fases, objetivos e prêmio de um evento; ranking é o da semana, por modo e faixa de nível; resultados traz seus pontos, metas, fragmentos, trocas e últimos eventos. Só consulta: para participar, use o passo evento em executar_plano.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"operacao": map[string]any{"type": "string", "enum": []string{"calendario", "detalhe", "ranking", "resultados"}, "default": "calendario"},
+				"evento":   map[string]any{"type": "string", "enum": ids, "description": "Obrigatório em detalhe"},
+				"modo":     map[string]any{"type": "string", "enum": modos, "description": "Em ranking: h manual, r rotina, a agente, misto"},
+				"faixa":    map[string]any{"type": "string", "enum": faixas, "description": "Em ranking: faixa de nível de combate"},
+			}},
+			"_meta":       metaLer,
+			"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+		})
+	}
+	return tools
 }
