@@ -65,11 +65,19 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 
 Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tecla **G**.
 
-- **Enfrentar o chefe:** quem lidera clica em **Marchar até o Guardião**; os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
+- **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
 - **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
 - **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
+
+## Perigos do vale
+
+- **Golpe anunciado:** uma área vermelha enche no chão antes de o golpe cair. Saia dela, ou deixe ligado o instinto que sai sozinho.
+- **Veneno** das aranhas: impede a vida de voltar; poção ou elixir cortam.
+- **Bando:** goblins e lobos chamam os vizinhos. **Arqueiros** acertam de longe, mas não através de paredes.
+- **Chefes** chamam ajuda, trocam de alvo e enfurecem se a luta demorar.
+- Criaturas 4 níveis ou mais abaixo de você não atacam primeiro, exceto os chefes.
 
 ## Ferramentas MCP
 
@@ -101,7 +109,7 @@ O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por 
 - **Preço por demanda:** a mercadora paga 1% menos a cada unidade (mínimo de 25%); metade da queda volta em 10 min.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos com espera:** cada vaga leva 4 min para renovar.
-- **Ralos de ouro:** ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
+- **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
 ## Código

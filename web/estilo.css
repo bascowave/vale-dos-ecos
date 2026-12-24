@@ -103,7 +103,7 @@ input[type=range] { padding: 0; accent-color: var(--humano); width: 100%; }
 
 /* Oito botões: sem as teclas cabem em uma linha; mais estreito que isso, o painel sobe para não cobrir a segunda. */
 @media (max-width: 1360px) { #menu kbd { display: none; } }
-@media (max-width: 1180px) and (min-width: 821px) { #painel { bottom: 112px; } }
+@media (max-width: 1180px) and (min-width: 821px) { #painel { bottom: 112px; } #painel.largo { max-height: calc(100vh - 136px); } }
 @media (max-width: 820px) {
   #lado { width: 190px; max-height: calc(100vh - 230px); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { display: none; } #c-passos { max-height: 74px; } #mini { width: 96px; height: 96px; }
   #avisos { top: 122px; right: 12px; left: auto; translate: none; width: calc(100vw - 226px); }

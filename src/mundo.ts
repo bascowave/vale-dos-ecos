@@ -1,7 +1,7 @@
 // Simulação autoritativa do vale. Ninguém fora deste arquivo altera o estado do jogo.
 // Todo o tempo vem de `this.agora`, então os testes podem acelerar o relógio.
 import {
-  CRIATURAS, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO,
+  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO,
   TAXA_MERCADO, nivelDoXp, type Pericia, type Slot,
 } from './conteudo.ts';
 import { LUGARES, Mapa, type Estrutura } from './mapa.ts';
@@ -12,7 +12,9 @@ import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type EstadoPlano, type
 export const TICK = 50;
 const PASSO = 200, PASSO_DIAGONAL = 300, GOLPE = 1200, GOLPE_CRIATURA = 1600;
 const ALCANCE_X = 25, ALCANCE_Y = 17, BLOCO = 16;
-const COLEIRA = 14, VISAO_CRIATURA = 5;
+const REACAO = 350; // quanto o piloto demora a perceber um golpe anunciado: não reage melhor que uma pessoa atenta
+const DESCANSA_ABAIXO = 0.55;
+const COLEIRA = 14, VISAO_CRIATURA = 4;
 const LIMITE_AUSENCIA = Number(process.env.LIMITE_AUSENCIA_H ?? 12) * 3_600_000;
 const AGENTE_PRESENTE = 180_000;
 
@@ -25,6 +27,7 @@ export interface DadosPersonagem {
   equipado: Partial<Record<Slot, string>>; contratos: Contrato[]; proximoContrato: number;
   grimorio: Record<string, Plano>; plano: EstadoPlano | null; instintos: Instintos;
   agentePermitido: boolean; ausencia: Balanco | null; ultimaPresenca: number; alforjes?: number;
+  desgaste?: Record<string, number>; // 0 a 100 por tipo de peça, para trocar de cópia não zerar
 }
 
 export interface Evento { seq: number; t: number; tipo: string; texto: string }
@@ -35,6 +38,7 @@ interface Corpo { id: string; x: number; y: number; bloco: number; versao: numbe
 export interface Criatura extends Corpo {
   classe: 'c'; tipo: string; vida: number; origemX: number; origemY: number; alvo: Jogador | null;
   livreEm: number; golpeEm: number; renasceEm: number; dur: number; danos: Map<number, number>; voltando: boolean;
+  aviso: { x: number; y: number; raio: number; desde: number; fim: number } | null; pancadaEm: number; lutaDesde: number; trocaEm: number; invocou: number; furioso: boolean;
 }
 export interface NoRecurso extends Corpo { classe: 'r'; tipo: string; cargas: number; renasceEm: number }
 
@@ -45,8 +49,9 @@ export interface Jogador extends Corpo {
   rota: number[] | null; rotaPara: string; rotaEm: number;
   foco: { tipo: 'coletar' | 'atacar'; id: string } | null;
   progresso: { tipo: 'coletar' | 'fabricar'; item: string; fim: number; dur: number } | null;
-  agressor: Criatura | null; fuga: boolean; guardando: boolean; esperaAte: number;
+  agressor: Criatura | null; fuga: boolean; descansando: boolean; guardando: boolean; esperaAte: number;
   evitar: Map<string, number>;
+  veneno: { dano: number; restam: number; em: number; de: string } | null;
   conexoes: number; agenteEm: number; assumido: boolean;
   eventos: Evento[]; ouvintes: Set<(e: Evento) => void>;
   balanco: Balanco; sujo: boolean; falouEm: number;
@@ -75,6 +80,7 @@ export class Mundo {
   readonly grupos: Grupos;
   readonly falas: Fala[] = [];
   efeitos: Efeito[] = [];
+  private readonly avisos = new Set<Criatura>(); // quem está com um golpe em área anunciado
   readonly aoFalar = new Set<(f: Fala) => void>();
   private readonly blocos = new Map<number, Set<Entidade>>();
   private readonly porTipo = new Map<string, NoRecurso[]>();
@@ -102,6 +108,7 @@ export class Mundo {
       const c: Criatura = {
         ...this.corpo('c' + n, p.x, p.y), classe: 'c', tipo: p.tipo, vida: CRIATURAS[p.tipo].vida, origemX: p.x, origemY: p.y,
         alvo: null, livreEm: this.agora + this.sorte() * 4000, golpeEm: 0, renasceEm: 0, dur: 0, danos: new Map(), voltando: false,
+        aviso: null, pancadaEm: 0, lutaDesde: 0, trocaEm: 0, invocou: 0, furioso: false,
       };
       this.criaturas.push(c); this.por(c);
     });
@@ -150,8 +157,19 @@ export class Mundo {
   // ===== atributos =========================================================
   nivel(p: Jogador, per: Pericia) { return nivelDoXp(p.d.xp[per]); }
   vidaMaxima(p: Jogador) { return 40 + 8 * this.nivel(p, 'combate'); }
-  ataque(p: Jogador) { return 4 + 1.1 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.arma ?? '']?.ataque ?? 0); }
-  defesa(p: Jogador) { return 0.5 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.armadura ?? '']?.defesa ?? 0); }
+  ataque(p: Jogador) { return 4 + 1.1 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.arma ?? '']?.ataque ?? 0) * this.estado(p, 'arma'); }
+  defesa(p: Jogador) { return 0.5 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.armadura ?? '']?.defesa ?? 0) * this.estado(p, 'armadura'); }
+  /** Peça gasta por inteiro rende metade, até passar pela forja. */
+  private estado(p: Jogador, s: Slot) { return (p.d.desgaste?.[p.d.equipado[s] ?? ''] ?? 0) >= 100 ? 0.5 : 1; }
+  /** Só peças fabricadas (com nível exigido) se gastam: o equipamento de quem começa não dá trabalho. */
+  private gastar(p: Jogador, s: Slot) {
+    const k = p.d.equipado[s]; if (!k || !ITENS[k].nivel) return;
+    const m = (p.d.desgaste ??= {}), antes = m[k] ?? 0; if (antes >= 100) return;
+    m[k] = Math.min(100, antes + 100 / DURA_GOLPES);
+    if (m[k] >= 100) { this.evento(p, 'aviso', `${ITENS[k].nome} se gastou e rende metade. Conserte na forja.`); p.sujo = true; }
+  }
+  private precoConserto(p: Jogador, k: string) { return Math.ceil(ITENS[k].preco * CONSERTO * (p.d.desgaste?.[k] ?? 0) / 100); }
+  custoConserto(p: Jogador) { return Object.values(p.d.equipado).reduce((s, k) => s + this.precoConserto(p, k), 0); }
   private golpe(ataque: number, defesa: number) { return Math.max(1, Math.round(ataque * (0.75 + this.sorte() * 0.5) * 100 / (100 + defesa * 4))); }
 
   /** Quem está no comando, visível para todos: 'h' humano, 'r' rotina do próprio humano, 'a' agente de IA, 'm' morador do servidor. */
@@ -175,11 +193,12 @@ export class Mundo {
         plano: null, instintos: { ...INSTINTOS_PADRAO }, agentePermitido: true, ausencia: null, ultimaPresenca: this.agora,
       };
     }
+    d.instintos = { ...INSTINTOS_PADRAO, ...d.instintos }; // contas antigas ganham os instintos novos
     if (d.vida <= 0 || !this.mapa.livre(d.x, d.y)) { d.x = this.mapa.nascimento.x; d.y = this.mapa.nascimento.y; }
     const p: Jogador = {
       ...this.corpo('j' + conta, d.x, d.y), classe: 'j', d, dur: 0, livreEm: 0, golpeEm: 0, comerEm: 0, combateEm: 0, renasceEm: 0, regenEm: this.agora + 1000,
-      direcao: null, rota: null, rotaPara: '', rotaEm: 0, foco: null, progresso: null, agressor: null, fuga: false, guardando: false, esperaAte: 0,
-      evitar: new Map(), conexoes: 0, agenteEm: 0, assumido: false, eventos: [], ouvintes: new Set(),
+      direcao: null, rota: null, rotaPara: '', rotaEm: 0, foco: null, progresso: null, agressor: null, fuga: false, descansando: false, guardando: false, esperaAte: 0,
+      evitar: new Map(), veneno: null, conexoes: 0, agenteEm: 0, assumido: false, eventos: [], ouvintes: new Set(),
       balanco: novoBalanco(this.agora), sujo: true, falouEm: 0, recentes: d.plano ? [d.plano.plano] : [],
     };
     if (d.vida <= 0) d.vida = this.vidaMaxima(p);
@@ -359,7 +378,7 @@ export class Mundo {
     if (this.agora < p.comerEm) return falha('Ainda mastigando.');
     if (p.renasceEm) return falha('Você está caído.');
     this.tirarDe(p.d.mochila, item, 1); p.comerEm = this.agora + 3000;
-    p.d.vida = Math.min(this.vidaMaxima(p), p.d.vida + i.cura);
+    p.d.vida = Math.min(this.vidaMaxima(p), p.d.vida + i.cura); if (i.antidoto) p.veneno = null;
     this.efeito(p, { k: 'cura', i: p.id, v: i.cura }); p.sujo = true; this.mudou(p);
     return { ok: true };
   }
@@ -514,10 +533,14 @@ export class Mundo {
       }
       return;
     }
+    if (p.veneno && t >= p.veneno.em) {
+      const v = p.veneno; v.em = t + 1000; if (--v.restam <= 0 || this.mapa.naVila(p.x, p.y)) p.veneno = null;
+      this.ferir(p, v.dano, v.de, 'veneno'); if (p.renasceEm) return;
+    }
     if (t >= p.regenEm) {
       p.regenEm = t + 1000; const max = this.vidaMaxima(p);
-      if (p.d.vida < max && t - p.combateEm > 6000) {
-        p.d.vida = Math.min(max, p.d.vida + max * (this.mapa.naVila(p.x, p.y) ? 0.07 : 0.015)); p.sujo = true; this.mudou(p);
+      if (p.d.vida < max && !p.veneno && t - p.combateEm > 6000) {
+        p.d.vida = Math.min(max, p.d.vida + max * (this.mapa.naVila(p.x, p.y) ? 0.07 : 0.02)); p.sujo = true; this.mudou(p);
       }
     }
     if (p.agressor && (p.agressor.renasceEm || p.agressor.alvo !== p)) p.agressor = null;
@@ -572,6 +595,10 @@ export class Mundo {
       const dano = Math.min(c.vida, this.golpe(this.ataque(p), CRIATURAS[c.tipo].defesa));
       c.vida -= dano; c.danos.set(p.d.id, (c.danos.get(p.d.id) ?? 0) + dano);
       if (!c.alvo) c.alvo = p;
+      if (!c.lutaDesde) { c.lutaDesde = t; c.pancadaEm = t + 3000; }
+      const bando = CRIATURAS[c.tipo].bando;
+      if (bando) for (const o of this.vizinhos(c.x, c.y, bando, bando)) if (o.classe === 'c' && o.tipo === c.tipo && !o.alvo && !o.renasceEm && !o.voltando) o.alvo = p;
+      this.gastar(p, 'arma');
       this.efeito(c, { k: 'dano', i: c.id, v: dano, de: p.id }); this.mudou(c);
       if (c.vida <= 0) { this.abater(c); soltar(); }
       return;
@@ -586,7 +613,7 @@ export class Mundo {
     if (!p.progresso) {
       if (this.espaco(p) < 1) { if (p.d.plano?.situacao !== 'rodando') this.evento(p, 'aviso', 'A mochila está cheia.'); soltar(); return; }
       const ferramenta = def.pericia === 'corte' ? p.d.equipado.machado : def.pericia === 'mineracao' ? p.d.equipado.picareta : undefined;
-      const bonus = (ITENS[ferramenta ?? '']?.rapidez ?? 0) + Math.min(0.25, (this.nivel(p, def.pericia) - def.nivel) * 0.012);
+      const bonus = (ITENS[ferramenta ?? '']?.rapidez ?? 0) * (def.pericia === 'corte' ? this.estado(p, 'machado') : def.pericia === 'mineracao' ? this.estado(p, 'picareta') : 1) + Math.min(0.25, (this.nivel(p, def.pericia) - def.nivel) * 0.012);
       const dur = Math.round(def.tempo * (1 - bonus));
       p.progresso = { tipo: 'coletar', item: def.item, fim: t + dur, dur }; p.sujo = true; this.mudou(p);
       return;
@@ -594,6 +621,7 @@ export class Mundo {
     if (t < p.progresso.fim) return;
     p.progresso = null; r.cargas--;
     if (r.cargas <= 0) { r.renasceEm = t + def.renasce * (0.8 + this.sorte() * 0.4); this.mudou(r); }
+    if (def.pericia === 'corte') this.gastar(p, 'machado'); else if (def.pericia === 'mineracao') this.gastar(p, 'picareta');
     this.receber(p, def.item, 1); this.ganharXp(p, def.pericia, def.xp);
     this.efeito(p, { k: 'item', i: p.id, t: def.item, q: 1 });
     const ep = p.d.plano, passo = ep?.plano.passos[ep.indice];
@@ -606,7 +634,7 @@ export class Mundo {
 
   private abater(c: Criatura) {
     const def = CRIATURAS[c.tipo];
-    c.vida = 0; c.renasceEm = this.agora + def.renasce * (0.85 + this.sorte() * 0.3); c.alvo = null;
+    c.vida = 0; c.renasceEm = this.agora + def.renasce * (0.85 + this.sorte() * 0.3); c.alvo = null; this.acalmar(c);
     this.efeito(c, { k: 'morte', i: c.id, t: c.tipo });
     // Cada grupo conta como um time só; quem está sozinho é um time de um.
     const times = new Map<object, { g?: Grupo; membros: Jogador[]; dano: number }>();
@@ -673,16 +701,51 @@ export class Mundo {
     c.alvo = melhor; c.voltando = !melhor;
   }
 
-  private derrubar(p: Jogador, c: Criatura) {
+  private acalmar(c: Criatura) { c.aviso = null; this.avisos.delete(c); c.lutaDesde = 0; c.trocaEm = 0; c.invocou = 0; c.furioso = false; }
+
+  private ferir(p: Jogador, dano: number, tipo: string, k = 'dano', de?: string) {
+    p.d.vida -= dano; this.efeito(p, { k, i: p.id, v: dano, de }); p.sujo = true; this.mudou(p);
+    if (p.d.vida <= 0) this.derrubar(p, tipo);
+  }
+
+  /** Golpe de uma criatura já com a fúria aplicada. */
+  private atingir(c: Criatura, p: Jogador, forca = 1) {
+    const def = CRIATURAS[c.tipo], f = c.furioso ? def.furia!.forca : 1;
+    p.combateEm = this.agora; this.gastar(p, 'armadura');
+    if (def.veneno && this.sorte() < def.veneno.chance) p.veneno = { dano: def.veneno.dano, restam: def.veneno.vezes, em: this.agora + 1000, de: c.tipo };
+    this.ferir(p, this.golpe(def.ataque * forca * f, this.defesa(p)), c.tipo, 'dano', c.id);
+  }
+
+  private envolvidos(c: Criatura) { return [...c.danos.keys()].map(id => this.jogadores.get(id)).filter(j => j !== undefined && !j.renasceEm && chebyshev(c, j) <= 12) as Jogador[]; }
+
+  /** O que só um chefe faz: chamar ajuda, trocar de alvo e se enfurecer. */
+  private manhas(c: Criatura) {
+    const def = CRIATURAS[c.tipo], t = this.agora, gente = this.envolvidos(c); if (!gente.length) return;
+    if (def.invoca && c.invocou < def.invoca.em.length && c.vida / def.vida <= def.invoca.em[c.invocou]) {
+      c.invocou++;
+      const perto = this.criaturas.filter(o => o.tipo === def.invoca!.tipo && !o.alvo && Math.max(Math.abs(o.origemX - c.x), Math.abs(o.origemY - c.y)) < COLEIRA - 1).slice(0, def.invoca.quantos);
+      for (const o of perto) {
+        const vaga = [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2], [-2, -2]].find(([a, b]) => this.mapa.livre(c.x + a, c.y + b)); if (!vaga) continue;
+        o.renasceEm = 0; o.vida = CRIATURAS[o.tipo].vida; o.danos.clear(); o.voltando = false; o.x = c.x + vaga[0]; o.y = c.y + vaga[1]; o.dur = 0; o.alvo = gente[(this.sorte() * gente.length) | 0]; this.reposicionar(o);
+      }
+      if (perto.length) for (const p of gente) this.evento(p, 'luta', `${def.nome} chamou ajuda!`);
+    }
+    if (def.troca && t >= c.trocaEm) { c.trocaEm = t + def.troca; const outros = gente.filter(p => p !== c.alvo); if (outros.length) c.alvo = outros[(this.sorte() * outros.length) | 0]; }
+    if (def.furia && !c.furioso && t - c.lutaDesde > def.furia.apos) { c.furioso = true; for (const p of gente) this.evento(p, 'luta', `${def.nome} se enfureceu!`); }
+  }
+
+  private derrubar(p: Jogador, tipo: string) {
     const perda = Math.floor(p.d.ouro * PERDA_MORTE);
     p.d.ouro -= perda; p.d.vida = 0; p.renasceEm = this.agora + 4000; p.combateEm = 0;
-    p.foco = null; p.rota = null; p.direcao = null; p.fuga = false; p.agressor = null; p.guardando = false; p.progresso = null; p.dur = 0;
+    p.foco = null; p.rota = null; p.direcao = null; p.fuga = false; p.agressor = null; p.guardando = false; p.progresso = null; p.dur = 0; p.veneno = null;
     this.anotar(p, b => { b.mortes++; b.ouro -= perda; });
     this.efeito(p, { k: 'queda', i: p.id });
-    this.evento(p, 'morte', `${CRIATURAS[c.tipo].nome} derrubou você. Perdeu ${perda} de ouro e volta à vila.`);
+    this.evento(p, 'morte', `${CRIATURAS[tipo].nome} derrubou você. Perdeu ${perda} de ouro e volta à vila.`);
     for (const o of this.criaturas) if (o.alvo === p) this.trocarAlvo(o);
     const e = p.d.plano;
-    if (e && ++e.mortes >= 2) this.encerrarPlano(p, 'falhou', 'Plano abandonado: caiu 2 vezes. Tente um alvo mais fraco, comida na mochila ou equipamento melhor.');
+    if (e && this.agora - (e.ultimaQueda ?? 0) > 1_800_000) e.mortes = 0; // rotinas longas: só quedas seguidas contam
+    if (e) e.ultimaQueda = this.agora;
+    if (e && ++e.mortes >= 2) this.encerrarPlano(p, 'falhou', 'Plano abandonado: caiu 2 vezes em menos de meia hora. Tente um alvo mais fraco, comida na mochila ou equipamento melhor.');
     p.sujo = true; this.mudou(p);
   }
 
@@ -693,9 +756,15 @@ export class Mundo {
       c.renasceEm = 0; c.vida = def.vida; c.x = c.origemX; c.y = c.origemY; c.dur = 0; c.voltando = false; c.danos.clear(); this.reposicionar(c); return;
     }
     if (t < c.livreEm) return;
+    if (c.aviso) { // o golpe anunciado cai agora, em quem ainda estiver na área
+      const a = c.aviso; c.aviso = null; this.avisos.delete(c); c.pancadaEm = t + def.pancada!.cada; c.golpeEm = t + GOLPE_CRIATURA;
+      for (const e of [...this.vizinhos(a.x, a.y, a.raio, a.raio)]) if (e.classe === 'j' && !e.renasceEm && !this.mapa.naVila(e.x, e.y)) this.atingir(c, e, def.pancada!.forca);
+      return;
+    }
     const longe = Math.max(Math.abs(c.x - c.origemX), Math.abs(c.y - c.origemY));
     if (c.alvo && (c.alvo.renasceEm || !this.jogadores.has(c.alvo.d.id) || longe > COLEIRA || this.mapa.naVila(c.alvo.x, c.alvo.y) || chebyshev(c, c.alvo) > 12)) { if (longe > COLEIRA) { c.alvo = null; c.voltando = true; } else this.trocarAlvo(c); }
     if (c.voltando) {
+      this.acalmar(c);
       if (longe <= 1) { c.voltando = false; c.vida = def.vida; c.danos.clear(); this.mudou(c); return; }
       if (!this.rumo(c, c.origemX, c.origemY, def.passo * 0.7)) { c.x = c.origemX; c.y = c.origemY; c.dur = 0; this.reposicionar(c); }
       return;
@@ -703,19 +772,26 @@ export class Mundo {
     if (!c.alvo && def.agressivo) {
       let d = VISAO_CRIATURA + 1;
       for (const e of this.vizinhos(c.x, c.y, VISAO_CRIATURA, VISAO_CRIATURA)) {
-        if (e.classe === 'j' && !e.renasceEm && !this.mapa.naVila(e.x, e.y) && this.nivel(e, 'combate') < def.nivel + 10 && chebyshev(c, e) < d) { d = chebyshev(c, e); c.alvo = e; }
+        if (e.classe === 'j' && !e.renasceEm && !this.mapa.naVila(e.x, e.y) && (def.chefe || this.nivel(e, 'combate') < def.nivel + 4) && chebyshev(c, e) < d) { d = chebyshev(c, e); c.alvo = e; }
       }
     }
     if (c.alvo) {
       const p = c.alvo;
       if (!p.agressor) p.agressor = c;
-      if (chebyshev(c, p) > 1) { if (!this.rumo(c, p.x, p.y, def.passo)) c.livreEm = t + 400; return; }
+      if (!c.lutaDesde) { c.lutaDesde = t; c.pancadaEm = t + 3000; }
+      if (def.chefe) { this.manhas(c); if (c.alvo !== p) return; }
+      const dist = chebyshev(c, p), g = def.pancada;
+      if (g && t >= c.pancadaEm && dist <= (g.onde === 'si' ? g.raio : g.raio + 1)) {
+        const o = g.onde === 'si' ? c : p; c.aviso = { x: o.x, y: o.y, raio: g.raio, desde: t, fim: t + g.aviso }; c.livreEm = t + g.aviso; this.avisos.add(c);
+        this.efeito(o, { k: 'aviso', i: c.id, r: g.raio, ms: g.aviso }); return;
+      }
+      if (def.alcance && dist > 1 && dist <= def.alcance && this.mapa.linhaLivre(c.x, c.y, p.x, p.y)) {
+        if (t < c.golpeEm) return;
+        c.golpeEm = t + GOLPE_CRIATURA; this.efeito(p, { k: 'tiro', de: [c.x, c.y] }); this.atingir(c, p); return;
+      }
+      if (dist > 1) { if (!this.rumo(c, p.x, p.y, def.passo)) c.livreEm = t + 400; return; }
       if (t < c.golpeEm) return;
-      c.golpeEm = t + GOLPE_CRIATURA; p.combateEm = t;
-      const dano = this.golpe(def.ataque, this.defesa(p));
-      p.d.vida -= dano; this.efeito(p, { k: 'dano', i: p.id, v: dano, de: c.id }); p.sujo = true; this.mudou(p);
-      if (p.d.vida <= 0) this.derrubar(p, c);
-      return;
+      c.golpeEm = t + GOLPE_CRIATURA; this.atingir(c, p); return;
     }
     if (this.sorte() < 0.3) {
       const dx = ((this.sorte() * 3) | 0) - 1, dy = ((this.sorte() * 3) | 0) - 1;
@@ -741,6 +817,7 @@ export class Mundo {
       const comidas = Object.keys(p.d.mochila).filter(k => ITENS[k].cura).sort((a, b) => Math.abs(ITENS[a].cura! - falta) - Math.abs(ITENS[b].cura! - falta));
       if (comidas.length) this.comer(p, comidas[0]);
     }
+    if (i.esquivar && this.avisos.size && this.esquivar(p)) return true;
     if (!p.fuga && p.d.vida / this.vidaMaxima(p) * 100 < i.fugir_abaixo) {
       p.fuga = true; p.foco = null; p.rota = null; this.largar(p); this.evento(p, 'fuga', 'Vida baixa: recuando para a vila.');
     }
@@ -751,6 +828,25 @@ export class Mundo {
     const a = p.agressor;
     if (a && i.revidar && p.foco?.tipo !== 'atacar' && chebyshev(p, a) <= 2 && CRIATURAS[a.tipo].nivel <= this.nivel(p, 'combate') + 6) {
       this.largar(p); p.rota = null; p.foco = { tipo: 'atacar', id: a.id };
+    }
+    return false;
+  }
+
+  /** Sai de um golpe anunciado, depois de um tempo de reação. Devolve true se usou a vez. */
+  private esquivar(p: Jogador): boolean {
+    for (const c of this.avisos) {
+      const a = c.aviso!, d = chebyshev(p, a); if (d > a.raio + 1) continue;
+      if (d > a.raio) return p.foco?.tipo === 'atacar' && chebyshev(p, this.entidades.get(p.foco.id) ?? p) > 1; // já fora: não volta para dentro
+      if (this.agora < a.desde + REACAO) return false;
+      let melhor: number[] | null = null, nota = -Infinity;
+      for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const longe = Math.max(Math.abs(p.x + x - a.x), Math.abs(p.y + y - a.y)); if (longe <= d) continue;
+        // Entre saídas iguais, a que fica perto da toca da criatura: levá-la para longe faria a luta recomeçar.
+        const n = -Math.hypot(p.x + x - c.origemX, p.y + y - c.origemY) - (x && y ? 0.5 : 0);
+        if (n > nota && this.mapa.podePasso(p.x, p.y, x, y)) { nota = n; melhor = [x, y]; }
+      }
+      if (!melhor) return false;
+      this.largar(p); p.rota = null; this.andar(p, melhor[0], melhor[1], PASSO, PASSO_DIAGONAL); return true;
     }
     return false;
   }
@@ -800,6 +896,11 @@ export class Mundo {
           if (p.d.instintos.mochila_cheia === 'parar') { falhar('mochila cheia (o instinto está em "parar").'); return; }
           p.guardando = true; return;
         }
+        if (!CRIATURAS[passo.alvo!]?.chefe) { // recupera o fôlego entre uma luta e outra; na próxima pancada, volta a lutar
+          const v = p.d.vida / this.vidaMaxima(p);
+          if (v < DESCANSA_ABAIXO) p.descansando = true; else if (v > 0.9) p.descansando = false;
+          if (p.descansando && !p.agressor) { p.esperaAte = t + 500; return; }
+        }
         const alvo = this.procurar(p, passo.acao, passo.alvo!);
         if (alvo) p.foco = { tipo: passo.acao === 'coletar' ? 'coletar' : 'atacar', id: alvo.id };
         else {
@@ -838,6 +939,16 @@ export class Mundo {
         if (!this.naEstrutura(p, 'mercadora')) return;
         p.d.ouro -= custo; this.anotar(p, b => { b.ouro -= custo; }); p.d.alforjes = (p.d.alforjes ?? 0) + 1; e.avancou = true;
         this.evento(p, 'melhoria', `Mochila ampliada: agora leva ${this.capacidade(p)} unidades.`); this.proximoPasso(p); return;
+      }
+      case 'consertar': { // no meio de uma rotina, só vale a viagem se algo estiver bem gasto
+        const pecas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= (e.plano.repetir === 1 ? 1 : 30));
+        if (!pecas.length) { this.proximoPasso(p); return; }
+        if (!this.naEstrutura(p, 'forja')) return;
+        let total = 0;
+        for (const k of pecas) { const custo = this.precoConserto(p, k); if (p.d.ouro < custo) continue; p.d.ouro -= custo; total += custo; delete p.d.desgaste![k]; }
+        if (total) { this.anotar(p, b => { b.ouro -= total; }); this.evento(p, 'oficio', `Equipamento consertado por ${total} de ouro.`); this.mudou(p); }
+        else this.evento(p, 'aviso', `Faltou ouro para o conserto (${this.custoConserto(p)}).`);
+        p.sujo = true; this.proximoPasso(p); return;
       }
       case 'depositar': if (this.naEstrutura(p, 'cofre')) { this.depositar(p, passo.item, passo.quantidade); this.proximoPasso(p); } return;
       case 'retirar': {
@@ -887,11 +998,13 @@ export class Mundo {
   private fabricar(p: Jogador, item: string, quantidade: number, falhar: (t: string) => void) {
     const e = p.d.plano!, r = RECEITAS[item], ing = Object.entries(r.ingredientes);
     if (this.nivel(p, 'oficio') < r.nivel) { falhar(`${ITENS[item].nome} exige Ofício nível ${r.nivel}; o seu é ${this.nivel(p, 'oficio')}.`); return; }
+    if (p.d.ouro < (r.ouro ?? 0)) { falhar(`a oficina cobra ${r.ouro} de ouro por ${ITENS[item].nome} e você tem ${p.d.ouro}.`); return; }
     if (p.progresso) {
       if (this.agora < p.progresso.fim) return;
       p.progresso = null; this.mudou(p);
       if (ing.every(([k, n]) => (p.d.mochila[k] ?? 0) >= n)) {
         for (const [k, n] of ing) this.tirarDe(p.d.mochila, k, n);
+        if (r.ouro) { const taxa = r.ouro; p.d.ouro -= taxa; this.anotar(p, b => { b.ouro -= taxa; }); }
         this.receber(p, item, 1); this.ganharXp(p, 'oficio', r.xp); this.efeito(p, { k: 'item', i: p.id, t: item, q: 1 });
         e.avancou = true;
         if (++e.feito >= quantidade) { this.evento(p, 'oficio', `Fabricou ${quantidade}× ${ITENS[item].nome}.`); this.proximoPasso(p); }

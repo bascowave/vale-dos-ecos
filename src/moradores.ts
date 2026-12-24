@@ -34,7 +34,7 @@ export class Moradores {
   }
 
   private escolher(p: Jogador): Passo[] {
-    const m = this.mundo, fim: Passo[] = [{ acao: 'entregar_contratos' }, { acao: 'depositar' }, { acao: 'esperar', segundos: 5 + ((Math.random() * 20) | 0) }];
+    const m = this.mundo, fim: Passo[] = [{ acao: 'entregar_contratos' }, { acao: 'consertar' }, { acao: 'depositar' }, { acao: 'esperar', segundos: 5 + ((Math.random() * 20) | 0) }];
     const custo = m.precoAlforje(p); if (custo !== null && p.d.ouro > custo * 1.5) return [{ acao: 'ampliar_mochila' }, ...fim];
     const oficio = OFICIOS[p.d.id % OFICIOS.length];
     if (Math.random() < 0.25) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { novoMundo, plano, ultimo } from './ajuda.ts';
 import { Mundo } from '../src/mundo.ts';
 import type { Jogador } from '../src/mundo.ts';
-import { xpDoNivel } from '../src/conteudo.ts';
+import { CRIATURAS, xpDoNivel } from '../src/conteudo.ts';
 
 function comGrupo(...nomes: string[]) {
   const w = novoMundo(), time = nomes.map(w.jogador);
@@ -37,7 +37,7 @@ test('divisão: experiência, abate e ouro para quem está perto; nada para quem
   forte({ mundo }, a, 12); const xpB = b.d.xp.combate, rato = mundo.criaturas.find(q => q.tipo === 'gosma' && Math.max(Math.abs(q.x - c.x), Math.abs(q.y - c.y)) > 28)!;
   a.x = a.d.x = b.x = b.d.x = rato.x; a.y = a.d.y = b.y = b.d.y = rato.y; // Caio fica na vila
   mundo.mirar(a, rato.id); avancar(20, () => rato.renasceEm > 0);
-  assert.ok(rato.renasceEm > 0); assert.equal(b.balanco.abates.gosma, 1); assert.equal(b.d.xp.combate - xpB, Math.round(25 * 1.4 / 2));
+  assert.ok(rato.renasceEm > 0); assert.equal(b.balanco.abates.gosma, 1); assert.equal(b.d.xp.combate - xpB, Math.round(CRIATURAS.gosma.xp * 1.4 / 2));
   assert.equal(c.balanco.abates.gosma, undefined); assert.equal(c.d.xp.combate, 0);
   assert.ok(Math.abs(a.balanco.ouro - b.balanco.ouro) <= 1);
 });
@@ -68,8 +68,9 @@ test('chefe: não recupera a vida quando um cai e o grupo segue lutando', () => 
   for (const q of mundo.criaturas) if (q.tipo === 'esqueleto') q.renasceEm = mundo.agora + 9e6; // isola a luta
   for (const p of time) { p.x = p.d.x = chefe.x; p.y = p.d.y = chefe.y; }
   mundo.mirar(a, chefe.id); avancar(1); mundo.mirar(b, chefe.id); mundo.mirar(c, chefe.id); avancar(3);
-  assert.equal(chefe.alvo, a); a.d.vida = 1; a.d.mochila = {}; avancar(4, () => a.renasceEm > 0);
-  assert.ok(a.renasceEm > 0); const vida = chefe.vida; assert.ok(vida < 1500); assert.ok(chefe.alvo === b || chefe.alvo === c); avancar(2); assert.ok(chefe.vida < vida);
+  chefe.alvo = a; chefe.trocaEm = mundo.agora + 60_000; // o chefe troca de alvo sozinho; aqui interessa a queda de quem ele ataca
+  a.d.vida = 1; a.d.mochila = {}; avancar(4, () => a.renasceEm > 0);
+  assert.ok(a.renasceEm > 0); const vida = chefe.vida; assert.ok(vida < CRIATURAS.guardiao.vida); assert.ok(chefe.alvo === b || chefe.alvo === c); avancar(2); assert.ok(chefe.vida < vida);
 });
 
 test('chefe: líder reúne, os outros seguem, e todos recebem', () => {
@@ -86,7 +87,7 @@ test('chefe: quem só assiste não leva saque, e o novato aprende menos', () => 
   for (const p of [a, b, c]) forte({ mundo }, p);
   for (const q of mundo.criaturas) if (q.tipo === 'esqueleto') q.renasceEm = mundo.agora + 9e6;
   for (const p of time) { p.x = p.d.x = chefe.x; p.y = p.d.y = chefe.y; } nina.x = nina.d.x = chefe.x - 6;
-  const antes = a.d.xp.combate; for (const p of [a, b, c]) mundo.mirar(p, chefe.id); avancar(120, () => chefe.renasceEm > 0);
+  const antes = a.d.xp.combate; for (const p of [a, b, c]) mundo.iniciarPlano(p, plano([{ acao: 'cacar', alvo: 'guardiao', quantidade: 1 }]), 'humano'); avancar(300, () => { nina.d.vida = 48; return chefe.renasceEm > 0; });
   assert.ok(chefe.renasceEm > 0); assert.equal(nina.d.mochila.nucleo, undefined); assert.equal(nina.balanco.ouro, 0); assert.ok(a.d.mochila.nucleo >= 1);
   assert.ok(nina.d.xp.combate > 0 && nina.d.xp.combate < (a.d.xp.combate - antes) / 2);
 });

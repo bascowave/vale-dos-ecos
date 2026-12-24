@@ -2,7 +2,7 @@
 
 export const T = {
   relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6,
-  ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12,
+  ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12, neve: 13,
 } as const;
 const BLOQUEIA = new Set<number>([T.agua, T.penhasco, T.muro, T.casa]);
 
@@ -18,11 +18,13 @@ export const LUGARES: Lugar[] = [
   { id: 'pinheiral', nome: 'Pinheiral', x: 50, y: 78, raio: 17, nivel: '1-6', descricao: 'Pinheiros por toda parte; alguns ratos.' },
   { id: 'pedreira', nome: 'Pedreira Velha', x: 84, y: 45, raio: 15, nivel: '1-6', descricao: 'Veios de cobre e gosmas.' },
   { id: 'lago', nome: 'Lago Espelho', x: 109, y: 76, raio: 17, nivel: '1-8', descricao: 'Cardumes de lambari nas margens.' },
-  { id: 'bosque', nome: 'Bosque Antigo', x: 24, y: 56, raio: 16, nivel: '7-14', descricao: 'Carvalhos, erva-do-sol e lobos agressivos.' },
+  { id: 'bosque', nome: 'Bosque Antigo', x: 24, y: 56, raio: 16, nivel: '7-14', descricao: 'Carvalhos e lobos que caçam em bando.' },
   { id: 'brejo', nome: 'Brejo Sussurrante', x: 80, y: 128, raio: 17, nivel: '9-15', descricao: 'Flor-noturna, dourados e gosmas.' },
-  { id: 'acampamento', nome: 'Acampamento Goblin', x: 38, y: 126, raio: 15, nivel: '11-20', descricao: 'Goblins com ouro; pau-brasa nos arredores.' },
+  { id: 'acampamento', nome: 'Acampamento Goblin', x: 38, y: 126, raio: 15, nivel: '11-20', descricao: 'Goblins em bando e arqueiros; pau-brasa nos arredores.' },
   { id: 'minas', nome: 'Minas Altas', x: 116, y: 24, raio: 17, nivel: '10-24', descricao: 'Ferro, prata-lua e golens de pedra (pacíficos até serem atacados).' },
-  { id: 'ruinas', nome: 'Ruínas de Cinza', x: 134, y: 130, raio: 17, nivel: '16-30', descricao: 'Esqueletos e o Guardião de Cinzas, um chefe para enfrentar em grupo.' },
+  { id: 'ruinas', nome: 'Ruínas de Cinza', x: 134, y: 130, raio: 17, nivel: '16-30', descricao: 'Esqueletos e o Guardião de Cinzas, um chefe para 3 ou mais.' },
+  { id: 'costa', nome: 'Costa Partida', x: 142, y: 60, raio: 13, nivel: '26-32', descricao: 'Peixe-lua, lírio-de-sal e caranguejos-couraça.' },
+  { id: 'picos', nome: 'Picos do Inverno', x: 31, y: 23, raio: 15, nivel: '28-40', descricao: 'Cedro-branco, estelita, lobos-brancos, golens de gelo e o Soberano do Inverno, chefe para um grupo cheio.' },
 ];
 
 export function criarSorteio(seed: number) {
@@ -56,7 +58,7 @@ export class Mapa {
   readonly bloqueado: Uint8Array;
   readonly estruturas: Estrutura[] = [];
   readonly recursos: PontoRecurso[] = [];
-  readonly criaturas: PontoCriatura[] = [];
+  criaturas: PontoCriatura[] = [];
   readonly casas: Casa[] = [];
   readonly nascimento = { x: 80, y: 82 };
   // Memória reaproveitada pelo A*, para não alocar a cada busca.
@@ -91,11 +93,11 @@ export class Mapa {
 
   private gerar(seed: number) {
     const { lado, chao } = this;
-    const sorte = criarSorteio(seed), ruido = criarRuido(seed), ruido2 = criarRuido(seed ^ 0x5bd1);
+    let sorte = criarSorteio(seed); const ruido = criarRuido(seed), ruido2 = criarRuido(seed ^ 0x5bd1);
     const lugar = (id: string) => LUGARES.find(l => l.id === id)!;
     const chaoDo: Record<string, number> = {
       vila: T.relva, prado: T.relva, pinheiral: T.mata, pedreira: T.rocha, lago: T.relva,
-      bosque: T.mata, brejo: T.brejo, acampamento: T.terra, minas: T.rocha, ruinas: T.ruina,
+      bosque: T.mata, brejo: T.brejo, acampamento: T.terra, minas: T.rocha, ruinas: T.ruina, costa: T.areia, picos: T.neve,
     };
 
     for (let y = 0; y < lado; y++) for (let x = 0; x < lado; x++) {
@@ -122,13 +124,14 @@ export class Mapa {
       }
     };
     lagoa(121, 74, 10, 8);
+    lagoa(147, 55, 5, 4); lagoa(138, 66, 4, 3);
     lagoa(74, 133, 6, 4); lagoa(89, 126, 5, 4);
 
     // Paredes internas dão forma às áreas de rocha e às ruínas.
-    for (const id of ['pedreira', 'minas']) {
+    for (const id of ['pedreira', 'minas', 'picos']) {
       const l = lugar(id);
       for (let y = l.y - l.raio; y <= l.y + l.raio; y++) for (let x = l.x - l.raio; x <= l.x + l.raio; x++) {
-        if (this.dentro(x, y) && chao[this.i(x, y)] === T.rocha && ruido2(x / 4.5, y / 4.5) > 0.7) chao[this.i(x, y)] = T.penhasco;
+        if (this.dentro(x, y) && (chao[this.i(x, y)] === T.rocha || chao[this.i(x, y)] === T.neve) && ruido2(x / 4.5, y / 4.5) > 0.7) chao[this.i(x, y)] = T.penhasco;
       }
     }
     const ru = lugar('ruinas');
@@ -170,6 +173,7 @@ export class Mapa {
     ligar('vila', 'lago');
     ligar('pinheiral', 'bosque'); ligar('vila', 'brejo', 0, -8); ligar('brejo', 'acampamento');
     ligar('pinheiral', 'acampamento'); ligar('pedreira', 'minas'); ligar('prado', 'ruinas');
+    ligar('minas', 'costa'); ligar('bosque', 'picos');
 
     const casa = (x: number, y: number, l: number, a: number, cor: number) => {
       this.casas.push({ x, y, l, a, cor });
@@ -217,20 +221,45 @@ export class Mapa {
     espalhar('pinheiral', 'pinheiro', 62); espalhar('bosque', 'carvalho', 34); espalhar('acampamento', 'arvore_brasa', 14);
     espalhar('pedreira', 'cobre', 30); espalhar('minas', 'ferro', 22); espalhar('minas', 'prata_lua', 11);
     espalhar('lago', 'cardume_lambari', 12, margem, false); espalhar('brejo', 'cardume_dourado', 9, margem, false);
-    espalhar('prado', 'erva_sol', 26); espalhar('bosque', 'erva_sol', 8); espalhar('brejo', 'flor_noturna', 18);
-
-    const povoar = (id: string, tipo: string, quantos: number, dentroDe = 1) => {
+    espalhar('prado', 'erva_sol', 26); espalhar('brejo', 'flor_noturna', 18);
+    espalhar('costa', 'cardume_lua', 8, margem, false); espalhar('costa', 'lirio', 16);
+    const povoar = (id: string, tipo: string, quantos: number, dentroDe = 1, longeDoCentro = 0) => {
       const l = lugar(id); let postos = 0;
       for (let k = 0; k < quantos * 60 && postos < quantos; k++) {
-        const a = sorte() * Math.PI * 2, d = Math.sqrt(sorte()) * l.raio * dentroDe;
+        const a = sorte() * Math.PI * 2, d = Math.max(longeDoCentro, Math.sqrt(sorte()) * l.raio * dentroDe);
         const x = Math.round(l.x + Math.cos(a) * d), y = Math.round(l.y + Math.sin(a) * d);
         if (!this.dentro(x, y) || !vago(x, y) || Math.hypot(x - 80, y - 80) < 17) continue;
         this.criaturas.push({ tipo, x, y }); postos++;
       }
     };
     povoar('prado', 'rato', 14); povoar('pinheiral', 'rato', 5); povoar('prado', 'gosma', 7); povoar('pedreira', 'gosma', 7);
-    povoar('bosque', 'lobo', 12); povoar('brejo', 'gosma', 7); povoar('acampamento', 'goblin', 13);
+    povoar('bosque', 'lobo', 9); povoar('brejo', 'gosma', 7); povoar('acampamento', 'goblin', 10);
     povoar('ruinas', 'esqueleto', 14); povoar('minas', 'golem', 8); povoar('ruinas', 'guardiao', 1, 0.12);
+    povoar('acampamento', 'arqueiro', 5); povoar('costa', 'caranguejo', 9);
+
+    // Campo aberto: quanto mais longe da vila, mais perigoso e mais rico. Perto dela nada ataca primeiro.
+    const FAIXAS: [number, string[], string[]][] = [
+      [42, ['rato', 'gosma', 'gosma'], ['pinheiro', 'erva_sol', 'cobre', 'carvalho']],
+      [62, ['aranha', 'aranha', 'lobo'], ['carvalho']],
+      [999, ['aranha', 'goblin', 'lobo'], ['arvore_brasa', 'arvore_brasa', 'carvalho']],
+    ];
+    let bichos = 0, plantas = 0;
+    for (let k = 0; k < 9000 && (bichos < 70 || plantas < 110); k++) {
+      const x = (sorte() * lado) | 0, y = (sorte() * lado) | 0, qual = sorte(), d = Math.hypot(x - 80, y - 80);
+      if (d < 22 || !vago(x, y) || LUGARES.some(l => Math.hypot(l.x - x, l.y - y) < l.raio * 1.15)) continue;
+      const [, feras, coisas] = FAIXAS.find(f => d < f[0])!;
+      if (k % 2 && bichos < 70) { this.criaturas.push({ tipo: feras[(qual * feras.length) | 0], x, y }); bichos++; }
+      else if (plantas < 110 && podeBloquear(x, y)) { this.recursos.push({ tipo: coisas[(qual * coisas.length) | 0], x, y }); this.bloqueado[this.i(x, y)] = 1; plantas++; }
+    }
+
+    // Os picos têm sorteio próprio: mexer neles não muda o resto do vale. Cedro e estelita ficam na borda, longe do chefe e dos lobos.
+    sorte = criarSorteio(seed ^ 0x91c05);
+    const naBorda = (x: number, y: number) => podeBloquear(x, y) && Math.hypot(x - 31, y - 23) > 12;
+    espalhar('picos', 'arvore_cedro', 16, naBorda); espalhar('picos', 'estelita', 13, naBorda);
+    povoar('picos', 'lobo_branco', 6, 0.6, 8); povoar('picos', 'golem_gelo', 5, 1, 9); povoar('picos', 'soberano', 1, 0.15);
+
+    // Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
+    const fim = this.alcancaveis(); this.criaturas = this.criaturas.filter(c => fim[this.i(c.x, c.y)] === 1);
   }
 
   private alcancaveis() {
@@ -244,6 +273,16 @@ export class Mapa {
       }
     }
     return v;
+  }
+
+  /** Há linha de visão entre duas casas? Paredes, árvores e pedras barram; água não. */
+  linhaLivre(ax: number, ay: number, bx: number, by: number) {
+    const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
+    for (let k = 1; k < n; k++) {
+      const i = this.i(Math.round(ax + ((bx - ax) * k) / n), Math.round(ay + ((by - ay) * k) / n));
+      if (this.bloqueado[i] && this.chao[i] !== T.agua) return false;
+    }
+    return true;
   }
 
   /** Um passo é válido se o destino é livre e a diagonal não corta quina. */

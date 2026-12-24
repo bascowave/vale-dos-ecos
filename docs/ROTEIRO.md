@@ -6,13 +6,13 @@
 - **Movimento sem predição no cliente.** Em rede local é imperceptível; com 150 ms ou mais, o personagem demora a reagir à tecla.
 - **Sem recuperação de senha, moderação ou painel de administração.** Necessários antes de um lançamento público.
 - **Várias contas por pessoa.** O limite por IP atrapalha, mas não impede quem queira encher o vale de contas.
-- **Equilíbrio pouco testado nos níveis altos.** O começo foi jogado; do nível 15 em diante há testes automáticos de combate, não horas de jogo.
+- **Equilíbrio medido por simulação, não por horas de jogo de pessoas.** Jogando sem parar, com equipamento adequado ao nível e sem contar viagens entre regiões ou o tempo de juntar esse equipamento, o combate leva cerca de 2,5 h até o nível 10, 12 h até o 20, 21 h até o 26 e 47 h até o 40. Pesca e coleta são as mais lentas depois do 26 (63 a 73 h até o 40).
 
 ## Ordem sugerida
 
 1. **Predição de movimento no cliente**, antes de hospedar longe dos jogadores.
-2. **Masmorras para grupos:** hoje o Guardião é o único desafio que pede companhia.
+2. **Masmorras para grupos:** hoje só os dois chefes pedem companhia.
 3. **Guildas e projetos coletivos** (construir uma ponte, abrir uma região): ralo de ouro e motivo para cooperar.
 4. **Feira de planos:** vender um grimório bom a outros jogadores.
 5. **Temporadas e ranking separado** para jogo manual, rotina e agente.
-6. **Som e mais variedade de criaturas.**
+6. **Som.**

@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { novoMundo, plano, ultimo } from './ajuda.ts';
+import { CRIATURAS, DURA_GOLPES, ITENS, RECEITAS, xpDoNivel } from '../src/conteudo.ts';
+import type { Criatura, Jogador, Mundo } from '../src/mundo.ts';
+
+/** Um personagem ao lado da criatura pedida, com todas as outras fora de cena. */
+function duelo(tipo: string, nivel: number, dist = 1, semente = 7) {
+  const w = novoMundo(semente), p = w.jogador('Ana'), c = w.mundo.criaturas.find(q => q.tipo === tipo)!;
+  c.livreEm = 0; w.mundo.conectar(p); p.d.xp.combate = xpDoNivel(nivel); p.d.vida = w.mundo.vidaMaxima(p);
+  for (const o of w.mundo.criaturas) if (o !== c) o.renasceEm = w.mundo.agora + 9e6;
+  const vaga = [[dist, 0], [-dist, 0], [0, dist], [0, -dist]].find(([x, y]) => w.mundo.mapa.livre(c.x + x, c.y + y) && w.mundo.mapa.linhaLivre(c.x, c.y, c.x + x, c.y + y))!;
+  por(w.mundo, p, c.x + vaga[0], c.y + vaga[1]);
+  return { ...w, p, c };
+}
+function por(m: Mundo, e: Jogador | Criatura, x: number, y: number) { e.x = x; e.y = y; if (e.classe === 'j') { e.d.x = x; e.d.y = y; } (m as any).reposicionar(e); }
+
+test('veneno: machuca depois do golpe, a poção corta e a vila também', () => {
+  const { mundo, p, c, avancar } = duelo('aranha', 9);
+  c.renasceEm = mundo.agora + 9e6; p.veneno = { dano: 3, restam: 5, em: mundo.agora, de: 'aranha' }; const antes = p.d.vida;
+  avancar(6, () => !p.veneno); assert.equal(antes - p.d.vida, 15); assert.equal(p.veneno, null);
+  p.veneno = { dano: 3, restam: 50, em: mundo.agora + 1000, de: 'aranha' }; p.d.mochila = { pocao_vida: 1 }; assert.ok(mundo.comer(p, 'pocao_vida').ok); assert.equal(p.veneno, null);
+  p.veneno = { dano: 500, restam: 5, em: mundo.agora, de: 'aranha' }; avancar(1); assert.match(ultimo(p, 'morte')!, /Aranha-tecelã derrubou/); assert.equal(p.veneno, null);
+});
+
+test('arqueiro: acerta de longe, mas não através de paredes', () => {
+  const { mundo, p, c, avancar } = duelo('arqueiro', 13, 4); c.alvo = p; const antes = p.d.vida, onde = [c.x, c.y];
+  avancar(0.2); assert.ok(p.d.vida < antes); assert.deepEqual([c.x, c.y], onde, 'não precisou chegar perto');
+  const m = mundo.mapa, muro = m.chao.findIndex((t, i) => t === 8 && m.livre(i % m.lado - 1, (i / m.lado) | 0) && m.livre(i % m.lado + 1, (i / m.lado) | 0));
+  const x = muro % m.lado, y = (muro / m.lado) | 0; assert.equal(m.linhaLivre(x - 1, y, x + 1, y), false);
+});
+
+test('bando: bater em um lobo chama os vizinhos', () => {
+  const { mundo, p, c, avancar } = duelo('lobo', 7); const outro = mundo.criaturas.find(q => q.tipo === 'lobo' && q !== c)!;
+  const vaga = [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 2]].find(([x, y]) => mundo.mapa.livre(c.x + x, c.y + y) && (c.x + x !== p.x || c.y + y !== p.y))!;
+  outro.renasceEm = 0; outro.vida = 80; por(mundo, outro, c.x + vaga[0], c.y + vaga[1]); mundo.mirar(p, c.id); avancar(0.2);
+  assert.equal(outro.alvo, p);
+});
+
+test('golpe anunciado: quem fica apanha forte, quem tem o instinto sai a tempo', () => {
+  const dano = (esquivar: boolean) => {
+    const { mundo, p, c, avancar } = duelo('golem', 22); p.d.instintos.esquivar = esquivar; p.d.instintos.curar_abaixo = 0;
+    mundo.iniciarPlano(p, plano([{ acao: 'cacar', alvo: 'golem', quantidade: 1 }]), 'humano'); avancar(5, () => !!c.aviso); assert.ok(c.aviso, 'anunciou'); const vida = p.d.vida;
+    avancar(1.3, () => !c.aviso); return vida - p.d.vida;
+  };
+  assert.ok(dano(false) > 25); assert.equal(dano(true), 0);
+});
+
+test('chefes: ninguém vence sozinho nem em dupla; três bastam para o Guardião', () => {
+  const lutar = (n: number) => {
+    const { mundo, jogador, avancar } = novoMundo(5), time = Array.from({ length: n }, (_, i) => jogador('Ana' + 'bcd'[i])), c = mundo.criaturas.find(q => q.tipo === 'guardiao')!;
+    for (const p of time) { mundo.conectar(p); p.d.xp.combate = xpDoNivel(24); p.d.vida = mundo.vidaMaxima(p); p.d.equipado = { arma: 'espada_lua', armadura: 'cota_lua' }; p.d.mochila = { pocao_vida: 6 }; por(mundo, p, c.x, c.y); }
+    for (const p of time.slice(1)) { mundo.grupos.convidar(time[0], p.d.nome); mundo.grupos.responder(p, true); }
+    for (const p of time) mundo.iniciarPlano(p, plano([{ acao: 'cacar', alvo: 'guardiao', quantidade: 1 }]), 'humano');
+    const avisos = new Set<string>(); for (const p of time) p.ouvintes.add(e => { if (e.tipo === 'luta') avisos.add(e.texto); });
+    avancar(300, () => c.renasceEm > 0); return { venceu: c.renasceEm > 0, avisos: [...avisos].join() };
+  };
+  assert.equal(lutar(1).venceu, false); assert.equal(lutar(2).venceu, false);
+  const tres = lutar(3); assert.equal(tres.venceu, true); assert.match(tres.avisos, /chamou ajuda/);
+});
+
+test('desgaste: a peça gasta rende metade, trocar de cópia não engana e o conserto cobra', () => {
+  const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.combate = xpDoNivel(12); p.d.equipado = { arma: 'espada_ferro' }; p.d.mochila = { espada_ferro: 1 };
+  const cheio = mundo.ataque(p); for (let k = 0; k <= DURA_GOLPES; k++) (mundo as any).gastar(p, 'arma');
+  assert.equal(cheio - mundo.ataque(p), ITENS.espada_ferro.ataque! / 2); assert.match(ultimo(p, 'aviso')!, /rende metade/);
+  assert.ok(mundo.equipar(p, 'espada_ferro').ok); assert.ok(mundo.ataque(p) < cheio);
+  const custo = mundo.custoConserto(p); assert.equal(custo, ITENS.espada_ferro.preco);
+  p.d.ouro = custo - 1; mundo.iniciarPlano(p, plano([{ acao: 'consertar' }]), 'humano'); avancar(30, () => !p.d.plano); assert.match(ultimo(p, 'aviso')!, /Faltou ouro/); assert.equal(p.d.ouro, custo - 1);
+  p.d.ouro = custo + 5; mundo.iniciarPlano(p, plano([{ acao: 'consertar' }]), 'humano'); avancar(30, () => !p.d.plano); assert.equal(p.d.ouro, 5); assert.equal(mundo.ataque(p), cheio);
+  p.d.equipado = { arma: 'espada_treino' }; (mundo as any).gastar(p, 'arma'); assert.equal(mundo.custoConserto(p), 0, 'equipamento inicial não se gasta');
+});
+
+test('oficina: cobra a taxa ao terminar e recusa quem não tem ouro', () => {
+  const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.oficio = xpDoNivel(15); p.d.cofre = { barra_ferro: 6, madeira_carvalho: 4, presa: 2 }; const taxa = RECEITAS.espada_ferro.ouro!;
+  p.d.ouro = taxa - 1; mundo.iniciarPlano(p, plano([{ acao: 'fabricar', item: 'espada_ferro' }]), 'humano'); avancar(60, () => !p.d.plano); assert.match(ultimo(p, 'plano')!, /cobra/); assert.equal(p.d.cofre.barra_ferro, 6);
+  p.d.ouro = taxa + 7; mundo.iniciarPlano(p, plano([{ acao: 'fabricar', item: 'espada_ferro' }]), 'humano'); avancar(60, () => !p.d.plano); assert.equal(p.d.ouro, 7); assert.equal(p.d.mochila.espada_ferro, 1);
+});
+
+test('conta antiga: ganha os instintos novos sem perder os seus', () => {
+  const { banco, mundo, jogador } = novoMundo(), p = jogador('Ana'), d = structuredClone(p.d) as any; delete d.instintos.esquivar; d.instintos.curar_abaixo = 35; mundo.jogadores.clear(); banco.salvar(d);
+  const q = mundo.entrar(d.id)!; assert.equal(q.d.instintos.esquivar, true); assert.equal(q.d.instintos.curar_abaixo, 35);
+});
+
+test('ritmo: uma hora no começo não passa do nível 9, e coletar no nível 1 é seguro', () => {
+  const caça = novoMundo(), p = caça.jogador('Ana'); caça.mundo.conectar(p); caça.mundo.iniciarPlano(p, plano([{ acao: 'cacar', alvo: 'rato', quantidade: 20 }, { acao: 'vender' }], { repetir: 0 }), 'humano'); caça.avancar(3600);
+  const n = caça.mundo.nivel(p, 'combate'); assert.ok(n >= 5 && n <= 9, `nível ${n}`); assert.equal(p.balanco.mortes, 0);
+  for (const alvo of ['pinheiro', 'cobre', 'cardume_lambari', 'erva_sol']) { const w = novoMundo(), q = w.jogador('Bia'); w.mundo.conectar(q); w.mundo.iniciarPlano(q, plano([{ acao: 'coletar', alvo, quantidade: 40 }, { acao: 'vender' }], { repetir: 0 }), 'humano'); w.avancar(1200); assert.equal(q.balanco.mortes, 0, alvo); assert.ok(q.balanco.ouro > 150, alvo); }
+});
+
+test('mundo aberto: há vida fora das regiões e perto da vila nada ataca primeiro', () => {
+  const { mundo } = novoMundo(), fora = mundo.criaturas.filter(c => !mundo.mapa.lugarEm(c.origemX, c.origemY)); assert.ok(fora.length >= 50);
+  for (const c of fora) if (Math.hypot(c.origemX - 80, c.origemY - 80) < 42) assert.ok(!CRIATURAS[c.tipo].agressivo, c.tipo);
+  for (const c of mundo.criaturas) assert.ok(mundo.mapa.caminho(80, 82, c.origemX, c.origemY, 1), `${c.tipo} fora de alcance`);
+});

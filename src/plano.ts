@@ -4,7 +4,7 @@ import * as z from 'zod';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
 
-export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'seguir', 'reunir_grupo', 'esperar'] as const;
+export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
@@ -21,6 +21,7 @@ export const esquemaInstintos = z.object({
   fugir_abaixo: z.int().min(0).max(90).describe('Foge para a vila e descansa abaixo desta porcentagem'),
   mochila_cheia: z.enum(['depositar', 'vender', 'parar']).describe('O que fazer quando a mochila enche durante a coleta ou a caça'),
   revidar: z.boolean().describe('Contra-atacar quem ataca'),
+  esquivar: z.boolean().describe('Sair da área quando um inimigo anuncia um golpe forte no chão'),
 });
 
 export const esquemaPlano = z.object({
@@ -37,11 +38,11 @@ export type Plano = z.infer<typeof esquemaPlano>;
 export interface EstadoPlano {
   plano: Plano; indice: number; feito: number; volta: number;
   situacao: 'rodando' | 'pausado'; origem: 'humano' | 'agente';
-  inicio: number; avancou: boolean; mortes: number;
+  inicio: number; avancou: boolean; mortes: number; ultimaQueda?: number;
   prazo?: number; // fim do passo atual, em seguir e reunir_grupo
 }
 
-export const INSTINTOS_PADRAO: Instintos = { curar_abaixo: 50, fugir_abaixo: 20, mochila_cheia: 'depositar', revidar: true };
+export const INSTINTOS_PADRAO: Instintos = { curar_abaixo: 50, fugir_abaixo: 20, mochila_cheia: 'depositar', revidar: true, esquivar: true };
 
 const normal = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[\s-]+/g, '_');
 
@@ -119,6 +120,7 @@ export function descreverPasso(p: Passo): string {
     case 'comer': return `Consumir ${item}`;
     case 'entregar_contratos': return 'Entregar contratos prontos';
     case 'ampliar_mochila': return 'Ampliar a mochila';
+    case 'consertar': return 'Consertar o equipamento';
     case 'seguir': return `Seguir ${p.alvo ?? 'quem lidera o grupo'}${p.segundos ? ` por ${p.segundos}s` : ''}`;
     case 'reunir_grupo': return 'Reunir o grupo';
     case 'esperar': return `Esperar ${p.segundos}s`;

@@ -11,7 +11,7 @@ export const J = {
 };
 let doGrupo = new Set();
 let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
-let Z = 3, W = 0, H = 0, flutuantes = [], baloes = new Map(), rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
+let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -54,7 +54,7 @@ function receber(m) {
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
       break;
-    case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+    case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'mercado': J.mercado = m; paineis.redesenhar('mercado'); break;
@@ -68,6 +68,9 @@ function avisar(texto, classe = '') {
 function efeito(f, t) {
   const cor = { dano: f.i === J.id ? '#ff8f78' : '#fff6e0', cura: '#a5e887', nivel: HUMANO };
   if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
+  else if (f.k === 'veneno') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: '#b6e36a', t }); const a = J.ent.get(f.i); if (a) a.ferido = t; }
+  else if (f.k === 'aviso') perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms });
+  else if (f.k === 'tiro') { tiros.push({ x: f.x, y: f.y, de: f.de, t }); }
   else if (f.k === 'cura') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
   else if (f.k === 'item') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
   else if (f.k === 'nivel') flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
@@ -140,16 +143,26 @@ function quadro(t) {
   }
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
+  // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
+  perigos = perigos.filter(p => t < p.ate + 160);
+  for (const p of perigos) {
+    const l = (p.r * 2 + 1) * 16 * Z, x = X(p.x - p.r), y = Y(p.y - p.r), f = Math.min(1, (t - p.t) / (p.ate - p.t)), estouro = t > p.ate;
+    g.fillStyle = estouro ? '#fff0c8b0' : '#e0402c48'; g.fillRect(x, y, l, l); if (!estouro) { const k = l * f; g.fillStyle = '#e0402c70'; g.fillRect(x + (l - k) / 2, y + (l - k) / 2, k, k); }
+    g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(x + Z / 2, y + Z / 2, l - Z, l - Z);
+  }
+
   const cena = [];
   for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 2 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z) });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) cena.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   for (const e of J.ent.values()) cena.push({ z: e.py + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f();
   luz(t, X, Y);
+  tiros = tiros.filter(p => t - p.t < 220);
+  for (const p of tiros) { const f = (t - p.t) / 220, ax = X(p.de[0]) + 8 * Z, ay = Y(p.de[1]) + 6 * Z, bx = X(p.x) + 8 * Z, by = Y(p.y) + 6 * Z, a = Math.atan2(by - ay, bx - ax), x = ax + (bx - ax) * f, y = ay + (by - ay) * f; g.strokeStyle = '#2a1b33'; g.lineWidth = 2.4 * Z; for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(x - Math.cos(a) * 5 * Z, y - Math.sin(a) * 5 * Z); g.lineTo(x + Math.cos(a) * 3 * Z, y + Math.sin(a) * 3 * Z); g.stroke(); g.strokeStyle = '#ffe2a8'; g.lineWidth = Z; } }
 
   const mirado = achar(rato.x, rato.y);
   for (const e of J.ent.values()) {
-    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (e.t === 'guardiao' ? 10 : 2) * Z;
+    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (J.mundo.criaturas[e.t]?.chefe ? 10 : 2) * Z;
     if (e.k === 'j') {
       const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
       contorno(e.n, cx, topo - Z, cor);
@@ -185,7 +198,7 @@ function desenharEstrutura(s, x, y, t) {
 function desenharEntidade(e, x, y, t) {
   if (e.k === 'r') {
     if (e.t.startsWith('cardume')) {
-      if (!e.g) return; const c = e.t === 'cardume_dourado' ? '#f2c14d' : '#dff2f4';
+      if (!e.g) return; const c = e.t === 'cardume_dourado' ? '#f2c14d' : e.t === 'cardume_lua' ? '#b9adf5' : '#dff2f4';
       for (let k = 0; k < 3; k++) { const a = t / 900 + k * 2.1 + e.x, px = Math.round(8 + Math.cos(a) * 4 - 2), py = Math.round(8 + Math.sin(a) * 3); g.fillStyle = '#2b607d90'; g.fillRect(x + (px - 1) * Z, y + (py + 1) * Z, 6 * Z, 2 * Z); g.fillStyle = c; g.fillRect(x + px * Z, y + py * Z, 4 * Z, Z); }
       const f = (t / 1500 + e.y) % 1; g.strokeStyle = `rgba(230,248,246,${0.7 * (1 - f)})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 9 * Z, f * 9 * Z, f * 6 * Z, 0, 0, 7); g.stroke(); return;
     }
@@ -202,6 +215,7 @@ function desenharEntidade(e, x, y, t) {
   const inv = golpe < 160 ? 3 * e.dir : 0, l = img.width * Z, h = img.height * Z, px = x + (8 - img.width / 2 + inv) * Z, py = y + (16 - img.height - pulo) * Z;
   g.save();
   if (morto) { g.translate(x + 8 * Z, y + 12 * Z); g.rotate(Math.PI / 2); g.globalAlpha = 0.7; g.drawImage(img, -l / 2, -h / 2, l, h); g.restore(); return; }
+  if (e.i === J.id && J.eu?.veneno) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (4 - f * 9) * Z, 2 * Z, 2 * Z); }
   if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
   if (e.dir < 0) { g.translate(px + l, py); g.scale(-1, 1); g.drawImage(img, 0, 0, l, h); } else g.drawImage(img, px, py, l, h);
   g.restore();
@@ -222,7 +236,7 @@ function luz(t, X, Y) {
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); }
-  for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (e.t === 'guardiao') foco(e.px + 0.5, e.py, 5, 0.8);
+  for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }
 function desenharMini(eu) {
@@ -240,7 +254,7 @@ function achar(sx, sy) { // entidade sob o cursor (coordenadas de tela em px fí
   if (sx < 0 || !J.mundo || !J.id) return null;
   const ox = Math.round(W / 2 - cam.x * Z), oy = Math.round(H / 2 - cam.y * Z), wx = (sx - ox) / Z / 16, wy = (sy - oy) / Z / 16; let m = null, d = 1.05;
   for (const e of J.ent.values()) {
-    if (e.k === 'j') continue; const alto = e.t === 'guardiao' || (e.g && /pinheiro|carvalho|arvore/.test(e.t)) ? 1 : 0;
+    if (e.k === 'j') continue; const alto = J.mundo.criaturas[e.t]?.chefe || (e.g && /pinheiro|carvalho|arvore/.test(e.t)) ? 1 : 0;
     const q = Math.max(Math.abs(wx - e.px - 0.5), Math.max(0, Math.abs(wy - e.py - 0.4 + alto * 0.5) - alto * 0.5)) + (e.k === 'r' ? 0.25 : 0); if (q < d) { d = q; m = e; }
   }
   for (const s of J.mundo.estruturas) if (Math.abs(wx - s.x - 0.5) < 0.6 && Math.abs(wy - s.y - 0.4) < 0.7) m = s;
