@@ -242,7 +242,10 @@ src/grupos.ts     convites, membros e liderança
 src/wiki.ts       textos e dados da wiki
 src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
 src/aparencia.ts  opções de visual             src/falas.ts   falas dos moradores e sussurros
-web/              cliente em Canvas; a arte é toda desenhada por código em pintura.js
+web/              cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
+                  as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
+                  as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
+arte/             modelos do Blender e scripts que geram esses arquivos
 ```
 
 ```powershell

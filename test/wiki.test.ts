@@ -29,7 +29,7 @@ test('wiki: todo item, criatura e recurso tem desenho próprio', () => {
   const s = readFileSync(new URL('../web/pintura.js', import.meta.url), 'utf8'), parte = (a: string, b: string) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)));
   const tem = (t: string, k: string) => new RegExp(`\\b${k}: `).test(t);
   for (const k in ITENS) assert.ok(tem(parte('const ICONES', 'const cacheIcone'), k), k);
-  for (const e of mapa.estruturas) if (!['fogueira', 'encarregado', 'npc'].includes(e.tipo)) assert.ok(tem(parte('export const ESTRUTURA', '\n};'), e.tipo), e.tipo);
+  for (const e of mapa.estruturas) if (e.tipo !== 'fogueira' && !e.aparencia) assert.ok(tem(parte('export const ESTRUTURA', '\n};'), e.tipo), e.tipo);
   for (const k in CRIATURAS) assert.ok(tem(parte('export const CRIATURA', '// ---------- estruturas'), k), k);
   for (const k in RECURSOS) assert.ok(tem(parte('export const RECURSO', '// ---------- casas'), k), k);
 });

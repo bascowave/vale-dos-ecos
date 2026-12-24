@@ -33,14 +33,14 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
     const botoes = OPCOES[chave].map((o, v) => {
       const nomeOp = cores ? o[0] : o, b = el('button', { type: 'button', class: cores ? 'cor' : ROSTO.has(chave) ? 'rosto' : 'fino', title: nomeOp, ariaLabel: nomeOp, ariaPressed: String(a[i] === v), onclick: () => escolher(i, v) });
       b.dataset.op = `${chave}-${v}`;
-      if (cores) b.style.background = o[1]; else if (ROSTO.has(chave)) b.append(busto(a.map((x, k) => (k === i ? v : x)), '', chave === 'barba')); else b.append(nomeOp);
+      if (cores) b.style.background = o[1]; else if (ROSTO.has(chave)) b.append(busto(a.map((x, k) => (k === i ? v : x)), '', chave === 'barba' ? 16 : 24)); else b.append(nomeOp);
       return b;
     });
     return el('div', { class: 'escolha', role: 'group', ariaLabel: rotulo }, el('div', { class: 'linha' }, el('strong', {}, rotulo), el('span', { class: 'fraco' }, cores ? atual[0] : atual)), el('div', { class: 'botoes' }, botoes));
   }
   function pintar() {
     abas.replaceChildren(...GRUPOS.map(([r], n) => el('button', { type: 'button', ariaPressed: String(n === aba), onclick: () => { aba = n; pintar(); abas.children[n].focus(); } }, r)));
-    opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. Ela aparece quando você estiver sem armadura.') : '');
+    opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. A roupa inteira aparece quando você estiver sem armadura.') : '');
   }
   const form = el('form', { onsubmit: async ev => {
     ev.preventDefault(); erro.textContent = ''; pronto.disabled = true;

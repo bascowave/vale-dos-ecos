@@ -155,7 +155,7 @@ export function criarPaineis(J) {
   const atendente = s => (s.papel ? s : s.tipo === 'quadro' ? encarregado(s.quadro ?? 'vila') : J.mundo.estruturas.find(n => n.tipo === 'npc' && n.servico === s.tipo)) ?? null;
   const pertoDe = s => { const e = J.ent.get(J.id); return !!e && Math.max(Math.abs(e.x - s.x), Math.abs(e.y - s.y)) <= J.mundo.alcanceConversa; };
   function conversar(s) { abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', quadro: 'contratos' }[s.servico] ?? 'oficio', s.servico === 'mercadora' ? 'iara' : s.quadro, s); }
-  const rostoDoNpc = s => el('div', { class: 'rosto-peq' }, s.aparencia ? busto(s.aparencia, '', true) : el('img', { class: 'ic', src: ESTRUTURA[s.tipo].toDataURL(), alt: '' }));
+  const rostoDoNpc = s => el('div', { class: 'rosto-peq' }, s.aparencia ? busto(s.aparencia, '', 18) : el('img', { class: 'ic', src: ESTRUTURA[s.tipo].toDataURL(), alt: '' }));
   const saudacao = s => el('div', { class: 'encarregado' }, rostoDoNpc(s), el('div', {}, el('p', { class: 'fraco' }, s.papel), el('p', { class: 'pedido' }, `“${s.saudacao}”`)));
   /** O sinal sobre a cabeça de quem cuida de um quadro: '?' há o que entregar, '!' há missão nova. */
   const sinalDe = s => (s.tipo !== 'encarregado' || !J.eu ? '' : prontosEm(s.quadro) ? '?' : podeComecar(s.quadro) ? '!' : '');

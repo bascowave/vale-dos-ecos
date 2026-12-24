@@ -34,19 +34,19 @@ const moradores = new Moradores(mundo, banco, QTD_MORADORES);
 const mcp = criarMcp(mundo, banco);
 const wiki = JSON.stringify(dadosDaWiki(mundo.mapa)); // não muda enquanto o servidor roda
 
-const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.bin': 'application/octet-stream', '.woff2': 'font/woff2' };
 const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fontsource', familia, 'files', arq);
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
   '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'aparencia.js', 'personagem.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'arte/golem.png', 'arte/pessoa.bin'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
   '/fontes/texto-700.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-700-normal.woff2'),
 };
 // Muda quando a página muda: uma aba que ficou aberta durante a atualização percebe ao reconectar e recarrega.
-const VERSAO = Object.values(PUBLICOS).filter(a => /\.(html|js|css)$/.test(a)).reduce((h, a) => h.update(readFileSync(a)), createHash('sha256')).digest('hex').slice(0, 12);
+const VERSAO = Object.values(PUBLICOS).filter(a => /\.(html|js|css|png|bin)$/.test(a)).reduce((h, a) => h.update(readFileSync(a)), createHash('sha256')).digest('hex').slice(0, 12);
 
 const responder = (res: ServerResponse, status: number, corpo: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(corpo)); };
 async function corpo(req: IncomingMessage): Promise<Record<string, unknown>> {
