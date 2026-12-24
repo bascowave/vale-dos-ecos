@@ -1524,8 +1524,14 @@ func (r *Rede) ocorrencias() {
 	if e == nil || r.quadros < r.eventosEm {
 		return
 	}
-	var lista string
+	var alvos []*conexao
+	r.mu.Lock()
 	for c := range r.conexoes {
+		alvos = append(alvos, c)
+	}
+	r.mu.Unlock()
+	var lista string
+	for _, c := range alvos {
 		if c.eventos == e.Versao || (c.p == nil && !c.assiste) {
 			continue
 		}

@@ -19,7 +19,7 @@ func TestAuditoriaSaldosLimpoEAchados(t *testing.T) {
 	c1, _, _ := b.CriarConta("Ana", "frase-forte-1")
 	_ = b.Salvar(c1, map[string]any{
 		"id": c1, "nome": "Ana", "criado": 1000, "ouro": 20,
-		"mochila": map[string]int{"tora": 2}, "cofre": map[string]int{},
+		"mochila": map[string]int{"madeira_pinho": 2}, "cofre": map[string]int{},
 	})
 	_ = b.Fechar()
 
@@ -41,8 +41,8 @@ func TestAuditoriaSaldosLimpoEAchados(t *testing.T) {
 	u3, _, _ := b2.CriarConta("Tres", "frase-forte-3")
 	_ = b2.Salvar(u1, map[string]any{
 		"id": u1, "nome": "Um", "criado": 1000, "ouro": -10,
-		"mochila": map[string]any{"fantasma": 1, "tora": 0}, "cofre": map[string]any{},
-		"chao": []map[string]any{{"item": "tora", "n": -2}},
+		"mochila": map[string]any{"fantasma": 1, "madeira_pinho": 0}, "cofre": map[string]any{},
+		"chao": []map[string]any{{"item": "madeira_pinho", "n": -2}},
 	})
 	_ = b2.Salvar(u2, map[string]any{
 		"id": u2, "nome": "Dois", "criado": 1000, "ouro": 100,
@@ -54,8 +54,8 @@ func TestAuditoriaSaldosLimpoEAchados(t *testing.T) {
 		"historia": map[string]any{"desde": 2000, "ouro": 0},
 	})
 	now := time.Now().UnixMilli()
-	_ = b2.RegistrarNegocio("tora", 1, 5000, u3, now)
-	_, _ = b2.CriarOferta(jogo.LadoVenda, u2, "tora", 1, 5000, now, now+86_400_000)
+	_ = b2.RegistrarNegocio("madeira_pinho", 1, 5000, u3, now)
+	_, _ = b2.CriarOferta(jogo.LadoVenda, u2, "madeira_pinho", 1, 5000, now, now+86_400_000)
 	_ = b2.Fechar()
 
 	infoAntes, err := os.Stat(sujo)

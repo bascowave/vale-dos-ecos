@@ -461,6 +461,7 @@ func TestFeitosLutaAposSairEModoMisto(t *testing.T) {
 	}
 
 	// Modo misto ao trocar controle no meio da luta.
+	delete(a.D.Feitos.N, "abate:urso")
 	u2 := criaturaViva(t, w.mundo, "urso")
 	golpeFeito(w.mundo, a, u2, math.Ceil(v/2))
 	w.mundo.IniciarPlano(a, plano([]Passo{{Acao: "esperar", Segundos: ptrInt(60)}}), "agente")
@@ -481,14 +482,20 @@ func TestFeitosExploracaoLugaresQuadrantesRaizes(t *testing.T) {
 	if totalFeito(p, "lugar:vila") != 120 {
 		t.Fatalf("permanência deveria travar em 120: %d", totalFeito(p, "lugar:vila"))
 	}
-	var ultimoLugar Lugar
+	var outros []Lugar
 	for _, l := range LUGARES {
-		if l.ID == "vila" {
-			continue
+		if l.ID != "vila" {
+			outros = append(outros, l)
 		}
-		ultimoLugar = l
+	}
+	ultimoLugar := outros[len(outros)-1]
+	for idx, l := range outros {
 		porEntidade(w.mundo, p, l.X, l.Y)
-		for i := 0; i < 119; i++ {
+		seg := 125
+		if idx == len(outros)-1 {
+			seg = 119
+		}
+		for i := 0; i < seg; i++ {
 			w.mundo.Feitos.Permaneceu(p)
 		}
 	}

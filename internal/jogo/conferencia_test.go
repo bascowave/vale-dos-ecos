@@ -30,18 +30,18 @@ func temTipoAviso(lista []Conferido, tipo TipoAviso) bool {
 func TestConferirSequenciaPreRequisitos(t *testing.T) {
 	// Coletar antes de fabricar satisfaz o material exigido pelo passo seguinte.
 	pl := plano([]Passo{
-		{Acao: "coletar", Alvo: ptrStr("pinheiro"), Quantidade: ptrInt(3)},
-		{Acao: "fabricar", Item: ptrStr("tabua"), Quantidade: ptrInt(1)},
+		{Acao: "coletar", Alvo: ptrStr("cobre"), Quantidade: ptrInt(2)},
+		{Acao: "fabricar", Item: ptrStr("barra_cobre"), Quantidade: ptrInt(1)},
 	})
 	d := partidaBase()
-	d.Equipado[SlotMachado] = "machado_madeira"
+	d.Equipado[SlotPicareta] = "picareta_tosca"
 	res := ConferirSequencia(pl, d)
 	if temTipoAviso(res, AvisoImpossivel) {
 		t.Fatalf("coletar -> fabricar não deveria ser impossível: %+v", res)
 	}
 
 	// Fabricar sem material e sem passo anterior vira impossivel.
-	semMat := plano([]Passo{{Acao: "fabricar", Item: ptrStr("tabua"), Quantidade: ptrInt(1)}})
+	semMat := plano([]Passo{{Acao: "fabricar", Item: ptrStr("barra_cobre"), Quantidade: ptrInt(1)}})
 	res = ConferirSequencia(semMat, partidaBase())
 	if !temTipoAviso(res, AvisoImpossivel) {
 		t.Fatalf("esperava impossivel por falta de material: %+v", res)

@@ -16,6 +16,13 @@ func TestObjetivosERotaCompartilhada(t *testing.T) {
 	}
 
 	// Dois contratos aceitos de caçar a mesma criatura devem gerar caçada compartilhada.
+	// Fecha as missões iniciais para isolar os dois contratos de rato no cálculo.
+	for id, q := range p.D.Quadros {
+		if h, ok := Historias[id]; ok {
+			q.Missao = len(h.Missoes)
+			q.Etapa = nil
+		}
+	}
 	c1 := Contrato{
 		ID: 901, Quadro: "vila", Tamanho: 1, Tipo: "cacar", Alvo: "rato", Quantidade: 3, Feito: 0,
 		Ouro: 20, XP: 15, Pericia: PericiaCombate, Aceito: true,

@@ -339,6 +339,9 @@ func TestMissoesEtapasEmOrdemPremioUmaVezEProximoCapitulo(t *testing.T) {
 	if q.Etapa != nil {
 		t.Error("sem missão aceita não há etapa")
 	}
+	if enc := k.Encarregado("moinho"); enc != nil {
+		porEntidade(w.mundo, p, enc.X, enc.Y)
+	}
 	if !k.AceitarMissao(p, "moinho").Ok {
 		t.Error("aceitar missão")
 	}
@@ -399,6 +402,9 @@ func TestMissoesIrAoLugarEFabricarContamPelaRotina(t *testing.T) {
 	barras := Historias["vila"].Missoes[2].Etapas[1].Quantidade
 	q.Missao = 2
 	q.Confianca = 99
+	if enc := w.mundo.Contratos.Encarregado("vila"); enc != nil {
+		porEntidade(w.mundo, p, enc.X, enc.Y)
+	}
 	if !w.mundo.Contratos.AceitarMissao(p, "vila").Ok {
 		t.Error("aceitar missão")
 	}
@@ -433,6 +439,9 @@ func TestMissoesTodaHistoriaPodeSerTerminadaEmOrdem(t *testing.T) {
 			t.Fatalf("%s sem quadro", id)
 		}
 		q.Confianca = 99
+		if enc := k.Encarregado(id); enc != nil {
+			porEntidade(w.mundo, p, enc.X, enc.Y)
+		}
 		for _, m := range Historias[id].Missoes {
 			if !k.AceitarMissao(p, id).Ok {
 				t.Errorf("%s: aceitar %s", id, m.Nome)

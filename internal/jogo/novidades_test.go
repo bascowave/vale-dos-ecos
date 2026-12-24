@@ -5,7 +5,7 @@ import (
 )
 
 func TestNovidadesConteudoEGrota(t *testing.T) {
-	for _, id := range []string{"vara_madeira", "foice_ferro"} {
+	for _, id := range []string{"vara_tosca", "foice_ferro"} {
 		if _, ok := ITENS[id]; !ok {
 			t.Errorf("item ausente: %s", id)
 		}
@@ -42,14 +42,14 @@ func TestNovidadesConteudoEGrota(t *testing.T) {
 func TestNovidadesChaoLargadoEExpiracao(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Derrubador")
-	p.D.Mochila["tora"] = 5
-	if r := w.mundo.LargarItem(p, "tora", ptrInt(2)); !r.Ok {
+	p.D.Mochila["madeira_pinho"] = 5
+	if r := w.mundo.LargarItem(p, "madeira_pinho", ptrInt(2)); !r.Ok {
 		t.Fatalf("LargarItem: %s", r.Erro)
 	}
-	if p.D.Mochila["tora"] != 3 {
-		t.Fatalf("mochila esperada 3, veio %d", p.D.Mochila["tora"])
+	if p.D.Mochila["madeira_pinho"] != 3 {
+		t.Fatalf("mochila esperada 3, veio %d", p.D.Mochila["madeira_pinho"])
 	}
-	if len(p.D.Chao) != 1 || p.D.Chao[0].Item != "tora" || p.D.Chao[0].N != 2 || !p.D.Chao[0].Largado {
+	if len(p.D.Chao) != 1 || p.D.Chao[0].Item != "madeira_pinho" || p.D.Chao[0].N != 2 || !p.D.Chao[0].Largado {
 		t.Fatalf("chão inesperado: %+v", p.D.Chao)
 	}
 	// Após DuraNoChao, o monte expira.
@@ -118,12 +118,12 @@ func TestNovidadesNPCProximidadeSanearIsolarEMercadoRollback(t *testing.T) {
 	d := &DadosPersonagem{
 		ID:      p.D.ID,
 		Ouro:    -5,
-		Mochila: map[string]int{"fantasma": 3, "tora": 0, "pao": 2},
+		Mochila: map[string]int{"fantasma": 3, "madeira_pinho": 0, "pao": 2},
 		Cofre:   map[string]int{"nada": 1},
-		Chao:    []Monte{{ID: 1, Item: "invalido", N: 1}, {ID: 2, Item: "tora", N: 0}, {ID: 3, Item: "tora", N: 4}},
+		Chao:    []Monte{{ID: 1, Item: "invalido", N: 1}, {ID: 2, Item: "madeira_pinho", N: 0}, {ID: 3, Item: "madeira_pinho", N: 4}},
 	}
 	sanear(d)
-	if d.Ouro != 0 || d.Mochila["pao"] != 2 || len(d.Mochila) != 1 || len(d.Cofre) != 0 || len(d.Chao) != 1 || d.Chao[0].Item != "tora" {
+	if d.Ouro != 0 || d.Mochila["pao"] != 2 || len(d.Mochila) != 1 || len(d.Cofre) != 0 || len(d.Chao) != 1 || d.Chao[0].Item != "madeira_pinho" {
 		t.Fatalf("sanear incorreto: %+v", d)
 	}
 
@@ -146,8 +146,8 @@ func TestNovidadesNPCProximidadeSanearIsolarEMercadoRollback(t *testing.T) {
 	}
 	v := m2.Entrar(id)
 	v.D.Ouro = 100
-	v.D.Mochila["tora"] = 5
-	res := m2.Mercado.Anunciar(v, "tora", 2, 10)
+	v.D.Mochila["madeira_pinho"] = 5
+	res := m2.Mercado.Anunciar(v, "madeira_pinho", 2, 10)
 	if !res.Ok {
 		t.Fatalf("Anunciar: %s", res.Erro)
 	}
@@ -156,16 +156,16 @@ func TestNovidadesNPCProximidadeSanearIsolarEMercadoRollback(t *testing.T) {
 		t.Fatalf("esperava oferta aberta: %+v", res.Valor)
 	}
 	ouroAntes := v.D.Ouro
-	toraAntes := v.D.Mochila["tora"]
-	cofreAntes := v.D.Cofre["tora"]
+	toraAntes := v.D.Mochila["madeira_pinho"]
+	cofreAntes := v.D.Cofre["madeira_pinho"]
 	// Fecha o SQLite para forçar erro de gravação em Cancelar.
 	_ = b2.Fechar()
 	rCanc := m2.Mercado.Cancelar(v, *fechado.ID)
 	if rCanc.Ok {
 		t.Fatal("Cancelar deveria falhar com banco fechado")
 	}
-	if v.D.Ouro != ouroAntes || v.D.Mochila["tora"] != toraAntes || v.D.Cofre["tora"] != cofreAntes {
+	if v.D.Ouro != ouroAntes || v.D.Mochila["madeira_pinho"] != toraAntes || v.D.Cofre["madeira_pinho"] != cofreAntes {
 		t.Fatalf("estado em memória deveria ter sido desfeito: ouro=%d/%d mochila=%d/%d cofre=%d/%d",
-			v.D.Ouro, ouroAntes, v.D.Mochila["tora"], toraAntes, v.D.Cofre["tora"], cofreAntes)
+			v.D.Ouro, ouroAntes, v.D.Mochila["madeira_pinho"], toraAntes, v.D.Cofre["madeira_pinho"], cofreAntes)
 	}
 }

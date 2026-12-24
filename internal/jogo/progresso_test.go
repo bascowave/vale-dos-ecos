@@ -21,8 +21,10 @@ func TestProgressoRitmoVoltaPausaEGanhos(t *testing.T) {
 	}
 	e := p.D.Plano
 	e.Feito = 5
-	e.Ativo = 20_000
-	e.AtivoPasso = 20_000
+	zero := int64(0)
+	e.PrimeiroEm = &zero
+	e.Ativo = 16_000
+	e.AtivoPasso = 16_000
 	e.Ganhos = &Balanco{
 		XP:     map[Pericia]int{PericiaCorte: 50},
 		Itens:  map[string]int{"tora": 5},
