@@ -1,7 +1,8 @@
 // Persistência em SQLite (embutido no Node). Personagens são guardados como JSON:
 // o mundo vive em memória e o banco é só a cópia durável.
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import { PRAZO_ANUNCIO } from './conteudo.ts';
 import type { DadosPersonagem } from './mundo.ts';
 
@@ -11,6 +12,7 @@ export interface Oferta { id: number; lado: Lado; dono: number; dono_nome: strin
 
 const resumo = (s: string) => createHash('sha256').update(s).digest('hex');
 const DIAS_SESSAO = 30;
+const scryptFora = promisify(scrypt) as (senha: string, sal: string, n: number) => Promise<Buffer>; // roda fora da thread do jogo
 
 export class Banco {
   private readonly db: DatabaseSync;
@@ -70,15 +72,23 @@ export class Banco {
   // --- contas -------------------------------------------------------------
   criarConta(nome: string, senha: string): number | null {
     const sal = randomBytes(16).toString('hex');
-    const hash = scryptSync(senha, sal, 32).toString('hex');
+    return this.gravarConta(nome, sal, scryptSync(senha, sal, 32));
+  }
+  /** O mesmo que criarConta, sem segurar o laço do jogo: cada hash custa mais que um tick inteiro. */
+  async cadastrar(nome: string, senha: string): Promise<number | null> {
+    if (this.contaPorNome(nome) !== null) return null;
+    const sal = randomBytes(16).toString('hex'); return this.gravarConta(nome, sal, await scryptFora(senha, sal, 32));
+  }
+  private gravarConta(nome: string, sal: string, chave: Buffer): number | null {
+    const hash = chave.toString('hex');
     const r = this.db.prepare('INSERT OR IGNORE INTO contas (nome, senha, sal, criado) VALUES (?, ?, ?, ?)').run(nome, hash, sal, Date.now());
     return r.changes ? Number(r.lastInsertRowid) : null;
   }
 
-  conferirSenha(nome: string, senha: string): number | null {
+  async conferirSenha(nome: string, senha: string): Promise<number | null> {
     const c = this.db.prepare('SELECT id, senha, sal FROM contas WHERE nome = ?').get(nome) as { id: number; senha: string; sal: string } | undefined;
     // Calcula o hash mesmo sem conta, para o tempo de resposta não revelar quais nomes existem.
-    const hash = scryptSync(senha, c?.sal ?? 'sal-inexistente', 32);
+    const hash = await scryptFora(senha, c?.sal ?? 'sal-inexistente', 32);
     return c && timingSafeEqual(hash, Buffer.from(c.senha, 'hex')) ? c.id : null;
   }
 

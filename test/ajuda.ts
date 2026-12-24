@@ -11,6 +11,7 @@ export function novoMundo(semente = 7) {
   const avancar = (segundos: number, ate?: () => boolean) => {
     const ini = mundo.agora, fim = ini + segundos * 1000;
     while (mundo.agora < fim) { mundo.tick(mundo.agora + TICK); mundo.efeitos = []; if (ate?.()) break; }
+    if (mundo.falhas) throw new Error(`${mundo.falhas} passo(s) terminaram em erro; veja o registro acima.`); // em jogo o tick segue; no teste, não passa batido
     return (mundo.agora - ini) / 1000;
   };
   return { banco, mundo, jogador, avancar };

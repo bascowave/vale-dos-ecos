@@ -93,7 +93,7 @@ export class Rede {
       const t = Date.now(); c.fichas = Math.min(60, c.fichas + (t - c.em) * 0.03); c.em = t;
       if (c.fichas < 1) return; c.fichas--;
       let bruto: unknown; try { bruto = JSON.parse(String(dado)); } catch { return; }
-      const m = mensagem.safeParse(bruto);
+      const m = mensagem.safeParse(bruto); if (m.success && m.data.t === 'ir') c.fichas -= 2; // procurar caminho custa mais que as outras mensagens
       if (!m.success) { this.enviar(c, { t: 'erro', texto: 'Pedido inválido.' }); return; }
       try { this.tratar(c, m.data); } catch (e) { console.error('Erro ao tratar mensagem', m.data.t, e); this.enviar(c, { t: 'erro', texto: 'Algo deu errado no servidor.' }); }
     });
