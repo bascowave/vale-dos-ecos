@@ -217,7 +217,7 @@ function quadro(t) {
       if (sinal) { const h = letra(24), ys = y - letra(11) + 5 * Z - (calmo ? 0 : Math.sin(t / 300)) * Z; postos.push([cx - h / 4, cx + h / 4, y - letra(11) + 4 * Z - h, y]); contorno(sinal, cx, ys - 5 * Z, sinal === '?' ? ECO : '#ffd84a', 24); }
       continue;
     }
-    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (J.mundo.criaturas[e.t]?.chefe ? 10 : 2 + (e.k === 'j' ? ACIMA : animacao(e.t)?.acima ?? 0)) * Z;
+    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (2 + (e.k === 'j' ? ACIMA : animacao(e.t)?.acima ?? (J.mundo.criaturas[e.t]?.chefe ? 8 : 0))) * Z;
     if (e.k === 'j') {
       const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
       const y = rotulo(e.n, cx, topo - Z, cor, { sempre: e === eu || e === mirado || doGrupo.has(e.i) });
@@ -237,7 +237,7 @@ function quadro(t) {
     const x = X(s.x) + 8 * Z, y = Y(s.y) - (calmo ? 0 : a * 10 * Z); g.lineWidth = Math.max(2, Z); g.strokeStyle = '#1d2b2ba0'; g.strokeText(s.s, x, y); g.fillStyle = '#d5ece2'; g.fillText(s.s, x, y); g.globalAlpha = 1;
   }
   for (const [id, b] of baloes) { // criatura abatida some do mapa, mas a última fala fica onde ela caiu
-    const e = J.ent.get(id) ?? (id[0] === 'c' ? b : null); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - (e.k === 'j' ? 7 + ACIMA : 9) * Z); }
+    const e = J.ent.get(id) ?? (id[0] === 'c' ? b : null); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - (7 + (e.k === 'j' ? ACIMA : animacao(e.t)?.acima ?? 2)) * Z); }
   flutuantes = flutuantes.filter(f => t - f.t < 1100);
   for (const f of flutuantes) {
     const a = (t - f.t) / 1100, x = X(f.x) + 8 * Z, y = Y(f.y) - ((f.item ? 16 + ACIMA : 4) + (calmo ? 6 : 14 * (1 - (1 - a) ** 2))) * Z; g.globalAlpha = Math.min(1, (1 - a) * 2.5);
@@ -294,7 +294,7 @@ function desenharEntidade(e, x, y, t) {
   if (folha) {
     const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
     sombra(x + 8 * Z, y + 14.5 * Z, folha.sombra); g.save(); if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
-    desenharQuadro(g, folha, quadroDe(folha, t, { anda, golpe, aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore(); return;
+    desenharQuadro(g, folha, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore(); return;
   }
   if (e.k === 'j') {
     const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
