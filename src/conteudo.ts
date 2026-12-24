@@ -2,7 +2,7 @@
 // Para expandir o mundo, comece por este arquivo.
 
 export type Pericia = 'combate' | 'corte' | 'mineracao' | 'pesca' | 'coleta' | 'oficio';
-export type Slot = 'arma' | 'armadura' | 'machado' | 'picareta';
+export type Slot = 'arma' | 'armadura' | 'machado' | 'picareta' | 'vara' | 'foice';
 export type Estacao = 'forja' | 'bancada' | 'fogueira';
 
 export const PERICIAS: Record<Pericia, string> = {
@@ -79,13 +79,21 @@ export const ITENS: Record<string, Item> = {
   picareta_ferro: { nome: 'Picareta de ferro', tipo: 'equipamento', preco: 90, slot: 'picareta', rapidez: 0.3, nivel: 9 },
   picareta_lua: { nome: 'Picareta de prata-lua', tipo: 'equipamento', preco: 240, slot: 'picareta', rapidez: 0.45, nivel: 19 },
   picareta_estelar: { nome: 'Picareta de estelita', tipo: 'equipamento', preco: 650, slot: 'picareta', rapidez: 0.55, nivel: 29 },
+  vara_tosca: { nome: 'Vara tosca', tipo: 'equipamento', preco: 3, slot: 'vara', rapidez: 0.1, loja: 25 },
+  vara_ferro: { nome: 'Vara de ferro', tipo: 'equipamento', preco: 85, slot: 'vara', rapidez: 0.3, nivel: 9 },
+  vara_lua: { nome: 'Vara de prata-lua', tipo: 'equipamento', preco: 230, slot: 'vara', rapidez: 0.45, nivel: 19 },
+  vara_estelar: { nome: 'Vara de estelita', tipo: 'equipamento', preco: 620, slot: 'vara', rapidez: 0.55, nivel: 29 },
+  foice_tosca: { nome: 'Foice tosca', tipo: 'equipamento', preco: 3, slot: 'foice', rapidez: 0.1, loja: 25 },
+  foice_ferro: { nome: 'Foice de ferro', tipo: 'equipamento', preco: 85, slot: 'foice', rapidez: 0.3, nivel: 9 },
+  foice_lua: { nome: 'Foice de prata-lua', tipo: 'equipamento', preco: 230, slot: 'foice', rapidez: 0.45, nivel: 19 },
+  foice_estelar: { nome: 'Foice de estelita', tipo: 'equipamento', preco: 620, slot: 'foice', rapidez: 0.55, nivel: 29 },
 
   coroa: { nome: 'Coroa de cinzas', tipo: 'trofeu', preco: 600 },
   coroa_gelo: { nome: 'Coroa do inverno', tipo: 'trofeu', preco: 2500 },
 };
 
 export const PERICIA_DO_SLOT: Record<Slot, Pericia> = {
-  arma: 'combate', armadura: 'combate', machado: 'corte', picareta: 'mineracao',
+  arma: 'combate', armadura: 'combate', machado: 'corte', picareta: 'mineracao', vara: 'pesca', foice: 'coleta',
 };
 
 export interface Recurso {
@@ -134,6 +142,8 @@ export const CRIATURAS: Record<string, Criatura> = {
   goblin: { nome: 'Goblin', nivel: 11, vida: 120, ataque: 8, defesa: 5, xp: 130, passo: 320, agressivo: true, ouro: [8, 18], renasce: 28_000, bando: 2, saque: [{ item: 'minerio_ferro', chance: 0.3, min: 1, max: 2 }, { item: 'pao', chance: 0.25, min: 1, max: 1 }] },
   arqueiro: { nome: 'Goblin arqueiro', nivel: 13, vida: 105, ataque: 8, defesa: 3, xp: 135, passo: 340, agressivo: true, ouro: [8, 18], renasce: 30_000, alcance: 5, saque: [{ item: 'madeira_carvalho', chance: 0.4, min: 1, max: 2 }] },
   esqueleto: { nome: 'Esqueleto', nivel: 16, vida: 270, ataque: 15, defesa: 8, xp: 270, passo: 360, agressivo: true, ouro: [14, 28], renasce: 32_000, pancada: { cada: 9000, aviso: 1100, raio: 1, forca: 2.2, onde: 'alvo' }, saque: [{ item: 'osso', chance: 0.7, min: 1, max: 2 }] },
+  urso: { nome: 'Urso-da-grota', nivel: 18, vida: 340, ataque: 19, defesa: 11, xp: 390, passo: 440, agressivo: false, ouro: [18, 35], renasce: 34_000, pancada: { cada: 8500, aviso: 1100, raio: 1, forca: 2.1, onde: 'si' }, saque: [{ item: 'couro', chance: 0.9, min: 2, max: 3 }, { item: 'presa', chance: 0.45, min: 1, max: 2 }] },
+  rondante: { nome: 'Rondante da Bruma', nivel: 20, vida: 410, ataque: 22, defesa: 13, xp: 510, passo: 340, agressivo: true, ouro: [22, 44], renasce: 36_000, veneno: { chance: 0.3, dano: 3, vezes: 5 }, saque: [{ item: 'seda', chance: 0.6, min: 1, max: 2 }, { item: 'osso', chance: 0.5, min: 1, max: 2 }, { item: 'minerio_lua', chance: 0.25, min: 1, max: 1 }] },
   golem: { nome: 'Golem de pedra', nivel: 22, vida: 480, ataque: 27, defesa: 15, xp: 620, passo: 560, agressivo: false, ouro: [28, 55], renasce: 42_000, pancada: { cada: 8000, aviso: 1200, raio: 1, forca: 2.4, onde: 'si' }, saque: [{ item: 'nucleo', chance: 0.3, min: 1, max: 1 }, { item: 'minerio_lua', chance: 0.4, min: 1, max: 2 }] },
   guardiao: { nome: 'Guardião de Cinzas', nivel: 26, vida: 8000, ataque: 55, defesa: 16, xp: 9000, passo: 380, agressivo: true, ouro: [350, 600], renasce: 600_000, chefe: true, pancada: { cada: 7000, aviso: 1300, raio: 2, forca: 2.2, onde: 'alvo' }, invoca: { tipo: 'esqueleto', quantos: 2, em: [0.66, 0.33] }, furia: { apos: 150_000, forca: 2.5 }, troca: 8000,
     falas: { inicio: 'Alto. A cidade está fechada até o rei voltar.', ajuda: ['Aos postos! O fogo não passa daqui!', 'Quem ainda estiver de pé, comigo!'], furia: 'Outra vez, não. OUTRA VEZ, NÃO.', queda: 'Rendido... quem assume o turno?' },
@@ -177,6 +187,12 @@ export const RECEITAS: Record<string, Receita> = {
   cota_estelar: { estacao: 'forja', nivel: 31, xp: 2400, tempo: 10000, ouro: 6000, ingredientes: { barra_estelar: 5, carapaca: 6, pele_branca: 4 } },
   machado_estelar: { estacao: 'bancada', nivel: 29, xp: 1400, tempo: 8000, ouro: 3000, ingredientes: { barra_estelar: 3, madeira_cedro: 2 } },
   picareta_estelar: { estacao: 'bancada', nivel: 29, xp: 1400, tempo: 8000, ouro: 3000, ingredientes: { barra_estelar: 3, madeira_cedro: 2 } },
+  vara_ferro: { estacao: 'bancada', nivel: 10, xp: 270, tempo: 5000, ouro: 50, ingredientes: { barra_ferro: 1, madeira_carvalho: 2, seda: 2 } },
+  vara_lua: { estacao: 'bancada', nivel: 20, xp: 660, tempo: 7000, ouro: 500, ingredientes: { barra_lua: 1, madeira_brasa: 2, seda: 4 } },
+  vara_estelar: { estacao: 'bancada', nivel: 29, xp: 1400, tempo: 8000, ouro: 2600, ingredientes: { barra_estelar: 2, madeira_cedro: 2, seda: 6 } },
+  foice_ferro: { estacao: 'bancada', nivel: 10, xp: 270, tempo: 5000, ouro: 50, ingredientes: { barra_ferro: 2, madeira_carvalho: 1, couro: 2 } },
+  foice_lua: { estacao: 'bancada', nivel: 20, xp: 660, tempo: 7000, ouro: 500, ingredientes: { barra_lua: 2, madeira_brasa: 1, osso: 2 } },
+  foice_estelar: { estacao: 'bancada', nivel: 29, xp: 1400, tempo: 8000, ouro: 2600, ingredientes: { barra_estelar: 2, madeira_cedro: 2, carapaca: 2 } },
 };
 
 export const NIVEL_MAXIMO = 40;

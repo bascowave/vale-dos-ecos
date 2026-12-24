@@ -79,6 +79,7 @@ const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro 
 
 export const contar = (m: Record<string, number>) => { let n = 0; for (const k in m) n += m[k]; return n; };
 const novoBalanco = (desde: number): Balanco => ({ desde, itens: {}, xp: {}, ouro: 0, abates: {}, mortes: 0 });
+const FERRAMENTA_DA_PERICIA: Partial<Record<Pericia, Slot>> = { corte: 'machado', mineracao: 'picareta', pesca: 'vara', coleta: 'foice' };
 const chebyshev = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const guardavel = (id: string) => ITENS[id].tipo === 'recurso' || ITENS[id].tipo === 'material';
 
@@ -594,11 +595,11 @@ export class Mundo {
       if (this.aproximar(p, r.x, r.y, 1) === 'impossivel') { p.evitar.set(r.id, t + 60_000); soltar(); }
       return;
     }
-    const def = RECURSOS[r.tipo];
+    const def = RECURSOS[r.tipo], slot = FERRAMENTA_DA_PERICIA[def.pericia];
     if (!p.progresso) {
       if (this.espaco(p) < 1) { if (p.d.plano?.situacao !== 'rodando') this.evento(p, 'aviso', 'A mochila está cheia.'); soltar(); return; }
-      const ferramenta = def.pericia === 'corte' ? p.d.equipado.machado : def.pericia === 'mineracao' ? p.d.equipado.picareta : undefined;
-      const bonus = (ITENS[ferramenta ?? '']?.rapidez ?? 0) * (def.pericia === 'corte' ? this.estado(p, 'machado') : def.pericia === 'mineracao' ? this.estado(p, 'picareta') : 1) + Math.min(0.25, (this.nivel(p, def.pericia) - def.nivel) * 0.012);
+      const ferramenta = slot ? p.d.equipado[slot] : undefined;
+      const bonus = (ITENS[ferramenta ?? '']?.rapidez ?? 0) * (slot ? this.estado(p, slot) : 1) + Math.min(0.25, (this.nivel(p, def.pericia) - def.nivel) * 0.012);
       const dur = Math.round(def.tempo * (1 - bonus));
       p.progresso = { tipo: 'coletar', item: def.item, fim: t + dur, dur }; p.sujo = true; this.mudou(p);
       return;
@@ -606,7 +607,7 @@ export class Mundo {
     if (t < p.progresso.fim) return;
     p.progresso = null; r.cargas--;
     if (r.cargas <= 0) { r.renasceEm = t + def.renasce * (0.8 + this.sorte() * 0.4); this.mudou(r); }
-    if (def.pericia === 'corte') this.gastar(p, 'machado'); else if (def.pericia === 'mineracao') this.gastar(p, 'picareta');
+    if (slot) this.gastar(p, slot);
     this.receber(p, def.item, 1); this.ganharXp(p, def.pericia, def.xp);
     this.efeito(p, { k: 'item', i: p.id, t: def.item, q: 1 });
     const ep = p.d.plano, passo = ep?.plano.passos[ep.indice];

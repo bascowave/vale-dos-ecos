@@ -150,7 +150,7 @@ export function criarPaineis(J) {
     const frase = el('input', { value: p.frase, maxLength: 80, placeholder: 'Uma frase para quem visitar seu perfil', ariaLabel: 'Frase do perfil', onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }, onchange: ev => { p.frase = ev.target.value.trim(); J.enviar({ t: 'personalizar', frase: ev.target.value }); } });
     return [
       el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), p.patente !== null && el('p', { class: 'patente' }, m.patentes[p.patente].nome), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
-      el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'))),
+      el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura'), vaga('vara', 'Vara')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'), vaga('foice', 'Foice'))),
       eu ? frase : p.frase && el('p', { class: 'frase' }, `“${p.frase}”`),
       el('div', { class: 'acoes' }, eu ? el('button', { class: 'forte', onclick: () => J.mudarVisual() }, 'Mudar visual') : p.controle && p.controle !== 'm' && !membro && lidero && el('button', { class: 'forte', onclick: () => J.enviar({ t: 'grupo', op: 'convidar', nome: p.nome }) }, 'Convidar para o grupo')),
       el('div', { class: 'numeros' }, num1(eu ? e.vidaMax : p.vidaMaxima, 'vida'), num1(eu ? e.ataque : p.ataque, 'ataque'), num1(eu ? e.defesa : p.defesa, 'defesa'), eu && num1(e.ouro, 'de ouro')),

@@ -151,7 +151,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Contratos: há oito quadros (${QUADROS.join(', ')}), cada um com até ${CONTRATOS_POR_QUADRO} ofertas, que trocam a cada ${CICLO_CONTRATOS / 3_600_000} horas. É preciso aceitar com a ferramenta contratos (até ${CONTRATOS_ACEITOS} por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
 - Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
-- Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
+- Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso e, em 100%, rendem metade: ponha o passo consertar nas rotinas longas (só vai à forja se algo passou de 30%). Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
 - O instinto esquivar sai dos golpes anunciados; entre lutas, o personagem descansa sozinho se a vida estiver baixa.
