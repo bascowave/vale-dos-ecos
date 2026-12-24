@@ -1,4 +1,6 @@
 // Geração determinística do vale: mesmo seed, mesmo mapa.
+import { VILAREJOS } from './vilarejos.ts';
+import { aparenciaDe, type Aparencia } from './aparencia.ts';
 
 export const T = {
   relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6,
@@ -6,13 +8,14 @@ export const T = {
 } as const;
 const BLOQUEIA = new Set<number>([T.agua, T.penhasco, T.muro, T.casa]);
 
-export interface Lugar { id: string; nome: string; x: number; y: number; raio: number; nivel: string; descricao: string }
-export interface Estrutura { id: string; tipo: 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado'; nome: string; x: number; y: number }
+export interface Lugar { id: string; nome: string; x: number; y: number; raio: number; nivel: string; descricao: string; vilarejo?: true }
+export interface Estrutura { id: string; tipo: 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado' | 'encarregado'; nome: string; x: number; y: number; quadro?: string; aparencia?: Aparencia } // `quadro`: id do vilarejo a que pertence
 export interface PontoRecurso { tipo: string; x: number; y: number }
 export interface PontoCriatura { tipo: string; x: number; y: number }
 export interface Casa { x: number; y: number; l: number; a: number; cor: number }
 
-export const LUGARES: Lugar[] = [
+/** As regiões que dão forma ao terreno. Os vilarejos entram depois, nos vãos entre elas. */
+const REGIOES: Lugar[] = [
   { id: 'vila', nome: 'Vila do Eco', x: 80, y: 80, raio: 13, nivel: '1+', descricao: 'Cofre, mercadora, forja, bancada, fogueira, quadro de contratos e mercado. Zona segura.' },
   { id: 'prado', nome: 'Prado das Ervas', x: 101, y: 99, raio: 15, nivel: '1-4', descricao: 'Ratos-do-campo, gosmas e erva-do-sol.' },
   { id: 'pinheiral', nome: 'Pinheiral', x: 50, y: 78, raio: 17, nivel: '1-6', descricao: 'Pinheiros por toda parte; alguns ratos.' },
@@ -26,6 +29,7 @@ export const LUGARES: Lugar[] = [
   { id: 'costa', nome: 'Costa Partida', x: 142, y: 60, raio: 13, nivel: '26-32', descricao: 'Peixe-lua, lírio-de-sal e caranguejos-couraça.' },
   { id: 'picos', nome: 'Picos do Inverno', x: 31, y: 23, raio: 15, nivel: '28-40', descricao: 'Cedro-branco, estelita, lobos-brancos, golens de gelo e o Soberano do Inverno, chefe para um grupo cheio.' },
 ];
+export const LUGARES: Lugar[] = [...REGIOES, ...VILAREJOS];
 
 export function criarSorteio(seed: number) {
   let a = seed >>> 0;
@@ -57,7 +61,7 @@ export class Mapa {
   readonly chao: Uint8Array;
   readonly bloqueado: Uint8Array;
   readonly estruturas: Estrutura[] = [];
-  readonly recursos: PontoRecurso[] = [];
+  recursos: PontoRecurso[] = [];
   criaturas: PontoCriatura[] = [];
   readonly casas: Casa[] = [];
   readonly nascimento = { x: 80, y: 82 };
@@ -90,11 +94,13 @@ export class Mapa {
     return melhor;
   }
   naVila(x: number, y: number) { return Math.hypot(x - 80, y - 80) <= 13; }
+  /** A vila e os vilarejos: ali nada ataca e a vida volta depressa. */
+  seguro(x: number, y: number) { return this.naVila(x, y) || VILAREJOS.some(v => Math.hypot(x - v.x, y - v.y) <= v.raio + 0.5); }
 
   private gerar(seed: number) {
     const { lado, chao } = this;
     let sorte = criarSorteio(seed); const ruido = criarRuido(seed), ruido2 = criarRuido(seed ^ 0x5bd1);
-    const lugar = (id: string) => LUGARES.find(l => l.id === id)!;
+    const lugar = (id: string) => REGIOES.find(l => l.id === id)!;
     const chaoDo: Record<string, number> = {
       vila: T.relva, prado: T.relva, pinheiral: T.mata, pedreira: T.rocha, lago: T.relva,
       bosque: T.mata, brejo: T.brejo, acampamento: T.terra, minas: T.rocha, ruinas: T.ruina, costa: T.areia, picos: T.neve,
@@ -103,12 +109,12 @@ export class Mapa {
     for (let y = 0; y < lado; y++) for (let x = 0; x < lado; x++) {
       const r = ruido(x / 7, y / 7), r2 = ruido2(x / 15, y / 15);
       let t: number = r2 > 0.62 ? T.mata : T.relva;
-      for (const l of LUGARES) {
+      for (const l of REGIOES) {
         const d = Math.hypot(l.x - x, l.y - y) + (r - 0.5) * 9;
         if (d < l.raio) t = chaoDo[l.id];
       }
       // Cristas de penhasco entre as regiões, sempre fora dos lugares.
-      const fora = LUGARES.every(l => Math.hypot(l.x - x, l.y - y) > l.raio + 2);
+      const fora = REGIOES.every(l => Math.hypot(l.x - x, l.y - y) > l.raio + 2);
       if (fora && Math.abs(ruido(x / 11 + 40, y / 11 + 40) - 0.5) < 0.045) t = T.penhasco;
       const borda = Math.min(x, y, lado - 1 - x, lado - 1 - y) + r * 5;
       if (borda < 6) t = T.agua; else if (borda < 8) t = T.areia;
@@ -246,7 +252,7 @@ export class Mapa {
     let bichos = 0, plantas = 0;
     for (let k = 0; k < 9000 && (bichos < 70 || plantas < 110); k++) {
       const x = (sorte() * lado) | 0, y = (sorte() * lado) | 0, qual = sorte(), d = Math.hypot(x - 80, y - 80);
-      if (d < 22 || !vago(x, y) || LUGARES.some(l => Math.hypot(l.x - x, l.y - y) < l.raio * 1.15)) continue;
+      if (d < 22 || !vago(x, y) || REGIOES.some(l => Math.hypot(l.x - x, l.y - y) < l.raio * 1.15)) continue;
       const [, feras, coisas] = FAIXAS.find(f => d < f[0])!;
       if (k % 2 && bichos < 70) { this.criaturas.push({ tipo: feras[(qual * feras.length) | 0], x, y }); bichos++; }
       else if (plantas < 110 && podeBloquear(x, y)) { this.recursos.push({ tipo: coisas[(qual * coisas.length) | 0], x, y }); this.bloqueado[this.i(x, y)] = 1; plantas++; }
@@ -258,8 +264,34 @@ export class Mapa {
     espalhar('picos', 'arvore_cedro', 16, naBorda); espalhar('picos', 'estelita', 13, naBorda);
     povoar('picos', 'lobo_branco', 6, 0.6, 8); povoar('picos', 'golem_gelo', 5, 1, 9); povoar('picos', 'soberano', 1, 0.15);
 
+    VILAREJOS.forEach((v, n) => this.erguer(v.id, v.nome, v.quem, aparenciaDe(900 + n, v.corpo), v.x, v.y, n));
+
     // Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
     const fim = this.alcancaveis(); this.criaturas = this.criaturas.filter(c => fim[this.i(c.x, c.y)] === 1);
+  }
+
+  /** Abre uma clareira para o vilarejo, com casas, quadro e uma trilha até a estrada mais próxima no rumo da vila. Não usa sorteio: o resto do vale fica como está. */
+  private erguer(id: string, nome: string, quem: string, aparencia: Aparencia, cx: number, cy: number, n: number) {
+    const { chao, bloqueado } = this, longe = (p: { x: number; y: number }) => Math.hypot(p.x - cx, p.y - cy);
+    this.recursos = this.recursos.filter(r => { if (longe(r) > 8) return true; bloqueado[this.i(r.x, r.y)] = BLOQUEIA.has(chao[this.i(r.x, r.y)]) ? 1 : 0; return false; });
+    this.criaturas = this.criaturas.filter(c => longe(c) > 11);
+    for (let y = cy - 8; y <= cy + 8; y++) for (let x = cx - 8; x <= cx + 8; x++) {
+      const d = Math.hypot(x - cx, y - cy), k = this.i(x, y); if (d > 7.5) continue;
+      if (Math.hypot((x - cx) / 1.3, y - cy) < 2.6) chao[k] = T.praca; else if (BLOQUEIA.has(chao[k])) chao[k] = T.relva;
+      bloqueado[k] = 0;
+    }
+    const casa = (x: number, y: number, l: number, a: number, cor: number) => {
+      this.casas.push({ x, y, l, a, cor: cor % 3 });
+      for (let j = y; j < y + a; j++) for (let i = x; i < x + l; i++) { chao[this.i(i, j)] = T.casa; bloqueado[this.i(i, j)] = 1; }
+    };
+    casa(cx - 6, cy - 4, 4, 3, n); casa(cx + 3, cy - 4, 4, 3, n + 1); casa(n % 2 ? cx - 6 : cx + 3, cy + 2, 4, 3, n + 2);
+    for (const k of this.caminho(cx, cy + 1, this.nascimento.x, this.nascimento.y, 3) ?? []) {
+      const x = k % this.lado, y = (k / this.lado) | 0; if (chao[k] === T.terra || chao[k] === T.tabua) break;
+      for (const [i, j] of [[x, y], [x + 1, y]]) if (this.livre(i, j) && chao[this.i(i, j)] !== T.praca) chao[this.i(i, j)] = T.terra;
+    }
+    const por = (e: Estrutura) => { this.estruturas.push(e); bloqueado[this.i(e.x, e.y)] = 1; };
+    por({ id: `e_quadro_${id}`, tipo: 'quadro', nome: `Contratos: ${nome}`, x: cx, y: cy - 2, quadro: id });
+    por({ id: `e_encarregado_${id}`, tipo: 'encarregado', nome: quem, x: cx + 1, y: cy - 2, quadro: id, aparencia });
   }
 
   private alcancaveis() {

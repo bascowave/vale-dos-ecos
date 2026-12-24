@@ -4,7 +4,9 @@ import type { Server } from 'node:http';
 import * as z from 'zod';
 import * as conteudo from './conteudo.ts';
 import type { Banco } from './banco.ts';
+import { esquemaAparencia } from './aparencia.ts';
 import { LUGARES } from './mapa.ts';
+import { VILAREJOS } from './vilarejos.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
 import { descreverPasso, esquemaInstintos, esquemaPlano, prepararPlano, resolver } from './plano.ts';
 import { oportunidades } from './resumo.ts';
@@ -23,6 +25,8 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('equipar'), item: nomeCurto }), z.object({ t: z.literal('comer'), item: nomeCurto }),
   z.object({ t: z.literal('chat'), texto: z.string().min(1).max(200), grupo: z.boolean().optional() }),
   z.object({ t: z.literal('grupo'), op: z.enum(['convidar', 'aceitar', 'recusar', 'sair', 'expulsar']), nome: nomeCurto.optional() }),
+  z.object({ t: z.literal('personalizar'), aparencia: esquemaAparencia.optional(), frase: z.string().max(80).optional() }),
+  z.object({ t: z.literal('perfil'), nome: nomeCurto }),
   z.object({ t: z.literal('mercado') }),
   z.object({ t: z.literal('anunciar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('encomendar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
@@ -48,7 +52,8 @@ export class Rede {
   constructor(servidor: Server, mundo: Mundo, banco: Banco) {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
-      t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES,
+      t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
+      vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])),
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });
@@ -125,6 +130,8 @@ export class Rede {
         if (erro(r) && m.op === 'convidar') this.enviar(c, { t: 'evento', tipo: 'grupo', texto: `Convite enviado a ${nome}.`, em: w.agora });
         break;
       }
+      case 'personalizar': w.personalizar(p, m); break;
+      case 'perfil': { const f = w.perfil(m.nome); if (f) this.enviar(c, { t: 'perfil', ...f }); else this.enviar(c, { t: 'erro', texto: 'Ninguém com esse nome.' }); break; }
       case 'mercado': this.mercado(c, p); break;
       case 'anunciar': case 'encomendar': { const r = w.mercado[m.t](p, resolver(conteudo.ITENS, m.item) ?? m.item, m.quantidade, m.preco); if (erro(r) && r.ok) feito(r.valor!.texto); break; }
       case 'fechar_oferta': { const r = w.mercado.fechar(p, m.id, m.quantidade); if (erro(r) && r.ok) feito(r.valor!); break; }
@@ -151,7 +158,7 @@ export class Rede {
   private eu(p: Jogador) {
     const d = p.d, e = d.plano;
     return JSON.stringify({
-      t: 'eu', desgaste: d.desgaste ?? {}, conserto: this.mundo.custoConserto(p), veneno: !!p.veneno, espacos: this.mundo.capacidade(p), alforje: this.mundo.precoAlforje(p), vida: Math.ceil(d.vida), vidaMax: this.mundo.vidaMaxima(p), ouro: d.ouro, xp: d.xp, mochila: d.mochila, cofre: d.cofre, equipado: d.equipado,
+      t: 'eu', aparencia: d.aparencia, desgaste: d.desgaste ?? {}, conserto: this.mundo.custoConserto(p), veneno: !!p.veneno, espacos: this.mundo.capacidade(p), alforje: this.mundo.precoAlforje(p), vida: Math.ceil(d.vida), vidaMax: this.mundo.vidaMaxima(p), ouro: d.ouro, xp: d.xp, mochila: d.mochila, cofre: d.cofre, equipado: d.equipado,
       ataque: Math.round(this.mundo.ataque(p)), defesa: Math.round(this.mundo.defesa(p)), instintos: d.instintos, grimorio: d.grimorio,
       agente: d.agentePermitido, agenteVivo: p.agenteEm > 0 && this.mundo.agora - p.agenteEm < 60_000, assumido: p.assumido, pensamento: e?.plano.intencao ?? '', caido: p.renasceEm > 0, fuga: p.fuga,
       progresso: p.progresso ? { dur: p.progresso.dur, resta: p.progresso.fim - this.mundo.agora, item: p.progresso.item } : null, alvo: p.foco?.id ?? null,

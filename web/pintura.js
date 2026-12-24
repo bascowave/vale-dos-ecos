@@ -14,61 +14,7 @@ export function sprite(linhas, cores = {}, espelhar = false) {
 }
 const M = (l, c) => sprite(l, c, true);
 
-// ---------- personagens ----------
-const PESSOA = [`
-........
-.....ooo
-....ohhh
-...ohhhh
-...ohhhh
-...ohsss
-...osksS
-...ossss
-....osss
-...occcc
-..occccc
-..oscccC
-..osbbbb
-....pppp
-....ppo.
-....oo..`, `
-........
-.....ooo
-....ohhh
-...ohhhh
-..ohhhhh
-..ohhsss
-..ohsksS
-..ohssss
-..ohosss
-..ohcccc
-..occccc
-..oscccC
-..osbbbb
-...opppp
-....ppo.
-....oo..`];
-const VISUAIS = [
-  { h: '#5b3423', c: '#c8503f', C: '#96363a', s: '#f0be94', S: '#d59a74', p: '#4a4a78' },
-  { h: '#d98f2f', c: '#3f8f8a', C: '#2b6769', s: '#f6cfa6', S: '#dba982', p: '#5d4037', f: 1 },
-  { h: '#2f2438', c: '#e0a43a', C: '#b0762a', s: '#a9683f', S: '#875030', p: '#3b5363' },
-  { h: '#8d3b30', c: '#7a5aa8', C: '#583f82', s: '#f0be94', S: '#d59a74', p: '#4b3a33', f: 1 },
-  { h: '#e8dcc2', c: '#5a8f45', C: '#3e6b36', s: '#d79a6a', S: '#b67a50', p: '#6b4a34' },
-  { h: '#221a2b', c: '#d77aa0', C: '#a8557b', s: '#7f4a2f', S: '#643722', p: '#44446b', f: 1 },
-];
-const ARMADURAS = { gibao_couro: { c: '#a8713f', C: '#7d4f2c' }, cota_ferro: { c: '#a9b3bd', C: '#76818f' }, cota_lua: { c: '#cfe6f2', C: '#8fb4d0' }, manto_seda: { c: '#e9dcf0', C: '#b79cc8' }, cota_estelar: { c: '#8f7be8', C: '#5b48b0' } };
-const cachePessoa = new Map();
-export function pessoa(aparencia, armadura, passo) {
-  const k = `${aparencia}|${armadura}|${passo}`;
-  let c = cachePessoa.get(k); if (c) return c;
-  const v = VISUAIS[aparencia % 6]; c = M(PESSOA[v.f ?? 0], { ...v, ...ARMADURAS[armadura] });
-  if (passo) { // alterna as pernas: apaga um pé por vez
-    const g = c.getContext('2d'); g.clearRect(passo === 1 ? 4 : 8, 14, 4, 2);
-    g.fillStyle = TINTA; g.fillRect(passo === 1 ? 4 : 9, 14, 3, 1);
-  }
-  cachePessoa.set(k, c); return c;
-}
-
+// ---------- criaturas ---------- (os personagens ficam em personagem.js)
 const GUARDIAO = `
 .......y..yy
 .......yy.yy
@@ -372,7 +318,23 @@ oBBBBBBB
 oBBBBBBB
 oooooooo
 ........`, { g: '#7cc46a' }),
-  mercadora: M(PESSOA[1], { h: '#3b2a4a', c: '#2f9e8f', C: '#1f746d', s: '#b87848', S: '#955b35', p: '#8a3b4a', b: '#f2b63d' }),
+  mercadora: M(`
+........
+.....ooo
+....ohhh
+...ohhhh
+..ohhhhh
+..ohhsss
+..ohsksS
+..ohssss
+..ohosss
+..ohcccc
+..occccc
+..oscccC
+..osbbbb
+...opppp
+....ppo.
+....oo..`, { h: '#3b2a4a', c: '#2f9e8f', C: '#1f746d', s: '#b87848', S: '#955b35', p: '#8a3b4a', b: '#f2b63d' }),
 };
 
 // ---------- ícones de itens ----------

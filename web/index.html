@@ -13,21 +13,23 @@
 
 <main id="portal">
   <h1>Vale dos Ecos</h1>
+  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
   <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
   <form id="acesso">
     <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
     <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
     <p id="acesso-erro" role="alert"></p>
-    <div class="linha"><button class="forte" name="acao" value="entrar">Entrar</button><button name="acao" value="registrar">Criar personagem</button></div>
+    <div class="linha"><button class="forte">Entrar</button><button type="button" id="criar">Criar personagem</button></div>
   </form>
   <p id="vivos" aria-live="off"></p>
-  <p><a href="/wiki">Ver a wiki do vale</a>: criaturas, comidas, equipamentos e lugares.</p>
+  <p><a href="/wiki#/historia">Ler a história do vale</a> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia.</p>
 </main>
 
 <div id="jogo" hidden>
   <div id="lado">
   <section id="ficha" aria-label="Seu personagem">
+    <button id="f-rosto" title="Abrir perfil (F)" aria-label="Abrir perfil"></button>
     <div class="linha"><strong id="f-nome"></strong><span id="f-nivel"></span></div>
     <div class="barra vida" role="img"><i></i><span></span></div>
     <div class="barra xp" role="img"><i></i></div>

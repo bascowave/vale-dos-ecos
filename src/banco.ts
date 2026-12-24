@@ -69,6 +69,7 @@ export class Banco {
     return c && timingSafeEqual(hash, Buffer.from(c.senha, 'hex')) ? c.id : null;
   }
 
+  contaPorNome(nome: string) { return (this.db.prepare('SELECT id FROM contas WHERE nome = ?').get(nome) as { id: number } | undefined)?.id ?? null; }
   nomeDaConta(id: number) { return (this.db.prepare('SELECT nome FROM contas WHERE id = ?').get(id) as { nome: string } | undefined)?.nome; }
 
   criarSessao(conta: number) {

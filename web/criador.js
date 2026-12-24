@@ -1,0 +1,56 @@
+// Criador de personagem: serve para criar a conta e, dentro do jogo, para mudar o visual.
+import { CAMPOS, OPCOES, sortear } from './aparencia.js';
+import { el } from './paineis.js';
+import { busto, pintarRetrato } from './personagem.js';
+
+const GRUPOS = [
+  ['Corpo', [['corpo', 'Personagem'], ['pele', 'Tom de pele'], ['olhos', 'Cor dos olhos']]],
+  ['Cabelo', [['cabelo', 'Corte'], ['corCabelo', 'Cor do cabelo'], ['barba', 'Barba']]],
+  ['Roupa', [['traje', 'Modelo'], ['corRoupa', 'Cor da roupa'], ['corCalca', 'Cor da calça']]],
+];
+const ROSTO = new Set(['cabelo', 'barba']);
+
+/**
+ * Abre o criador. Com `criar`, pede nome e senha e chama `criar({ nome, senha, aparencia })`; sem ele, chama `salvar(aparencia)`.
+ * As duas podem falhar: a mensagem do erro aparece no próprio formulário.
+ */
+export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', senha = '' }) {
+  let a = aparencia ? [...aparencia] : sortear(), aba = 0, quadro = 0;
+  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const palco = el('canvas', { class: 'retrato', role: 'img', ariaLabel: 'Prévia do personagem' }), opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
+  const erro = el('p', { class: 'erro', role: 'alert' }), veste = equipado ?? { arma: 'espada_treino' };
+  const cNome = el('input', { name: 'username', autocomplete: 'username', required: true, minLength: 3, maxLength: 16, spellcheck: false, value: nome });
+  const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha });
+  const pronto = el('button', { class: 'forte' }, criar ? 'Entrar no vale' : 'Salvar visual');
+
+  const escolher = (i, v) => { a[i] = v; const foco = document.activeElement?.dataset?.op; pintar(); opcoes.querySelector(`[data-op="${foco}"]`)?.focus(); };
+  function campo(chave, rotulo) {
+    const i = CAMPOS.indexOf(chave), cores = Array.isArray(OPCOES[chave][0]), atual = OPCOES[chave][a[i]];
+    const botoes = OPCOES[chave].map((o, v) => {
+      const nomeOp = cores ? o[0] : o, b = el('button', { type: 'button', class: cores ? 'cor' : ROSTO.has(chave) ? 'rosto' : 'fino', title: nomeOp, ariaLabel: nomeOp, ariaPressed: String(a[i] === v), onclick: () => escolher(i, v) });
+      b.dataset.op = `${chave}-${v}`;
+      if (cores) b.style.background = o[1]; else if (ROSTO.has(chave)) b.append(busto(a.map((x, k) => (k === i ? v : x)), '', chave === 'barba')); else b.append(nomeOp);
+      return b;
+    });
+    return el('div', { class: 'escolha', role: 'group', ariaLabel: rotulo }, el('div', { class: 'linha' }, el('strong', {}, rotulo), el('span', { class: 'fraco' }, cores ? atual[0] : atual)), el('div', { class: 'botoes' }, botoes));
+  }
+  function pintar() {
+    abas.replaceChildren(...GRUPOS.map(([r], n) => el('button', { type: 'button', ariaPressed: String(n === aba), onclick: () => { aba = n; pintar(); abas.children[n].focus(); } }, r)));
+    opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. Ela aparece quando você estiver sem armadura.') : '');
+  }
+  const form = el('form', { onsubmit: async ev => {
+    ev.preventDefault(); erro.textContent = ''; pronto.disabled = true;
+    try { await (criar ? criar({ nome: cNome.value.trim(), senha: cSenha.value, aparencia: a }) : salvar(a)); d.close(); } catch (x) { erro.textContent = x.message; }
+    pronto.disabled = false;
+  } },
+    el('header', {}, el('h2', {}, criar ? 'Crie seu personagem' : 'Mudar visual'), el('button', { type: 'button', class: 'fino', ariaLabel: 'Fechar', onclick: () => d.close() }, '✕')),
+    el('div', { class: 'previa' }, palco, el('button', { type: 'button', onclick: () => { a = sortear(); pintar(); } }, 'Sortear visual')),
+    el('div', { class: 'ajustes' }, abas, opcoes),
+    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome), el('label', {}, 'Senha (8 letras ou mais)', cSenha)), erro,
+      el('div', { class: 'acoes' }, pronto, el('span', { class: 'fraco' }, criar ? 'Dá para mudar o visual depois, no seu perfil.' : ''))));
+  const d = el('dialog', { id: 'criador' }, form);
+  d.addEventListener('close', () => { cancelAnimationFrame(quadro); d.remove(); });
+  const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, a, veste, t, !calmo && t % 6000 > 3500); };
+  pintar(); document.body.append(d); d.showModal(); animar(0); (criar && !nome ? cNome : abas.firstChild).focus({ preventScroll: true });
+  return d;
+}

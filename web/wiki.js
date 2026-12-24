@@ -1,6 +1,9 @@
 // Wiki: lê os mesmos dados do jogo (wiki.json) e desenha cada verbete com a arte e o mapa de verdade.
-import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pessoa, pintarBloco, tela } from './pintura.js';
+import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
 import { el } from './paineis.js';
+import { pessoa } from './personagem.js';
+
+const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1]; // aparência de quem luta nas cenas do bestiário
 
 const $ = s => document.querySelector(s);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -14,7 +17,7 @@ const maiuscula = s => s[0].toUpperCase() + s.slice(1);
 
 let D, chao, casas, mini;
 const SECOES = [
-  ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
+  ['historia', 'História'], ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
   ['equipamentos', 'Equipamentos'], ['materiais', 'Materiais'], ['lugares', 'Lugares'],
 ];
 const secaoDoItem = i => ({ comida: 'comidas', equipamento: 'equipamentos' })[D.itens[i].tipo] ?? 'materiais';
@@ -76,7 +79,7 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
     }
     const coisas = [];
     for (const k of casas) if (dentro(k.x + k.l, k.y + k.a) || dentro(k.x, k.y)) coisas.push([k.y + k.a - 0.6, () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z)]);
-    for (const s of D.estruturas) if (dentro(s.x, s.y)) coisas.push([s.y, () => { sombra(X(s.x) + 8 * Z, Y(s.y) + 14 * Z, 8); if (s.tipo === 'fogueira') desenharFogueira(g, X(s.x), Y(s.y), Z, t); else { const i = ESTRUTURA[s.tipo]; g.drawImage(i, X(s.x), Y(s.y) - (16 - Math.min(16, i.height)) * Z, i.width * Z, i.height * Z); } }]);
+    for (const s of D.estruturas) if (dentro(s.x, s.y)) coisas.push([s.y, () => { sombra(X(s.x) + 8 * Z, Y(s.y) + 14 * Z, 8); if (s.tipo === 'fogueira') desenharFogueira(g, X(s.x), Y(s.y), Z, t); else { const i = s.aparencia ? pessoa(s.aparencia) : ESTRUTURA[s.tipo]; g.drawImage(i, X(s.x), Y(s.y) - (16 - Math.min(16, i.height)) * Z, i.width * Z, i.height * Z); } }]);
     for (const [tipo, l] of Object.entries(D.ondeRecursos)) for (const [x, y] of l) if (dentro(x, y)) coisas.push([y, () => {
       if (tipo.startsWith('cardume')) return desenharCardume(g, tipo, X(x), Y(y), Z, t, x, y);
       const i = RECURSO[tipo][0]; sombra(X(x) + 8 * Z, Y(y) + 14 * Z, i.height > 16 ? 9 : 6); figura(i, X(x), Y(y));
@@ -86,7 +89,7 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
       coisas.push([y, () => bicho(tipo, x, y, principal ? centro.lado < 0 : x % 2 > 0, principal ? golpe?.avanco ?? 0 : 0)]);
     }
     if (golpe) coisas.push([foco.y + 0.01, () => {
-      const p = golpe.heroi, x = X(p.x), y = Y(foco.y), img = pessoa(1, 'cota_ferro', p.anda && !calmo ? 1 + (Math.floor(t / 110) % 2) : 0);
+      const p = golpe.heroi, x = X(p.x), y = Y(foco.y), img = pessoa(HEROI, 'cota_ferro', p.anda && !calmo ? 1 + (Math.floor(t / 110) % 2) : 0);
       sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36); if (p.ferido) g.filter = 'brightness(1.9)'; figura(img, x, y, 0, p.x > foco.x !== !!p.anda && !p.volta); g.filter = 'none';
       if (p.veneno) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (4 - f * 9) * Z, 2 * Z, 2 * Z); }
     }]);
@@ -215,10 +218,12 @@ function verLugar(id) {
   const bichos = aqui(D.ondeCriaturas), plantas = aqui(D.ondeRecursos), pontos = plural;
   return { titulo: l.nome, secao: 'lugares', nos: [migalha('lugares'), abertura(l.nome, l.descricao), el('figure', { class: 'vista' }, cena(l, `Vista de ${l.nome}`, { zoom: 2, animar: true })),
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
-      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo])))))),
+      D.textos.lugares?.[id] && secao('O que se conta', el('p', {}, D.textos.lugares[id])),
+      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro).map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo])))))),
+      D.vilarejos[id] && secao('O que se pede no quadro', el('p', {}, `${D.vilarejos[id].quem} cuida do quadro: “${D.vilarejos[id].saudacao}”`), el('p', { class: 'fraco' }, 'Aparecem até quatro pedidos por vez, sorteados entre os que o seu nível alcança.'), el('ul', { class: 'lista' }, D.vilarejos[id].pedidos.map(q => linha(q.tipo === 'cacar' ? 'bicho' : 'item', q.alvo, q.tipo === 'cacar' ? 'caça' : 'entrega')))),
       bichos.length > 0 && secao('Quem vive aqui', el('ul', { class: 'lista' }, bichos.map(([t, n]) => linha('bicho', t, `nível ${D.criaturas[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`)))),
       plantas.length > 0 && secao('O que se coleta', el('ul', { class: 'lista' }, plantas.map(([t, n]) => linha('recurso', t, `${D.pericias[D.recursos[t].pericia]} ${D.recursos[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`))))),
-    el('div', { class: 'ficha' }, fatos([['Nível indicado', l.nivel.replace('-', ' a ')], id === 'vila' && ['Perigo', el('span', { class: 'calmo' }, 'Nenhum')]]), onde([[l.x, l.y]], `Posição de ${l.nome} no mapa`))),
+    el('div', { class: 'ficha' }, fatos([['Nível indicado', l.nivel.replace('-', ' a ')], (id === 'vila' || l.vilarejo) && ['Perigo', el('span', { class: 'calmo' }, 'Nenhum')]]), onde([[l.x, l.y]], `Posição de ${l.nome} no mapa`))),
     vizinhos('lugar', D.lugares.map(q => q.id), id)] };
 }
 
@@ -233,6 +238,8 @@ function origem(id) {
   return l.length > 2 ? [...comVirgulas(l.slice(0, 2)).map(x => (x === ' e ' ? ', ' : x)), ` e mais ${l.length - 2}`] : comVirgulas(l);
 }
 const PAGINAS = {
+  historia: () => [abertura('A história do vale', 'O que se conta na praça. O resto, cada um descobre andando.'),
+    ...(D.textos.historia ?? []).map(c => el('section', { class: 'capitulo' }, el('h2', {}, c.titulo), c.texto.map(p => el('p', {}, p)), c.regras && el('ol', { class: 'trato' }, c.regras.map(r => el('li', {}, r)))))],
   bestiario() {
     const ids = Object.keys(D.criaturas), de = f => el('div', { class: 'cenas' }, ids.filter(f).map(cartaoBicho)), b = D.textos.bichos;
     return [abertura('Bestiário', 'Todas as criaturas do vale, das mais fracas às mais fortes, cada uma no lugar onde vive.'), secao('Fauna', de(k => b[k].classe === 'fauna' && !D.criaturas[k].chefe)), secao('Monstros', de(k => b[k].classe === 'monstro' && !D.criaturas[k].chefe)), secao('Chefes', el('p', { class: 'fraco' }, 'Sozinho não dá. Reúna um grupo antes de ir.'), de(k => D.criaturas[k].chefe))];
@@ -248,7 +255,8 @@ function inicio() {
   const tiras = { bestiario: Object.keys(D.criaturas).filter(k => !D.criaturas[k].chefe).map(k => ['bicho', k]), natureza: Object.keys(D.recursos).filter(k => RECURSO[k]).map(k => ['recurso', k]), comidas: doTipo('comida').map(k => ['item', k]), equipamentos: ['espada_ferro', 'cota_ferro', 'machado_ferro', 'picareta_ferro', 'espada_lua', 'cota_lua', 'espada_estelar', 'cota_estelar'].map(k => ['item', k]), materiais: ['madeira_pinho', 'minerio_ferro', 'barra_lua', 'couro', 'presa', 'nucleo', 'osso', 'coroa'].map(k => ['item', k]) };
   const total = { bestiario: plural(Object.keys(D.criaturas).length, 'criatura', 'criaturas'), natureza: plural(Object.keys(D.recursos).length, 'recurso', 'recursos'), comidas: plural(doTipo('comida').length, 'receita e compra', 'comidas e poções'), equipamentos: plural(doTipo('equipamento').length, 'peça', 'peças'), materiais: plural(doTipo('recurso', 'material', 'trofeu').length, 'material', 'materiais') };
   return [abertura('Wiki do Vale', 'Tudo o que vive, cresce e se fabrica no Vale dos Ecos. Os números são os mesmos que o jogo usa.'),
-    el('div', { class: 'indice' }, el('div', { class: 'mundo' }, c, D.lugares.map(l => el('a', { href: HREF.lugar(l.id), style: `left:${l.x / D.lado * 100}%;top:${l.y / D.lado * 100}%` }, l.nome, el('span', {}, `nível ${l.nivel.replace('-', ' a ')}`)))),
+    el('p', {}, 'Chegou agora? ', el('a', { href: '#/historia' }, 'Leia a história do vale'), '.'),
+    el('div', { class: 'indice' }, el('div', { class: 'mundo' }, c, D.lugares.map(l => el('a', { class: l.vilarejo ? 'vilarejo' : '', href: HREF.lugar(l.id), style: `left:${l.x / D.lado * 100}%;top:${l.y / D.lado * 100}%` }, l.nome, !l.vilarejo && el('span', {}, `nível ${l.nivel.replace('-', ' a ')}`)))),
       el('nav', { class: 'portas', ariaLabel: 'Seções' }, Object.keys(tiras).map(s => el('a', { href: `#/${s}` }, el('div', { class: 'legenda' }, el('h2', {}, SECOES.find(q => q[0] === s)[1]), el('span', { class: 'fraco' }, total[s])), el('div', { class: 'tira' }, tiras[s].map(([t, k]) => img(t, k, ''))))))) ];
 }
 

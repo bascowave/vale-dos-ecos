@@ -1,12 +1,15 @@
 // Moradores: personagens do próprio servidor que mantêm o vale vivo e o mercado abastecido.
 // Usam a mesma linguagem de planos e o mesmo mercado dos jogadores, só com o ouro que ganham: são também o exemplo mais simples de "agente".
 import { randomBytes } from 'node:crypto';
+import { aparenciaDe } from './aparencia.ts';
 import type { Banco } from './banco.ts';
 import { contar, type Jogador, type Mundo } from './mundo.ts';
 import { ITENS, RECEITAS, RECURSOS, type Estacao, type Pericia } from './conteudo.ts';
+import { FALAS_MORADORES } from './falas.ts';
 import type { Passo } from './plano.ts';
 
 const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Benedito', 'Lindalva', 'Osvaldo', 'Rosalina'];
+const MULHERES = new Set(['Marina', 'Jurema', 'Dalva', 'Lindalva', 'Rosalina']);
 const OFICIOS: Pericia[] = ['corte', 'mineracao', 'pesca', 'coleta'];
 const COLETORES = 4;      // os primeiros só coletam; do quinto em diante, também fabricam
 const LOTE = 10;          // quantas peças um fabricante faz por vez
@@ -14,12 +17,17 @@ const PARTE_DO_OURO = 0.4; // quanto do próprio ouro arrisca numa encomenda
 const PACIENCIA = 3_600_000; // oferta parada por este tempo cede um pouco no preço
 const ESTOQUE = 500;      // o que passa disso num item é doado à vila: morador não acumula sem fim
 
+const PERTO = 7;          // casas até onde um comentário faz sentido
+const SILENCIO = 20_000;  // entre um comentário e outro, de quem quer que seja
+
 export class Moradores {
   private readonly mundo: Mundo;
   private readonly banco: Banco;
   private readonly ids: Set<number>;
   private readonly oficinas = new Map<number, Estacao[]>();
   private readonly sorte: () => number;
+  private readonly proxima = new Map<number, { n: number; em: number }>(); // próxima fala de cada um
+  private calados = 0;
   constructor(mundo: Mundo, banco: Banco, quantos: number, sorte: () => number = Math.random) {
     this.mundo = mundo; this.banco = banco; this.ids = mundo.moradores; this.sorte = sorte;
     const conhecidos = banco.ler<Record<string, number>>('moradores') ?? {};
@@ -35,17 +43,33 @@ export class Moradores {
 
   /** Chamar de tempos em tempos: quem está sem plano escolhe o próximo afazer. */
   pensar() {
+    this.conversar();
     for (const id of this.ids) {
       const p = this.mundo.entrar(id);
-      if (!p || p.d.plano || p.renasceEm) continue;
+      if (!p) continue;
+      const visual = aparenciaDe(id, MULHERES.has(p.d.nome) ? 1 : 0);
+      if (String(p.d.aparencia) !== String(visual)) this.mundo.personalizar(p, { aparencia: visual });
+      if (p.d.plano || p.renasceEm) continue;
       if (this.mundo.mapa.naVila(p.x, p.y)) { this.doar(p); this.ceder(p); this.vender(p); }
       this.mundo.iniciarPlano(p, { passos: this.fabricar(p) ?? this.escolher(p), repetir: 1 }, 'humano');
     }
   }
 
+  /** Quem tem gente por perto comenta alguma coisa. Um de cada vez, e cada um passa por todas as falas antes de repetir. */
+  private conversar() {
+    const m = this.mundo, t = m.agora; if (t < this.calados) return;
+    const gente = [...m.jogadores.values()].filter(q => q.conexoes && !this.ids.has(q.d.id));
+    const prontos = [...m.jogadores.values()].filter(p => this.ids.has(p.d.id) && FALAS_MORADORES[p.d.nome] && !p.renasceEm && t >= (this.proxima.get(p.d.id)?.em ?? 0) && t - p.combateEm > 5000
+      && gente.some(q => Math.max(Math.abs(q.x - p.x), Math.abs(q.y - p.y)) <= PERTO));
+    if (!prontos.length) return;
+    const p = prontos[(this.sorte() * prontos.length) | 0], falas = FALAS_MORADORES[p.d.nome], n = this.proxima.get(p.d.id)?.n ?? (this.sorte() * falas.length) | 0;
+    m.comentar(p, falas[n % falas.length]);
+    this.proxima.set(p.d.id, { n: n + 1, em: t + this.entre(60_000, 120_000) }); this.calados = t + SILENCIO;
+  }
+
   private entre(a: number, b: number) { return a + this.sorte() * (b - a); }
   private tem(p: Jogador, item: string) { return (p.d.mochila[item] ?? 0) + (p.d.cofre[item] ?? 0); }
-  private fim(): Passo[] { return [{ acao: 'entregar_contratos' }, { acao: 'consertar' }, { acao: 'depositar' }, { acao: 'esperar', segundos: Math.round(this.entre(5, 25)) }]; }
+  private fim(quadro?: string): Passo[] { return [{ acao: 'entregar_contratos', ...(quadro ? { alvo: quadro } : {}) }, { acao: 'consertar' }, { acao: 'depositar' }, { acao: 'esperar', segundos: Math.round(this.entre(5, 25)) }]; }
 
   private escolher(p: Jogador): Passo[] {
     const m = this.mundo, fim = this.fim();
@@ -56,11 +80,12 @@ export class Moradores {
       const nv = m.nivel(p, 'combate'), alvo = nv < 4 ? 'rato' : nv < 9 ? 'gosma' : 'lobo';
       return [...this.lanche(p), { acao: 'cacar', alvo, quantidade: 6 }, ...fim];
     }
-    const contrato = p.d.contratos.find(c => c.tipo === 'entregar' && this.mundo.contratoAberto(c));
+    // Um pedido qualquer, da vila ou dos vilarejos: é o que põe gente nas estradas.
+    const pedidos = p.d.contratos.filter(c => c.tipo === 'entregar' && this.mundo.contratoAberto(c) && Object.values(RECURSOS).some(r => r.item === c.alvo)), contrato = pedidos[(this.sorte() * pedidos.length) | 0];
     const doContrato = contrato && Object.keys(RECURSOS).find(r => RECURSOS[r].item === contrato.alvo);
     const possiveis = Object.keys(RECURSOS).filter(r => RECURSOS[r].pericia === oficio && RECURSOS[r].nivel <= m.nivel(p, oficio));
     const alvo = doContrato && this.sorte() < 0.5 ? doContrato : possiveis.at(-1)!;
-    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...fim];
+    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...(alvo === doContrato ? this.fim(contrato.quadro) : fim)];
   }
 
   /** Comida para a caça: peixe assado, que vem de quem cozinha, ou pão da mercadora enquanto a encomenda não chega. */

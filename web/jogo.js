@@ -1,6 +1,8 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
-import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pessoa, pintarBloco, tela as novaTela } from './pintura.js';
+import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
+import { abrirCriador } from './criador.js';
 import { criarPaineis } from './paineis.js';
+import { pessoa } from './personagem.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
@@ -11,7 +13,7 @@ export const J = {
 };
 let doGrupo = new Set();
 let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
-let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
+let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -57,6 +59,7 @@ function receber(m) {
     case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
+    case 'perfil': paineis.perfilChegou(m); break;
     case 'mercado': J.mercado = m; paineis.atualizar(); break;
     case 'erro': avisar(m.texto, 'ruim'); break;
   }
@@ -74,7 +77,8 @@ function efeito(f, t) {
   else if (f.k === 'cura') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
   else if (f.k === 'item') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
   else if (f.k === 'nivel') flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
-  else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45 });
+  else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45, px: f.x, py: f.y });
+  else if (f.k === 'sussurro') sussurros.push({ x: f.x, y: f.y, s: f.s, t });
   else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
   if (flutuantes.length > 80) flutuantes.shift();
 }
@@ -173,7 +177,13 @@ function quadro(t) {
   }
   if (mirado?.tipo) contorno(mirado.nome, X(mirado.x) + 8 * Z, Y(mirado.y) - 3 * Z, HUMANO);
   if (J.eu?.progresso && eu) { const p = J.eu.progresso, f = Math.min(1, Math.max(0, 1 - (p.resta - (t - J.eu.recebido)) / p.dur)), l = 16 * Z, x = X(eu.px), y = Y(eu.py) + 18 * Z; g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, l + 2 * Z, 4 * Z); g.fillStyle = HUMANO; g.fillRect(x, y, l * f, 2 * Z); }
-  for (const [id, b] of baloes) { const e = J.ent.get(id); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - 9 * Z); }
+  sussurros = sussurros.filter(s => t - s.t < 6000);
+  for (const s of sussurros) { // aparece e some devagar, subindo como névoa
+    const a = (t - s.t) / 6000, tam = Math.round(12 * Math.max(1, Z / 2.6)); g.globalAlpha = Math.sin(a * Math.PI) * 0.9; g.font = `italic ${tam}px Texto, sans-serif`; g.textAlign = 'center'; g.lineJoin = 'round';
+    const x = X(s.x) + 8 * Z, y = Y(s.y) - (calmo ? 0 : a * 10 * Z); g.lineWidth = Math.max(2, Z); g.strokeStyle = '#1d2b2ba0'; g.strokeText(s.s, x, y); g.fillStyle = '#d5ece2'; g.fillText(s.s, x, y); g.globalAlpha = 1;
+  }
+  for (const [id, b] of baloes) { // criatura abatida some do mapa, mas a última fala fica onde ela caiu
+    const e = J.ent.get(id) ?? (id[0] === 'c' ? b : null); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - 9 * Z); }
   flutuantes = flutuantes.filter(f => t - f.t < 1100);
   for (const f of flutuantes) {
     const a = (t - f.t) / 1100, x = X(f.x) + 8 * Z, y = Y(f.y) - (4 + (calmo ? 6 : 14 * (1 - (1 - a) ** 2))) * Z; g.globalAlpha = Math.min(1, (1 - a) * 2.5);
@@ -189,7 +199,7 @@ function desenharEstrutura(s, x, y, t) {
   if (s.tipo === 'fogueira') {
     desenharFogueira(g, x, y, Z, t); return;
   }
-  const img = ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
+  const img = s.aparencia ? pessoa(s.aparencia) : ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
 
 function desenharEntidade(e, x, y, t) {
@@ -253,6 +263,7 @@ function achar(sx, sy) { // entidade sob o cursor (coordenadas de tela em px fí
     const q = Math.max(Math.abs(wx - e.px - 0.5), Math.max(0, Math.abs(wy - e.py - 0.4 + alto * 0.5) - alto * 0.5)) + (e.k === 'r' ? 0.25 : 0); if (q < d) { d = q; m = e; }
   }
   for (const s of J.mundo.estruturas) if (Math.abs(wx - s.x - 0.5) < 0.6 && Math.abs(wy - s.y - 0.4) < 0.7) m = s;
+  if (!m) for (const e of J.ent.values()) if (e.k === 'j' && e.i !== J.id && Math.abs(wx - e.px - 0.5) < 0.5 && Math.abs(wy - e.py - 0.4) < 0.6) m = e; // outro jogador: abre o perfil
   return m;
 }
 const pos = e => { const r = W / innerWidth; return { x: e.clientX * r, y: e.clientY * r }; };
@@ -260,7 +271,8 @@ cv.addEventListener('pointermove', e => { rato = pos(e); cv.style.cursor = achar
 cv.addEventListener('pointerleave', () => { rato = { x: -1, y: -1 }; });
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
-  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos' }[a.tipo], a.tipo === 'mercadora' ? 'iara' : undefined); return; }
+  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos', encarregado: 'contratos' }[a.tipo], a.tipo === 'mercadora' ? 'iara' : a.quadro ?? (a.tipo === 'quadro' ? 'vila' : undefined)); return; }
+  if (a?.k === 'j') { paineis.verPerfil(a.n); return; }
   if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const x = Math.floor((p.x - Math.round(W / 2 - cam.x * Z)) / Z / 16), y = Math.floor((p.y - Math.round(H / 2 - cam.y * Z)) / Z / 16);
   if (x >= 0 && y >= 0 && x < J.mundo.lado && y < J.mundo.lado) { enviar({ t: 'ir', x, y }); marca = { x, y, t: performance.now() }; }
@@ -270,7 +282,7 @@ let ultima = '0,0';
 function direcao() { let x = 0, y = 0; for (const k of teclas) { x += RUMO[k][0]; y += RUMO[k][1]; } x = Math.sign(x); y = Math.sign(y); if (`${x},${y}` !== ultima) { ultima = `${x},${y}`; enviar({ t: 'dir', x, y }); } }
 const digitando = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '');
 addEventListener('keydown', e => {
-  if (!J.id || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!J.id || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
   if (e.code === 'Escape') { if (document.activeElement === $('#fala')) paineis.falou(); else if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
   if (digitando()) return;
   if (RUMO[e.code]) { e.preventDefault(); teclas.add(e.code); direcao(); return; }
@@ -285,10 +297,13 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 // ---------- portal ----------
 function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; }
 J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
+function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); enviar({ t: 'entrar', token: r.token }); }
+$('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => entrou(await api('/api/registrar', m)) }));
+J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (ws?.readyState !== 1) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 $('#acesso').addEventListener('submit', async e => {
-  e.preventDefault(); const acao = e.submitter?.value ?? 'entrar', erro = $('#acesso-erro'); erro.textContent = '';
+  e.preventDefault(); const erro = $('#acesso-erro'); erro.textContent = '';
   for (const b of e.target.querySelectorAll('button')) b.disabled = true;
-  try { const r = await api('/api/' + acao, { nome: $('#nome').value.trim(), senha: $('#senha').value }); J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); enviar({ t: 'entrar', token: r.token }); J.ent.clear(); }
+  try { entrou(await api('/api/entrar', { nome: $('#nome').value.trim(), senha: $('#senha').value })); }
   catch (x) { erro.textContent = x.message; }
   for (const b of e.target.querySelectorAll('button')) b.disabled = false;
 });

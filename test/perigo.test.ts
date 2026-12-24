@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { novoMundo, plano, ultimo } from './ajuda.ts';
+import { TICK } from '../src/mundo.ts';
 import { CRIATURAS, DURA_GOLPES, ITENS, RECEITAS, xpDoNivel } from '../src/conteudo.ts';
 import type { Criatura, Jogador, Mundo } from '../src/mundo.ts';
 
@@ -57,6 +58,19 @@ test('chefes: ninguém vence sozinho nem em dupla; três bastam para o Guardião
   };
   assert.equal(lutar(1).venceu, false); assert.equal(lutar(2).venceu, false);
   const tres = lutar(3); assert.equal(tres.venceu, true); assert.match(tres.avisos, /chamou ajuda/);
+});
+
+test('chefes: falam ao começar, a cada chamado, na fúria e ao cair, uma vez cada', () => {
+  for (const tipo of ['guardiao', 'soberano']) {
+    const { mundo, jogador } = novoMundo(5), p = jogador('Ana'), c = mundo.criaturas.find(q => q.tipo === tipo)!, def = CRIATURAS[tipo], f = def.falas!, ditas: unknown[] = [];
+    assert.equal(f.ajuda.length, def.invoca!.em.length, 'uma fala por chamado');
+    const passar = (s: number) => { for (let k = 0; k < s * 1000 / TICK; k++) { p.d.vida = 1e6; mundo.tick(mundo.agora + TICK); ditas.push(...mundo.efeitos.filter(e => e.f.k === 'fala').map(e => e.f.s)); mundo.efeitos = []; } };
+    mundo.conectar(p); por(mundo, p, c.x, c.y); mundo.mirar(p, c.id); passar(3); assert.deepEqual(ditas, [f.inicio]);
+    for (const em of def.invoca!.em) { c.vida = def.vida * em - 1; passar(2); }
+    assert.deepEqual(ditas, [f.inicio, ...f.ajuda]);
+    c.lutaDesde = mundo.agora - def.furia!.apos - 1; passar(2); assert.equal(ditas.at(-1), f.furia);
+    c.vida = 1; mundo.mirar(p, c.id); passar(3); assert.deepEqual(ditas, [f.inicio, ...f.ajuda, f.furia, f.queda]);
+  }
 });
 
 test('desgaste: a peça gasta rende metade, trocar de cópia não engana e o conserto cobra', () => {

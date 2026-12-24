@@ -121,6 +121,7 @@ export interface Criatura {
   invoca?: { tipo: string; quantos: number; em: number[] };       // chama ajuda ao cair a estas frações da vida
   furia?: { apos: number; forca: number };                        // luta longa demais: passa a bater muito mais forte
   troca?: number;                                                 // muda de alvo a cada N ms, se houver mais de um
+  falas?: { inicio: string; ajuda: string[]; furia: string; queda: string }; // o que um chefe diz durante a luta
   saque: { item: string; chance: number; min: number; max: number }[];
 }
 
@@ -134,11 +135,15 @@ export const CRIATURAS: Record<string, Criatura> = {
   arqueiro: { nome: 'Goblin arqueiro', nivel: 13, vida: 105, ataque: 8, defesa: 3, xp: 135, passo: 340, agressivo: true, ouro: [8, 18], renasce: 30_000, alcance: 5, saque: [{ item: 'madeira_carvalho', chance: 0.4, min: 1, max: 2 }] },
   esqueleto: { nome: 'Esqueleto', nivel: 16, vida: 270, ataque: 15, defesa: 8, xp: 270, passo: 360, agressivo: true, ouro: [14, 28], renasce: 32_000, pancada: { cada: 9000, aviso: 1100, raio: 1, forca: 2.2, onde: 'alvo' }, saque: [{ item: 'osso', chance: 0.7, min: 1, max: 2 }] },
   golem: { nome: 'Golem de pedra', nivel: 22, vida: 480, ataque: 27, defesa: 15, xp: 620, passo: 560, agressivo: false, ouro: [28, 55], renasce: 42_000, pancada: { cada: 8000, aviso: 1200, raio: 1, forca: 2.4, onde: 'si' }, saque: [{ item: 'nucleo', chance: 0.3, min: 1, max: 1 }, { item: 'minerio_lua', chance: 0.4, min: 1, max: 2 }] },
-  guardiao: { nome: 'Guardião de Cinzas', nivel: 26, vida: 8000, ataque: 55, defesa: 16, xp: 9000, passo: 380, agressivo: true, ouro: [350, 600], renasce: 600_000, chefe: true, pancada: { cada: 7000, aviso: 1300, raio: 2, forca: 2.2, onde: 'alvo' }, invoca: { tipo: 'esqueleto', quantos: 2, em: [0.66, 0.33] }, furia: { apos: 150_000, forca: 2.5 }, troca: 8000, saque: [{ item: 'nucleo', chance: 1, min: 2, max: 4 }, { item: 'coroa', chance: 0.25, min: 1, max: 1 }] },
+  guardiao: { nome: 'Guardião de Cinzas', nivel: 26, vida: 8000, ataque: 55, defesa: 16, xp: 9000, passo: 380, agressivo: true, ouro: [350, 600], renasce: 600_000, chefe: true, pancada: { cada: 7000, aviso: 1300, raio: 2, forca: 2.2, onde: 'alvo' }, invoca: { tipo: 'esqueleto', quantos: 2, em: [0.66, 0.33] }, furia: { apos: 150_000, forca: 2.5 }, troca: 8000,
+    falas: { inicio: 'Alto. A cidade está fechada até o rei voltar.', ajuda: ['Aos postos! O fogo não passa daqui!', 'Quem ainda estiver de pé, comigo!'], furia: 'Outra vez, não. OUTRA VEZ, NÃO.', queda: 'Rendido... quem assume o turno?' },
+    saque: [{ item: 'nucleo', chance: 1, min: 2, max: 4 }, { item: 'coroa', chance: 0.25, min: 1, max: 1 }] },
   caranguejo: { nome: 'Caranguejo-couraça', nivel: 28, vida: 600, ataque: 30, defesa: 26, xp: 1000, passo: 460, agressivo: false, ouro: [50, 95], renasce: 44_000, pancada: { cada: 7500, aviso: 1000, raio: 1, forca: 2.2, onde: 'alvo' }, saque: [{ item: 'carapaca', chance: 0.6, min: 1, max: 1 }] },
   lobo_branco: { nome: 'Lobo-branco', nivel: 32, vida: 640, ataque: 32, defesa: 18, xp: 880, passo: 270, agressivo: true, ouro: [30, 60], renasce: 44_000, bando: 4, saque: [{ item: 'pele_branca', chance: 0.65, min: 1, max: 1 }] },
   golem_gelo: { nome: 'Golem de gelo', nivel: 36, vida: 820, ataque: 36, defesa: 24, xp: 1700, passo: 540, agressivo: false, ouro: [50, 95], renasce: 55_000, pancada: { cada: 7000, aviso: 1300, raio: 2, forca: 2.2, onde: 'si' }, saque: [{ item: 'nucleo_gelo', chance: 0.4, min: 1, max: 1 }, { item: 'minerio_estelar', chance: 0.4, min: 1, max: 2 }] },
-  soberano: { nome: 'Soberano do Inverno', nivel: 38, vida: 21000, ataque: 80, defesa: 26, xp: 32000, passo: 360, agressivo: true, ouro: [1200, 2000], renasce: 900_000, chefe: true, pancada: { cada: 6000, aviso: 1300, raio: 2, forca: 2.2, onde: 'alvo' }, invoca: { tipo: 'lobo_branco', quantos: 3, em: [0.75, 0.5, 0.25] }, furia: { apos: 200_000, forca: 2.5 }, troca: 7000, saque: [{ item: 'nucleo_gelo', chance: 1, min: 2, max: 4 }, { item: 'coroa_gelo', chance: 0.25, min: 1, max: 1 }] },
+  soberano: { nome: 'Soberano do Inverno', nivel: 38, vida: 21000, ataque: 80, defesa: 26, xp: 32000, passo: 360, agressivo: true, ouro: [1200, 2000], renasce: 900_000, chefe: true, pancada: { cada: 6000, aviso: 1300, raio: 2, forca: 2.2, onde: 'alvo' }, invoca: { tipo: 'lobo_branco', quantos: 3, em: [0.75, 0.5, 0.25] }, furia: { apos: 200_000, forca: 2.5 }, troca: 7000,
+    falas: { inicio: 'Fale baixo.', ajuda: ['Guia.', 'Neblina.', 'Fiel... ainda está aí?'], furia: 'Vocês não sabem o que estão acordando.', queda: 'Escutem. Começou de novo.' },
+    saque: [{ item: 'nucleo_gelo', chance: 1, min: 2, max: 4 }, { item: 'coroa_gelo', chance: 0.25, min: 1, max: 1 }] },
 };
 
 export interface Receita {
@@ -187,6 +192,9 @@ export const ESPACOS_MOCHILA = 60;      // unidades carregadas, antes das amplia
 export const ESPACOS_POR_ALFORJE = 20;
 export const PRECO_ALFORJES = [150, 500, 1500, 4000]; // cada ampliação custa mais: é o principal ralo de ouro
 export const RENOVA_CONTRATO = 240_000; // espera por um contrato novo; limita o ouro criado por quem joga sem parar
+export const VAGAS_VILA = 4;            // contratos abertos por vez no quadro da vila
+export const VAGAS_VILAREJO = 4;        // e no de cada vilarejo
+export const RENOVA_VILAREJO = 900_000; // os vilarejos demoram mais a ter serviço novo: quem viaja entre eles ganha mais do que quem espera
 export const ESPACOS_COFRE = 2000;
 export const TAXA_MERCADO = 0.05;       // destruída a cada venda entre jogadores
 export const PRAZO_ANUNCIO = 7 * 86_400_000; // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período

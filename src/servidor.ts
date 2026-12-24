@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { mkdirSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { localhostHostValidation } from '@modelcontextprotocol/node';
+import { esquemaAparencia } from './aparencia.ts';
 import { Banco } from './banco.ts';
 import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
@@ -15,7 +16,7 @@ import { dadosDaWiki } from './wiki.ts';
 const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
 const RAIZ = resolve(import.meta.dirname, '..');
 const ARQUIVO = process.env.BANCO ?? join(RAIZ, 'dados', 'vale.db');
-const QTD_MORADORES = Number(process.env.MORADORES ?? 6);
+const QTD_MORADORES = Number(process.env.MORADORES ?? 10);
 const LIMITE_CONTAS = Number(process.env.LIMITE_CONTAS ?? 20);   // tentativas de login/cadastro por IP a cada 10 min
 const ATRAS_DE_PROXY = process.env.PROXY === '1';                // confia em X-Forwarded-For
 // A AGPL exige oferecer o código a quem joga pela rede: quem modificar o jogo aponta para o próprio repositório.
@@ -35,7 +36,7 @@ const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fon
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
   '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'aparencia.js', 'personagem.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
@@ -70,14 +71,17 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
   if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) return responder(res, 415, { erro: 'Envie JSON.' });
   if (rota === '/api/registrar' || rota === '/api/entrar') {
     if (excedeu(req)) return responder(res, 429, { erro: 'Muitas tentativas. Espere alguns minutos.' });
-    const { nome, senha } = await corpo(req);
+    const { nome, senha, aparencia } = await corpo(req);
     if (typeof nome !== 'string' || typeof senha !== 'string' || senha.length > 200) return responder(res, 400, { erro: 'Informe nome e senha.' });
     let conta: number | null;
     if (rota === '/api/registrar') {
       if (!/^[\p{L}][\p{L}\p{N}_]{2,15}$/u.test(nome)) return responder(res, 400, { erro: 'O nome precisa ter de 3 a 16 letras ou números, começando por letra.' });
       if (senha.length < 8) return responder(res, 400, { erro: 'A senha precisa ter pelo menos 8 caracteres.' });
+      const visual = esquemaAparencia.optional().safeParse(aparencia);
+      if (!visual.success) return responder(res, 400, { erro: 'Essa aparência não existe.' });
       conta = banco.criarConta(nome, senha);
       if (!conta) return responder(res, 409, { erro: 'Esse nome já tem dono.' });
+      if (visual.data) { const p = mundo.entrar(conta, visual.data); if (p) banco.salvar(p.d); }
     } else {
       conta = banco.conferirSenha(nome, senha);
       if (!conta) return responder(res, 401, { erro: 'Nome ou senha não conferem.' });

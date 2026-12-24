@@ -3,12 +3,13 @@
 import * as z from 'zod';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
+import { VILAREJOS } from './vilarejos.ts';
 
 export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
-  alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera'),
+  alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila'),
   item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
   quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)'),
   preco: z.int().min(1).max(1_000_000).optional().describe('Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)'),
@@ -103,6 +104,13 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
         break;
       case 'retirar': case 'equipar': case 'comer': precisaItem(); if (p.acao === 'retirar') p.quantidade ??= 1; break;
       case 'vender': case 'depositar': if (p.item) precisaItem(); break;
+      case 'entregar_contratos': { // sem alvo é o quadro da vila, como nas rotinas de sempre
+        if (!p.alvo) break;
+        const id = resolver(Object.fromEntries(LUGARES.map(l => [l.id, l])), p.alvo);
+        if (id === 'vila') delete p.alvo; else if (VILAREJOS.some(v => v.id === id)) p.alvo = id!;
+        else erros.push(`${onde}: não há quadro em "${p.alvo}". Opções: vila, ${VILAREJOS.map(v => v.id).join(', ')}.`);
+        break;
+      }
       case 'esperar': p.segundos ??= 10; break;
       case 'reunir_grupo': p.segundos ??= 60; break;
     }
@@ -126,7 +134,7 @@ export function descreverPasso(p: Passo): string {
     case 'depositar': return `Depositar ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;
     case 'equipar': return `Equipar ${item}`;
     case 'comer': return `Consumir ${item}`;
-    case 'entregar_contratos': return 'Entregar contratos prontos';
+    case 'entregar_contratos': return `Entregar contratos ${p.alvo ? `em ${LUGARES.find(l => l.id === p.alvo)?.nome}` : 'na vila'}`;
     case 'ampliar_mochila': return 'Ampliar a mochila';
     case 'consertar': return 'Consertar o equipamento';
     case 'seguir': return `Seguir ${p.alvo ?? 'quem lidera o grupo'}${p.segundos ? ` por ${p.segundos}s` : ''}`;

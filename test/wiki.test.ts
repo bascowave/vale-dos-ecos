@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS } from '../src/conteudo.ts';
-import { Mapa } from '../src/mapa.ts';
-import { BICHOS, COISAS, NATUREZA, SERVICOS, dadosDaWiki } from '../src/wiki.ts';
+import { LUGARES, Mapa } from '../src/mapa.ts';
+import { BICHOS, COISAS, LENDAS, NATUREZA, SERVICOS, dadosDaWiki } from '../src/wiki.ts';
 
 const mapa = new Mapa(), d = dadosDaWiki(mapa);
 
@@ -11,6 +11,7 @@ test('wiki: tudo o que existe tem descrição, e nenhuma descrição sobra', () 
   assert.deepEqual(Object.keys(BICHOS).sort(), Object.keys(CRIATURAS).sort());
   assert.deepEqual(Object.keys(NATUREZA).sort(), Object.keys(RECURSOS).sort());
   assert.deepEqual(Object.keys(COISAS).sort(), Object.keys(ITENS).sort());
+  assert.deepEqual(Object.keys(LENDAS).sort(), LUGARES.map(l => l.id).sort());
   for (const e of mapa.estruturas) assert.ok(SERVICOS[e.tipo], e.tipo);
 });
 

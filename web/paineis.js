@@ -1,5 +1,6 @@
 // Painéis da interface. Todo texto entra por textContent: nada vindo de jogadores vira HTML.
-import { iconeUrl } from './pintura.js';
+import { ESTRUTURA, iconeUrl } from './pintura.js';
+import { busto, pintarRetrato } from './personagem.js';
 
 const $ = s => document.querySelector(s);
 export function el(tag, props = {}, ...filhos) {
@@ -10,7 +11,7 @@ export function el(tag, props = {}, ...filhos) {
 const img = id => el('img', { class: 'ic', src: iconeUrl(id), alt: '' });
 const num = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const MENU = [['eco', 'Eco', 'e'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['pericias', 'Perícias', 'p'], ['mapa', 'Mapa', 'm']];
+const MENU = [['perfil', 'Perfil', 'f'], ['eco', 'Eco', 'e'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['pericias', 'Perícias', 'p'], ['mapa', 'Mapa', 'm']];
 
 // Crédito exigido pela licença (veja NOTICE): precisa continuar visível em versões modificadas.
 const fora = (href, texto) => el('a', { href, target: '_blank', rel: 'noopener' }, texto);
@@ -21,17 +22,19 @@ const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, 
 const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares' };
 
 export function criarPaineis(J) {
+  let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
   let aberto = null, sel = null, abaEco = 'rotina', assinatura = '', ultimoPlano = '';
   // O formulário de rotina guarda a escolha entre redesenhos.
   const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, consertar: true, encomendar: false, precos: {} };
   const mk = { aba: 'itens', item: null, lado: 'compra', q: null, preco: null }; // o que está escolhido no mercado
+  let quadro = null; // quadro de contratos aberto; null mostra a lista de quadros
   const corpo = $('#painel-corpo'), nome = i => J.mundo.itens[i]?.nome ?? i;
   const plano = (passos, extra = {}) => J.enviar({ t: 'plano', plano: { passos, repetir: 1, ...extra } });
   const nivel = xp => { let n = 1; while (n < J.mundo.niveis.length - 1 && xp >= J.mundo.niveis[n]) n++; return n; };
   const nv = p => nivel(J.eu.xp[p]);
 
   for (const [id, rotulo, tecla] of MENU) $('#menu').append(el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', title: `Tecla ${tecla.toUpperCase()}` }, rotulo, el('kbd', {}, tecla.toUpperCase())));
-  $('#fechar').addEventListener('click', fechar);
+  $('#fechar').addEventListener('click', fechar); $('#f-rosto').addEventListener('click', () => verPerfil(null));
   // Ao entrar, o servidor reenvia as últimas falas: `entrouEm` evita contá-las como não lidas.
   // A conversa fica recolhida até ser chamada. `rapida`: aberta pelo Enter, recolhe sozinha depois do envio ou do Esc.
   const abasConversa = [...document.querySelectorAll('[data-aba]')];
@@ -66,16 +69,21 @@ export function criarPaineis(J) {
   setInterval(() => { if (aberto === 'grupo') desenhar(); }, 1000);
   setInterval(() => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, 5000); // as ofertas dos outros mudam sozinhas
 
-  function marcar() { [...$('#menu').children].forEach((b, i) => b.setAttribute('aria-pressed', MENU[i][0] === aberto)); }
-  function abrir(id, aba) { if (!id) return; aberto = id; sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
+  function marcar() { [...$('#menu').children].forEach((b, i) => b.setAttribute('aria-pressed', MENU[i][0] === aberto && !(aberto === 'perfil' && quem))); }
+  const pedirPerfil = () => J.enviar({ t: 'perfil', nome: quem ?? J.nome });
+  setInterval(() => { if (aberto === 'perfil') pedirPerfil(); }, 3000);
+  function verPerfil(nome) { quem = nome === J.nome ? null : nome; if (perfil?.nome !== (quem ?? J.nome)) perfil = null; abrir('perfil'); }
+  function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
+  function abrir(id, aba) { if (!id) return; aberto = id; if (id === 'perfil') pedirPerfil(); sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
   function fechar() { aberto = null; $('#painel').hidden = true; marcar(); }
-  const alternar = id => (aberto === id ? fechar() : abrir(id));
+  const alternar = id => (aberto === id && !(id === 'perfil' && quem) ? fechar() : id === 'perfil' ? verPerfil(null) : abrir(id));
 
   function atualizar() {
     const e = J.eu; if (!e || !J.mundo) return;
     const [bv, bx] = document.querySelectorAll('#ficha .barra'), n = nv('combate'), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
     bv.firstElementChild.style.width = (100 * e.vida) / e.vidaMax + '%'; bv.lastElementChild.textContent = `${e.vida} / ${e.vidaMax}`; bv.setAttribute('aria-label', `Vida ${e.vida} de ${e.vidaMax}`);
     bx.firstElementChild.style.width = Math.min(100, (100 * (e.xp.combate - de)) / (ate - de)) + '%'; bx.setAttribute('aria-label', 'Experiência de combate'); $('#f-nivel').textContent = `Combate ${n}`; $('#f-ouro').textContent = `${e.ouro} de ouro`;
+    const r = e.aparencia + '|' + (e.equipado.armadura ?? ''); if (r !== rosto) { rosto = r; $('#f-rosto').replaceChildren(busto(e.aparencia, e.equipado.armadura)); if (aberto === 'perfil' && !quem) pedirPerfil(); }
     comando(e); if (aberto) desenhar();
   }
 
@@ -94,7 +102,7 @@ export function criarPaineis(J) {
   // Redesenha só quando os dados do painel mudam, e nunca enquanto se digita nele.
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu;
-    const dados = { eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, e.ouro >= e.alforje], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [e.contratos.map(c => [c.id, c.feito, c.pronto, Math.ceil(c.espera / 60)]), e.dicas], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: [e.xp, e.ataque, e.defesa], mapa: [Math.floor(performance.now() / 1000)] }[aberto];
+    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, e.ouro >= e.alforje], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, e.contratos.map(c => [c.id, c.feito, c.pronto, Math.ceil(c.espera / 60)]), e.dicas], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: [e.xp, e.ataque, e.defesa], mapa: [Math.floor(performance.now() / 1000)] }[aberto];
     const s = aberto + JSON.stringify(dados); if (s === assinatura) return;
     if (!forcar && corpo.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
     assinatura = s; $('#painel h2').textContent = MENU.find(m => m[0] === aberto)[1]; const rolo = corpo.scrollTop; corpo.replaceChildren(...PAINEIS[aberto]().flat().filter(Boolean)); corpo.scrollTop = rolo;
@@ -103,8 +111,32 @@ export function criarPaineis(J) {
 
   const PAINEIS = {
     eco: () => [abas([['rotina', 'Rotinas'], ['agente', 'Agente de IA'], ['instintos', 'Instintos']], abaEco, id => { abaEco = id; desenhar(true); }), { rotina, agente, instintos }[abaEco]()],
-    mochila, oficio, contratos, grupo, mercado, pericias, mapa,
+    mochila, oficio, contratos, grupo, mercado, pericias, mapa, perfil: fichaDePerfil,
   };
+
+  // ----- Perfil -----
+  const TITULOS = [[40, 'Lenda em'], [30, 'Mestre em'], [20, 'Especialista em'], [10, 'Experiente em'], [5, 'Aprendiz de'], [0, '']];
+  const data = t => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
+  function fichaDePerfil() {
+    const p = perfil, m = J.mundo, eu = !quem; if (!p) return [el('p', { class: 'fraco' }, 'Procurando…')];
+    const e = J.eu, niveis = Object.entries(p.niveis), [melhor, topo] = niveis.reduce((a, b) => (b[1] > a[1] ? b : a)), t = TITULOS.find(q => topo >= q[0])[1];
+    const vaga = (s, r) => { const k = p.equipado[s]; return el('div', { class: 'peca' }, el('div', { class: 'vaga', title: k ? nome(k) : `Sem ${r.toLowerCase()}` }, k ? img(k) : null), el('span', { class: 'fraco' }, r)); };
+    const CONTROLE = { h: 'No vale agora', r: 'Em rotina', a: 'Jogando por agente de IA', m: 'Morador do vale' }, membro = J.grupo.membros.some(q => q.i === p.id), lidero = !J.grupo.membros.length || (J.grupo.lider === J.id && J.grupo.membros.length < 5);
+    const abates = Object.entries(p.historia.abates).sort((a, b) => b[1] - a[1]), num1 = (n, r) => el('div', {}, el('strong', {}, num(n)), el('span', { class: 'fraco' }, r));
+    const retrato = pintarRetrato(el('canvas', { class: 'retrato', role: 'img', ariaLabel: `Retrato de ${p.nome}` }), p.aparencia, p.equipado);
+    const frase = el('input', { value: p.frase, maxLength: 80, placeholder: 'Uma frase para quem visitar seu perfil', ariaLabel: 'Frase do perfil', onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }, onchange: ev => { p.frase = ev.target.value.trim(); J.enviar({ t: 'personalizar', frase: ev.target.value }); } });
+    return [
+      el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
+      el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'))),
+      eu ? frase : p.frase && el('p', { class: 'frase' }, `“${p.frase}”`),
+      el('div', { class: 'acoes' }, eu ? el('button', { class: 'forte', onclick: () => J.mudarVisual() }, 'Mudar visual') : p.controle && p.controle !== 'm' && !membro && lidero && el('button', { class: 'forte', onclick: () => J.enviar({ t: 'grupo', op: 'convidar', nome: p.nome }) }, 'Convidar para o grupo')),
+      el('div', { class: 'numeros' }, num1(eu ? e.vidaMax : p.vidaMaxima, 'vida'), num1(eu ? e.ataque : p.ataque, 'ataque'), num1(eu ? e.defesa : p.defesa, 'defesa'), eu && num1(e.ouro, 'de ouro')),
+      el('h3', {}, 'Perícias'), el('div', { class: 'niveis' }, niveis.map(([k, n]) => el('div', { class: 'linha' }, el('span', {}, m.pericias[k]), el('strong', {}, n)))),
+      el('h3', {}, 'História'), el('div', { class: 'numeros' }, num1(abates.reduce((s, q) => s + q[1], 0), 'criaturas vencidas'), num1(p.historia.contratos, 'contratos'), num1(p.historia.coletados, 'itens reunidos'), num1(p.historia.mortes, 'quedas')),
+      abates.length ? el('p', {}, `Mais enfrentou: ${abates.slice(0, 3).map(([k, n]) => `${m.criaturas[k]?.nome ?? k} (${num(n)})`).join(', ')}.`) : null,
+      el('p', { class: 'fraco' }, `No vale desde ${data(p.criado)}.${p.historia.desde - p.criado > 86_400_000 ? ` Os números da história contam a partir de ${data(p.historia.desde)}.` : ''}`),
+    ];
+  }
 
   // ----- Eco -----
   const selecao = (ops, valor, f) => el('select', { onchange: ev => f(ev.target.value) }, ops.map(([v, r, d]) => el('option', { value: v, selected: v === valor, disabled: !!d }, r)));
@@ -192,10 +224,44 @@ export function criarPaineis(J) {
       return el('div', { class: 'cartao' + (pode && q ? ' pronto' : ''), style: pode ? '' : 'opacity:.6' }, el('div', { class: 'linha' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, naWiki(k, nome(k)))), pode ? el('div', { class: 'acoes' }, el('button', { class: 'fino', disabled: !q, onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: 1 }]) }, 'Fazer 1'), q > 1 && el('button', { class: 'fino', onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: Math.min(q, 50) }]) }, `Fazer ${Math.min(q, 50)}`)) : el('span', {}, `Nível ${r.nivel}`)), el('p', { class: 'fraco' }, Object.entries(r.ingredientes).map(([i, x]) => `${nome(i)} ${tem(i)}/${x}`).concat(r.ouro ? `Taxa: ${r.ouro} de ouro` : []).join(' · ')));
     })];
   }
+  // ----- Contratos -----
+  const doQuadro = id => J.eu.contratos.filter(c => (c.quadro ?? 'vila') === id);
+  const verQuadro = id => { quadro = id; corpo.scrollTop = 0; desenhar(true); };
   function contratos() {
-    const e = J.eu, algum = e.contratos.some(c => c.pronto);
-    return [e.contratos.map(c => c.espera ? el('div', { class: 'cartao' }, el('p', { class: 'fraco' }, `Vaga em renovação: contrato novo em ${Math.ceil(c.espera / 60)} min.`)) : el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, c.tipo === 'cacar' ? `Caçar ${c.quantidade}× ${J.mundo.criaturas[c.alvo].nome}` : `Entregar ${c.quantidade}× ${nome(c.alvo)}`), el('span', {}, `${c.feito}/${c.quantidade}`)), el('div', { class: 'medida' }, el('i', { style: `width:${(100 * c.feito) / c.quantidade}%` })), el('div', { class: 'linha' }, el('p', { class: 'fraco' }, `${c.ouro} de ouro e ${c.xp} de experiência em ${J.mundo.pericias[c.pericia]}`), !c.pronto && el('button', { class: 'fino', onclick: () => { const r = Object.keys(J.mundo.recursos).find(q => J.mundo.recursos[q].item === c.alvo); plano([{ acao: c.tipo === 'cacar' ? 'cacar' : 'coletar', alvo: c.tipo === 'cacar' ? c.alvo : r, quantidade: c.quantidade - c.feito }, { acao: 'entregar_contratos' }]); } }, 'Mandar o Eco')))),
-      el('button', { class: 'forte', disabled: !algum, onclick: () => plano([{ acao: 'entregar_contratos' }]) }, 'Entregar os prontos'), e.dicas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Dá para fazer agora'), e.dicas.map(d => el('p', {}, d.replace(/\b[a-z]+(_[a-z]+)+\b/g, k => (J.mundo.itens[k] ? nome(k) : k.replaceAll('_', ' ')))))) : null];
+    const e = J.eu, quadros = J.mundo.lugares.filter(l => l.id === 'vila' || l.vilarejo);
+    if (quadro) return umQuadro(quadros.find(l => l.id === quadro));
+    return [
+      el('p', { class: 'fraco' }, 'Cada quadro tem os próprios pedidos, e todos já estão valendo: cumpra na ordem que quiser e entregue no quadro de quem pediu.'),
+      el('div', { class: 'lista-mercado' }, quadros.map(l => {
+        const cs = doQuadro(l.id), prontos = cs.filter(c => c.pronto).length, abertos = cs.filter(c => !c.espera).length;
+        return el('button', { class: 'oferta' + (prontos ? ' pronto' : ''), onclick: () => verQuadro(l.id) }, rostoDe(l.id), el('span', {}, el('strong', {}, l.nome), el('span', { class: 'fraco' }, abertos ? `${abertos} ${abertos === 1 ? 'pedido' : 'pedidos'}` : cs.length ? 'renovando' : 'nada para o seu nível')), el('span', { class: prontos ? 'destaque' : 'fraco' }, prontos ? `${prontos} ${prontos === 1 ? 'pronto' : 'prontos'}` : `nível ${l.nivel}`));
+      })),
+      e.dicas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Dá para fazer agora'), e.dicas.map(d => el('p', {}, d.replace(/\b[a-z]+(_[a-z]+)+\b/g, k => (J.mundo.itens[k] ? nome(k) : k.replaceAll('_', ' ')))))) : null,
+    ];
+  }
+  const rostoDe = id => { const s = J.mundo.estruturas.find(q => q.tipo === 'encarregado' && q.quadro === id); return s ? el('div', { class: 'rosto-peq' }, busto(s.aparencia, '', true)) : el('div', { class: 'rosto-peq' }, el('img', { class: 'ic', src: ESTRUTURA.quadro.toDataURL(), alt: '' })); };
+  function umQuadro(l) {
+    const v = J.mundo.vilarejos[l.id], cs = doQuadro(l.id), entregar = { acao: 'entregar_contratos', ...(v ? { alvo: l.id } : {}) };
+    return [
+      el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar aos quadros')),
+      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), v ? el('p', {}, `${v.quem}: “${v.saudacao}”`) : el('p', { class: 'fraco' }, 'O quadro da praça. Os pedidos daqui renovam mais depressa.'))),
+      cs.length ? cs.map(c => c.espera ? el('div', { class: 'cartao' }, el('p', { class: 'fraco' }, `Vaga em renovação: contrato novo em ${Math.ceil(c.espera / 60)} min.`)) : cartaoDeContrato(c, v, entregar)) : el('p', { class: 'fraco' }, `Ninguém aqui tem serviço para o seu nível ainda. Volte mais forte (nível indicado: ${l.nivel}).`),
+      el('div', { class: 'acoes' }, el('button', { class: 'forte', disabled: !cs.some(c => c.pronto), onclick: () => plano([entregar]) }, 'Entregar os prontos'), el('button', { onclick: () => plano([{ acao: 'ir', alvo: l.id }]) }, 'Ir até lá')),
+    ];
+  }
+  function cartaoDeContrato(c, v, entregar) {
+    const m = J.mundo, texto = v?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto;
+    return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, c.tipo === 'cacar' ? `Caçar ${c.quantidade}× ${m.criaturas[c.alvo].nome}` : `Entregar ${c.quantidade}× ${nome(c.alvo)}`), el('span', {}, `${c.feito}/${c.quantidade}`)), texto && el('p', { class: 'pedido' }, `“${texto}”`), el('div', { class: 'medida' }, el('i', { style: `width:${(100 * c.feito) / c.quantidade}%` })),
+      el('div', { class: 'linha' }, el('p', { class: 'fraco' }, `${c.ouro} de ouro e ${c.xp} de experiência em ${m.pericias[c.pericia]}`), !c.pronto && el('button', { class: 'fino', onclick: () => plano([...cumprir(c), entregar]) }, 'Mandar o Eco')));
+  }
+  /** Passos para conseguir o que falta: colher, caçar quem carrega o item, ou juntar o material e fabricar. */
+  function cumprir(c) {
+    const m = J.mundo, falta = c.quantidade - c.feito, recurso = i => Object.keys(m.recursos).find(q => m.recursos[q].item === i), r = m.receitas[c.alvo];
+    if (c.tipo === 'cacar') return [{ acao: 'cacar', alvo: c.alvo, quantidade: falta }];
+    if (recurso(c.alvo)) return [{ acao: 'coletar', alvo: recurso(c.alvo), quantidade: falta }];
+    if (r) return [...Object.entries(r.ingredientes).map(([i, n]) => [recurso(i), n * falta - posse(i)]).filter(([a, n]) => a && n > 0).map(([alvo, quantidade]) => ({ acao: 'coletar', alvo, quantidade })), { acao: 'fabricar', item: c.alvo, quantidade: falta }];
+    const [bicho, b] = Object.entries(m.criaturas).find(([, q]) => !q.chefe && q.saque.some(s => s.item === c.alvo)), s = b.saque.find(q => q.item === c.alvo);
+    return [{ acao: 'cacar', alvo: bicho, quantidade: Math.ceil((falta / (s.chance * (s.min + s.max) / 2)) * 1.2) }];
   }
   const perto = () => [...J.ent.values()].filter(q => q.k === 'j' && q.i !== J.id && q.c !== 'm' && !J.grupo.membros.some(m => m.i === q.i));
   function grupo() {
@@ -204,8 +270,8 @@ export function criarPaineis(J) {
     const pode = !membros.length || (mando && membros.length < 5);
     return [
       convites.map(n => el('div', { class: 'cartao pronto' }, el('strong', {}, `${n} convidou você`), el('div', { class: 'acoes' }, el('button', { class: 'fino forte', disabled: membros.length > 0, onclick: () => op('aceitar', n) }, 'Aceitar'), el('button', { class: 'fino', onclick: () => op('recusar', n) }, 'Recusar')))),
-      membros.length ? membros.map(m => el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + (m.i === J.id ? ' (você)' : '')), el('span', { class: 'fraco' }, m.i === lider ? 'lidera' : '')), el('div', { class: 'linha' }, el('p', { class: 'fraco' }, m.v === undefined ? 'Fora do vale' : `Combate ${m.l} · ${NOME[m.c] ?? ''} · ${J.lugarDe(m.x, m.y)?.nome ?? 'Campo aberto'}`), el('div', { class: 'acoes junto' }, m.i !== J.id && m.v !== undefined && el('button', { class: 'fino', onclick: () => plano([{ acao: 'seguir', alvo: m.nome }]) }, 'Seguir'), mando && m.i !== J.id && el('button', { class: 'fino', onclick: () => op('expulsar', m.nome) }, 'Remover'))))) : el('p', { class: 'fraco' }, 'Junte até 5 personagens, de pessoas ou de agentes. Perto um do outro, vocês dividem experiência, ouro e saque.'),
-      pode && el('div', { class: 'cartao' }, el('h3', {}, 'Convidar'), perto().slice(0, 6).map(q => el('div', { class: 'linha' }, el('span', {}, `${q.n} · combate ${q.l}`), el('button', { class: 'fino', onclick: () => op('convidar', q.n) }, 'Convidar'))), el('form', { class: 'acoes', onsubmit: ev => { ev.preventDefault(); const n = nomeC.value.trim(); if (n) op('convidar', n); nomeC.value = ''; nomeC.blur(); } }, nomeC, el('button', { class: 'fino forte' }, 'Convidar'))),
+      membros.length ? membros.map(m => el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('button', { class: 'nome q-' + m.c, title: 'Ver perfil', onclick: () => verPerfil(m.nome) }, m.nome + (m.i === J.id ? ' (você)' : '')), el('span', { class: 'fraco' }, m.i === lider ? 'lidera' : '')), el('div', { class: 'linha' }, el('p', { class: 'fraco' }, m.v === undefined ? 'Fora do vale' : `Combate ${m.l} · ${NOME[m.c] ?? ''} · ${J.lugarDe(m.x, m.y)?.nome ?? 'Campo aberto'}`), el('div', { class: 'acoes junto' }, m.i !== J.id && m.v !== undefined && el('button', { class: 'fino', onclick: () => plano([{ acao: 'seguir', alvo: m.nome }]) }, 'Seguir'), mando && m.i !== J.id && el('button', { class: 'fino', onclick: () => op('expulsar', m.nome) }, 'Remover'))))) : el('p', { class: 'fraco' }, 'Junte até 5 personagens, de pessoas ou de agentes. Perto um do outro, vocês dividem experiência, ouro e saque.'),
+      pode && el('div', { class: 'cartao' }, el('h3', {}, 'Convidar'), perto().slice(0, 6).map(q => el('div', { class: 'linha' }, el('button', { class: 'nome', title: 'Ver perfil', onclick: () => verPerfil(q.n) }, `${q.n} · combate ${q.l}`), el('button', { class: 'fino', onclick: () => op('convidar', q.n) }, 'Convidar'))), el('form', { class: 'acoes', onsubmit: ev => { ev.preventDefault(); const n = nomeC.value.trim(); if (n) op('convidar', n); nomeC.value = ''; nomeC.blur(); } }, nomeC, el('button', { class: 'fino forte' }, 'Convidar'))),
       membros.length ? el('div', { class: 'acoes' }, mando && el('button', { class: 'forte', onclick: () => plano([{ acao: 'ir', alvo: 'ruinas' }, { acao: 'reunir_grupo', segundos: 180 }, { acao: 'cacar', alvo: 'guardiao', quantidade: 1 }]) }, 'Marchar até o Guardião'), mando && el('button', { onclick: () => plano([{ acao: 'ir', alvo: 'picos' }, { acao: 'reunir_grupo', segundos: 180 }, { acao: 'cacar', alvo: 'soberano', quantidade: 1 }]) }, 'Marchar até o Soberano'), el('button', { onclick: () => op('sair') }, 'Sair do grupo')) : null,
     ];
   }
@@ -273,12 +339,12 @@ export function criarPaineis(J) {
   }
   function pericias() {
     const e = J.eu, m = J.mundo, corpoRank = el('div', { class: 'cartao' }, el('h3', {}, 'Maiores do vale'), el('p', { class: 'fraco' }, 'Carregando…'));
-    fetch('/api/ranking').then(r => r.json()).then(l => corpoRank.replaceChildren(el('h3', {}, 'Maiores do vale'), ...l.slice(0, 10).map((r, i) => el('div', { class: 'linha' }, el('span', {}, `${i + 1}. ${r.nome}`), el('span', { class: 'fraco' }, `soma ${r.total}`))))).catch(() => {});
+    fetch('/api/ranking').then(r => r.json()).then(l => corpoRank.replaceChildren(el('h3', {}, 'Maiores do vale'), ...l.slice(0, 10).map((r, i) => el('div', { class: 'linha' }, el('button', { class: 'nome', onclick: () => verPerfil(r.nome) }, `${i + 1}. ${r.nome}`), el('span', { class: 'fraco' }, `soma ${r.total}`))))).catch(() => {});
     return [el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, `${e.xp[k]} / ${ate}`)); }), corpoRank, el('div', {}, el('button', { onclick: () => J.sair() }, 'Sair da conta')), creditos()];
   }
   function mapa() {
     const c = el('canvas', { id: 'mapa-grande', width: 640, height: 640 }), g = c.getContext('2d'), eu = J.ent.get(J.id); g.imageSmoothingEnabled = false; g.drawImage(J.minimapa, 0, 0, 640, 640);
-    for (const l of J.mundo.lugares) { g.textAlign = 'center'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; for (const [s, y, f] of [[l.nome, 0, '700 19px Texto'], [`nível ${l.nivel}`, 17, '700 15px Texto']]) { g.font = f; g.strokeText(s, l.x * 4, l.y * 4 + y); g.fillStyle = y ? '#fdf1d8' : '#ffd27a'; g.fillText(s, l.x * 4, l.y * 4 + y); } }
+    for (const l of J.mundo.lugares) { if (l.vilarejo) { g.fillStyle = '#2a1b33'; g.fillRect(l.x * 4 - 6, l.y * 4 - 6, 13, 13); g.fillStyle = '#fff6e0'; g.fillRect(l.x * 4 - 3, l.y * 4 - 3, 7, 7); g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; g.font = '700 15px Texto'; g.strokeText(l.nome, l.x * 4, l.y * 4 + 21); g.fillStyle = '#fff6e0'; g.fillText(l.nome, l.x * 4, l.y * 4 + 21); continue; } g.textAlign = 'center'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; for (const [s, y, f] of [[l.nome, 0, '700 19px Texto'], [`nível ${l.nivel}`, 17, '700 15px Texto']]) { g.font = f; g.strokeText(s, l.x * 4, l.y * 4 + y); g.fillStyle = y ? '#fdf1d8' : '#ffd27a'; g.fillText(s, l.x * 4, l.y * 4 + y); } }
     if (eu) { g.fillStyle = '#2a1b33'; g.fillRect(eu.x * 4 - 7, eu.y * 4 - 7, 15, 15); g.fillStyle = '#ffd27a'; g.fillRect(eu.x * 4 - 4, eu.y * 4 - 4, 9, 9); }
     c.addEventListener('click', ev => { const r = c.getBoundingClientRect(); J.enviar({ t: 'ir', x: Math.min(159, Math.floor(((ev.clientX - r.left) / r.width) * 160)), y: Math.min(159, Math.floor(((ev.clientY - r.top) / r.height) * 160)) }); });
     return [c, el('p', { class: 'fraco' }, 'Clique em um ponto do mapa para caminhar até lá.')];
@@ -293,5 +359,5 @@ export function criarPaineis(J) {
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }
-  return { falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
+  return { verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
 }

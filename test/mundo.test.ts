@@ -122,7 +122,7 @@ test('contratos: entrega paga ouro e gera um novo', () => {
   p.d.contratos[0] = { id: 99, tipo: 'entregar', alvo: 'lambari', quantidade: 5, feito: 0, ouro: 40, xp: 20, pericia: 'pesca' };
   mundo.iniciarPlano(p, plano([{ acao: 'coletar', alvo: 'lambari', quantidade: 5 }, { acao: 'entregar_contratos' }]), 'agente');
   avancar(300, () => !p.d.plano);
-  assert.match(ultimo(p, 'plano')!, /concluído/); assert.ok(p.d.ouro >= 55); assert.equal(p.d.contratos.length, 3); assert.ok(!p.d.contratos.some(c => c.id === 99));
+  assert.match(ultimo(p, 'plano')!, /concluído/); assert.ok(p.d.ouro >= 55); assert.equal(p.d.contratos.filter(c => !c.quadro).length, 4); assert.ok(!p.d.contratos.some(c => c.id === 99));
 });
 
 test('ralos de ouro: contrato novo demora a abrir e a mochila pode ser ampliada', () => {

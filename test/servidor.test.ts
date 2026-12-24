@@ -23,7 +23,7 @@ const chamar = async (c: Client, name: string, args: Record<string, unknown> = {
 };
 
 before(async () => {
-  proc = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), HOST: '127.0.0.1', BANCO: ':memory:', MORADORES: '2', LIMITE_CONTAS: '12' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  proc = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), HOST: '127.0.0.1', BANCO: ':memory:', MORADORES: '2', LIMITE_CONTAS: '14' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise<void>((ok, nao) => { proc.stdout!.on('data', d => { if (String(d).includes('no ar')) ok(); }); proc.on('exit', c => nao(new Error('saiu ' + c))); });
 });
 after(() => { proc.kill(); });
@@ -37,6 +37,20 @@ test('contas: cadastro, senha errada, nome repetido e nome inválido', async () 
   chave = (await post('/api/chave', {}, { authorization: `Bearer ${token}` })).j.chave; assert.match(chave, /^eco_/);
 });
 
+test('aparência: vale desde o cadastro, muda no jogo e aparece no perfil', async () => {
+  const visual = [1, 6, 9, 0, 3, 0, 2, 5, 0];
+  assert.equal((await post('/api/registrar', { nome: 'Bela', senha: 'senha-de-teste', aparencia: [9, 0, 0, 0, 0, 0, 0, 0, 0] })).status, 400);
+  const r = await post('/api/registrar', { nome: 'Bela', senha: 'senha-de-teste', aparencia: visual }); assert.equal(r.status, 200, 'o erro de aparência não ocupa o nome');
+  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d)))); await new Promise(ok => ws.on('open', ok));
+  const ate = async (f: (m: any) => boolean) => { for (let k = 0; k < 100; k++) { const m = msgs.findLast(f); if (m) return m; await new Promise(ok => setTimeout(ok, 50)); } throw new Error('não chegou'); };
+  ws.send(JSON.stringify({ t: 'entrar', token: r.j.token })); assert.deepEqual((await ate(m => m.t === 'eu')).aparencia, visual);
+  const outro = [0, 1, 1, 1, 1, 1, 1, 1, 1]; ws.send(JSON.stringify({ t: 'personalizar', aparencia: outro, frase: ' Olá\u0007 vale ' })); ws.send(JSON.stringify({ t: 'perfil', nome: 'bela' }));
+  const p = await ate(m => m.t === 'perfil'); assert.deepEqual(p.aparencia, outro); assert.equal(p.frase, 'Olá  vale'); assert.equal(p.niveis.combate, 1);
+  for (const k of ['ouro', 'mochila', 'cofre', 'x', 'y']) assert.ok(!(k in p), `${k} é privado`);
+  ws.send(JSON.stringify({ t: 'personalizar', aparencia: [0, 99, 0, 0, 0, 0, 0, 0, 0] })); await ate(m => m.t === 'erro' && m.texto === 'Pedido inválido.');
+  ws.send(JSON.stringify({ t: 'perfil', nome: 'Ninguem' })); await ate(m => m.t === 'erro' && /Ninguém/.test(m.texto)); ws.close();
+});
+
 test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () => {
   for (const r of ['/../package.json', '/%2e%2e/dados/vale.db', '/src/servidor.ts', '/constructor']) assert.equal((await fetch(BASE + r)).status, 404, r);
   const estranho = await new Promise<number>((ok, nao) => request({ host: '127.0.0.1', port: PORTA, path: '/', headers: { host: 'malicioso.example' } }, r => { r.resume(); ok(r.statusCode!); }).on('error', nao).end());
@@ -45,7 +59,7 @@ test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () 
 });
 
 test('wiki: página e dados abrem sem conta', async () => {
-  for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
+  for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css'], ['/criador.js', 'text/javascript'], ['/personagem.js', 'text/javascript'], ['/aparencia.js', 'text/javascript']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
   const d = await (await fetch(BASE + '/wiki.json')).json() as Record<string, any>; assert.equal(d.criaturas.lobo.nome, 'Lobo'); assert.ok(d.ondeCriaturas.lobo.length > 0);
 });
 
@@ -128,5 +142,5 @@ test('ponte stdio: expõe as mesmas ferramentas', async () => {
 });
 
 test('contas: excesso de tentativas é barrado', async () => {
-  let s = 0; for (let n = 0; n < 14 && s !== 429; n++) s = (await post('/api/entrar', { nome: 'Teste', senha: 'errada-errada' })).status; assert.equal(s, 429);
+  let s = 0; for (let n = 0; n < 16 && s !== 429; n++) s = (await post('/api/entrar', { nome: 'Teste', senha: 'errada-errada' })).status; assert.equal(s, 429);
 });

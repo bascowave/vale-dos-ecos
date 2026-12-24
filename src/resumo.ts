@@ -1,10 +1,11 @@
 // Como o mundo é descrito em texto para um modelo de linguagem: curto, com ids prontos para uso.
-import { CRIATURAS, type Criatura, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
+import { CRIATURAS, type Criatura, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, RENOVA_VILAREJO, VAGAS_VILA, VAGAS_VILAREJO, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
-import { contar, type Balanco, type Jogador, type Mundo } from './mundo.ts';
+import { contar, type Balanco, type Contrato, type Jogador, type Mundo } from './mundo.ts';
 import type { ResumoItem } from './mercado.ts';
 import { descreverPasso } from './plano.ts';
 import { MAX_GRUPO } from './grupos.ts';
+import { VILAREJOS } from './vilarejos.ts';
 
 const lista = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => `${k}×${n}`).join(', ') || 'vazio';
 const NOME_CONTROLE = { h: 'humano', r: 'rotina', a: 'agente de IA', m: 'morador do servidor' };
@@ -64,8 +65,10 @@ function manhas(c: Criatura): string {
 /** Oportunidades concretas agora. Poupam o agente de cruzar tabelas sozinho. */
 export function oportunidades(m: Mundo, p: Jogador): string[] {
   const o: string[] = [], tem = (k: string) => (p.d.mochila[k] ?? 0) + (p.d.cofre[k] ?? 0);
-  const prontos = p.d.contratos.filter(c => m.contratoPronto(p, c)).length;
-  if (prontos) o.push(`${prontos} contrato(s) pronto(s): use o passo entregar_contratos.`);
+  const prontos = p.d.contratos.filter(c => m.contratoPronto(p, c)), daVila = prontos.filter(c => !c.quadro).length;
+  if (daVila) o.push(`${daVila} contrato(s) pronto(s) na vila: use o passo entregar_contratos.`);
+  const fora = VILAREJOS.map(v => [v, prontos.filter(c => c.quadro === v.id).length] as const).filter(q => q[1]);
+  if (fora.length) o.push(`Contratos prontos nos vilarejos: ${fora.map(([v, n]) => `${n} em ${v.nome} (alvo ${v.id})`).join(', ')}. Use entregar_contratos com o alvo.`);
   const custo = m.precoAlforje(p);
   if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro: passo ampliar_mochila.`);
   const gastas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= 60);
@@ -92,10 +95,15 @@ export function observar(m: Mundo, p: Jogador): string {
     if (e.classe === 'r' ? e.cargas <= 0 : e.renasceEm > 0) continue;
     const v = perto.get(e.tipo) ?? { n: 0, d }; v.n++; v.d = Math.min(v.d, d); perto.set(e.tipo, v);
   }
-  const contratos = p.d.contratos.map(c => {
+  // Os da vila vêm um por linha; os vilarejos, uma linha cada, para não alongar demais a leitura.
+  const feitoDe = (c: Contrato) => (c.tipo === 'cacar' ? c.feito : Math.min(c.quantidade, (p.d.mochila[c.alvo] ?? 0) + (p.d.cofre[c.alvo] ?? 0)));
+  const vilarejos = VILAREJOS.map(v => {
+    const l = p.d.contratos.filter(c => c.quadro === v.id), abertos = l.filter(c => m.contratoAberto(c));
+    return `  - ${v.id} (${v.x},${v.y}): ${abertos.map(c => `${c.tipo} ${c.alvo} ${feitoDe(c)}/${c.quantidade} → ${c.ouro} de ouro`).join('; ') || (l.length ? 'em renovação' : 'nada para o seu nível')}`;
+  });
+  const contratos = p.d.contratos.filter(c => !c.quadro).map(c => {
     if (!m.contratoAberto(c)) return `  - vaga em renovação: contrato novo em ${Math.ceil((c.desde! - m.agora) / 1000)}s`;
-    const feito = c.tipo === 'cacar' ? c.feito : Math.min(c.quantidade, (p.d.mochila[c.alvo] ?? 0) + (p.d.cofre[c.alvo] ?? 0));
-    return `  - ${c.tipo} ${c.alvo} ${feito}/${c.quantidade} → ${c.ouro} de ouro, ${c.xp} xp de ${c.pericia}`;
+    return `  - ${c.tipo} ${c.alvo} ${feitoDe(c)}/${c.quantidade} → ${c.ouro} de ouro, ${c.xp} xp de ${c.pericia}`;
   });
   const dicas = oportunidades(m, p), minhas = minhasOfertas(m, p);
   return [
@@ -107,7 +115,7 @@ export function observar(m: Mundo, p: Jogador): string {
     resumirPlano(p),
     `Instintos: ${JSON.stringify(p.d.instintos)}`,
     ...resumirGrupo(m, p),
-    'Contratos:', ...contratos,
+    'Contratos da vila:', ...contratos, 'Contratos dos vilarejos (entregar_contratos com alvo):', ...vilarejos,
     ...(minhas.length ? ['No mercado:', ...minhas.map(o => '  - ' + o)] : []),
     `Perto: ${[...perto].sort((a, b) => a[1].d - b[1].d).slice(0, 10).map(([t, v]) => `${t}×${v.n} (a ${v.d})`).join(', ') || 'nada de interesse'}.`,
     pessoas.length ? `Personagens por perto: ${pessoas.slice(0, 8).join('; ')}.` : 'Ninguém por perto.',
@@ -123,7 +131,8 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - A mochila começa com ${ESPACOS_MOCHILA} espaços e cada ampliação dá mais ${ESPACOS_POR_ALFORJE} (custos em ouro: ${PRECO_ALFORJES.join(', ')}); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8% do ouro sim.
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
-- São três contratos por vez; cada vaga entregue leva 4 minutos para trazer outro.
+- Contratos: a vila tem ${VAGAS_VILA} por vez, e cada um dos ${VILAREJOS.length} vilarejos (${VILAREJOS.map(v => v.id).join(', ')}) tem até ${VAGAS_VILAREJO}, conforme o seu nível. Todos já valem sem precisar aceitar; entregue no quadro de quem pediu, com itens da mochila ou do cofre. Uma vaga renova em 4 minutos na vila e em ${RENOVA_VILAREJO / 60_000} nos vilarejos.
+- Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso e, em 100%, rendem metade: ponha o passo consertar nas rotinas longas (só vai à forja se algo passou de 30%). Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
@@ -132,7 +141,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir. Leve poções. Se a luta passar de 150 s, ele enfurece; se todos se afastarem, recupera a vida.
 - Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`;
     case 'planos': return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).
