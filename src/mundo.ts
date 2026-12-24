@@ -91,6 +91,14 @@ const FERRAMENTA_DA_PERICIA: Partial<Record<Pericia, Slot>> = { corte: 'machado'
 const chebyshev = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const guardavel = (id: string) => ITENS[id].tipo === 'recurso' || ITENS[id].tipo === 'material';
 
+/** Conta salva com números impossíveis (NaN vira null no JSON): o que não é contagem válida de um item que existe sai. */
+function sanear(d: DadosPersonagem) {
+  const conta = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
+  if (!Number.isFinite(d.ouro)) d.ouro = 0;
+  for (const m of [d.mochila, d.cofre]) for (const k of Object.keys(m)) if (!Object.hasOwn(ITENS, k) || !conta(m[k])) delete m[k];
+  if (d.chao) d.chao = d.chao.filter(s => Object.hasOwn(ITENS, s.item) && conta(s.n));
+}
+
 export class Mundo {
   readonly mapa: Mapa;
   readonly banco: Banco;
@@ -116,6 +124,8 @@ export class Mundo {
   private versoes = 1;
   private salvarEm = 0;
   private sussurroEm = 0;
+  falhas = 0; // passos de personagem ou criatura que terminaram em erro
+  private readonly calados = new Map<string, number>(); // quem já teve o erro registrado há pouco
 
   constructor(banco: Banco, opcoes: { agora?: number; sorte?: () => number; seed?: number } = {}) {
     this.banco = banco;
@@ -242,7 +252,7 @@ export class Mundo {
         plano: null, instintos: { ...INSTINTOS_PADRAO }, agentePermitido: true, ausencia: null, ultimaPresenca: this.agora, primeiros: [],
       };
     }
-    d.aparencia = lerAparencia(d.aparencia); d.historia ??= { ...novoBalanco(this.agora), contratos: 0 };
+    sanear(d); d.aparencia = lerAparencia(d.aparencia); d.historia ??= { ...novoBalanco(this.agora), contratos: 0 };
     d.instintos = { ...INSTINTOS_PADRAO, ...d.instintos }; // contas antigas ganham os instintos novos
     for (const k in d.desgaste) if (d.desgaste[k] >= 100) d.desgaste[k] = DESGASTE_CRITICO; // de quando peça gasta não quebrava: dá tempo de chegar à forja
     if (d.vida <= 0 || !this.mapa.livre(d.x, d.y)) { d.x = this.mapa.nascimento.x; d.y = this.mapa.nascimento.y; }
@@ -488,6 +498,13 @@ export class Mundo {
     p.sujo = true;
   }
 
+  /** A chave ou o acesso do agente foi revogado: o que ele deixou rodando para junto. */
+  dispensarAgente(p: Jogador) {
+    if (p.d.interrompido?.origem === 'agente') p.d.interrompido = null;
+    if (p.d.plano?.origem === 'agente') this.encerrarPlano(p, 'parado', 'Acesso do agente revogado: o plano dele parou.');
+    p.agenteEm = 0; p.assumido = false; p.sujo = true; this.mudou(p);
+  }
+
   /** Sem `plano`, guarda o recente que tem esse nome ou, se não houver, o último iniciado. */
   salvarNoGrimorio(p: Jogador, nome: string, plano?: Plano): Resultado {
     const n = nome.trim().slice(0, 40);
@@ -500,7 +517,7 @@ export class Mundo {
   }
 
   equipar(p: Jogador, item: string): Resultado {
-    const i = ITENS[item];
+    const i = Object.hasOwn(ITENS, item) ? ITENS[item] : undefined;
     if (!i?.slot) return falha(`${i?.nome ?? item} não é equipamento.`);
     if (!p.d.mochila[item]) return falha(`${i.nome} não está na mochila.`);
     const per = PERICIA_DO_SLOT[i.slot];
@@ -512,6 +529,9 @@ export class Mundo {
     return { ok: true };
   }
   largarItem(p: Jogador, item: string, n = Infinity): Resultado {
+    // "constructor" e companhia existem em qualquer objeto: sem isto, a conta vira NaN e o ouro deixa de ter limite.
+    if (!Object.hasOwn(ITENS, item)) return falha(`Item "${item}" não existe.`);
+    if (n !== Infinity && !(Number.isInteger(n) && n >= 1)) return falha('Quantidade inválida.');
     const q = Math.min(n, p.d.mochila[item] ?? 0);
     if (q < 1) return falha(`${ITENS[item]?.nome ?? item} não está na mochila.`);
     if (p.renasceEm) return falha('Você está caído.');
@@ -520,7 +540,7 @@ export class Mundo {
     return { ok: true };
   }
   comer(p: Jogador, item: string): Resultado {
-    const i = ITENS[item];
+    const i = Object.hasOwn(ITENS, item) ? ITENS[item] : undefined;
     if (!i?.cura) return falha(`${i?.nome ?? item} não se come.`);
     if (!p.d.mochila[item]) return falha(`Você não tem ${i.nome}.`);
     if (this.agora < p.comerEm) return falha('Ainda mastigando.');
@@ -588,14 +608,21 @@ export class Mundo {
     this.agora = agora;
     for (const p of [...this.jogadores.values()]) {
       if (p.soltaEm && agora >= p.soltaEm) this.soltar(p);
-      this.passoJogador(p);
+      this.isolar(p.id, () => this.passoJogador(p));
       if (this.podeSair(p)) { this.banco.salvar(p.d); this.tirar(p); this.jogadores.delete(p.d.id); this.esquecer(p); }
     }
-    for (const c of this.criaturas) this.passoCriatura(c);
+    for (const c of this.criaturas) this.isolar(c.id, () => this.passoCriatura(c));
     for (const r of this.recursos.values()) if (r.renasceEm && agora >= r.renasceEm) { r.renasceEm = 0; r.cargas = RECURSOS[r.tipo].cargas; this.mudou(r); }
     this.mercado.tick();
     if (agora >= this.sussurroEm) this.sussurrar();
     if (agora >= this.salvarEm) { this.salvarEm = agora + 15_000; this.salvarTudo(); }
+  }
+  /** Um dado ruim em alguém não pode parar o vale para os outros: o erro fica registrado e o tick continua. */
+  private isolar(id: string, f: () => void) {
+    try { f(); } catch (e) {
+      this.falhas++; if ((this.calados.get(id) ?? 0) > this.agora) return;
+      this.calados.set(id, this.agora + 60_000); console.error(`Erro no passo de ${id}`, e);
+    }
   }
   /** O brejo sussurra de vez em quando, por perto de quem está passando por lá. */
   private sussurrar() {

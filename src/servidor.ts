@@ -97,18 +97,18 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
       if (senha.length < 8) return responder(res, 400, { erro: 'A senha precisa ter pelo menos 8 caracteres.' });
       const visual = esquemaAparencia.optional().safeParse(aparencia);
       if (!visual.success) return responder(res, 400, { erro: 'Essa aparência não existe.' });
-      conta = banco.criarConta(nome, senha);
+      conta = await banco.cadastrar(nome, senha);
       if (!conta) return responder(res, 409, { erro: 'Esse nome já tem dono.' });
       if (visual.data) { const p = mundo.entrar(conta, visual.data); if (p) banco.salvar(p.d); }
     } else {
-      conta = banco.conferirSenha(nome, senha);
+      conta = await banco.conferirSenha(nome, senha);
       if (!conta) return responder(res, 401, { erro: 'Nome ou senha não conferem.' });
     }
     return responder(res, 200, { token: banco.criarSessao(conta), nome: banco.nomeDaConta(conta) });
   }
   const s = sessao(req); if (!s?.conta) return responder(res, 401, { erro: 'Entre de novo.' });
   if (rota === '/api/chave') return responder(res, 200, { chave: banco.gerarChave(s.conta) });
-  if (rota === '/api/chave/revogar') { banco.revogarChave(s.conta); return responder(res, 200, { ok: true }); }
+  if (rota === '/api/chave/revogar') { banco.revogarChave(s.conta); const p = mundo.jogadores.get(s.conta); if (p) mundo.dispensarAgente(p); return responder(res, 200, { ok: true }); }
   if (rota === '/api/sair') { banco.encerrarSessao(s.token); return responder(res, 200, { ok: true }); }
   responder(res, 404, { erro: 'Não existe.' });
 }

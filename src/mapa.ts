@@ -74,6 +74,7 @@ export class Mapa {
   private readonly veio: Int32Array;
   private readonly visto: Uint32Array;
   private rodada = 0;
+  private alcance: Uint8Array | null = null; // até onde se chega a pé; só existe com o mapa pronto
 
   constructor(seed = 20261224) {
     const n = this.lado * this.lado;
@@ -82,7 +83,7 @@ export class Mapa {
     this.custo = new Float32Array(n);
     this.veio = new Int32Array(n);
     this.visto = new Uint32Array(n);
-    this.gerar(seed);
+    this.gerar(seed); this.alcance = this.alcancaveis();
   }
 
   i(x: number, y: number) { return y * this.lado + x; }
@@ -371,10 +372,18 @@ export class Mapa {
     return dx === 0 || dy === 0 || (this.livre(x + dx, y) && this.livre(x, y + dy));
   }
 
+  /** Destino que não se alcança a pé: responde na hora, em vez de percorrer o mapa inteiro à procura. */
+  private semSaida(ax: number, ay: number, bx: number, by: number, dist: number) {
+    if (!this.alcance?.[this.i(ax, ay)]) return false; // mapa ainda em construção, ou partida fora da parte que se percorre a pé
+    for (let y = by - dist; y <= by + dist; y++) for (let x = bx - dist; x <= bx + dist; x++) if (this.dentro(x, y) && this.alcance[this.i(x, y)]) return false;
+    return true;
+  }
+
   /** A* em 8 direções. Para quando chega a `dist` casas do alvo. Devolve índices, ou null. */
   caminho(ax: number, ay: number, bx: number, by: number, dist = 0): number[] | null {
     const perto = (x: number, y: number) => Math.max(Math.abs(x - bx), Math.abs(y - by)) <= dist;
     if (perto(ax, ay)) return [];
+    if (this.semSaida(ax, ay, bx, by, dist)) return null;
     const { lado, custo, veio, visto } = this;
     const r = ++this.rodada;
     const h = (x: number, y: number) => {
