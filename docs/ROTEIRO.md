@@ -14,5 +14,5 @@
 2. **Masmorras para grupos:** hoje só os dois chefes pedem companhia.
 3. **Guildas e projetos coletivos** (construir uma ponte, abrir uma região): ralo de ouro e motivo para cooperar.
 4. **Feira de planos:** vender um grimório bom a outros jogadores.
-5. **Temporadas e ranking separado** para jogo manual, rotina e agente.
+5. **Ranking semanal, de contratos e temporadas.** As listas gerais, por perícia, por chefe e por modo de jogo já existem.
 6. **Som.**

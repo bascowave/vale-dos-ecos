@@ -213,14 +213,15 @@ function verItem(id) {
     el('div', { class: 'ficha' }, fatos([i.cura && ['Cura', `${num(i.cura)} de vida`], i.tipo === 'comida' && ['Corta veneno', i.antidoto ? 'Sim' : 'Não'], i.slot && ['Efeito', efeito(i)], i.slot && ['Exige', i.nivel ? `${D.pericias[PERICIA_DO_SLOT[i.slot]]} ${i.nivel}` : 'Nada'], ['Iara paga até', `${num(i.preco)} de ouro`]]))),
     vizinhos('item', iguais, id)] };
 }
+const quemAtende = s => { const n = D.estruturas.find(q => q.servico === s.tipo && q !== s && (q.tipo === 'npc' || q.quadro === 'vila')); return n ? ` Quem atende: ${n.nome}, ${n.papel.toLowerCase()}.` : ''; };
 function verLugar(id) {
   const k = D.lugares.findIndex(l => l.id === id), l = D.lugares[k], aqui = o => Object.entries(o).map(([t, p]) => [t, p.filter(q => q[2] === k).length]).filter(q => q[1]).sort((a, b) => b[1] - a[1]);
   const bichos = aqui(D.ondeCriaturas), plantas = aqui(D.ondeRecursos), pontos = plural;
   return { titulo: l.nome, secao: 'lugares', nos: [migalha('lugares'), abertura(l.nome, l.descricao), el('figure', { class: 'vista' }, cena(l, `Vista de ${l.nome}`, { zoom: 2, animar: true })),
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
       D.textos.lugares?.[id] && secao('O que se conta', el('p', {}, D.textos.lugares[id])),
-      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro).map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo])))))),
-      D.vilarejos[id] && secao('O que se pede no quadro', el('p', {}, `${D.vilarejos[id].quem} cuida do quadro: “${D.vilarejos[id].saudacao}”`), el('p', { class: 'fraco' }, 'Aparecem até quatro pedidos por vez, sorteados entre os que o seu nível alcança.'), el('ul', { class: 'lista' }, D.vilarejos[id].pedidos.map(q => linha(q.tipo === 'cacar' ? 'bicho' : 'item', q.alvo, q.tipo === 'cacar' ? 'caça' : 'entrega')))),
+      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro && s.tipo !== 'npc').map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo] + quemAtende(s))))))),
+      D.vilarejos[id] && secao('O que se pede no quadro', el('p', {}, `${D.vilarejos[id].quem} cuida do quadro: “${D.vilarejos[id].saudacao}”`), el('p', { class: 'fraco' }, 'Aparecem até três contratos por dia, um de cada tamanho, sorteados entre os mais avançados que o seu nível alcança.'), el('ul', { class: 'lista' }, D.vilarejos[id].pedidos.map(q => linha(q.tipo === 'cacar' ? 'bicho' : 'item', q.alvo, q.tipo === 'cacar' ? 'caça' : 'entrega')))),
       bichos.length > 0 && secao('Quem vive aqui', el('ul', { class: 'lista' }, bichos.map(([t, n]) => linha('bicho', t, `nível ${D.criaturas[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`)))),
       plantas.length > 0 && secao('O que se coleta', el('ul', { class: 'lista' }, plantas.map(([t, n]) => linha('recurso', t, `${D.pericias[D.recursos[t].pericia]} ${D.recursos[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`))))),
     el('div', { class: 'ficha' }, fatos([['Nível indicado', l.nivel.replace('-', ' a ')], (id === 'vila' || l.vilarejo) && ['Perigo', el('span', { class: 'calmo' }, 'Nenhum')]]), onde([[l.x, l.y]], `Posição de ${l.nome} no mapa`))),
@@ -350,7 +351,7 @@ const PAGINAS = {
   },
   natureza: () => [abertura('Natureza', 'Árvores, minérios, peixes e ervas. Tudo se esgota e volta a crescer depois de um tempo.'), ...[['corte', 'Árvores'], ['mineracao', 'Minérios'], ['pesca', 'Peixes'], ['coleta', 'Ervas e flores']].map(([p, t]) => secao(t, el('div', { class: 'cenas' }, Object.entries(D.recursos).filter(([, r]) => r.pericia === p).map(([k, r]) => el('a', { href: HREF.recurso(k) }, cenaDoRecurso(k), el('div', { class: 'legenda' }, el('h3', {}, r.nome), el('span', { class: 'fraco' }, `${D.pericias[p]} ${r.nivel}`)))))))],
   comidas: () => [abertura('Comidas e poções', 'O que comer no meio da luta. Só as poções cortam veneno.'), tabela(['Comida', 'Cura', 'Corta veneno', 'Como conseguir'], doTipo('comida').sort((a, b) => D.itens[a].cura - D.itens[b].cura).map(k => [celulaItem(k), num(D.itens[k].cura), D.itens[k].antidoto ? el('span', { class: 'calmo' }, 'Sim') : 'Não', origem(k)]))],
-  equipamentos: () => [abertura('Equipamentos', 'Peças fabricadas se gastam com o uso e, gastas por inteiro, rendem metade. A forja da vila conserta.'), ...[['arma', 'Espadas'], ['armadura', 'Armaduras'], ['machado', 'Machados'], ['picareta', 'Picaretas']].map(([s, t]) => secao(t, tabela(['Peça', D.pericias[PERICIA_DO_SLOT[s]], 'Efeito', 'Como conseguir'], doTipo('equipamento').filter(k => D.itens[k].slot === s).map(k => [celulaItem(k), num(D.itens[k].nivel ?? 1), efeito(D.itens[k]), origem(k)]))))],
+  equipamentos: () => [abertura('Equipamentos', 'Peças fabricadas se gastam com o uso: depois de 60% rendem cada vez menos e, em 100%, quebram e se perdem. A forja da vila conserta.'), ...[['arma', 'Espadas'], ['armadura', 'Armaduras'], ['machado', 'Machados'], ['picareta', 'Picaretas']].map(([s, t]) => secao(t, tabela(['Peça', D.pericias[PERICIA_DO_SLOT[s]], 'Efeito', 'Como conseguir'], doTipo('equipamento').filter(k => D.itens[k].slot === s).map(k => [celulaItem(k), num(D.itens[k].nivel ?? 1), efeito(D.itens[k]), origem(k)]))))],
   materiais: () => [abertura('Materiais', 'O que se colhe, se tira das criaturas e se funde na forja. O preço cai quando muita gente vende a mesma coisa.'), ...[['recurso', 'Da natureza'], ['material', 'De criaturas e da forja'], ['trofeu', 'Troféus']].map(([t, n]) => secao(n, tabela(['Material', 'Iara paga até', 'De onde vem'], doTipo(t).map(k => [celulaItem(k), num(D.itens[k].preco), origem(k)]))))],
   lugares: () => [abertura('Lugares', 'Da vila aos picos. Quanto mais longe da praça, mais perigoso.'), ...D.lugares.map(l => el('a', { class: 'faixa', href: HREF.lugar(l.id) }, cena(l, `Vista de ${l.nome}`, { zoom: 2 }), el('div', { class: 'legenda' }, el('h2', {}, l.nome), el('span', { class: 'fraco' }, `nível ${l.nivel.replace('-', ' a ')}`)), el('p', {}, l.descricao)))],
   agente: guiaAgente,
@@ -397,8 +398,10 @@ try {
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
   mini = tela(D.lado, D.lado); const k = mini.getContext('2d'), im = k.createImageData(D.lado, D.lado);
   chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); }); k.putImageData(im, 0, 0);
-  addEventListener('hashchange', () => rota()); $('#busca').addEventListener('input', buscar);
-  $('#busca').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('#pagina .lista a'); if (a) location.hash = a.hash; } else if (e.key === 'Escape') { e.target.value = ''; buscar(); } });
+  addEventListener('hashchange', () => rota());
+  addEventListener('click', e => { const a = e.target.closest?.('a[href^="#/"]'); if (a && a.hash === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); rota(); } }); // o endereço não muda, então não há hashchange: sem isto a busca não sai da tela
+  $('#busca').addEventListener('input', buscar);
+  $('#busca').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('#pagina .lista a'); if (a) a.click(); } else if (e.key === 'Escape') { e.target.value = ''; buscar(); } });
   rota(true); requestAnimationFrame(quadro);
 } catch (e) {
   console.error(e); $('#pagina').replaceChildren(abertura('A wiki não abriu', 'Não foi possível carregar os dados do vale. Confira se o servidor está ligado e recarregue a página.'));

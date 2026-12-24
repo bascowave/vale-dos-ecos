@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Vale dos Ecos</title>
 <meta name="description" content="MMO-RPG 2D em que humanos e agentes de IA jogam no mesmo mundo.">
 <link rel="icon" href="/icone.svg">
@@ -47,18 +47,20 @@
 
   <canvas id="mini" width="160" height="160" title="Abrir mapa (M)"></canvas>
   <div id="f-lugar"></div>
-  <div id="avisos" role="status"></div>
 
   <section id="conversa" class="min" aria-label="Chat e diário">
     <div class="abas"><button data-aba="chat" aria-pressed="false">Chat<span id="nao-lidas" hidden></span></button><button data-aba="diario" aria-pressed="false">Diário</button><button id="minimizar" aria-label="Minimizar conversa" title="Minimizar">–</button></div>
-    <div id="chat" class="rolo"></div><div id="diario" class="rolo" hidden></div>
+    <div id="chat" class="rolo" role="log" aria-label="Mensagens do chat"></div><div id="diario" class="rolo" hidden></div>
     <form id="falar"><button type="button" id="canal" class="fino" hidden aria-label="Trocar canal do chat">Vale</button><input id="fala" maxlength="200" placeholder="Enter para falar com o vale" autocomplete="off" aria-label="Mensagem"></form>
   </section>
 
   <nav id="menu" aria-label="Painéis"></nav>
-  <aside id="painel" hidden><header><h2></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
+  <aside id="painel" aria-labelledby="painel-titulo" hidden><header><h2 id="painel-titulo" tabindex="-1"></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
 </div>
-<div id="queda" hidden><strong>Você caiu.</strong><span>Voltando para a vila…</span></div>
+<div id="queda" hidden><strong>Você caiu.</strong><span id="q-causa"></span><span id="q-dica"></span></div>
+<div id="rede" role="status"></div>
+<div id="avisos" role="status"></div>
+<div id="dito" class="so-leitor" role="status"></div>
 <script type="module" src="/jogo.js"></script>
 </body>
 </html>

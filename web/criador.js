@@ -48,7 +48,7 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
     el('div', { class: 'ajustes' }, abas, opcoes),
     el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome), el('label', {}, 'Senha (8 letras ou mais)', cSenha)), erro,
       el('div', { class: 'acoes' }, pronto, el('span', { class: 'fraco' }, criar ? 'Dá para mudar o visual depois, no seu perfil.' : ''))));
-  const d = el('dialog', { id: 'criador' }, form);
+  const d = el('dialog', { id: 'criador', ariaLabel: criar ? 'Crie seu personagem' : 'Mudar visual' }, form);
   d.addEventListener('close', () => { cancelAnimationFrame(quadro); d.remove(); });
   const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, a, veste, t, !calmo && t % 6000 > 3500); };
   pintar(); document.body.append(d); d.showModal(); animar(0); (criar && !nome ? cNome : abas.firstChild).focus({ preventScroll: true });

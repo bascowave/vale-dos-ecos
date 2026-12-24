@@ -8,7 +8,7 @@ import { ITENS, RECEITAS, RECURSOS, type Estacao, type Pericia } from './conteud
 import { FALAS_MORADORES } from './falas.ts';
 import type { Passo } from './plano.ts';
 
-const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Benedito', 'Lindalva', 'Osvaldo', 'Rosalina'];
+const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Raimundo', 'Lindalva', 'Osvaldo', 'Rosalina'];
 const MULHERES = new Set(['Marina', 'Jurema', 'Dalva', 'Lindalva', 'Rosalina']);
 const OFICIOS: Pericia[] = ['corte', 'mineracao', 'pesca', 'coleta'];
 const COLETORES = 4;      // os primeiros só coletam; do quinto em diante, também fabricam
@@ -24,6 +24,7 @@ export class Moradores {
   private readonly mundo: Mundo;
   private readonly banco: Banco;
   private readonly ids: Set<number>;
+  private readonly aposentados = new Set<number>(); // já foram moradores: continuam fora dos rankings, mas não andam mais pelo vale
   private readonly oficinas = new Map<number, Estacao[]>();
   private readonly sorte: () => number;
   private readonly proxima = new Map<number, { n: number; em: number }>(); // próxima fala de cada um
@@ -38,13 +39,14 @@ export class Moradores {
       if (n >= COLETORES) this.oficinas.set(id, n % 2 ? ['fogueira', 'bancada'] : ['forja']);
     });
     banco.gravar('moradores', conhecidos);
-    for (const id of Object.values(conhecidos)) this.ids.add(id);
+    for (const [nome, id] of Object.entries(conhecidos)) { this.ids.add(id); if (!NOMES.includes(nome)) { this.aposentados.add(id); mundo.retirar(id); } }
   }
 
   /** Chamar de tempos em tempos: quem está sem plano escolhe o próximo afazer. */
   pensar() {
     this.conversar();
     for (const id of this.ids) {
+      if (this.aposentados.has(id)) continue;
       const p = this.mundo.entrar(id);
       if (!p) continue;
       const visual = aparenciaDe(id, MULHERES.has(p.d.nome) ? 1 : 0);
@@ -81,11 +83,13 @@ export class Moradores {
       return [...this.lanche(p), { acao: 'cacar', alvo, quantidade: 6 }, ...fim];
     }
     // Um pedido qualquer, da vila ou dos vilarejos: é o que põe gente nas estradas.
-    const pedidos = p.d.contratos.filter(c => c.tipo === 'entregar' && this.mundo.contratoAberto(c) && Object.values(RECURSOS).some(r => r.item === c.alvo)), contrato = pedidos[(this.sorte() * pedidos.length) | 0];
+    const servico = m.contratos, pronto = p.d.contratos.find(c => servico.pronto(p, c)); if (pronto) return this.fim(pronto.quadro === 'vila' ? undefined : pronto.quadro);
+    const pedidos = p.d.contratos.filter(c => c.tipo === 'entregar' && Object.values(RECURSOS).some(r => r.item === c.alvo)), aceitos = pedidos.filter(c => c.aceito), menores = pedidos.filter(c => c.tamanho === 0);
+    const contrato = aceitos[0] ?? menores[(this.sorte() * menores.length) | 0]; if (contrato && !contrato.aceito) servico.aceitar(p, contrato.id);
     const doContrato = contrato && Object.keys(RECURSOS).find(r => RECURSOS[r].item === contrato.alvo);
     const possiveis = Object.keys(RECURSOS).filter(r => RECURSOS[r].pericia === oficio && RECURSOS[r].nivel <= m.nivel(p, oficio));
     const alvo = doContrato && this.sorte() < 0.5 ? doContrato : possiveis.at(-1)!;
-    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...(alvo === doContrato ? this.fim(contrato.quadro) : fim)];
+    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...fim];
   }
 
   /** Comida para a caça: peixe assado, que vem de quem cozinha, ou pão da mercadora enquanto a encomenda não chega. */

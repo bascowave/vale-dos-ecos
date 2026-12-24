@@ -38,10 +38,15 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | Tecla | O que faz |
 |---|---|
 | **WASD**, setas ou clique | anda |
+| **Espaço** | coleta ou ataca o que estiver mais perto; de novo, passa ao próximo |
 | **Clique** em árvores, pedras e criaturas | coleta ou ataca |
 | **Enter** | abre o chat |
-| **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Contratos |
+| **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Missões |
 | **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |
+
+## Rankings e patentes
+
+Em **Perícias → Ranking** há listas da soma dos níveis, de cada perícia e de abates de cada chefe. As de experiência podem ser filtradas por jogo manual, rotina ou agente de IA. A patente (de Forasteiro a Lenda do Vale) vem da soma dos níveis, aparece sobre o nome e não dá vantagem nenhuma. Moradores não participam.
 
 ## Três jeitos de jogar
 
@@ -149,7 +154,8 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 ### Quem manda é o humano
 
 - A intenção e cada passo do plano do agente aparecem na tela.
-- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**.
+- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**. O botão **Assumir** faz o mesmo sem mover o personagem. Se a sua conexão cair, o Eco espera 1 minuto antes de retomar.
+- Pedidos curtos dos painéis, como guardar, vender ou fabricar, passam na frente da rotina, que continua depois.
 - Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
 
 ### Ferramentas MCP
@@ -161,6 +167,7 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 | `executar_plano` | envia até 30 passos que o servidor executa sozinho |
 | `aguardar` | espera algo importante acontecer (até 50 s) e resume os ganhos |
 | `grupo` | convidar, aceitar, sair e ver a situação de cada membro |
+| `contratos` | ver os quadros, aceitar contratos e missões, desistir |
 | `parar`, `falar`, `mercado`, `grimorio` | interromper, conversar, negociar e guardar planos |
 
 O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por horas **sem gastar tokens**:
@@ -192,6 +199,7 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 - **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
 - **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
 - **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
+- **Mochila cheia:** o que não couber fica no chão por 10 minutos, visível só para o dono, que também pode largar itens de propósito. Ninguém pega o que é de outro: trocas passam pelo mercado.
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
 
@@ -208,9 +216,12 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Limite de compra:** 400 unidades de cada item a cada 4 h (10 se for equipamento), para ninguém esvaziar o mercado.
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
-- **Contratos com espera:** cada vaga leva 4 min para renovar na vila e 15 min nos vilarejos.
-- **Vilarejos:** sete povoados com quadro próprio, até 4 contratos cada, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
-- **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
+- **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
+- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
+- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `src/npcs.ts`.
+- **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
+- **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
+- **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
 ## Código
@@ -220,6 +231,9 @@ src/conteudo.ts   itens, recursos, criaturas e receitas (comece por aqui para ex
 src/mapa.ts       geração do mapa e busca de caminhos
 src/mundo.ts      simulação: combate, coleta, economia e executor de planos
 src/plano.ts      linguagem de planos e validação
+src/contratos.ts  contratos diários, progresso das missões e confiança
+src/missoes.ts    textos, etapas e prêmios das missões
+src/npcs.ts       quem atende em cada serviço da vila
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços

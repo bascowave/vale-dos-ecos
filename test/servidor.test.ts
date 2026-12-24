@@ -51,11 +51,23 @@ test('aparência: vale desde o cadastro, muda no jogo e aparece no perfil', asyn
   ws.send(JSON.stringify({ t: 'perfil', nome: 'Ninguem' })); await ate(m => m.t === 'erro' && /Ninguém/.test(m.texto)); ws.close();
 });
 
+test('ranking: responde sem conta, mostra a própria posição a quem entrou e recusa listas inventadas', async () => {
+  const r = await (await fetch(BASE + '/api/ranking')).json() as Record<string, any>; assert.ok(Array.isArray(r.linhas)); assert.equal(r.voce, null);
+  for (const l of r.linhas) assert.deepEqual(Object.keys(l).sort(), ['nome', 'pos', 'valor', 'xp']);
+  for (const q of ['lista=guardiao', 'lista=pesca&modo=a']) assert.equal((await fetch(`${BASE}/api/ranking?${q}`)).status, 200, q);
+  for (const q of ['lista=ouro', 'lista=constructor', 'modo=m', 'modo=toString']) assert.equal((await fetch(`${BASE}/api/ranking?${q}`)).status, 400, q);
+});
+
 test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () => {
   for (const r of ['/../package.json', '/%2e%2e/dados/vale.db', '/src/servidor.ts', '/constructor']) assert.equal((await fetch(BASE + r)).status, 404, r);
   const estranho = await new Promise<number>((ok, nao) => request({ host: '127.0.0.1', port: PORTA, path: '/', headers: { host: 'malicioso.example' } }, r => { r.resume(); ok(r.statusCode!); }).on('error', nao).end());
   assert.equal(estranho, 403);
   assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
+});
+
+test('versão: o servidor diz qual é a da página, para abas antigas recarregarem', async () => {
+  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), m = await new Promise<any>(ok => ws.once('message', d => ok(JSON.parse(String(d))))); ws.close();
+  assert.equal(m.t, 'mundo'); assert.match(m.versao, /^[0-9a-f]{12}$/);
 });
 
 test('wiki: página e dados abrem sem conta', async () => {
@@ -71,7 +83,7 @@ test('licença: crédito e código-fonte ao alcance de quem joga', async () => {
 test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o plano', async () => {
   const c = await conectar(chave);
   const nomes = (await c.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(nomes, ['aguardar', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'observar', 'parar']);
+  assert.deepEqual(nomes, ['aguardar', 'contratos', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'observar', 'parar']);
   assert.match((await chamar(c, 'observar')).texto, /Teste: vida 48\/48, ouro 15, em Vila do Eco/);
   for (const tema of ['geral', 'planos', 'recursos', 'criaturas', 'receitas', 'itens', 'lugares', 'precos']) assert.ok((await chamar(c, 'guia', { tema })).texto.length > 80);
   const ruim = await chamar(c, 'executar_plano', { intencao: 'x', passos: [{ acao: 'coletar', alvo: 'ouro' }] });
@@ -149,7 +161,7 @@ test('WebSocket: recusa páginas de outra origem', async () => {
 test('ponte stdio: expõe as mesmas ferramentas', async () => {
   const c = new Client({ name: 'teste-stdio', version: '1' });
   await c.connect(new StdioClientTransport({ command: process.execPath, args: ['scripts/ponte-stdio.ts'], cwd: RAIZ, env: { ...process.env as Record<string, string>, VALE_CHAVE: chave, VALE_URL: BASE + '/mcp' } }));
-  assert.equal((await c.listTools()).tools.length, 9); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/); await c.close();
+  assert.equal((await c.listTools()).tools.length, 10); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/); await c.close();
 });
 
 test('contas: excesso de tentativas é barrado', async () => {
