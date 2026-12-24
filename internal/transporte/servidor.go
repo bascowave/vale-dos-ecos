@@ -8,6 +8,8 @@ package transporte
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	"os/signal"
 	"path"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,31 +35,41 @@ import (
 
 // Config são os ajustes do servidor vindos do ambiente (main.go preenche).
 type Config struct {
-	Host         string // HOST, padrão 127.0.0.1
-	Porta        int    // PORT, padrão 3737
-	CodigoFonte  string // CODIGO_FONTE, padrão o repositório no GitHub
-	Proxy        bool   // PROXY=1: confia em X-Forwarded-For
-	LimiteContas int    // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
+	Host         string   // HOST, padrão 127.0.0.1
+	Porta        int      // PORT, padrão 3737
+	CodigoFonte  string   // CODIGO_FONTE, padrão o repositório no GitHub
+	Proxy        bool     // PROXY=1: confia em X-Forwarded-For
+	LimiteContas int      // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
+	URLPublica   string   // URL_PUBLICA: endereço https público (liga OAuth)
+	OAuthHosts   []string // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
+	HTTPNaRede   bool     // HTTP_NA_REDE=1: só para rede de teste
 }
+
+const limiteNome = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
 
 // Servidor reúne mundo, banco, rede, MCP e o estado HTTP.
 type Servidor struct {
-	mundo     *jogo.Mundo
-	banco     *jogo.Banco
-	moradores *jogo.Moradores
-	rede      *Rede
-	mcp       *Mcp
-	wiki      []byte
-	srv       *http.Server
-	parar     chan struct{}
-	pararOnce sync.Once
+	mundo      *jogo.Mundo
+	banco      *jogo.Banco
+	moradores  *jogo.Moradores
+	rede       *Rede
+	mcp        *Mcp
+	oauth      *OAuth
+	cookies    *Cookies
+	urlPublica string
+	versao     string
+	wiki       []byte
+	srv        *http.Server
+	parar      chan struct{}
+	pararOnce  sync.Once
 
 	cfg Config
 
-	// Limite de login/cadastro por IP.
-	tentMu     sync.Mutex
-	tentativas map[string]*tentativa
-	limparTent *time.Ticker
+	// Limite de login/cadastro por IP e por personagem.
+	porIP      *Limitador
+	porNome    *Limitador
+	conhMu     sync.Mutex
+	conhecidos map[string]bool
 
 	// Cache do ranking (ler todos os personagens é caro).
 	concMu       sync.Mutex
@@ -69,22 +82,76 @@ type tentativa struct {
 	em int64
 }
 
+func ehLocal(host string) bool {
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
 // NewServidor monta o servidor sobre um mundo já criado.
 func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cfg Config) *Servidor {
+	if cfg.LimiteContas <= 0 {
+		cfg.LimiteContas = 20
+	}
+	local := ehLocal(cfg.Host)
+	urlPub := ""
+	if cfg.URLPublica != "" {
+		u, err := LerURLPublica(cfg.URLPublica)
+		if err != nil {
+			panic(err)
+		}
+		urlPub = u
+	} else if local && cfg.Porta > 0 {
+		urlPub = fmt.Sprintf("http://localhost:%d", cfg.Porta)
+	}
 	s := &Servidor{
-		mundo: m, banco: banco, moradores: moradores,
-		parar: make(chan struct{}), cfg: cfg,
-		tentativas: map[string]*tentativa{},
+		mundo:      m,
+		banco:      banco,
+		moradores:  moradores,
+		parar:      make(chan struct{}),
+		cfg:        cfg,
+		cookies:    NewCookies(cfg.Porta, cfg.HTTPNaRede),
+		urlPublica: urlPub,
+		porIP:      NewLimitador(dezMinMs, nil),
+		porNome:    NewLimitador(dezMinMs, nil),
+		conhecidos: map[string]bool{},
+		versao:     calcularVersao(),
+	}
+	if urlPub != "" {
+		s.oauth = NewOAuth(banco, urlPub, OpcoesOAuth{
+			Hosts: cfg.OAuthHosts,
+			AoSair: func(conta int64) {
+				s.mundo.Travar()
+				if p := s.mundo.Jogadores[conta]; p != nil {
+					s.mundo.DispensarAgente(p)
+				}
+				s.mundo.Destravar()
+			},
+			Excedeu: func(req *http.Request, que string, limite int) bool {
+				return s.excedeu(req, que, limite)
+			},
+		})
 	}
 	s.mcp = NewMcp(s)
-	s.rede = NewRede(s, m, banco)
+	s.rede = NewRede(s, m, banco, s.versao, s.cookies.Ler)
 	wiki, _ := json.Marshal(jogo.DadosDaWiki(m.Mapa))
 	s.wiki = wiki
 	return s
 }
 
 // Parar sinaliza o encerramento (idempotente).
-func (s *Servidor) Parar() { s.pararOnce.Do(func() { close(s.parar) }) }
+func (s *Servidor) Parar() {
+	s.pararOnce.Do(func() {
+		close(s.parar)
+		if s.porIP != nil {
+			s.porIP.Parar()
+		}
+		if s.porNome != nil {
+			s.porNome.Parar()
+		}
+		if s.oauth != nil {
+			s.oauth.Parar()
+		}
+	})
+}
 
 // ===== estáticos ==========================================================
 
@@ -93,41 +160,82 @@ var tiposMIME = map[string]string{
 	".js":    "text/javascript; charset=utf-8",
 	".css":   "text/css; charset=utf-8",
 	".svg":   "image/svg+xml",
+	".png":   "image/png",
+	".bin":   "application/octet-stream",
 	".woff2": "font/woff2",
 }
 
 // PUBLICOS é a lista fechada de arquivos servidos (como no TS: nada fora dela).
-var PUBLICOS = map[string]string{
-	"/":                        "index.html",
-	"/wiki":                    "wiki.html",
-	"/estilo.css":              "estilo.css",
-	"/jogo.js":                 "jogo.js",
-	"/pintura.js":              "pintura.js",
-	"/aparencia.js":            "aparencia.js",
-	"/personagem.js":           "personagem.js",
-	"/criador.js":              "criador.js",
-	"/paineis.js":              "paineis.js",
-	"/icone.svg":               "icone.svg",
-	"/wiki.js":                 "wiki.js",
-	"/wiki.css":                "wiki.css",
-	"/fontes/titulo-500.woff2": "fontes/titulo-500.woff2",
-	"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
-	"/fontes/texto-400.woff2":  "fontes/texto-400.woff2",
-	"/fontes/texto-700.woff2":  "fontes/texto-700.woff2",
+var PUBLICOS = montarPublicos()
+
+func montarPublicos() map[string]string {
+	m := map[string]string{
+		"/":                        "index.html",
+		"/wiki":                    "wiki.html",
+		"/autorizar":               "autorizar.html",
+		"/estilo.css":              "estilo.css",
+		"/jogo.js":                 "jogo.js",
+		"/pintura.js":              "pintura.js",
+		"/animacao.js":             "animacao.js",
+		"/aparencia.js":            "aparencia.js",
+		"/personagem.js":           "personagem.js",
+		"/corpo.js":                "corpo.js",
+		"/criador.js":              "criador.js",
+		"/paineis.js":              "paineis.js",
+		"/icone.svg":               "icone.svg",
+		"/wiki.js":                 "wiki.js",
+		"/wiki.css":                "wiki.css",
+		"/autorizar.js":            "autorizar.js",
+		"/sessao.js":               "sessao.js",
+		"/arte/pessoa.bin":         "arte/pessoa.bin",
+		"/fontes/titulo-500.woff2": "fontes/titulo-500.woff2",
+		"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
+		"/fontes/texto-400.woff2":  "fontes/texto-400.woff2",
+		"/fontes/texto-700.woff2":  "fontes/texto-700.woff2",
+	}
+	for _, c := range jogo.OrdemCriaturas() {
+		m["/arte/"+c+".png"] = "arte/" + c + ".png"
+	}
+	return m
 }
 
-const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'"
+func calcularVersao() string {
+	chaves := make([]string, 0, len(PUBLICOS))
+	for k := range PUBLICOS {
+		chaves = append(chaves, k)
+	}
+	sort.Strings(chaves)
+	h := sha256.New()
+	for _, k := range chaves {
+		arq := PUBLICOS[k]
+		switch path.Ext(arq) {
+		case ".html", ".js", ".css", ".png", ".bin":
+			if dado, err := fs.ReadFile(web.FS, arq); err == nil {
+				_, _ = h.Write(dado)
+			}
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
 
-func responderJSON(w http.ResponseWriter, status int, corpo any) {
+const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+func responderJSON(w http.ResponseWriter, status int, corpo any, extra ...map[string]string) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("x-content-type-options", "nosniff")
+	for _, mp := range extra {
+		for k, v := range mp {
+			w.Header().Set(k, v)
+		}
+	}
 	w.WriteHeader(status)
 	b, _ := json.Marshal(corpo)
 	_, _ = w.Write(b)
 }
 
-func erroJSON(w http.ResponseWriter, status int, msg string) {
-	responderJSON(w, status, map[string]string{"erro": msg})
+func erroJSON(w http.ResponseWriter, status int, msg string, extra ...map[string]string) {
+	responderJSON(w, status, map[string]string{"erro": msg}, extra...)
 }
 
 var errGrande = errors.New("grande demais")
@@ -195,16 +303,20 @@ func (s *Servidor) handler(w http.ResponseWriter, req *http.Request) {
 // despachar roteia a requisição (com a resposta já embrulhada).
 func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 	rota := req.URL.Path
-	local := s.cfg.Host == "127.0.0.1" || s.cfg.Host == "localhost" || s.cfg.Host == "::1"
+	local := ehLocal(s.cfg.Host)
 	if local && !hostValido(req) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte("Host recusado."))
 		return // proteção contra DNS rebinding: recusa hosts estranhos
 	}
-	switch {
-	case rota == "/mcp":
+	if rota == "/mcp" {
 		s.mcp.ServeHTTP(w, req)
 		return
+	}
+	if s.oauth != nil && s.oauth.Atender(w, req) {
+		return
+	}
+	switch {
 	case strings.HasPrefix(rota, "/api/"):
 		s.api(w, req, rota)
 		return
@@ -276,55 +388,60 @@ func hostValido(req *http.Request) bool {
 
 var nomeConta = regexp.MustCompile(`^[\p{L}][\p{L}\p{N}_]{2,15}$`)
 
-// ipDe extrai o IP do cliente (último X-Forwarded-For se atrás de proxy).
-func (s *Servidor) ipDe(req *http.Request) string {
-	if s.cfg.Proxy {
-		if fwd := req.Header.Get("X-Forwarded-For"); fwd != "" {
-			partes := strings.Split(fwd, ",")
-			return strings.TrimSpace(partes[len(partes)-1])
-		}
-	}
-	if host, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
-		return host
-	}
-	if req.RemoteAddr != "" {
-		return req.RemoteAddr
-	}
-	return "?"
+func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
+	return s.porIP.Excedeu(que+"|"+IPDe(req, s.cfg.Proxy), limite)
 }
 
-// excedeu conta uma tentativa de login/cadastro; true quando passou do limite.
-func (s *Servidor) excedeu(ip string) bool {
-	agora := time.Now().UnixMilli()
-	s.tentMu.Lock()
-	defer s.tentMu.Unlock()
-	t := s.tentativas[ip]
-	if t == nil {
-		t = &tentativa{em: agora}
-		s.tentativas[ip] = t
-	}
-	t.n++
-	return t.n > s.cfg.LimiteContas
+func (s *Servidor) travado(nome, lugar string) bool {
+	s.conhMu.Lock()
+	conhecido := s.conhecidos[lugar]
+	s.conhMu.Unlock()
+	return !conhecido && s.porNome.Excedeu(nome, limiteNome)
 }
 
-func (s *Servidor) limparTentativas() {
-	agora := time.Now().UnixMilli()
-	s.tentMu.Lock()
-	defer s.tentMu.Unlock()
-	for k, v := range s.tentativas {
-		if agora-v.em > 600_000 {
-			delete(s.tentativas, k)
-		}
+func (s *Servidor) acertou(nome, lugar string) {
+	s.conhMu.Lock()
+	if len(s.conhecidos) > 50_000 {
+		s.conhecidos = map[string]bool{}
 	}
+	s.conhecidos[lugar] = true
+	s.conhMu.Unlock()
+	s.porNome.Esquecer(nome)
 }
 
-// sessao devolve o token e a conta da sessão, ou false.
+func (s *Servidor) derrubarSessao(token string) {
+	_ = s.banco.EncerrarSessao(token)
+	s.rede.EncerrarSessao(token)
+}
+
+func (s *Servidor) abrirSessao(w http.ResponseWriter, req *http.Request, conta int64) (string, error) {
+	if velha := s.cookies.Ler(req); velha != "" {
+		s.derrubarSessao(velha)
+	}
+	token, err := s.banco.CriarSessao(conta)
+	if err != nil {
+		return "", err
+	}
+	return s.cookies.Escrever(req, token, jogo.DiasSessao*86_400), nil
+}
+
+// sessao devolve o token e a conta da sessão (Authorization: Bearer ou cookie HttpOnly).
 func (s *Servidor) sessao(req *http.Request) (string, int64, bool) {
-	auth := req.Header.Get("Authorization")
-	if !strings.HasPrefix(auth, "Bearer ") || len(auth) <= 7 {
+	var token string
+	if vals := req.Header.Values("Authorization"); len(vals) > 0 {
+		auth := vals[0]
+		if len(auth) > 7 && strings.HasPrefix(auth, "Bearer ") {
+			t := strings.TrimSpace(auth[7:])
+			if !strings.ContainsAny(t, " \t\r\n") {
+				token = t
+			}
+		}
+	} else if req.Method == http.MethodGet || s.cookies.Origem(req, s.urlPublica) == "propria" {
+		token = s.cookies.Ler(req)
+	}
+	if token == "" {
 		return "", 0, false
 	}
-	token := strings.TrimSpace(auth[7:])
 	conta, ok := s.banco.ContaDaSessao(token)
 	return token, conta, ok
 }
@@ -401,15 +518,27 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		erroJSON(w, 415, "Envie JSON.")
 		return
 	}
+	origem := s.cookies.Origem(req, s.urlPublica)
+	if origem == "outra" {
+		erroJSON(w, 403, "Pedido de outra página.")
+		return
+	}
+	if origem == "sem_https" {
+		erroJSON(w, 403, "Este endereço não usa https, e a senha viajaria aberta. Abra o vale pelo endereço https.")
+		return
+	}
 	if rota == "/api/registrar" || rota == "/api/entrar" {
-		if s.excedeu(s.ipDe(req)) {
-			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.")
+		espere := func() {
+			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+		}
+		if s.excedeu(req, "", s.cfg.LimiteContas) {
+			espere()
 			return
 		}
 		j, err := corpoReq(req)
 		if err != nil {
 			if errors.Is(err, errGrande) {
-				erroJSON(w, 500, "Erro interno.")
+				erroJSON(w, 413, "Pedido grande demais.", map[string]string{"connection": "close"})
 			} else {
 				erroJSON(w, 400, "JSON inválido.")
 			}
@@ -429,8 +558,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 400, "O nome precisa ter de 3 a 16 letras ou números, começando por letra.")
 				return
 			}
-			if utf8.RuneCountInString(senha) < 8 {
-				erroJSON(w, 400, "A senha precisa ter pelo menos 8 caracteres.")
+			if ruim := SenhaRuim(senha, nome); ruim != "" {
+				erroJSON(w, 400, ruim)
 				return
 			}
 			var ap *jogo.Aparencia
@@ -442,7 +571,11 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				}
 				ap = a
 			}
-			conta, ok, aerr = s.banco.CriarConta(nome, senha)
+			conta, ok, aerr = s.banco.Cadastrar(nome, senha)
+			if errors.Is(aerr, jogo.ErrOcupado) {
+				erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+				return
+			}
 			if aerr != nil {
 				erroJSON(w, 500, "Erro interno.")
 				return
@@ -457,19 +590,57 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			s.mundo.Destravar()
 		} else {
-			conta, ok = s.banco.ConferirSenha(nome, senha)
+			quem := strings.ToLower(nome)
+			if len(quem) > 40 {
+				quem = quem[:40]
+			}
+			lugar := quem + "|" + IPDe(req, s.cfg.Proxy)
+			if s.travado(quem, lugar) {
+				espere()
+				return
+			}
+			conta, ok, aerr = s.banco.ConferirSenha(nome, senha)
+			if errors.Is(aerr, jogo.ErrOcupado) {
+				erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+				return
+			}
+			if aerr != nil {
+				erroJSON(w, 500, "Erro interno.")
+				return
+			}
 			if !ok {
 				erroJSON(w, 401, "Nome ou senha não conferem.")
 				return
 			}
+			s.acertou(quem, lugar)
+		}
+		nomeDono, _ := s.banco.NomeDaConta(conta)
+		if querCookie, _ := j["cookie"].(bool); querCookie && origem == "propria" {
+			setCookie, err := s.abrirSessao(w, req, conta)
+			if err != nil {
+				erroJSON(w, 500, "Erro interno.")
+				return
+			}
+			responderJSON(w, 200, map[string]any{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
+			return
 		}
 		token, err := s.banco.CriarSessao(conta)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
-		nomeDono, _ := s.banco.NomeDaConta(conta)
 		responderJSON(w, 200, map[string]any{"token": token, "nome": nomeDono})
+		return
+	}
+	if rota == "/api/sair" {
+		if token, _, ok := s.sessao(req); ok {
+			s.derrubarSessao(token)
+		}
+		var extra []map[string]string
+		if len(req.Header.Values("Authorization")) == 0 && origem == "propria" {
+			extra = append(extra, map[string]string{"set-cookie": s.cookies.Apagar(req)})
+		}
+		responderJSON(w, 200, map[string]bool{"ok": true}, extra...)
 		return
 	}
 	token, conta, ok := s.sessao(req)
@@ -477,26 +648,95 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		erroJSON(w, 401, "Entre de novo.")
 		return
 	}
-	switch rota {
-	case "/api/chave":
+	switch {
+	case rota == "/api/sessao":
+		if origem != "propria" || len(req.Header.Values("Authorization")) == 0 {
+			erroJSON(w, 400, "Nada para trocar.")
+			return
+		}
+		setCookie, err := s.abrirSessao(w, req, conta)
+		if err != nil {
+			erroJSON(w, 500, "Erro interno.")
+			return
+		}
+		s.derrubarSessao(token)
+		nomeDono, _ := s.banco.NomeDaConta(conta)
+		responderJSON(w, 200, map[string]string{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
+	case rota == "/api/chave":
 		chave, err := s.banco.GerarChave(conta)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
 		responderJSON(w, 200, map[string]string{"chave": chave})
-	case "/api/chave/revogar":
+	case rota == "/api/chave/revogar":
 		if err := s.banco.RevogarChave(conta); err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
+		s.mundo.Travar()
+		if p := s.mundo.Jogadores[conta]; p != nil {
+			s.mundo.DispensarAgente(p)
+		}
+		s.mundo.Destravar()
 		responderJSON(w, 200, map[string]bool{"ok": true})
-	case "/api/sair":
-		if err := s.banco.EncerrarSessao(token); err != nil {
-			erroJSON(w, 500, "Erro interno.")
+	case strings.HasPrefix(rota, "/api/oauth/"):
+		if s.oauth == nil {
+			erroJSON(w, 404, "Entrar por aplicativo não está ligado neste servidor.")
 			return
 		}
-		responderJSON(w, 200, map[string]bool{"ok": true})
+		j, err := corpoReq(req)
+		if err != nil {
+			if errors.Is(err, errGrande) {
+				erroJSON(w, 413, "Pedido grande demais.", map[string]string{"connection": "close"})
+			} else {
+				erroJSON(w, 400, "JSON inválido.")
+			}
+			return
+		}
+		sumiu := "Este pedido venceu ou já foi respondido. Volte ao aplicativo e conecte de novo."
+		switch rota {
+		case "/api/oauth/pedido":
+			pid, _ := j["pedido"].(string)
+			v := s.oauth.VerPedido(pid)
+			if v == nil {
+				erroJSON(w, 410, sumiu)
+				return
+			}
+			nomeDono, _ := s.banco.NomeDaConta(conta)
+			v["personagem"] = nomeDono
+			responderJSON(w, 200, v)
+		case "/api/oauth/consentir":
+			pid, _ := j["pedido"].(string)
+			sim, _ := j["sim"].(bool)
+			var escopos []string
+			filtrar := false
+			if lista, ok := j["escopos"].([]any); ok {
+				filtrar = true
+				for _, item := range lista {
+					if str, ok := item.(string); ok {
+						escopos = append(escopos, str)
+					}
+				}
+			}
+			ir := s.oauth.Consentir(conta, pid, sim, escopos, filtrar)
+			if ir == "" {
+				erroJSON(w, 410, sumiu)
+				return
+			}
+			responderJSON(w, 200, map[string]string{"ir": ir})
+		case "/api/oauth/conectados":
+			responderJSON(w, 200, map[string]any{"aplicativos": s.oauth.Conectados(conta)})
+		case "/api/oauth/desconectar":
+			idVal, _ := inteiroDe(j["id"])
+			if !s.oauth.Desconectar(conta, int64(idVal)) {
+				erroJSON(w, 404, "Esse aplicativo não está conectado.")
+				return
+			}
+			responderJSON(w, 200, map[string]bool{"ok": true})
+		default:
+			erroJSON(w, 404, "Não existe.")
+		}
 	default:
 		erroJSON(w, 404, "Não existe.")
 	}
@@ -576,17 +816,6 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		Handler:           http.HandlerFunc(s.handler),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	s.limparTent = time.NewTicker(60 * time.Second)
-	go func() {
-		for {
-			select {
-			case <-s.parar:
-				return
-			case <-s.limparTent.C:
-				s.limparTentativas()
-			}
-		}
-	}()
 
 	// Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.
 	medidor := jogo.NewMedidor(jogo.TICK, nil)
@@ -664,9 +893,6 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	}
 	// Encerrar: para os laços, fecha conexões e grava tudo.
 	s.Parar()
-	if s.limparTent != nil {
-		s.limparTent.Stop()
-	}
 	s.rede.Fechar()
 	s.mundo.Travar()
 	s.mundo.SalvarTudo()

@@ -25,6 +25,8 @@ const (
 	SlotArmadura Slot = "armadura"
 	SlotMachado  Slot = "machado"
 	SlotPicareta Slot = "picareta"
+	SlotVara     Slot = "vara"
+	SlotFoice    Slot = "foice"
 )
 
 // Estacao é a bancada onde uma receita é fabricada.
@@ -139,6 +141,14 @@ var ITENS, ordemItens = montarMapa([]par[Item]{
 	{"picareta_ferro", Item{Nome: "Picareta de ferro", Tipo: "equipamento", Preco: 90, Slot: SlotPicareta, Rapidez: 0.3, Nivel: 9}},
 	{"picareta_lua", Item{Nome: "Picareta de prata-lua", Tipo: "equipamento", Preco: 240, Slot: SlotPicareta, Rapidez: 0.45, Nivel: 19}},
 	{"picareta_estelar", Item{Nome: "Picareta de estelita", Tipo: "equipamento", Preco: 650, Slot: SlotPicareta, Rapidez: 0.55, Nivel: 29}},
+	{"vara_tosca", Item{Nome: "Vara tosca", Tipo: "equipamento", Preco: 3, Slot: SlotVara, Rapidez: 0.1, Loja: 25}},
+	{"vara_ferro", Item{Nome: "Vara de ferro", Tipo: "equipamento", Preco: 85, Slot: SlotVara, Rapidez: 0.3, Nivel: 9}},
+	{"vara_lua", Item{Nome: "Vara de prata-lua", Tipo: "equipamento", Preco: 230, Slot: SlotVara, Rapidez: 0.45, Nivel: 19}},
+	{"vara_estelar", Item{Nome: "Vara de estelita", Tipo: "equipamento", Preco: 620, Slot: SlotVara, Rapidez: 0.55, Nivel: 29}},
+	{"foice_tosca", Item{Nome: "Foice tosca", Tipo: "equipamento", Preco: 3, Slot: SlotFoice, Rapidez: 0.1, Loja: 25}},
+	{"foice_ferro", Item{Nome: "Foice de ferro", Tipo: "equipamento", Preco: 85, Slot: SlotFoice, Rapidez: 0.3, Nivel: 9}},
+	{"foice_lua", Item{Nome: "Foice de prata-lua", Tipo: "equipamento", Preco: 230, Slot: SlotFoice, Rapidez: 0.45, Nivel: 19}},
+	{"foice_estelar", Item{Nome: "Foice de estelita", Tipo: "equipamento", Preco: 620, Slot: SlotFoice, Rapidez: 0.55, Nivel: 29}},
 
 	{"coroa", Item{Nome: "Coroa de cinzas", Tipo: "trofeu", Preco: 600}},
 	{"coroa_gelo", Item{Nome: "Coroa do inverno", Tipo: "trofeu", Preco: 2500}},
@@ -164,6 +174,8 @@ var PERICIA_DO_SLOT = map[Slot]Pericia{
 	SlotArmadura: PericiaCombate,
 	SlotMachado:  PericiaCorte,
 	SlotPicareta: PericiaMineracao,
+	SlotVara:     PericiaPesca,
+	SlotFoice:    PericiaColeta,
 }
 
 type Recurso struct {
@@ -269,6 +281,8 @@ var CRIATURAS, ordemCriaturas = montarMapa([]par[Criatura]{
 	{"goblin", Criatura{Nome: "Goblin", Nivel: 11, Vida: 120, Ataque: 8, Defesa: 5, XP: 130, Passo: 320, Agressivo: true, Ouro: [2]int{8, 18}, Renasce: 28_000, Bando: 2, Saque: []Saque{{Item: "minerio_ferro", Chance: 0.3, Min: 1, Max: 2}, {Item: "pao", Chance: 0.25, Min: 1, Max: 1}}}},
 	{"arqueiro", Criatura{Nome: "Goblin arqueiro", Nivel: 13, Vida: 105, Ataque: 8, Defesa: 3, XP: 135, Passo: 340, Agressivo: true, Ouro: [2]int{8, 18}, Renasce: 30_000, Alcance: 5, Saque: []Saque{{Item: "madeira_carvalho", Chance: 0.4, Min: 1, Max: 2}}}},
 	{"esqueleto", Criatura{Nome: "Esqueleto", Nivel: 16, Vida: 270, Ataque: 15, Defesa: 8, XP: 270, Passo: 360, Agressivo: true, Ouro: [2]int{14, 28}, Renasce: 32_000, Pancada: &Pancada{Cada: 9000, Aviso: 1100, Raio: 1, Forca: 2.2, Onde: "alvo"}, Saque: []Saque{{Item: "osso", Chance: 0.7, Min: 1, Max: 2}}}},
+	{"urso", Criatura{Nome: "Urso-da-grota", Nivel: 18, Vida: 340, Ataque: 19, Defesa: 11, XP: 390, Passo: 440, Agressivo: false, Ouro: [2]int{18, 35}, Renasce: 34_000, Pancada: &Pancada{Cada: 8500, Aviso: 1100, Raio: 1, Forca: 2.1, Onde: "si"}, Saque: []Saque{{Item: "couro", Chance: 0.9, Min: 2, Max: 3}, {Item: "presa", Chance: 0.45, Min: 1, Max: 2}}}},
+	{"rondante", Criatura{Nome: "Rondante da Bruma", Nivel: 20, Vida: 410, Ataque: 22, Defesa: 13, XP: 510, Passo: 340, Agressivo: true, Ouro: [2]int{22, 44}, Renasce: 36_000, Veneno: &Veneno{Chance: 0.3, Dano: 3, Vezes: 5}, Saque: []Saque{{Item: "seda", Chance: 0.6, Min: 1, Max: 2}, {Item: "osso", Chance: 0.5, Min: 1, Max: 2}, {Item: "minerio_lua", Chance: 0.25, Min: 1, Max: 1}}}},
 	{"golem", Criatura{Nome: "Golem de pedra", Nivel: 22, Vida: 480, Ataque: 27, Defesa: 15, XP: 620, Passo: 560, Agressivo: false, Ouro: [2]int{28, 55}, Renasce: 42_000, Pancada: &Pancada{Cada: 8000, Aviso: 1200, Raio: 1, Forca: 2.4, Onde: "si"}, Saque: []Saque{{Item: "nucleo", Chance: 0.3, Min: 1, Max: 1}, {Item: "minerio_lua", Chance: 0.4, Min: 1, Max: 2}}}},
 	{"guardiao", Criatura{Nome: "Guardião de Cinzas", Nivel: 26, Vida: 8000, Ataque: 55, Defesa: 16, XP: 9000, Passo: 380, Agressivo: true, Ouro: [2]int{350, 600}, Renasce: 600_000, Chefe: true, Pancada: &Pancada{Cada: 7000, Aviso: 1300, Raio: 2, Forca: 2.2, Onde: "alvo"}, Invoca: &Invoca{Tipo: "esqueleto", Quantos: 2, Em: []float64{0.66, 0.33}}, Furia: &Furia{Apos: 150_000, Forca: 2.5}, Troca: 8000,
 		Falas: &Falas{Inicio: "Alto. A cidade está fechada até o rei voltar.", Ajuda: []string{"Aos postos! O fogo não passa daqui!", "Quem ainda estiver de pé, comigo!"}, Furia: "Outra vez, não. OUTRA VEZ, NÃO.", Queda: "Rendido... quem assume o turno?"},
@@ -315,6 +329,12 @@ var RECEITAS, ordemReceitas = montarMapa([]par[Receita]{
 	{"cota_estelar", Receita{Estacao: EstacaoForja, Nivel: 31, XP: 2400, Tempo: 10000, Ouro: 6000, Ingredientes: map[string]int{"barra_estelar": 5, "carapaca": 6, "pele_branca": 4}}},
 	{"machado_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 3000, Ingredientes: map[string]int{"barra_estelar": 3, "madeira_cedro": 2}}},
 	{"picareta_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 3000, Ingredientes: map[string]int{"barra_estelar": 3, "madeira_cedro": 2}}},
+	{"vara_ferro", Receita{Estacao: EstacaoBancada, Nivel: 10, XP: 270, Tempo: 5000, Ouro: 50, Ingredientes: map[string]int{"barra_ferro": 1, "madeira_carvalho": 2, "seda": 2}}},
+	{"vara_lua", Receita{Estacao: EstacaoBancada, Nivel: 20, XP: 660, Tempo: 7000, Ouro: 500, Ingredientes: map[string]int{"barra_lua": 1, "madeira_brasa": 2, "seda": 4}}},
+	{"vara_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 2600, Ingredientes: map[string]int{"barra_estelar": 2, "madeira_cedro": 2, "seda": 6}}},
+	{"foice_ferro", Receita{Estacao: EstacaoBancada, Nivel: 10, XP: 270, Tempo: 5000, Ouro: 50, Ingredientes: map[string]int{"barra_ferro": 2, "madeira_carvalho": 1, "couro": 2}}},
+	{"foice_lua", Receita{Estacao: EstacaoBancada, Nivel: 20, XP: 660, Tempo: 7000, Ouro: 500, Ingredientes: map[string]int{"barra_lua": 2, "madeira_brasa": 1, "osso": 2}}},
+	{"foice_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 2600, Ingredientes: map[string]int{"barra_estelar": 2, "madeira_cedro": 2, "carapaca": 2}}},
 })
 
 const NIVEL_MAXIMO = 40
@@ -376,7 +396,9 @@ const (
 	HORA_DOS_QUADROS     = 6 * 3_600_000 // 6 h em UTC, 3 h da manhã em Brasília
 	CONTRATOS_POR_QUADRO = 3             // um de cada tamanho
 	CONTRATOS_ACEITOS    = 3             // em andamento ao mesmo tempo; aceito, não vence
-	ESPACOS_COFRE        = 2000
+	DuraNoChao           int64 = 10 * 60_000 // o que não coube na mochila, ou foi largado, espera o dono este tempo
+	MaxNoChao                  = 20           // montes no chão por personagem
+	ESPACOS_COFRE              = 2000
 	PRAZO_ANUNCIO        = 7 * 86_400_000 // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período
 	MAX_ANUNCIOS         = 12             // abertos por personagem, somando vendas e encomendas
 	JANELA_COMPRA        = 4 * 3_600_000

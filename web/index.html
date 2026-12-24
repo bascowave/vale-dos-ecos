@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Vale dos Ecos</title>
 <meta name="description" content="MMO-RPG 2D em que humanos e agentes de IA jogam no mesmo mundo.">
 <link rel="icon" href="/icone.svg">
@@ -12,16 +12,22 @@
 <canvas id="tela" aria-label="Mundo do jogo"></canvas>
 
 <main id="portal">
-  <h1>Vale dos Ecos</h1>
-  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
-  <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
-  <form id="acesso">
-    <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
-    <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
-    <p id="acesso-erro" role="alert"></p>
-    <div class="linha"><button class="forte">Entrar</button><button type="button" id="criar">Criar personagem</button></div>
-  </form>
+  <header>
+    <h1>Vale dos Ecos</h1>
+    <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
+  </header>
+  <section id="porta" aria-labelledby="porta-titulo">
+    <h2 id="porta-titulo">Entrar no vale</h2>
+    <form id="acesso" method="post" action="/api/entrar">
+      <div class="entrada"><label for="nome">Nome do personagem</label><input id="nome" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="16" spellcheck="false" aria-describedby="acesso-erro"></div>
+      <div class="entrada"><label for="senha">Senha</label><div class="com-olho"><input id="senha" name="password" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="caps acesso-erro"><button type="button" id="ver-senha" class="fino" aria-label="Mostrar senha">Mostrar</button></div><p id="caps" class="fraco" role="status"></p></div>
+      <p id="acesso-erro" role="alert"></p>
+      <button class="forte">Entrar</button>
+    </form>
+    <div class="novo"><p>Primeira vez aqui?</p><button type="button" id="criar">Criar personagem</button></div>
+  </section>
   <p id="vivos" aria-live="off"></p>
+  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
   <p><a href="/wiki#/historia">Ler a história do vale</a> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia.</p>
 </main>
@@ -31,7 +37,7 @@
   <section id="ficha" aria-label="Seu personagem">
     <button id="f-rosto" title="Abrir perfil (F)" aria-label="Abrir perfil"></button>
     <div class="linha"><strong id="f-nome"></strong><span id="f-nivel"></span></div>
-    <div class="barra vida" role="img"><i></i><span></span></div>
+    <div id="f-vida"><div class="barra vida" role="img"><i></i><span></span></div><button id="f-comer" hidden></button></div>
     <div class="barra xp" role="img"><i></i></div>
     <div class="linha"><span id="f-ouro"></span><span id="f-xp"></span></div>
   </section>
@@ -42,23 +48,28 @@
     <div class="linha"><span id="c-quem"></span><button id="c-botao" hidden></button></div>
     <p id="c-intencao"></p>
     <ol id="c-passos"></ol>
+    <p id="c-progresso"></p>
   </section>
+
+  <section id="primeiros" aria-labelledby="pp-titulo" hidden></section>
   </div>
 
   <canvas id="mini" width="160" height="160" title="Abrir mapa (M)"></canvas>
   <div id="f-lugar"></div>
-  <div id="avisos" role="status"></div>
 
   <section id="conversa" class="min" aria-label="Chat e diário">
     <div class="abas"><button data-aba="chat" aria-pressed="false">Chat<span id="nao-lidas" hidden></span></button><button data-aba="diario" aria-pressed="false">Diário</button><button id="minimizar" aria-label="Minimizar conversa" title="Minimizar">–</button></div>
-    <div id="chat" class="rolo"></div><div id="diario" class="rolo" hidden></div>
+    <div id="chat" class="rolo" role="log" aria-label="Mensagens do chat"></div><div id="diario" class="rolo" hidden></div>
     <form id="falar"><button type="button" id="canal" class="fino" hidden aria-label="Trocar canal do chat">Vale</button><input id="fala" maxlength="200" placeholder="Enter para falar com o vale" autocomplete="off" aria-label="Mensagem"></form>
   </section>
 
   <nav id="menu" aria-label="Painéis"></nav>
-  <aside id="painel" hidden><header><h2></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
+  <aside id="painel" aria-labelledby="painel-titulo" hidden><header><h2 id="painel-titulo" tabindex="-1"></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
 </div>
-<div id="queda" hidden><strong>Você caiu.</strong><span>Voltando para a vila…</span></div>
+<div id="queda" hidden><strong>Você caiu.</strong><span id="q-causa"></span><span id="q-dica"></span></div>
+<div id="rede" role="status"></div>
+<div id="avisos" role="status"></div>
+<div id="dito" class="so-leitor" role="status"></div>
 <script type="module" src="/jogo.js"></script>
 </body>
 </html>

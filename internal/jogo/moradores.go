@@ -17,7 +17,7 @@ import (
 	"sort"
 )
 
-var nomesMoradores = []string{"Tobias", "Marina", "Zeca", "Jurema", "Anselmo", "Dalva", "Benedito", "Lindalva", "Osvaldo", "Rosalina"}
+var nomesMoradores = []string{"Tobias", "Marina", "Zeca", "Jurema", "Anselmo", "Dalva", "Raimundo", "Lindalva", "Osvaldo", "Rosalina"}
 
 var mulheres = map[string]bool{"Marina": true, "Jurema": true, "Dalva": true, "Lindalva": true, "Rosalina": true}
 
@@ -45,13 +45,14 @@ type proximaFala struct {
 
 // Moradores mantém os personagens-bot do servidor.
 type Moradores struct {
-	mundo    *Mundo
-	banco    *Banco
-	ids      map[int64]bool // a mesma referência de mundo.Moradores
-	oficinas map[int64][]Estacao
-	sorte    func() float64
-	proxima  map[int64]proximaFala
-	calados  int64
+	mundo       *Mundo
+	banco       *Banco
+	ids         map[int64]bool // a mesma referência de mundo.Moradores
+	aposentados map[int64]bool // já foram moradores: continuam fora dos rankings, mas não andam mais pelo vale
+	oficinas    map[int64][]Estacao
+	sorte       func() float64
+	proxima     map[int64]proximaFala
+	calados     int64
 }
 
 // NewMoradores cria (ou recupera) as contas dos moradores e os registra no mundo.
@@ -62,12 +63,13 @@ func NewMoradores(mundo *Mundo, banco *Banco, quantos int, sorte ...func() float
 		s = sorte[0]
 	}
 	m := &Moradores{
-		mundo:    mundo,
-		banco:    banco,
-		ids:      mundo.Moradores,
-		oficinas: map[int64][]Estacao{},
-		sorte:    s,
-		proxima:  map[int64]proximaFala{},
+		mundo:       mundo,
+		banco:       banco,
+		ids:         mundo.Moradores,
+		aposentados: map[int64]bool{},
+		oficinas:    map[int64][]Estacao{},
+		sorte:       s,
+		proxima:     map[int64]proximaFala{},
 	}
 	var conhecidos map[string]int64
 	if !banco.Ler("moradores", &conhecidos) || conhecidos == nil {
@@ -101,8 +103,16 @@ func NewMoradores(mundo *Mundo, banco *Banco, quantos int, sorte ...func() float
 		}
 	}
 	_ = banco.Gravar("moradores", conhecidos)
-	for _, id := range conhecidos {
+	ativos := map[string]bool{}
+	for _, n := range nomesMoradores {
+		ativos[n] = true
+	}
+	for nome, id := range conhecidos {
 		m.ids[id] = true
+		if !ativos[nome] {
+			m.aposentados[id] = true
+			mundo.Retirar(id)
+		}
 	}
 	return m
 }
@@ -125,6 +135,9 @@ func (m *Moradores) Pensar() {
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	for _, id := range ids {
+		if m.aposentados[id] {
+			continue
+		}
 		p := m.mundo.Entrar(id)
 		if p == nil {
 			continue

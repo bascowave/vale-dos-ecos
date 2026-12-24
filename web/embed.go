@@ -5,7 +5,7 @@ package web
 
 import "embed"
 
-// FS contém index.html, wiki.html, o CSS/JS do jogo e as fontes woff2.
+// FS contém index.html, wiki.html, autorizar.html, o CSS/JS do jogo, arte e fontes woff2.
 //
-//go:embed index.html wiki.html estilo.css wiki.css jogo.js pintura.js aparencia.js personagem.js criador.js paineis.js wiki.js icone.svg fontes
+//go:embed index.html wiki.html autorizar.html estilo.css wiki.css jogo.js pintura.js animacao.js aparencia.js personagem.js corpo.js criador.js paineis.js wiki.js autorizar.js sessao.js icone.svg arte fontes
 var FS embed.FS

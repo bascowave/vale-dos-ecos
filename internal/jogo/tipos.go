@@ -99,6 +99,20 @@ type Quadro struct {
 	Etapa     *EtapaQuadro `json:"etapa"`
 }
 
+// Monte são itens no chão, à espera do dono. Só ele vê e pega.
+type Monte struct {
+	ID      int    `json:"id"`
+	Item    string `json:"item"`
+	N       int    `json:"n"`
+	X       int    `json:"x"`
+	Y       int    `json:"y"`
+	Ate     int64  `json:"ate"`
+	Largado bool   `json:"largado,omitempty"`
+}
+
+// PrimeirosLista são os quatro primeiros passos mostrados a quem acabou de chegar.
+var PrimeirosLista = []string{"andar", "coletar", "rotina", "contrato"}
+
 // DadosPersonagem é o que fica salvo no banco para cada personagem.
 //
 // Jogador.D aponta para a cópia viva deste struct (ponteiro, para que promoções de
@@ -121,6 +135,7 @@ type DadosPersonagem struct {
 	Quadros         map[string]*Quadro `json:"quadros,omitempty"`
 	Grimorio        map[string]Plano   `json:"grimorio"`
 	Plano           *EstadoPlano       `json:"plano"`
+	Interrompido    *EstadoPlano       `json:"interrompido,omitempty"`
 	Instintos       Instintos          `json:"instintos"`
 	AgentePermitido bool               `json:"agentePermitido"`
 	Ausencia        *Balanco           `json:"ausencia"`
@@ -128,7 +143,10 @@ type DadosPersonagem struct {
 	Alforjes        int                `json:"alforjes,omitempty"`
 	Frase           string             `json:"frase,omitempty"`
 	Historia        *HistoriaDeVida    `json:"historia,omitempty"`
+	Primeiros       *[]string          `json:"primeiros,omitempty"`
 	XpModo          XpPorModo          `json:"xpModo,omitempty"`
+	Chao            []Monte            `json:"chao,omitempty"`
+	ProximoMonte    int                `json:"proximoMonte,omitempty"`
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
 }
 
@@ -209,11 +227,14 @@ type Jogador struct {
 	Conexoes    int
 	AgenteEm    int64
 	Assumido    bool
+	SoltaEm     int64 // quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
+	Relogio     int64 // última vez que o tempo do plano foi contado
 	Eventos     []Evento
 	Ouvintes    []*Ouvinte
 	Balanco     *Balanco
 	Sujo        bool
 	FalouEm     int64
+	AvisoChaoEm int64
 	Recentes    []Plano
 	// Temporizadores
 	Dur       int
@@ -275,7 +296,7 @@ type Ouvinte struct {
 
 // Evento é uma linha do diário do personagem (com número de sequência).
 type Evento struct {
-	Seq   int    `json:"seq"`
+	Seq   int64  `json:"seq"`
 	T     int64  `json:"t"`
 	Tipo  string `json:"tipo"`
 	Texto string `json:"texto"`

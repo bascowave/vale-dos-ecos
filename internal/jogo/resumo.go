@@ -21,8 +21,8 @@ var TEMAS = []string{"geral", "planos", "recursos", "criaturas", "receitas", "it
 
 var nomeControle = map[string]string{"h": "humano", "r": "rotina", "a": "agente de IA", "m": "morador do servidor"}
 
-// slotsEquipado é a ordem fixa dos slots (arma, armadura, machado, picareta).
-var slotsEquipado = []Slot{SlotArma, SlotArmadura, SlotMachado, SlotPicareta}
+// slotsEquipado é a ordem fixa dos slots (arma, armadura, machado, picareta, vara, foice).
+var slotsEquipado = []Slot{SlotArma, SlotArmadura, SlotMachado, SlotPicareta, SlotVara, SlotFoice}
 
 func chavesOrdenadas(m map[string]int) []string {
 	k := make([]string, 0, len(m))
@@ -144,7 +144,11 @@ func ResumirPlano(p *Jogador) string {
 	if passo != nil {
 		meio = DescreverPasso(*passo) + conta
 	}
-	return fmt.Sprintf("Plano %s%s: passo %d/%d%s: %s%s.", e.Situacao, nome, indice, total, volta, meio, extra)
+	depois := ""
+	if p.D.Interrompido != nil {
+		depois = " Depois, volta ao plano interrompido."
+	}
+	return fmt.Sprintf("Plano %s%s: passo %d/%d%s: %s%s.%s", e.Situacao, nome, indice, total, volta, meio, extra, depois)
 }
 
 // ResumirGrupo são as linhas do grupo do personagem (e dos convites).
@@ -396,7 +400,12 @@ func VerQuadros(m *Mundo, p *Jogador) string {
 				partes = append(partes, pedido(pedidoEtapa(e), nil))
 			}
 			premio := PremioDaMissao(*s)
-			linha := fmt.Sprintf("  missão %q, de %s: %q Etapas: %s. Prêmio: %d de ouro, %s.", s.Nome, h.Quem, s.Abertura, strings.Join(partes, " → "), premio.Ouro, lista(s.Itens))
+			enc := k.Encarregado(id)
+			ex, ey := 0, 0
+			if enc != nil {
+				ex, ey = enc.X, enc.Y
+			}
+			linha := fmt.Sprintf("  missão %q, com %s em (%d,%d): %q Etapas: %s. Prêmio: %d de ouro, %s.", s.Nome, h.Quem, ex, ey, s.Abertura, strings.Join(partes, " → "), premio.Ouro, lista(s.Itens))
 			if trava != "" {
 				linha += " BLOQUEADA: " + trava
 			}
@@ -439,7 +448,15 @@ func manhas(c Criatura) string {
 }
 
 // Oportunidades são dicas concretas do que o personagem pode fazer agora.
-func Oportunidades(m *Mundo, p *Jogador) []string {
+// Com pessoa=true, o texto usa nomes legíveis do jogo em vez de ids e nomes de passos.
+func Oportunidades(m *Mundo, p *Jogador, pessoaOpt ...bool) []string {
+	pessoa := len(pessoaOpt) > 0 && pessoaOpt[0]
+	nome := func(kit string) string {
+		if pessoa {
+			return ITENS[kit].Nome
+		}
+		return kit
+	}
 	o := []string{}
 	tem := func(k string) int { return p.D.Mochila[k] + p.D.Cofre[k] }
 	k := m.Contratos
@@ -455,18 +472,22 @@ func Oportunidades(m *Mundo, p *Jogador) []string {
 			n++
 		}
 		if n > 0 {
-			nome := ""
+			lNome := ""
 			if l := lugarPorID(id); l != nil {
-				nome = l.Nome
+				lNome = l.Nome
 			}
-			if id != "vila" {
-				nome += fmt.Sprintf(" (alvo %s)", id)
+			if id != "vila" && !pessoa {
+				lNome += fmt.Sprintf(" (alvo %s)", id)
 			}
-			prontos = append(prontos, fmt.Sprintf("%d em %s", n, nome))
+			prontos = append(prontos, fmt.Sprintf("%d em %s", n, lNome))
 		}
 	}
 	if len(prontos) > 0 {
-		o = append(o, fmt.Sprintf("Pronto para entregar: %s. Use o passo entregar_contratos.", strings.Join(prontos, ", ")))
+		sufixo := " Use o passo entregar_contratos."
+		if pessoa {
+			sufixo = ""
+		}
+		o = append(o, fmt.Sprintf("Pronto para entregar: %s.%s", strings.Join(prontos, ", "), sufixo))
 	}
 	var novas []string
 	for _, id := range QUADROS {
@@ -486,18 +507,30 @@ func Oportunidades(m *Mundo, p *Jogador) []string {
 	}
 	custo := m.PrecoAlforje(p)
 	if custo != nil && p.D.Ouro >= int64(*custo) {
-		o = append(o, fmt.Sprintf("Dá para ampliar a mochila por %d de ouro: passo ampliar_mochila.", *custo))
+		if pessoa {
+			o = append(o, fmt.Sprintf("Dá para ampliar a mochila por %d de ouro, com Iara, na vila.", *custo))
+		} else {
+			o = append(o, fmt.Sprintf("Dá para ampliar a mochila por %d de ouro: passo ampliar_mochila.", *custo))
+		}
 	}
 	var gastas []string
 	for _, s := range slotsEquipado {
 		if kit, ok := p.D.Equipado[s]; ok {
 			if g := p.D.Desgaste[kit]; g >= 60 {
-				gastas = append(gastas, fmt.Sprintf("%s está %d%% gasto", kit, int(math.Floor(g))))
+				if pessoa {
+					gastas = append(gastas, fmt.Sprintf("%s: %d%% de desgaste", nome(kit), int(math.Floor(g))))
+				} else {
+					gastas = append(gastas, fmt.Sprintf("%s está %d%% gasto", kit, int(math.Floor(g))))
+				}
 			}
 		}
 	}
 	if len(gastas) > 0 {
-		o = append(o, fmt.Sprintf("%s: passo consertar (%d de ouro). Rende cada vez menos e, em 100%%, quebra e se perde.", strings.Join(gastas, ", "), m.CustoConserto(p)))
+		if pessoa {
+			o = append(o, fmt.Sprintf("%s. Conserte na forja da vila por %d de ouro. Rende cada vez menos e, em 100%%, quebra e se perde.", strings.Join(gastas, ", "), m.CustoConserto(p)))
+		} else {
+			o = append(o, fmt.Sprintf("%s: passo consertar (%d de ouro). Rende cada vez menos e, em 100%%, quebra e se perde.", strings.Join(gastas, ", "), m.CustoConserto(p)))
+		}
 	}
 	forca := func(kit string) float64 {
 		i, ok := ITENS[kit]
@@ -514,15 +547,27 @@ func Oportunidades(m *Mundo, p *Jogador) []string {
 		podeUsar := m.Nivel(p, PERICIA_DO_SLOT[i.Slot]) >= maxInt(i.Nivel, 1)
 		r, temReceita := RECEITAS[id]
 		if tem(id) > 0 && podeUsar {
-			prefixo := ""
-			if p.D.Mochila[id] == 0 {
-				prefixo = "retirar e "
+			if pessoa {
+				dica := "Está no cofre: retire e equipe"
+				if p.D.Mochila[id] > 0 {
+					dica = "Equipe pela mochila"
+				}
+				o = append(o, fmt.Sprintf("Você tem algo melhor para usar: %s. %s.", nome(id), dica))
+			} else {
+				prefixo := ""
+				if p.D.Mochila[id] == 0 {
+					prefixo = "retirar e "
+				}
+				o = append(o, fmt.Sprintf("Você tem %s, melhor que o equipado: %sequipar.", id, prefixo))
 			}
-			o = append(o, fmt.Sprintf("Você tem %s, melhor que o equipado: %sequipar.", id, prefixo))
 		} else if tem(id) == 0 && podeUsar && temReceita && m.Nivel(p, PericiaOficio) >= r.Nivel && p.D.Ouro >= int64(r.Ouro) && ingredientesTem(p, r.Ingredientes, tem) {
-			o = append(o, fmt.Sprintf("Dá para fabricar %s agora, melhor que o equipado.", id))
+			if pessoa {
+				o = append(o, fmt.Sprintf("Dá para fabricar agora, e é melhor que o que você usa: %s.", nome(id)))
+			} else {
+				o = append(o, fmt.Sprintf("Dá para fabricar %s agora, melhor que o equipado.", id))
+			}
 		} else if tem(id) == 0 && podeUsar && i.Loja != 0 && p.D.Equipado[i.Slot] == "" && p.D.Ouro >= int64(i.Loja) {
-			o = append(o, fmt.Sprintf("Dá para comprar %s por %d de ouro.", id, i.Loja))
+			o = append(o, fmt.Sprintf("Dá para comprar %s por %d de ouro.", nome(id), i.Loja))
 		}
 	}
 	temComida := false
@@ -533,7 +578,7 @@ func Oportunidades(m *Mundo, p *Jogador) []string {
 		}
 	}
 	if !temComida {
-		o = append(o, "Sem comida na mochila: leve pao, lambari_assado ou pocao_vida antes de lutar.")
+		o = append(o, fmt.Sprintf("Sem comida na mochila: leve %s, %s ou %s antes de lutar.", nome("pao"), nome("lambari_assado"), nome("pocao_vida")))
 	}
 	if len(o) > 5 {
 		o = o[:5]
@@ -660,9 +705,22 @@ func Observar(m *Mundo, p *Jogador) string {
 		"Equipado: " + equipadoTxt + ".",
 		fmt.Sprintf("Mochila (%d/%d): %s.", Contar(p.D.Mochila), m.Capacidade(p), lista(p.D.Mochila)),
 		"Cofre: " + lista(p.D.Cofre) + ".",
+	}
+	if len(p.D.Chao) > 0 {
+		partes := make([]string, 0, len(p.D.Chao))
+		for _, s := range p.D.Chao {
+			min := int(math.Ceil(float64(s.Ate-m.Agora) / 60_000))
+			if min < 1 {
+				min = 1
+			}
+			partes = append(partes, fmt.Sprintf("%d %s em (%d,%d), some em %d min", s.N, s.Item, s.X, s.Y, min))
+		}
+		l2 = append(l2, "No chão, só para você: "+strings.Join(partes, "; ")+". Use o passo pegar.")
+	}
+	l2 = append(l2,
 		ResumirPlano(p),
 		fmt.Sprintf("Instintos: %s", instintosJSON(p.D.Instintos)),
-	}
+	)
 	l2 = append(l2, ResumirGrupo(m, p)...)
 	l2 = append(l2, "Contratos e missões em andamento:")
 	if len(contratos) > 0 {
@@ -686,6 +744,14 @@ func Observar(m *Mundo, p *Jogador) string {
 	return strings.Join(l2, "\n")
 }
 
+func listaNpcsVila() string {
+	partes := make([]string, 0, len(NPCS))
+	for _, n := range NPCS {
+		partes = append(partes, fmt.Sprintf("%s (%s)", n.Nome, n.Servico))
+	}
+	return strings.Join(partes, ", ")
+}
+
 // instintosJSON serializa os instintos como o JSON do TS (para a linha Instintos).
 func instintosJSON(i Instintos) string {
 	return fmt.Sprintf(`{"curar_abaixo":%d,"fugir_abaixo":%d,"mochila_cheia":%q,"revidar":%v,"esquivar":%v}`,
@@ -699,27 +765,33 @@ func Guia(m *Mundo, p *Jogador, tema string) string {
 		return fmt.Sprintf(`Vale dos Ecos é um MMO-RPG persistente: humanos e agentes de IA jogam com as mesmas regras, tempos e limites.
 Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipamento → ir a regiões mais difíceis. Os grandes desafios são o Guardião de Cinzas (ruinas, 3 ou mais por volta do nível 24) e o Soberano do Inverno (picos, 4 ou mais por volta do nível 36).
 - A mochila começa com %d espaços e cada ampliação dá mais %d (custos em ouro: %s); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8%% do ouro sim.
+- O que não couber na mochila fica no chão por %d minutos e só o dono pode pegar; coletar e cacar já buscam o que ficou por perto. O passo largar joga um item no chão pelo mesmo tempo, e pegar recolhe tudo.
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
 - Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
-- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
+- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
+- Na vila, cada serviço tem quem o atenda: %s e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
-- Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
+- Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso: a partir de 60%% rendem cada vez menos e, em 100%%, quebram e se perdem. Ponha o passo consertar em toda rotina longa: na vez dele, vai à forja se algo passou de 30%%; e, se algo chegar a 90%% no meio de um passo coletar ou cacar, vai na hora, desde que haja ouro. Se uma peça quebrar, a melhor reserva na mochila é equipada sozinha. Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
 - O instinto esquivar sai dos golpes anunciados; entre lutas, o personagem descansa sozinho se a vida estiver baixa.
 - Grupos têm até 5 membros. Quem está a até 20 casas do abate divide a experiência (o total cresce com o grupo) e o ouro; os itens vão em rodízio. No chefe, cada um que causou ao menos 4%% do dano sorteia o próprio saque. Quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir. Leve poções. Se a luta passar de 150 s, ele enfurece; se todos se afastarem, recupera a vida.
 - Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`,
-			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS)
+			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, AlcanceConversa, listaNpcsVila())
 	case "planos":
 		return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).
 - comprar é na mercadora; anunciar e encomendar são no mercado entre jogadores. Neles, quantidade é o total que você quer aberto: numa rotina, a volta seguinte só completa o que falta. encomendar com segundos espera a entrega antes de seguir; o que chega fica no cofre, onde fabricar encontra.
 - repetir: 1 = uma vez, N = N voltas, 0 = sem fim. Para se uma volta inteira não render nada.
+- Antes de começar, os passos são conferidos em ordem: cada um conta com o que os anteriores rendem (nível, material, ouro, ferramenta). O que é impossível impede o plano; o resto vira aviso. conferir_plano faz só essa conferência.
+- objetivos mostra contratos e missões com o próximo passo e monta uma rota que aproveita caçadas em comum. É sugestão: aceitar continua com você.
+- guarda (opcional) é o farm defensivo: {"regioes":["prado"],"acima_do_nivel":2,"comida_minima":3,"comida_alvo":10,"orcamento_comida":100,"sem_comida":"voltar"}. Contorna criaturas agressivas acima do limite, recua se uma atacar, repõe comida do cofre ou comprando até o orçamento e, sem saída segura, volta à vila e encerra. Sem guarda, nada muda.
+- O andamento traz tempo por atividade, quanto falta e ganho previsto e real. "Pelo menos" é conta de tabela, sem viagem; "no ritmo medido" já inclui tudo. Quando não dá para prever, diz por quê.
 Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"acao":"fabricar","item":"barra_cobre","quantidade":20},{"acao":"vender","item":"barra_cobre"}], repetir 5.`
 	case "recursos":
 		l := []string{}

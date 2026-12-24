@@ -140,6 +140,40 @@ func Esforco(tipo, alvo string) float64 {
 	return lutaDe(c.Nivel) / ((s.Chance * float64(s.Min+s.Max)) / 2)
 }
 
+// MinutosPara estima minutos de rotina para o que falta, sem a viagem.
+// nil quando não dá para prever: chefe depende do grupo, visita depende da distância.
+func MinutosPara(tipo, alvo string, falta int) *int {
+	if tipo == "visitar" || (tipo == "cacar" && CRIATURAS[alvo].Chefe) {
+		return nil
+	}
+	if falta <= 0 {
+		return ptrInt(0)
+	}
+	t := "entregar"
+	if tipo == "cacar" {
+		t = "cacar"
+	}
+	v := int(math.Ceil(float64(falta) * Esforco(t, alvo) / 60))
+	if v < 1 {
+		v = 1
+	}
+	return &v
+}
+
+// MinutosDaMissao soma o tempo das etapas. Entregar o que a etapa anterior mandou fabricar não conta de novo.
+func MinutosDaMissao(m Missao) int {
+	s := 0
+	for n, e := range m.Etapas {
+		if e.Tipo == "entregar" && n > 0 && m.Etapas[n-1].Tipo == "fabricar" && m.Etapas[n-1].Alvo == e.Alvo {
+			continue
+		}
+		if mp := MinutosPara(e.Tipo, e.Alvo, e.Quantidade); mp != nil {
+			s += *mp
+		}
+	}
+	return s
+}
+
 func redondo(n float64) int {
 	if n >= 100 {
 		return jsRound(n/10) * 10
@@ -464,6 +498,7 @@ func (c *Contratos) Aceitar(p *Jogador, id int64) Resultado {
 		}
 		x.Aceito = true
 		p.Sujo = true
+		c.mundo.Primeiro(p, "contrato")
 		return Resultado{Ok: true, Valor: fmt.Sprintf("Contrato aceito: %s. Entregue em %s.", DescreverPedido(PedidoVisto{Tipo: x.Tipo, Alvo: x.Alvo, Quantidade: x.Quantidade}), nomeDo(x.Quadro))}
 	}
 	return Falha("Esse contrato não está mais no quadro.")
@@ -521,6 +556,17 @@ func (c *Contratos) Trava(p *Jogador, id string) string {
 	return fmt.Sprintf("Exige %s.", texto)
 }
 
+// Encarregado devolve quem conta a história deste quadro.
+func (c *Contratos) Encarregado(id string) *Estrutura {
+	for i := range c.mundo.Mapa.Estruturas {
+		e := &c.mundo.Mapa.Estruturas[i]
+		if e.Tipo == "encarregado" && e.Quadro == id {
+			return e
+		}
+	}
+	return nil
+}
+
 // AceitarMissao começa o capítulo atual do quadro.
 func (c *Contratos) AceitarMissao(p *Jogador, id string) Resultado {
 	h, ok := Historias[id]
@@ -537,6 +583,14 @@ func (c *Contratos) AceitarMissao(p *Jogador, id string) Resultado {
 	}
 	if t := c.Trava(p, id); t != "" {
 		return Falha(t)
+	}
+	if p.RenasceEm > 0 {
+		return Falha("Você está caído.")
+	}
+	if e := c.Encarregado(id); e != nil {
+		if maxInt(absInt(p.X-e.X), absInt(p.Y-e.Y)) > AlcanceConversa {
+			return Falha(fmt.Sprintf("Para aceitar esta missão é preciso falar com %s, em %s. Vá até lá (passo ir com x %d e y %d) e aceite quando chegar.", e.Nome, nomeDo(id), e.X, e.Y))
+		}
 	}
 	q.Etapa = &EtapaQuadro{N: 0, Feito: 0}
 	p.Sujo = true

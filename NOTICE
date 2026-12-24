@@ -30,7 +30,7 @@ produto. Citar o nome no crédito acima é permitido e obrigatório.
 COMPONENTES DE TERCEIROS
 Cada um mantém a própria licença:
 - Fontes Pixelify Sans e Alegreya Sans (em web/fontes, de @fontsource): SIL Open Font License 1.1
-- Bibliotecas Go listadas em go.mod/go.sum: modernc.org/sqlite (BSD-3-Clause), gorilla/websocket (BSD-2-Clause), golang.org/x/crypto e golang.org/x/sys (BSD-3-Clause)
+- Bibliotecas Go listadas em go.mod/go.sum: modernc.org/sqlite (BSD-3-Clause), gorilla/websocket (BSD-2-Clause), golang.org/x/crypto, golang.org/x/sys e golang.org/x/text (BSD-3-Clause)
 
 VERSÕES ANTERIORES
 As versões publicadas até o commit acbd182, inclusive, saíram sob a licença MIT

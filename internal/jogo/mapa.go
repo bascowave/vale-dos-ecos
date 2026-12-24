@@ -34,7 +34,7 @@ type Lugar struct {
 	Pedidos   []Pedido `json:"pedidos,omitempty"`
 }
 
-// Estrutura é um móvel do mundo (cofre, forja, quadro...). `Quadro` é o id do vilarejo a que pertence.
+// Estrutura é um móvel do mundo (cofre, forja, quadro, npc...). `Quadro` é o id do lugar a que o quadro ou encarregado pertence.
 type Estrutura struct {
 	ID        string    `json:"id"`
 	Tipo      string    `json:"tipo"`
@@ -43,6 +43,9 @@ type Estrutura struct {
 	Y         int       `json:"y"`
 	Quadro    string    `json:"quadro,omitempty"`
 	Aparencia Aparencia `json:"aparencia,omitempty"`
+	Servico   string    `json:"servico,omitempty"`
+	Papel     string    `json:"papel,omitempty"`
+	Saudacao  string    `json:"saudacao,omitempty"`
 }
 
 type Ponto struct {
@@ -80,6 +83,7 @@ var REGIOES = []Lugar{
 	{ID: "bosque", Nome: "Bosque Antigo", X: 24, Y: 56, Raio: 16, Nivel: "7-14", Descricao: "Carvalhos e lobos que caçam em bando."},
 	{ID: "brejo", Nome: "Brejo Sussurrante", X: 80, Y: 128, Raio: 17, Nivel: "9-15", Descricao: "Flor-noturna, dourados e gosmas."},
 	{ID: "acampamento", Nome: "Acampamento Goblin", X: 38, Y: 126, Raio: 15, Nivel: "11-20", Descricao: "Goblins em bando e arqueiros; pau-brasa nos arredores."},
+	{ID: "grota", Nome: "Grota da Bruma", X: 22, Y: 95, Raio: 13, Nivel: "15-25", Descricao: "Passagem enevoada a oeste com pau-brasa, ferro, prata-lua, ursos-da-grota e rondantes da bruma."},
 	{ID: "minas", Nome: "Minas Altas", X: 116, Y: 24, Raio: 17, Nivel: "10-24", Descricao: "Ferro, prata-lua e golens de pedra (pacíficos até serem atacados)."},
 	{ID: "ruinas", Nome: "Ruínas de Cinza", X: 134, Y: 130, Raio: 17, Nivel: "16-30", Descricao: "Esqueletos e o Guardião de Cinzas, um chefe para 3 ou mais."},
 	{ID: "costa", Nome: "Costa Partida", X: 142, Y: 60, Raio: 13, Nivel: "26-32", Descricao: "Peixe-lua, lírio-de-sal e caranguejos-couraça."},
@@ -136,10 +140,11 @@ type Mapa struct {
 	Casas      []Casa          `json:"casas"`
 	Nascimento Ponto           `json:"nascimento"`
 	// Memória reaproveitada pelo A*, para não alocar a cada busca.
-	custo  []float32
-	veio   []int32
-	visto  []uint32
-	rodada uint32
+	custo   []float32
+	veio    []int32
+	visto   []uint32
+	rodada  uint32
+	alcance []uint8 // até onde se chega a pé; só existe com o mapa pronto
 }
 
 func NewMapa(seed ...uint32) *Mapa {
@@ -162,6 +167,7 @@ func NewMapa(seed ...uint32) *Mapa {
 	m.veio = make([]int32, n)
 	m.visto = make([]uint32, n)
 	m.gerar(sd)
+	m.alcance = m.alcancaveis()
 	return m
 }
 
@@ -231,6 +237,12 @@ func (m *Mapa) gerar(seed uint32) {
 		}
 		return nil
 	}
+	originais := make([]Lugar, 0, len(REGIOES)-1)
+	for _, l := range REGIOES {
+		if l.ID != "grota" {
+			originais = append(originais, l)
+		}
+	}
 	chaoDo := map[string]uint8{
 		"vila": T.Relva, "prado": T.Relva, "pinheiral": T.Mata, "pedreira": T.Rocha, "lago": T.Relva,
 		"bosque": T.Mata, "brejo": T.Brejo, "acampamento": T.Terra, "minas": T.Rocha, "ruinas": T.Ruina, "costa": T.Areia, "picos": T.Neve,
@@ -244,8 +256,8 @@ func (m *Mapa) gerar(seed uint32) {
 			if r2 > 0.62 {
 				t = T.Mata
 			}
-			for i := range REGIOES {
-				l := &REGIOES[i]
+			for i := range originais {
+				l := &originais[i]
 				d := math.Hypot(float64(l.X-x), float64(l.Y-y)) + (r-0.5)*9
 				if d < float64(l.Raio) {
 					t = chaoDo[l.ID]
@@ -253,8 +265,8 @@ func (m *Mapa) gerar(seed uint32) {
 			}
 			// Cristas de penhasco entre as regiões, sempre fora dos lugares.
 			fora := true
-			for i := range REGIOES {
-				l := &REGIOES[i]
+			for i := range originais {
+				l := &originais[i]
 				if math.Hypot(float64(l.X-x), float64(l.Y-y)) <= float64(l.Raio)+2 {
 					fora = false
 					break
@@ -410,13 +422,32 @@ func (m *Mapa) gerar(seed uint32) {
 		m.Bloqueado[m.I(x, y)] = 1
 	}
 	estrutura("e_cofre", "cofre", "Cofre", 76, 76)
-	estrutura("e_mercadora", "mercadora", "Iara, a mercadora", 84, 76)
+	estrutura("e_mercadora", "mercadora", "Iara", 84, 76)
+	m.Estruturas[len(m.Estruturas)-1].Servico = "mercadora"
+	m.Estruturas[len(m.Estruturas)-1].Papel = "Mercadora"
+	m.Estruturas[len(m.Estruturas)-1].Saudacao = "Hoje pago isto. Amanhã, talvez outra coisa. Leva um pão?"
+	m.Estruturas[len(m.Estruturas)-1].Aparencia = Aparencia{1, 4, 6, 0, 0, 0, 2, 1, 1}
 	estrutura("e_forja", "forja", "Forja", 74, 80)
 	estrutura("e_bancada", "bancada", "Bancada", 75, 84)
 	estrutura("e_fogueira", "fogueira", "Fogueira", 80, 79)
 	estrutura("e_quadro", "quadro", "Quadro de contratos", 80, 75)
 	estrutura("e_mercado", "mercado", "Banca do mercado", 86, 80)
 	estrutura("e_placa", "placa", "A placa do Trato", 77, 82)
+	for _, n := range NPCS {
+		tipo := "npc"
+		quadro := ""
+		if n.Servico == "quadro" {
+			tipo = "encarregado"
+			quadro = "vila"
+		}
+		estrutura("e_npc_"+n.ID, tipo, n.Nome, n.X, n.Y)
+		e := &m.Estruturas[len(m.Estruturas)-1]
+		e.Servico = n.Servico
+		e.Papel = n.Papel
+		e.Saudacao = n.Saudacao
+		e.Aparencia = n.Aparencia
+		e.Quadro = quadro
+	}
 
 	// Só se espalha conteúdo onde se chega a pé.
 	alcance := m.alcancaveis()
@@ -576,9 +607,97 @@ func (m *Mapa) gerar(seed uint32) {
 	povoar("picos", "golem_gelo", 5, 1, 9)
 	povoar("picos", "soberano", 1, 0.15, 0)
 
+	// Grota da Bruma: sorteio próprio ao final da geração, sem deslocar recursos nem criaturas das 12 regiões originais.
+	{
+		g := lugar("grota")
+		naGrota := func(x, y int) bool {
+			return math.Hypot(float64(x-g.X), float64(y-g.Y)) <= float64(g.Raio)
+		}
+		recs := make([]PontoRecurso, 0, len(m.Recursos))
+		for _, r := range m.Recursos {
+			if !naGrota(r.X, r.Y) {
+				recs = append(recs, r)
+				continue
+			}
+			k := m.I(r.X, r.Y)
+			if bloqueiaChao(chao[k]) {
+				m.Bloqueado[k] = 1
+			} else {
+				m.Bloqueado[k] = 0
+			}
+		}
+		m.Recursos = recs
+		crias := make([]PontoCriatura, 0, len(m.Criaturas))
+		for _, c := range m.Criaturas {
+			if !naGrota(c.X, c.Y) {
+				crias = append(crias, c)
+			}
+		}
+		m.Criaturas = crias
+		ocupados := make(map[int]bool, len(m.Recursos))
+		for _, r := range m.Recursos {
+			ocupados[m.I(r.X, r.Y)] = true
+		}
+		for y := g.Y - g.Raio - 4; y <= g.Y+g.Raio+4; y++ {
+			for x := g.X - g.Raio - 4; x <= g.X+g.Raio+4; x++ {
+				if !m.Dentro(x, y) {
+					continue
+				}
+				k := m.I(x, y)
+				c := chao[k]
+				if ocupados[k] || c == T.Agua || c == T.Areia || c == T.Terra || c == T.Tabua || c == T.Praca {
+					continue
+				}
+				dist := math.Hypot(float64(x-g.X), float64(y-g.Y))
+				if dist+(ruido(float64(x)/7, float64(y)/7)-0.5)*7 >= float64(g.Raio) {
+					continue
+				}
+				t := T.Mata
+				if ruido2(float64(x)/6, float64(y)/6) > 0.55 {
+					t = T.Rocha
+				}
+				if t == T.Rocha && dist > 3 && ruido2(float64(x)/4.5, float64(y)/4.5) > 0.72 {
+					t = T.Penhasco
+				}
+				chao[k] = t
+				if bloqueiaChao(t) {
+					m.Bloqueado[k] = 1
+				} else {
+					m.Bloqueado[k] = 0
+				}
+			}
+		}
+		trilha := func(destinoID string) {
+			dest := lugar(destinoID)
+			for _, k := range m.Caminho(g.X, g.Y, dest.X, dest.Y, 2) {
+				x, y := k%lado, k/lado
+				if chao[k] == T.Terra || chao[k] == T.Tabua {
+					break
+				}
+				for _, pt := range [][2]int{{x, y}, {x + 1, y}} {
+					if m.Livre(pt[0], pt[1]) {
+						kk := m.I(pt[0], pt[1])
+						if chao[kk] != T.Praca {
+							chao[kk] = T.Terra
+						}
+					}
+				}
+			}
+		}
+		trilha("pinheiral")
+		trilha("acampamento")
+		alcance = m.alcancaveis()
+		sorte = CriarSorteio(seed ^ 0x6707a)
+		espalhar("grota", "arvore_brasa", 8, podeBloquear, true)
+		espalhar("grota", "ferro", 8, podeBloquear, true)
+		espalhar("grota", "prata_lua", 5, podeBloquear, true)
+		povoar("grota", "urso", 8, 1, 0)
+		povoar("grota", "rondante", 7, 1, 0)
+	}
+
 	for n := range VILAREJOS {
 		v := &VILAREJOS[n]
-		m.erguer(v.ID, v.Nome, v.Quem, AparenciaDe(uint32(900+n), v.Corpo), v.X, v.Y, n)
+		m.erguer(v.ID, v.Nome, v.Quem, v.Saudacao, AparenciaDe(uint32(900+n), v.Corpo), v.X, v.Y, n)
 	}
 
 	// Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
@@ -593,7 +712,7 @@ func (m *Mapa) gerar(seed uint32) {
 }
 
 // erguer abre uma clareira para o vilarejo, com casas, quadro e uma trilha até a estrada mais próxima no rumo da vila. Não usa sorteio: o resto do vale fica como está.
-func (m *Mapa) erguer(id, nome, quem string, aparencia Aparencia, cx, cy, n int) {
+func (m *Mapa) erguer(id, nome, quem, saudacao string, aparencia Aparencia, cx, cy, n int) {
 	chao, bloqueado := m.Chao, m.Bloqueado
 	longe := func(p Ponto) float64 {
 		return math.Hypot(float64(p.X-cx), float64(p.Y-cy))
@@ -669,7 +788,7 @@ func (m *Mapa) erguer(id, nome, quem string, aparencia Aparencia, cx, cy, n int)
 		bloqueado[m.I(e.X, e.Y)] = 1
 	}
 	por(Estrutura{ID: "e_quadro_" + id, Tipo: "quadro", Nome: "Contratos: " + nome, X: cx, Y: cy - 2, Quadro: id})
-	por(Estrutura{ID: "e_encarregado_" + id, Tipo: "encarregado", Nome: quem, X: cx + 1, Y: cy - 2, Quadro: id, Aparencia: aparencia})
+	por(Estrutura{ID: "e_encarregado_" + id, Tipo: "encarregado", Nome: quem, X: cx + 1, Y: cy - 2, Quadro: id, Aparencia: aparencia, Servico: "quadro", Papel: "Cuida do quadro", Saudacao: saudacao})
 }
 
 func (m *Mapa) alcancaveis() []uint8 {
@@ -721,21 +840,45 @@ func (m *Mapa) PodePasso(x, y, dx, dy int) bool {
 	return dx == 0 || dy == 0 || (m.Livre(x+dx, y) && m.Livre(x, y+dy))
 }
 
+// semSaida responde na hora quando o destino não se alcança a pé.
+func (m *Mapa) semSaida(ax, ay, bx, by, dist int) bool {
+	if len(m.alcance) == 0 || m.alcance[m.I(ax, ay)] == 0 {
+		return false
+	}
+	for y := by - dist; y <= by+dist; y++ {
+		for x := bx - dist; x <= bx+dist; x++ {
+			if m.Dentro(x, y) && m.alcance[m.I(x, y)] != 0 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Caminho é o A* em 8 direções. Para quando chega a `dist` casas do alvo. Devolve índices, ou nil.
 func (m *Mapa) Caminho(ax, ay, bx, by int, dist ...int) []int {
 	d := 0
 	if len(dist) > 0 {
 		d = dist[0]
 	}
+	return m.CaminhoComPerigo(ax, ay, bx, by, d, nil, false)
+}
+
+// CaminhoComPerigo é o A* em 8 direções evitando casas marcadas em `perigo`.
+// Com `rigido`, não entra nelas (exceto se já partir do perigo); sem ele, aplica custo extra.
+func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido bool) []int {
 	perto := func(x, y int) bool {
 		dx, dy := absInt(x-bx), absInt(y-by)
 		if dy > dx {
 			dx = dy
 		}
-		return dx <= d
+		return dx <= dist
 	}
 	if perto(ax, ay) {
 		return []int{}
+	}
+	if m.semSaida(ax, ay, bx, by, dist) {
+		return nil
 	}
 	lado := m.Lado
 	custo, veio, visto := m.custo, m.veio, m.visto
@@ -797,6 +940,7 @@ func (m *Mapa) Caminho(ax, ay, bx, by int, dist ...int) []int {
 		return topo
 	}
 	ini := m.I(ax, ay)
+	proibe := rigido && !(len(perigo) > ini && perigo[ini] != 0)
 	custo[ini] = 0
 	visto[ini] = r
 	veio[ini] = -1
@@ -820,9 +964,16 @@ func (m *Mapa) Caminho(ax, ay, bx, by int, dist ...int) []int {
 					continue
 				}
 				q := m.I(x+dx, y+dy)
+				ruim := len(perigo) > q && perigo[q] != 0
+				if ruim && proibe {
+					continue
+				}
 				g := float64(custo[k]) + 1
 				if dx != 0 && dy != 0 {
 					g = float64(custo[k]) + 1.414
+				}
+				if ruim {
+					g += 8
 				}
 				if visto[q] == r && float64(custo[q]) <= g+1e-4 {
 					continue

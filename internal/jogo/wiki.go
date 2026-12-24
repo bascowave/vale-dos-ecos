@@ -3,7 +3,12 @@
 
 package jogo
 
-import "encoding/base64"
+import (
+	"encoding/base64"
+	"strconv"
+)
+
+func itoa(n int) string { return strconv.Itoa(n) }
 
 // Bicho é o que se conta de uma criatura. Classe separa os bichos do vale (fauna)
 // do que não nasceu bicho (monstro). Chefes têm seção própria.
@@ -20,6 +25,8 @@ var BICHOS = map[string]Bicho{
 	"goblin":      {Classe: "monstro", Texto: "Para a vila, saqueia as minas. Na versão dele, ninguém rouba a própria casa. Anda com minério e pão no bolso, e raramente está sozinho."},
 	"arqueiro":    {Classe: "monstro", Texto: "Goblin com paciência. Fica no lugar e atira, a menos que haja uma parede ou uma árvore no caminho."},
 	"esqueleto":   {Classe: "monstro", Texto: "Resto da guarda de Toada, ainda de plantão. Ergue a arma bem alto antes do golpe pesado, como quem derruba uma viga em chamas, e é nessa hora que se sai da frente."},
+	"urso":        {Classe: "fauna", Texto: "Tomou as tocas da Grota da Bruma depois que os tropeiros abandonaram a passagem. Deixa passar quem passa longe; provocado, ergue-se nas patas traseiras e desaba com o peso todo."},
+	"rondante":    {Classe: "monstro", Texto: "Eco de antigos batedores que ainda patrulham a neblina da Grota. Ataca sem aviso e carrega lâminas sujas de veneno, além de seda, ossos e lascas de prata-lua."},
 	"golem":       {Classe: "monstro", Texto: "Pedra das Minas Altas em volta de um núcleo que ainda pulsa. Foi feito para cavar e nunca lhe disseram para parar. Ignora quem passa. Provocado, bate no chão com o corpo inteiro."},
 	"guardiao":    {Classe: "monstro", Texto: "Comandava a guarda da cidade e ainda cumpre a última ordem que recebeu. A coroa que carrega não é dele. Chama os esqueletos quando se vê em apuros e não perdoa luta demorada."},
 	"caranguejo":  {Classe: "fauna", Texto: "Come lírio-de-sal e carrega nas costas a melhor armadura da Costa Partida. Pacífico até alguém tentar levá-la."},
@@ -97,6 +104,14 @@ var COISAS = map[string]string{
 	"picareta_ferro":   "Abre os veios das Minas Altas mais depressa.",
 	"picareta_lua":     "Para quem vive de prata-lua.",
 	"picareta_estelar": "A picareta mais rápida do vale.",
+	"vara_tosca":       "Galho torto e linha de fibra. Já tira o lambari mais depressa.",
+	"vara_ferro":       "Linha de seda e anzol de ferro, firme para o dourado do brejo.",
+	"vara_lua":         "Leve e equilibrada, feita para pescar o dia inteiro.",
+	"vara_estelar":     "A vara mais rápida do vale.",
+	"foice_tosca":      "Lâmina lascada num cabo curto. Poupa os dedos no mato.",
+	"foice_ferro":      "Corta flor-noturna sem machucar a raiz.",
+	"foice_lua":        "Fio fino que colhe num só gesto.",
+	"foice_estelar":    "A foice mais rápida do vale.",
 	"coroa":            "Troféu do Guardião de Cinzas, que a guardava para alguém. Não se veste, mas Iara paga bem e nunca disse por quê.",
 	"coroa_gelo":       "Troféu do Soberano do Inverno. Não foi feita por ourives: o gelo cresceu assim. É o objeto mais valioso do vale.",
 }
@@ -105,10 +120,11 @@ var SERVICOS = map[string]string{
 	"cofre":       "Guarda o que não cabe na mochila. O que está aqui não se perde.",
 	"mercadora":   "Compra quase tudo e vende pão e ferramentas simples. Paga menos quando todo mundo vende a mesma coisa.",
 	"forja":       "Funde barras, faz espadas e cotas e conserta equipamento gasto. Nunca fica acesa sem alguém por perto.",
-	"bancada":     "Onde se fazem o gibão, o manto, os machados e as picaretas.",
+	"bancada":     "Onde se fazem o gibão, o manto, machados, picaretas, varas e foices.",
 	"fogueira":    "Assa peixe e ferve poções.",
 	"quadro":      "Pedidos de caça e de entrega, pagos em ouro e experiência. Todo trabalho tem quem o pediu, e um fim.",
-	"encarregado": "Cuida do quadro do vilarejo e responde por cada pedido que está nele.",
+	"npc":         "Atende em um dos serviços da vila.",
+	"encarregado": "Cuida do quadro do lugar, entrega as missões e responde por cada pedido que está nele.",
 	"placa":       "As quatro regras que a vila segue desde a fundação, gravadas em pedra da Pedreira Velha.",
 	"mercado":     "Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.",
 }
@@ -123,6 +139,7 @@ var LENDAS = map[string]string{
 	"bosque":      "Mais velho que a queda da estrela. Os lobos daqui descendem da matilha do rei, dos que não quiseram segui-lo.",
 	"brejo":       "Sussurra de dia e de noite, sempre a mesma coisa, baixo demais para se entender. Há quem jure ter ouvido um nome.",
 	"acampamento": "Os goblins viviam nas minas antes de Toada pôr golens no lugar deles. Mudam as trilhas e as fogueiras de lugar e nunca fazem nada duas vezes do mesmo jeito. Têm um ditado: “Caminho repetido é coleira.”",
+	"grota":       "Passagem baixa e enevoada usada antes das Sete Noites pelos tropeiros que levavam carvão e ferro das matas do oeste para Toada. Os ursos tomaram as tocas, e ecos de antigos batedores ainda patrulham a neblina.",
 	"minas":       "Casa dos goblins, depois mina da cidade, hoje de ninguém. Os golens continuam no expediente.",
 	"ruinas":      "O que resta de Toada, a cidade que queimou sete noites seguidas. Os dois anéis de muralha ainda se reconhecem, e a guarda ainda faz a ronda.",
 	"costa":       "Uma lasca da estrela rachou o litoral. As lagoas são as marcas que ela deixou.",
@@ -190,6 +207,48 @@ type VilarejoWiki struct {
 	Pedidos  []Pedido `json:"pedidos"`
 }
 
+// SecaoGuia é uma seção do guia "Como jogar".
+type SecaoGuia struct {
+	ID     string   `json:"id"`
+	Titulo string   `json:"titulo"`
+	Texto  []string `json:"texto"`
+}
+
+// COMO_JOGAR é o que quem chega precisa saber. Os números vêm das regras do jogo.
+var COMO_JOGAR = []SecaoGuia{
+	{ID: "comeco", Titulo: "Os primeiros minutos", Texto: []string{
+		"Você começa na praça da Vila do Eco, com uma espada de treino e três pães. Ande com as setas, com WASD ou tocando no chão. Para coletar ou atacar, clique no alvo ou aperte Espaço para agir no mais próximo.",
+		"Um bom começo é cortar pinheiros no Pinheiral ou minerar cobre na Pedreira Velha. Cada ação dá experiência na perícia usada, e níveis maiores abrem recursos, receitas e lugares novos.",
+	}},
+	{ID: "rotinas", Titulo: "Rotinas: o seu Eco trabalha por você", Texto: []string{
+		"No painel Eco, escolha uma atividade, um alvo e o que fazer depois, e aperte Começar. O personagem repete tudo sozinho, mesmo com o jogo fechado. Andar pausa a rotina; Retomar continua de onde parou.",
+		"Pedidos curtos, como vender ou guardar, passam na frente da rotina, que volta em seguida. Os Instintos dizem quando comer, quando recuar e o que fazer com a mochila cheia.",
+	}},
+	{ID: "agente", Titulo: "Agente de IA", Texto: []string{
+		"Um agente de inteligência artificial pode jogar o seu personagem. Em Eco, na aba Agente de IA, gere uma chave e siga as instruções para conectar um programa compatível com MCP, como o Claude Code.",
+		"Você vê a intenção do agente na tela. Assumir faz o agente parar e esperar; Devolver deixa que ele continue. Quem tem a chave joga com o seu personagem, então não a mostre a ninguém. Dá para revogar a qualquer hora.",
+	}},
+	{ID: "missoes", Titulo: "Contratos e missões", Texto: []string{
+		"Cada quadro da vila e dos vilarejos oferece até " + itoa(CONTRATOS_POR_QUADRO) + " contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter " + itoa(CONTRATOS_ACEITOS) + " aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.",
+		"Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.",
+	}},
+	{ID: "luta", Titulo: "Luta, veneno e quedas", Texto: []string{
+		"O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Para comer na hora, aperte Q ou toque no alimento ao lado da vida. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.",
+		"Quem cai volta à vila e perde " + itoa(jsRound(PERDA_MORTE*100)) + "% do ouro que carrega, mas nenhum item. O número ao lado do nome da criatura é o nível dela: compare com o seu combate antes de atacar.",
+	}},
+	{ID: "mochila", Titulo: "Mochila, cofre e conserto", Texto: []string{
+		"A mochila começa com " + itoa(ESPACOS_MOCHILA) + " espaços e pode ser ampliada com Iara. O cofre guarda o resto, na vila. O que não couber fica no chão por alguns minutos, e só você pode pegar.",
+		"Equipamento fabricado se gasta com o uso. Conserte na forja antes que quebre: uma peça quebrada se perde.",
+	}},
+	{ID: "mercado", Titulo: "Dinheiro e mercado", Texto: []string{
+		"Iara, a mercadora, compra quase tudo, mas paga menos a cada unidade do mesmo item. O preço volta em alguns minutos.",
+		"No mercado, os jogadores vendem e encomendam entre si. A taxa é de " + itoa(jsRound(TAXA_MERCADO*100)) + "% e já vem descontada na venda. Anúncios continuam valendo com o jogo fechado.",
+	}},
+	{ID: "grupo", Titulo: "Jogar em grupo", Texto: []string{
+		"Até cinco personagens, de pessoas ou de agentes, podem formar um grupo. Perto uns dos outros, dividem a experiência das lutas. Os chefes pedem grupo: sozinho não dá.",
+	}},
+}
+
 // TextosWiki são os textos fixos da wiki.
 type TextosWiki struct {
 	Bichos   map[string]Bicho  `json:"bichos"`
@@ -198,6 +257,7 @@ type TextosWiki struct {
 	Servicos map[string]string `json:"servicos"`
 	Lugares  map[string]string `json:"lugares"`
 	Historia []Capitulo        `json:"historia"`
+	Jogar    []SecaoGuia       `json:"jogar"`
 }
 
 // DadosWiki é o JSON servido em /wiki.json.
@@ -283,6 +343,7 @@ func DadosDaWiki(m *Mapa) DadosWiki {
 			Servicos: SERVICOS,
 			Lugares:  LENDAS,
 			Historia: HISTORIA,
+			Jogar:    COMO_JOGAR,
 		},
 	}
 }

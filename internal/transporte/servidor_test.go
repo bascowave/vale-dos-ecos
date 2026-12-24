@@ -61,6 +61,7 @@ func novoServidorTeste(t *testing.T) *servidorTeste {
 		close(st.parar)
 		<-st.feito
 		h.Close()
+		srv.Parar()
 		srv.mundo.Travar()
 		srv.mundo.SalvarTudo()
 		srv.mundo.Destravar()
@@ -513,6 +514,121 @@ func TestServidorIntegracao(t *testing.T) {
 		}
 		if ultimo != 429 {
 			t.Fatalf("limite de tentativas não atingido: %d", ultimo)
+		}
+	})
+
+	t.Run("novidades http, mcp estruturado e ws", func(t *testing.T) {
+		// Arquivos públicos novos.
+		for _, rota := range []string{"/autorizar", "/sessao.js", "/arte/urso.png", "/arte/pessoa.bin"} {
+			resp, b := st.req("GET", rota, nil, nil)
+			if resp.StatusCode != 200 || len(b) == 0 {
+				t.Fatalf("asset %s: status=%d len=%d", rota, resp.StatusCode, len(b))
+			}
+		}
+
+		// Conta limpa para testar MCP estruturado e WS.
+		banco2, err := jogo.Abrir(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		mundo2 := jogo.NewMundo(banco2, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+		srv2 := NewServidor(mundo2, banco2, jogo.NewMoradores(mundo2, banco2, 0), Config{
+			Host: "127.0.0.1", Porta: 0, CodigoFonte: "https://example.com/vale", LimiteContas: 50,
+		})
+		h2 := httptest.NewServer(http.HandlerFunc(srv2.handler))
+		defer func() {
+			h2.Close()
+			srv2.Parar()
+			_ = banco2.Fechar()
+		}()
+		postJSON := func(rota string, corpo any, bearer string) map[string]any {
+			b, _ := json.Marshal(corpo)
+			req, _ := http.NewRequest("POST", h2.URL+rota, bytes.NewReader(b))
+			req.Header.Set("Content-Type", "application/json")
+			if bearer != "" {
+				req.Header.Set("Authorization", "Bearer "+bearer)
+			}
+			r, err := h2.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer r.Body.Close()
+			raw, _ := io.ReadAll(r.Body)
+			var out map[string]any
+			_ = json.Unmarshal(raw, &out)
+			return out
+		}
+		reg := postJSON("/api/registrar", map[string]any{"nome": "Estrut", "senha": "frase boa estrut"}, "")
+		tok := reg["token"].(string)
+		ch := postJSON("/api/chave", map[string]any{}, tok)["chave"].(string)
+		mcpCall := func(tool string, args map[string]any) map[string]any {
+			out := postJSON("/mcp", map[string]any{
+				"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+				"params": map[string]any{"name": tool, "arguments": args},
+			}, ch)
+			return out["result"].(map[string]any)
+		}
+		for _, tool := range []string{"observar", "objetivos"} {
+			res := mcpCall(tool, map[string]any{})
+			if res["structuredContent"] == nil {
+				t.Fatalf("%s sem structuredContent: %v", tool, res)
+			}
+		}
+		conf := mcpCall("conferir_plano", map[string]any{"passos": []any{map[string]any{"acao": "esperar", "segundos": 1}}})
+		if conf["structuredContent"] == nil {
+			t.Fatalf("conferir_plano sem structuredContent: %v", conf)
+		}
+		exec := mcpCall("executar_plano", map[string]any{
+			"intencao": "estruturado", "passos": []any{map[string]any{"acao": "esperar", "segundos": 1}},
+		})
+		if exec["structuredContent"] == nil {
+			t.Fatalf("executar_plano sem structuredContent: %v", exec)
+		}
+		ag := mcpCall("aguardar", map[string]any{"segundos": 2})
+		if ag["structuredContent"] == nil {
+			t.Fatalf("aguardar sem structuredContent: %v", ag)
+		}
+
+		// WS traz versao no mundo e responde rota, assumir e largar.
+		u, _ := url.Parse(h2.URL)
+		u.Scheme = "ws"
+		u.Path = "/ws"
+		c, _, err := websocket.DefaultDialer.Dial(u.String(), http.Header{"Origin": []string{h2.URL}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		_, bemBytes, err := c.ReadMessage()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var bem map[string]any
+		_ = json.Unmarshal(bemBytes, &bem)
+		if bem["versao"] == nil || bem["versao"] == "" {
+			t.Fatalf("mundo sem versao: %v", bem)
+		}
+		_ = c.WriteJSON(map[string]any{"t": "entrar", "token": tok})
+		_ = c.WriteJSON(map[string]any{"t": "rota"})
+		_ = c.WriteJSON(map[string]any{"t": "assumir"})
+		_ = c.WriteJSON(map[string]any{"t": "largar", "item": "tora", "quantidade": 1})
+		achouRota := false
+		fim := time.Now().Add(3 * time.Second)
+		for time.Now().Before(fim) {
+			_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_, msg, err := c.ReadMessage()
+			if err != nil {
+				break
+			}
+			var m map[string]any
+			_ = json.Unmarshal(msg, &m)
+			if m["t"] == "rota" {
+				achouRota = true
+				break
+			}
+		}
+		if !achouRota {
+			t.Fatal("WS não respondeu rota")
 		}
 	})
 }

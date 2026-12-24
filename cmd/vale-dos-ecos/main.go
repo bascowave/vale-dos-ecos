@@ -3,6 +3,8 @@
 //
 // Ambiente: PORT (3737), HOST (127.0.0.1), BANCO (dados/vale.db, ":memory:" em memória),
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
+// URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
+// HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // CODIGO_FONTE (endereço para /codigo, exigido pela AGPL).
 package main
 
@@ -13,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
@@ -50,16 +53,34 @@ func main() {
 		os.Exit(1)
 	}
 
+	senhaScrypt := os.Getenv("SENHA_SCRYPT")
+	if senhaScrypt == "" {
+		senhaScrypt = "manter"
+	}
+	if senhaScrypt != "manter" && senhaScrypt != "apagar" {
+		fmt.Fprintln(os.Stderr, "SENHA_SCRYPT é 'manter' ou 'apagar'.")
+		os.Exit(1)
+	}
+	var oauthHosts []string
+	for _, h := range strings.Split(os.Getenv("OAUTH_HOSTS"), ",") {
+		if h = strings.TrimSpace(h); h != "" {
+			oauthHosts = append(oauthHosts, h)
+		}
+	}
+
 	if arquivo != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(arquivo), 0o755); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 	}
-	banco, err := jogo.Abrir(arquivo)
+	banco, err := jogo.AbrirOpcoes(arquivo, senhaScrypt == "manter")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if antigas := banco.SenhasAntigas(); antigas > 0 {
+		fmt.Printf("Senhas ainda no formato antigo (scrypt): %d\n", antigas)
 	}
 	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
@@ -70,6 +91,9 @@ func main() {
 		CodigoFonte:  codigoFonte,
 		Proxy:        os.Getenv("PROXY") == "1",
 		LimiteContas: limiteContas,
+		URLPublica:   os.Getenv("URL_PUBLICA"),
+		OAuthHosts:   oauthHosts,
+		HTTPNaRede:   os.Getenv("HTTP_NA_REDE") == "1",
 	}
 	srv := transporte.NewServidor(mundo, banco, povo, cfg)
 	if err := srv.RodarSinais(context.Background()); err != nil {

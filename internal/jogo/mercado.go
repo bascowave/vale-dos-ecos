@@ -147,7 +147,12 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 		return Falha(fmt.Sprintf("Limite de %d anúncios e encomendas abertos por personagem.", MAX_ANUNCIOS))
 	}
 	f := Fechado{ID: nil, Aberto: quantidade, Feito: 0, Ouro: 0, Texto: ""}
-	_ = m.banco.Transacao(func() error {
+	contas := make([]int64, 0, len(outros)+1)
+	contas = append(contas, p.D.ID)
+	for _, o := range outros {
+		contas = append(contas, o.Dono)
+	}
+	err := m.atomico(contas, func() error {
 		for _, o := range outros {
 			n := int64(f.Aberto)
 			if o.Quantidade < n {
@@ -173,9 +178,11 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 			return err
 		}
 		f.ID = &id
-		_ = m.banco.Salvar(p.D.ID, p.D)
-		return nil
+		return m.banco.Salvar(p.D.ID, p.D)
 	})
+	if err != nil {
+		return Falha("Erro ao registrar a oferta no banco.")
+	}
 	m.guardado = nil
 	partes := ""
 	if f.Feito > 0 {
@@ -233,10 +240,12 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 		}
 	}
 	var ouro int64
-	_ = m.banco.Transacao(func() error {
+	if err := m.atomico([]int64{p.D.ID, o.Dono}, func() error {
 		ouro = m.negociar(p, o, int(n))
 		return nil
-	})
+	}); err != nil {
+		return Falha("Erro ao concluir o negócio no banco.")
+	}
 	m.guardado = nil
 	if o.Lado == LadoCompra {
 		return Resultado{Ok: true, Valor: fmt.Sprintf("Vendeu %d× %s: +%d de ouro.", n, nome, ouro)}
@@ -250,10 +259,12 @@ func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
 	if !ok || o.Dono != p.D.ID {
 		return Falha("Essa oferta não é sua ou não existe mais.")
 	}
-	_ = m.banco.Transacao(func() error {
+	if err := m.atomico([]int64{o.Dono}, func() error {
 		m.devolver(o, "")
 		return nil
-	})
+	}); err != nil {
+		return Falha("Erro ao cancelar a oferta no banco.")
+	}
 	m.guardado = nil
 	if o.Lado == LadoVenda {
 		return Resultado{Ok: true, Valor: "Anúncio cancelado; os itens voltaram para o cofre."}
@@ -274,7 +285,7 @@ func (m *Mercado) Tick() {
 		if o.Lado == LadoCompra {
 			aviso = fmt.Sprintf("Sua encomenda de %s venceu; %d de ouro voltaram para você.", oQue, o.Quantidade*o.Preco)
 		}
-		_ = m.banco.Transacao(func() error {
+		_ = m.atomico([]int64{o.Dono}, func() error {
 			m.devolver(o, aviso)
 			return nil
 		})
@@ -328,6 +339,99 @@ func (m *Mercado) Resumo() map[string]ResumoItem {
 }
 
 // --- por dentro ----------------------------------------------------------
+
+type retratoMercado struct {
+	p        *Jogador
+	ouro     int64
+	mochila  map[string]int
+	cofre    map[string]int
+	ausencia *Balanco
+	historia *HistoriaDeVida
+	balanco  *Balanco
+}
+
+func clonarMapaInt(m map[string]int) map[string]int {
+	if m == nil {
+		return nil
+	}
+	c := make(map[string]int, len(m))
+	for k, v := range m {
+		c[k] = v
+	}
+	return c
+}
+
+func clonarBalanco(b *Balanco) *Balanco {
+	if b == nil {
+		return nil
+	}
+	xp := make(map[Pericia]int, len(b.XP))
+	for k, v := range b.XP {
+		xp[k] = v
+	}
+	var av []string
+	if b.Avisos != nil {
+		av = append([]string(nil), b.Avisos...)
+	}
+	return &Balanco{
+		Desde:  b.Desde,
+		Itens:  clonarMapaInt(b.Itens),
+		XP:     xp,
+		Ouro:   b.Ouro,
+		Abates: clonarMapaInt(b.Abates),
+		Mortes: b.Mortes,
+		Avisos: av,
+	}
+}
+
+func clonarHistoria(h *HistoriaDeVida) *HistoriaDeVida {
+	if h == nil {
+		return nil
+	}
+	return &HistoriaDeVida{
+		Balanco:   *clonarBalanco(&h.Balanco),
+		Contratos: h.Contratos,
+		Missoes:   h.Missoes,
+	}
+}
+
+// atomico desfaz alterações em memória dos jogadores online se a transação SQLite falhar.
+func (m *Mercado) atomico(contas []int64, f func() error) error {
+	vistos := map[int64]bool{}
+	antes := make([]retratoMercado, 0, len(contas))
+	for _, id := range contas {
+		if vistos[id] {
+			continue
+		}
+		vistos[id] = true
+		p := m.mundo.Jogadores[id]
+		if p == nil {
+			continue
+		}
+		antes = append(antes, retratoMercado{
+			p:        p,
+			ouro:     p.D.Ouro,
+			mochila:  clonarMapaInt(p.D.Mochila),
+			cofre:    clonarMapaInt(p.D.Cofre),
+			ausencia: clonarBalanco(p.D.Ausencia),
+			historia: clonarHistoria(p.D.Historia),
+			balanco:  clonarBalanco(p.Balanco),
+		})
+	}
+	err := m.banco.Transacao(f)
+	if err != nil {
+		for _, r := range antes {
+			r.p.D.Ouro = r.ouro
+			r.p.D.Mochila = r.mochila
+			r.p.D.Cofre = r.cofre
+			r.p.D.Ausencia = r.ausencia
+			r.p.D.Historia = r.historia
+			r.p.Balanco = r.balanco
+			r.p.Sujo = true
+		}
+	}
+	return err
+}
 
 func (m *Mercado) posse(p *Jogador, item string) int {
 	return p.D.Mochila[item] + p.D.Cofre[item]

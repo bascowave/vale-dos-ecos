@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -91,7 +92,7 @@ func TestMedicaoETransacao(t *testing.T) {
 
 func TestScryptIgualAoNode(t *testing.T) {
 	// Valores gerados por node:crypto.scryptSync('senha-de-teste','sal-de-teste',32).
-	hash, err := hashSenha("senha-de-teste", "sal-de-teste")
+	hash, err := ScryptAntigo("senha-de-teste", "sal-de-teste")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,17 +110,17 @@ func TestContasESessoes(t *testing.T) {
 	if _, ok, _ := b.CriarConta("ana", "outra"); ok {
 		t.Fatal("nome com maiúscula diferente não deveria criar outra conta")
 	}
-	if _, ok := b.ConferirSenha("Ana", "errada"); ok {
-		t.Fatal("senha errada aceita")
+	if _, ok, err := b.ConferirSenha("Ana", "errada"); err != nil || ok {
+		t.Fatalf("senha errada aceita: ok=%v err=%v", ok, err)
 	}
 	if _, ok := b.Login("ANA", "segredo"); !ok {
 		t.Fatal("Login deveria aceitar nome sem diferenciar maiúsculas")
 	}
-	if ver, ok := b.ConferirSenha("Ana", "segredo"); !ok || ver != id {
-		t.Fatalf("ConferirSenha: %d %v", ver, ok)
+	if ver, ok, err := b.ConferirSenha("Ana", "segredo"); err != nil || !ok || ver != id {
+		t.Fatalf("ConferirSenha: %d %v %v", ver, ok, err)
 	}
-	if _, ok := b.ConferirSenha("Ninguem", "segredo"); ok {
-		t.Fatal("conta inexistente aceita")
+	if _, ok, err := b.ConferirSenha("Ninguem", "segredo"); err != nil || ok {
+		t.Fatalf("conta inexistente aceita: ok=%v err=%v", ok, err)
 	}
 	if cid, ok := b.ContaPorNome("ana"); !ok || cid != id {
 		t.Fatalf("ContaPorNome: %d %v", cid, ok)
@@ -463,5 +464,144 @@ func TestPersistenciaEMigracao(t *testing.T) {
 	}
 	if d := ofertas[0].Vence - time.Now().UnixMilli(); d < 6*86_400_000 || d > 7*86_400_000+5000 {
 		t.Fatalf("vence migrado deveria ser ~7 dias: %d ms", d)
+	}
+}
+
+func TestMigracaoArgon2idEScrypt(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "argon.db")
+	b, err := AbrirOpcoes(arq, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	velhoHash, err := ScryptAntigo("antiga123", "sal-fixo-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`INSERT INTO contas (nome, senha, sal, argon, criado) VALUES ('Velho', ?, 'sal-fixo-1', NULL, 0)`, velhoHash); err != nil {
+		t.Fatal(err)
+	}
+	if n := b.SenhasAntigas(); n != 1 {
+		t.Fatalf("SenhasAntigas = %d, esperado 1", n)
+	}
+	id, ok, err := b.ConferirSenha("Velho", "antiga123")
+	if err != nil || !ok || id == 0 {
+		t.Fatalf("login legado falhou: id=%d ok=%v err=%v", id, ok, err)
+	}
+	if n := b.SenhasAntigas(); n != 0 {
+		t.Fatalf("deveria ter migrado para Argon2id: %d", n)
+	}
+	var senha, sal string
+	var argon sql.NullString
+	if err := b.DB.QueryRow(`SELECT senha, sal, argon FROM contas WHERE id = ?`, id).Scan(&senha, &sal, &argon); err != nil {
+		t.Fatal(err)
+	}
+	if !argon.Valid || !strings.HasPrefix(argon.String, "$argon2id$") {
+		t.Fatalf("argon inválido: %+v", argon)
+	}
+	if sal != "sal-fixo-1" || senha != velhoHash {
+		t.Fatalf("manterScrypt=true deveria preservar scrypt: sal=%q", sal)
+	}
+	if err := b.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+
+	b2, err := AbrirOpcoes(arq, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b2.Fechar()
+	if err := b2.DB.QueryRow(`SELECT senha, sal FROM contas WHERE id = ?`, id).Scan(&senha, &sal); err != nil {
+		t.Fatal(err)
+	}
+	if sal != "" || senha == velhoHash {
+		t.Fatalf("manterScrypt=false deveria aposentar scrypt ao abrir: sal=%q", sal)
+	}
+	// Login de nova conta legada com manterScrypt=false aposenta na hora.
+	velhoHash2, err := ScryptAntigo("outra123", "sal-fixo-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b2.DB.Exec(`INSERT INTO contas (nome, senha, sal, argon, criado) VALUES ('Velho2', ?, 'sal-fixo-2', NULL, 0)`, velhoHash2); err != nil {
+		t.Fatal(err)
+	}
+	id2, ok, err := b2.ConferirSenha("Velho2", "outra123")
+	if err != nil || !ok {
+		t.Fatalf("login legado 2 falhou: ok=%v err=%v", ok, err)
+	}
+	if err := b2.DB.QueryRow(`SELECT senha, sal FROM contas WHERE id = ?`, id2).Scan(&senha, &sal); err != nil {
+		t.Fatal(err)
+	}
+	if sal != "" || senha == velhoHash2 {
+		t.Fatalf("manterScrypt=false deveria aposentar scrypt ao migrar: sal=%q", sal)
+	}
+	id3, ok, err := b2.CriarConta("Nova", "frase-bem-forte")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta Nova: ok=%v err=%v", ok, err)
+	}
+	if err := b2.DB.QueryRow(`SELECT sal FROM contas WHERE id = ?`, id3).Scan(&sal); err != nil {
+		t.Fatal(err)
+	}
+	if sal != "" {
+		t.Fatalf("conta nova com manterScrypt=false não deveria guardar sal scrypt: %q", sal)
+	}
+}
+
+func TestBancoOAuth(t *testing.T) {
+	b := abrirTeste(t)
+	conta, ok, err := b.CriarConta("Ana", "frase-bem-forte")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: ok=%v err=%v", ok, err)
+	}
+	now := time.Now().UnixMilli()
+	if !b.CriarClienteOAuth("vc_1", "App", []string{"http://127.0.0.1/cb"}, now-100*msPorDia) {
+		t.Fatal("CriarClienteOAuth falhou")
+	}
+	cli, ok := b.ClienteOAuth("vc_1")
+	if !ok || cli.Nome != "App" || len(cli.Redirects) != 1 {
+		t.Fatalf("ClienteOAuth: %+v %v", cli, ok)
+	}
+	authID, err := b.CriarAutorizacao(conta, "vc_1", "vale:ler vale:jogar", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatalf("CriarAutorizacao: %v", err)
+	}
+	lista := b.Autorizacoes(conta)
+	if len(lista) != 1 || lista[0].ID != authID {
+		t.Fatalf("Autorizacoes: %+v", lista)
+	}
+	if err := b.GuardarTokenOAuth("vat_x", "acesso", authID, "vale:ler", now+60_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.GuardarTokenOAuth("vrt_x", "renovacao", authID, "vale:ler vale:jogar", now+120_000); err != nil {
+		t.Fatal(err)
+	}
+	row, ok := b.TokenOAuth("vrt_x", "renovacao")
+	if !ok || row.Usado != 0 || row.Conta != conta || row.Cliente != "vc_1" {
+		t.Fatalf("TokenOAuth: %+v %v", row, ok)
+	}
+	if err := b.GastarTokenOAuth("vrt_x"); err != nil {
+		t.Fatal(err)
+	}
+	if row2, ok := b.TokenOAuth("vrt_x", "renovacao"); !ok || row2.Usado != 1 {
+		t.Fatalf("GastarTokenOAuth: %+v %v", row2, ok)
+	}
+	b.LimparOAuth(now + 90_000)
+	if _, ok := b.TokenOAuth("vat_x", "acesso"); ok {
+		t.Fatal("token vencido deveria ter sido limpo")
+	}
+	if _, ok := b.TokenOAuth("vrt_x", "renovacao"); !ok {
+		t.Fatal("token ainda válido não deveria ter sido limpo")
+	}
+	if gotConta, ok := b.ApagarAutorizacao(authID); !ok || gotConta != conta {
+		t.Fatalf("ApagarAutorizacao: %d %v", gotConta, ok)
+	}
+	if len(b.Autorizacoes(conta)) != 0 {
+		t.Fatal("autorização deveria ter sido apagada")
+	}
+	if _, ok := b.TokenOAuth("vrt_x", "renovacao"); ok {
+		t.Fatal("tokens deveriam ter sido removidos em cascata")
+	}
+	b.LimparOAuth(now + 200*msPorDia)
+	if _, ok := b.ClienteOAuth("vc_1"); ok {
+		t.Fatal("cliente inativo há >90 dias deveria ter sido limpo")
 	}
 }

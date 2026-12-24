@@ -17,18 +17,15 @@ package jogo
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
 
-	"golang.org/x/crypto/scrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -44,12 +41,9 @@ const (
 )
 
 const (
-	// diasSessao é a validade de uma sessão de login, em dias (DIAS_SESSAO no TS).
-	diasSessao = 30
-	// prazoAnuncio é o prazo de vida de um anúncio ou encomenda, em ms
-	// (PRAZO_ANUNCIO de src/conteudo.ts: 7 dias). Mantido aqui como não
-	// exportado para não colidir com o porte de conteudo.go; quando o módulo de
-	// conteúdo existir, troque por essa constante.
+	// DiasSessao é a validade de uma sessão de login, em dias (DIAS_SESSAO no TS).
+	DiasSessao = 30
+	// prazoAnuncio é o prazo de vida de um anúncio ou encomenda, em ms.
 	prazoAnuncio int64 = 7 * 86_400_000
 	// msPorDia é um dia em milissegundos.
 	msPorDia int64 = 86_400_000
@@ -112,15 +106,20 @@ type Banco struct {
 	// quando houver mais de uma goroutine.
 	MSGravando float64
 
-	mu      sync.Mutex // protege medindo, MSGravando e emTx
-	medindo bool
-	emTx    bool
-	txMu    sync.Mutex // serializa transações de fora
+	mu           sync.Mutex // protege medindo, MSGravando e emTx
+	medindo      bool
+	emTx         bool
+	txMu         sync.Mutex // serializa transações de fora
+	manterScrypt bool
 }
 
-// Abrir abre (ou cria) o banco em arquivo e aplica PRAGMAs, schema e migrações.
-// Use ":memory:" para um banco em memória (testes).
+// Abrir abre (ou cria) o banco mantendo hashes scrypt legados para permitir volta de versão.
 func Abrir(arquivo string) (*Banco, error) {
+	return AbrirOpcoes(arquivo, true)
+}
+
+// AbrirOpcoes abre (ou cria) o banco com controle de retenção dos hashes scrypt antigos.
+func AbrirOpcoes(arquivo string, manterScrypt bool) (*Banco, error) {
 	db, err := sql.Open("sqlite", arquivo)
 	if err != nil {
 		return nil, fmt.Errorf("banco: abrir %s: %w", arquivo, err)
@@ -129,7 +128,7 @@ func Abrir(arquivo string) (*Banco, error) {
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0)
 
-	b := &Banco{DB: db}
+	b := &Banco{DB: db, manterScrypt: manterScrypt}
 	if err := b.preparar(context.Background()); err != nil {
 		db.Close()
 		return nil, err
@@ -171,6 +170,15 @@ var esquema = []string{
 		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS chaves (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, chave TEXT NOT NULL UNIQUE, criado INTEGER NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS oauth_clientes (
+		id TEXT PRIMARY KEY, nome TEXT NOT NULL, redirects TEXT NOT NULL, usado INTEGER NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS oauth_autorizacoes (
+		id INTEGER PRIMARY KEY AUTOINCREMENT, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, cliente TEXT NOT NULL REFERENCES oauth_clientes(id) ON DELETE CASCADE,
+		escopos TEXT NOT NULL, recurso TEXT NOT NULL, criado INTEGER NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS oauth_tokens (
+		token TEXT PRIMARY KEY, tipo TEXT NOT NULL, autorizacao INTEGER NOT NULL REFERENCES oauth_autorizacoes(id) ON DELETE CASCADE,
+		escopos TEXT NOT NULL, expira INTEGER NOT NULL, usado INTEGER NOT NULL DEFAULT 0)`,
+	`CREATE INDEX IF NOT EXISTS oauth_tokens_da_autorizacao ON oauth_tokens(autorizacao)`,
 	`CREATE TABLE IF NOT EXISTS personagens (
 		id INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, dados TEXT NOT NULL, salvo INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS ofertas (
@@ -223,6 +231,48 @@ func (b *Banco) preparar(ctx context.Context) error {
 		})
 		if err != nil {
 			return fmt.Errorf("banco: migração de ofertas: %w", err)
+		}
+	}
+
+	temArgon, err := b.temColuna(ctx, "contas", "argon")
+	if err != nil {
+		return err
+	}
+	if !temArgon {
+		if _, err := b.exec(`ALTER TABLE contas ADD COLUMN argon TEXT`); err != nil {
+			return fmt.Errorf("banco: migração de contas.argon: %w", err)
+		}
+	}
+	if !b.manterScrypt {
+		err := b.Transacao(func() error {
+			linhas, err := b.query(`SELECT id FROM contas WHERE argon IS NOT NULL AND sal <> ''`)
+			if err != nil {
+				return err
+			}
+			ids := []int64{}
+			for linhas.Next() {
+				var id int64
+				if err := linhas.Scan(&id); err != nil {
+					linhas.Close()
+					return err
+				}
+				ids = append(ids, id)
+			}
+			if err := linhas.Close(); err != nil {
+				return err
+			}
+			if err := linhas.Err(); err != nil {
+				return err
+			}
+			for _, id := range ids {
+				if err := b.aposentar(id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("banco: aposentar scrypt: %w", err)
 		}
 	}
 
@@ -340,10 +390,7 @@ func (b *Banco) Transacao(fn func() error) error {
 func agora() int64 { return time.Now().UnixMilli() }
 
 // resumo é o sha256 em hex de s (tokens e chaves nunca são guardados em claro).
-func resumo(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:])
-}
+func resumo(s string) string { return Resumo(s) }
 
 func aleatorio(n int) ([]byte, error) {
 	b := make([]byte, n)
@@ -362,41 +409,23 @@ func tokenAleatorio(n int) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-func gerarSal() (string, error) {
-	b, err := aleatorio(16)
-	if err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
+func semScrypt() string { return Resumo(NovoToken("", 32)) }
 
-// hashSenha deriva a senha com scrypt; o sal é usado como texto (os bytes do
-// hex), exatamente como node:crypto.scryptSync(senha, sal, 32).
-func hashSenha(senha, sal string) (string, error) {
-	h, err := scrypt.Key([]byte(senha), []byte(sal), scryptN, scryptR, scryptP, scryptChave)
-	if err != nil {
-		return "", fmt.Errorf("banco: scrypt: %w", err)
-	}
-	return hex.EncodeToString(h), nil
+type senhasConta struct {
+	argon  string
+	antiga string
+	sal    string
 }
 
 func ladoValido(l Lado) bool { return l == LadoVenda || l == LadoCompra }
 
 // +======+ contas +============================================================
 
-// CriarConta cria a conta e devolve (id, true, nil). Se o nome já existir
-// (sem diferenciar maiúsculas), devolve (0, false, nil).
-func (b *Banco) CriarConta(nome, senha string) (int64, bool, error) {
-	sal, err := gerarSal()
-	if err != nil {
-		return 0, false, err
-	}
-	hash, err := hashSenha(senha, sal)
-	if err != nil {
-		return 0, false, err
-	}
-	res, err := b.exec(`INSERT OR IGNORE INTO contas (nome, senha, sal, criado) VALUES (?, ?, ?, ?)`,
-		nome, hash, sal, agora())
+func (b *Banco) gravarConta(nome string, s senhasConta) (int64, bool, error) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	res, err := b.exec(`INSERT OR IGNORE INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?)`,
+		nome, s.antiga, s.sal, s.argon, agora())
 	if err != nil {
 		return 0, false, fmt.Errorf("banco: criar conta: %w", err)
 	}
@@ -414,32 +443,143 @@ func (b *Banco) CriarConta(nome, senha string) (int64, bool, error) {
 	return id, true, nil
 }
 
-// ConferirSenha devolve (id, true) se nome/senha conferem; (0, false) caso
-// contrário. Calcula o hash mesmo sem conta, para o tempo de resposta não
-// revelar quais nomes existem.
-func (b *Banco) ConferirSenha(nome, senha string) (int64, bool) {
-	var id int64
-	var guardado, sal string
-	err := b.queryRow(`SELECT id, senha, sal FROM contas WHERE nome = ?`, nome).Scan(&id, &guardado, &sal)
-	if err != nil {
-		_, _ = hashSenha(senha, "sal-inexistente")
-		return 0, false
+func (b *Banco) gerarSenhas(senha string) (senhasConta, error) {
+	sal := ""
+	antiga := semScrypt()
+	if b.manterScrypt {
+		sal = NovoSal()
+		var err error
+		antiga, err = ScryptAntigo(senha, sal)
+		if err != nil {
+			return senhasConta{}, err
+		}
 	}
-	hash, err := hashSenha(senha, sal)
-	if err != nil {
-		return 0, false
-	}
-	if subtle.ConstantTimeCompare([]byte(hash), []byte(guardado)) != 1 {
-		return 0, false
-	}
-	return id, true
+	return senhasConta{argon: GuardarSenha(senha), antiga: antiga, sal: sal}, nil
 }
 
-// Login é sinônimo de ConferirSenha (nome do método pedido no porte).
-func (b *Banco) Login(nome, senha string) (int64, bool) { return b.ConferirSenha(nome, senha) }
+// CriarConta cria a conta imediatamente (para testes e moradores).
+func (b *Banco) CriarConta(nome, senha string) (int64, bool, error) {
+	s, err := b.gerarSenhas(senha)
+	if err != nil {
+		return 0, false, err
+	}
+	return b.gravarConta(nome, s)
+}
+
+// Cadastrar cria a conta respeitando a fila de concorrência NaVez (para HTTP).
+func (b *Banco) Cadastrar(nome, senha string) (int64, bool, error) {
+	if _, existe := b.ContaPorNome(nome); existe {
+		return 0, false, nil
+	}
+	s, err := NaVez(func() (senhasConta, error) {
+		return b.gerarSenhas(senha)
+	})
+	if err != nil {
+		return 0, false, err
+	}
+	return b.gravarConta(nome, s)
+}
+
+// SenhasAntigas conta quantas contas ainda não migraram para Argon2id.
+func (b *Banco) SenhasAntigas() int {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var n int
+	_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&n)
+	return n
+}
+
+func (b *Banco) migrarArgon(id int64, de sql.NullString, para string) error {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var deVal any
+	if de.Valid {
+		deVal = de.String
+	}
+	res, err := b.exec(`UPDATE contas SET argon = ? WHERE id = ? AND argon IS ?`, para, id, deVal)
+	if err != nil {
+		return err
+	}
+	mudou, _ := res.RowsAffected()
+	if mudou > 0 && !b.manterScrypt {
+		return b.aposentar(id)
+	}
+	return nil
+}
+
+func (b *Banco) aposentar(id int64) error {
+	_, err := b.exec(`UPDATE contas SET senha = ?, sal = '' WHERE id = ?`, semScrypt(), id)
+	return err
+}
+
+// ConferirSenha verifica nome/senha (em NaVez), migra contas antigas para Argon2id
+// e devolve ErrOcupado se a fila estiver cheia.
+func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
+	type resultadoLogin struct {
+		id int64
+		ok bool
+	}
+	r, err := NaVez(func() (resultadoLogin, error) {
+		var id int64
+		var guardado, sal string
+		var argon sql.NullString
+		var antigas int
+		b.txMu.Lock()
+		qErr := b.queryRow(`SELECT id, senha, sal, argon FROM contas WHERE nome = ?`, nome).Scan(&id, &guardado, &sal, &argon)
+		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
+		b.txMu.Unlock()
+		existe := qErr == nil
+		antiga := existe && !argon.Valid
+
+		velho := ""
+		if antiga || antigas > 0 {
+			salUsado := "sal-inexistente"
+			if antiga {
+				salUsado = sal
+			}
+			var sErr error
+			velho, sErr = ScryptAntigo(senha, salUsado)
+			if sErr != nil {
+				return resultadoLogin{}, sErr
+			}
+		}
+		argonGuardado := ""
+		if argon.Valid {
+			argonGuardado = argon.String
+		}
+		novoOk := ConferirArgon(senha, argonGuardado)
+		ok := false
+		if existe {
+			if antiga {
+				ok = subtle.ConstantTimeCompare([]byte(velho), []byte(guardado)) == 1
+			} else {
+				ok = novoOk
+			}
+		}
+		if !ok {
+			return resultadoLogin{}, nil
+		}
+		if antiga || ArgonVelho(argonGuardado) {
+			_ = b.migrarArgon(id, argon, GuardarSenha(senha))
+		}
+		return resultadoLogin{id: id, ok: true}, nil
+	})
+	return r.id, r.ok, err
+}
+
+// Login é sinônimo de ConferirSenha.
+func (b *Banco) Login(nome, senha string) (int64, bool) {
+	id, ok, err := b.ConferirSenha(nome, senha)
+	if err != nil {
+		return 0, false
+	}
+	return id, ok
+}
 
 // ContaPorNome devolve o id da conta com esse nome.
 func (b *Banco) ContaPorNome(nome string) (int64, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	var id int64
 	if err := b.queryRow(`SELECT id FROM contas WHERE nome = ?`, nome).Scan(&id); err != nil {
 		return 0, false
@@ -449,6 +589,8 @@ func (b *Banco) ContaPorNome(nome string) (int64, bool) {
 
 // NomeDaConta devolve o nome da conta.
 func (b *Banco) NomeDaConta(id int64) (string, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	var nome string
 	if err := b.queryRow(`SELECT nome FROM contas WHERE id = ?`, id).Scan(&nome); err != nil {
 		return "", false
@@ -466,15 +608,13 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 		return "", err
 	}
 	now := agora()
-	err = b.Transacao(func() error {
-		if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
-			return err
-		}
-		_, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
-			resumo(token), conta, now+diasSessao*msPorDia)
-		return err
-	})
-	if err != nil {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
+		return "", fmt.Errorf("banco: criar sessão: %w", err)
+	}
+	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
+		resumo(token), conta, now+DiasSessao*msPorDia); err != nil {
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	return token, nil
@@ -482,6 +622,8 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 
 // ContaDaSessao devolve a conta do token, se a sessão existir e não estiver vencida.
 func (b *Banco) ContaDaSessao(token string) (int64, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	var conta int64
 	err := b.queryRow(`SELECT conta FROM sessoes WHERE token = ? AND expira > ?`, resumo(token), agora()).Scan(&conta)
 	if err != nil {
@@ -492,6 +634,8 @@ func (b *Banco) ContaDaSessao(token string) (int64, bool) {
 
 // EncerrarSessao apaga a sessão do token.
 func (b *Banco) EncerrarSessao(token string) error {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, resumo(token))
 	return err
 }
@@ -506,6 +650,8 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 		return "", err
 	}
 	chave := "eco_" + sufixo
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	_, err = b.exec(`INSERT OR REPLACE INTO chaves (conta, chave, criado) VALUES (?, ?, ?)`,
 		conta, resumo(chave), agora())
 	if err != nil {
@@ -516,12 +662,16 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 
 // RevogarChave apaga a chave de agente da conta.
 func (b *Banco) RevogarChave(conta int64) error {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	_, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta)
 	return err
 }
 
 // TemChave diz se a conta tem chave de agente.
 func (b *Banco) TemChave(conta int64) bool {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	var um int
 	if err := b.queryRow(`SELECT 1 FROM chaves WHERE conta = ?`, conta).Scan(&um); err != nil {
 		return false
@@ -531,11 +681,156 @@ func (b *Banco) TemChave(conta int64) bool {
 
 // ContaDaChave devolve a conta dona da chave, se existir.
 func (b *Banco) ContaDaChave(chave string) (int64, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	var conta int64
 	if err := b.queryRow(`SELECT conta FROM chaves WHERE chave = ?`, resumo(chave)).Scan(&conta); err != nil {
 		return 0, false
 	}
 	return conta, true
+}
+
+// +======+ OAuth: os tokens ficam só como hash ================================
+
+// ClienteOAuth guarda os dados de um aplicativo registrado por OAuth.
+type ClienteOAuth struct {
+	ID        string   `json:"id"`
+	Nome      string   `json:"nome"`
+	Redirects []string `json:"redirects"`
+}
+
+// AutorizacaoOAuth é uma ligação ativa entre uma conta e um aplicativo OAuth.
+type AutorizacaoOAuth struct {
+	ID      int64  `json:"id"`
+	Nome    string `json:"nome"`
+	Escopos string `json:"escopos"`
+	Criado  int64  `json:"criado"`
+}
+
+// TokenOAuthRow é o registro de um token de acesso ou renovação no banco.
+type TokenOAuthRow struct {
+	Autorizacao int64
+	Escopos     string
+	Expira      int64
+	Usado       int
+	Conta       int64
+	Cliente     string
+	Recurso     string
+}
+
+// CriarClienteOAuth registra um aplicativo público se não atingir o teto de 20.000.
+func (b *Banco) CriarClienteOAuth(id, nome string, redirects []string, agoraMs int64) bool {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var n int
+	if err := b.queryRow(`SELECT COUNT(*) FROM oauth_clientes`).Scan(&n); err != nil || n >= 20_000 {
+		return false
+	}
+	raw, err := json.Marshal(redirects)
+	if err != nil {
+		return false
+	}
+	_, err = b.exec(`INSERT INTO oauth_clientes (id, nome, redirects, usado) VALUES (?, ?, ?, ?)`, id, nome, string(raw), agoraMs)
+	return err == nil
+}
+
+// ClienteOAuth busca um cliente registrado pelo id.
+func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var c ClienteOAuth
+	var raw string
+	if err := b.queryRow(`SELECT id, nome, redirects FROM oauth_clientes WHERE id = ?`, id).Scan(&c.ID, &c.Nome, &raw); err != nil {
+		return nil, false
+	}
+	if err := json.Unmarshal([]byte(raw), &c.Redirects); err != nil {
+		return nil, false
+	}
+	return &c, true
+}
+
+// CriarAutorizacao cria uma nova autorização para a conta e atualiza oauth_clientes.usado.
+func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, agoraMs int64) (int64, error) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	if _, err := b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id = ?`, agoraMs, cliente); err != nil {
+		return 0, err
+	}
+	res, err := b.exec(`INSERT INTO oauth_autorizacoes (conta, cliente, escopos, recurso, criado) VALUES (?, ?, ?, ?, ?)`,
+		conta, cliente, escopos, recurso, agoraMs)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// ApagarAutorizacao remove a autorização (e seus tokens em cascata) e devolve a conta afetada.
+func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var conta int64
+	if err := b.queryRow(`DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta`, id).Scan(&conta); err != nil {
+		return 0, false
+	}
+	return conta, true
+}
+
+// Autorizacoes lista as autorizações ativas de uma conta.
+func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	linhas, err := b.query(`SELECT a.id, c.nome, a.escopos, a.criado FROM oauth_autorizacoes a JOIN oauth_clientes c ON c.id = a.cliente WHERE a.conta = ? ORDER BY a.id DESC`, conta)
+	if err != nil {
+		return []AutorizacaoOAuth{}
+	}
+	defer linhas.Close()
+	out := []AutorizacaoOAuth{}
+	for linhas.Next() {
+		var a AutorizacaoOAuth
+		if err := linhas.Scan(&a.ID, &a.Nome, &a.Escopos, &a.Criado); err == nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// GuardarTokenOAuth salva o hash de um token de acesso ou renovação.
+func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos string, expira int64) error {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	_, err := b.exec(`INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)`,
+		resumo(token), tipo, autorizacao, escopos, expira)
+	return err
+}
+
+// TokenOAuth busca um token de acesso ou renovação pelo valor em claro.
+func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	var r TokenOAuthRow
+	err := b.queryRow(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
+		resumo(token), tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
+	if err != nil {
+		return nil, false
+	}
+	return &r, true
+}
+
+// GastarTokenOAuth marca um refresh token como já utilizado.
+func (b *Banco) GastarTokenOAuth(token string) error {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	_, err := b.exec(`UPDATE oauth_tokens SET usado = 1 WHERE token = ?`, resumo(token))
+	return err
+}
+
+// LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
+func (b *Banco) LimparOAuth(agoraMs int64) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
+	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE id NOT IN (SELECT autorizacao FROM oauth_tokens)`)
+	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)
 }
 
 // +======+ personagens +=======================================================
@@ -593,6 +888,8 @@ func (b *Banco) ComPlanoAtivo() ([]int64, error) {
 
 // Ranking devolve todos os personagens: o nome e os dados brutos em JSON.
 func (b *Banco) Ranking() ([]EntradaRanking, error) {
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
 	linhas, err := b.query(`SELECT dados FROM personagens`)
 	if err != nil {
 		return nil, fmt.Errorf("banco: ranking: %w", err)

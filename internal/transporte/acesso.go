@@ -1,0 +1,294 @@
+// Quem pode entrar e por onde: cookie da sessão, origem dos pedidos e limite de tentativas.
+package transporte
+
+import (
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+var loopbackHosts = map[string]bool{
+	"localhost": true,
+	"127.0.0.1": true,
+	"[::1]":     true,
+	"::1":       true,
+}
+
+const dezMinMs int64 = 600_000
+
+// Limitador conta tentativas por chave dentro de uma janela deslizante simples.
+type Limitador struct {
+	mu     sync.Mutex
+	contas map[string]*tentativa
+	janela int64
+	agora  func() int64
+	parar  chan struct{}
+	once   sync.Once
+}
+
+// NewLimitador cria um Limitador com limpeza periódica a cada 60 s.
+func NewLimitador(janelaMs int64, agoraFn func() int64) *Limitador {
+	if janelaMs <= 0 {
+		janelaMs = dezMinMs
+	}
+	if agoraFn == nil {
+		agoraFn = func() int64 { return time.Now().UnixMilli() }
+	}
+	l := &Limitador{
+		contas: map[string]*tentativa{},
+		janela: janelaMs,
+		agora:  agoraFn,
+		parar:  make(chan struct{}),
+	}
+	go func() {
+		tk := time.NewTicker(60 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-tk.C:
+				l.Limpar()
+			case <-l.parar:
+				return
+			}
+		}
+	}()
+	return l
+}
+
+// Parar encerra a goroutine de limpeza (idempotente).
+func (l *Limitador) Parar() {
+	l.once.Do(func() { close(l.parar) })
+}
+
+// Limpar remove chaves cuja janela já expirou.
+func (l *Limitador) Limpar() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.agora()
+	for k, v := range l.contas {
+		if now-v.em >= l.janela {
+			delete(l.contas, k)
+		}
+	}
+}
+
+// Excedeu conta mais uma tentativa para chave e diz se passou do limite.
+func (l *Limitador) Excedeu(chave string, limite int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.agora()
+	t := l.contas[chave]
+	if t == nil || now-t.em >= l.janela {
+		t = &tentativa{n: 0, em: now}
+		l.contas[chave] = t
+	}
+	t.n++
+	return t.n > limite
+}
+
+// Esquecer limpa o contador de uma chave.
+func (l *Limitador) Esquecer(chave string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.contas, chave)
+}
+
+var reV4 = regexp.MustCompile(`(?i)^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$`)
+
+// RedeDoIP normaliza IPv4 (inclusive ::ffff:) e reduz IPv6 ao bloco /64.
+func RedeDoIP(ip string) string {
+	if m := reV4.FindStringSubmatch(ip); m != nil {
+		return m[1]
+	}
+	if !strings.Contains(ip, ":") {
+		return ip
+	}
+	semZona := strings.SplitN(strings.ToLower(ip), "%", 2)[0]
+	partes := strings.SplitN(semZona, "::", 2)
+	var ini []string
+	if partes[0] != "" {
+		ini = strings.Split(partes[0], ":")
+	}
+	var fim []string
+	hasComp := len(partes) == 2
+	if hasComp && partes[1] != "" {
+		fim = strings.Split(partes[1], ":")
+	}
+	grupos := make([]string, 0, 8)
+	grupos = append(grupos, ini...)
+	if hasComp {
+		faltam := 8 - len(ini) - len(fim)
+		if faltam < 0 {
+			faltam = 0
+		}
+		for i := 0; i < faltam; i++ {
+			grupos = append(grupos, "0")
+		}
+		grupos = append(grupos, fim...)
+	}
+	if len(grupos) > 4 {
+		grupos = grupos[:4]
+	}
+	for i, g := range grupos {
+		trimmed := strings.TrimLeft(g, "0")
+		if trimmed == "" {
+			grupos[i] = "0"
+		} else {
+			grupos[i] = trimmed
+		}
+	}
+	return strings.Join(grupos, ":") + "::/64"
+}
+
+// IPDe extrai o IP (ou /64 no IPv6) da requisição.
+func IPDe(req *http.Request, atrasDeProxy bool) string {
+	if atrasDeProxy {
+		if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
+			partes := strings.Split(xff, ",")
+			if ult := strings.TrimSpace(partes[len(partes)-1]); ult != "" {
+				return RedeDoIP(ult)
+			}
+		}
+	}
+	host := req.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if host == "" {
+		return "?"
+	}
+	return RedeDoIP(host)
+}
+
+func hostSemPorta(req *http.Request) string {
+	u, err := url.Parse("http://" + req.Host)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+// Cookies gerencia o cookie de sessão (__Host-vale em produção, vale_<porta> em localhost/rede de teste).
+type Cookies struct {
+	porta      int
+	httpNaRede bool
+}
+
+// NewCookies cria o gerenciador de cookies.
+func NewCookies(porta int, httpNaRede bool) *Cookies {
+	return &Cookies{porta: porta, httpNaRede: httpNaRede}
+}
+
+func (c *Cookies) aberto(req *http.Request) bool {
+	return c.httpNaRede || loopbackHosts[hostSemPorta(req)]
+}
+
+func (c *Cookies) nome(req *http.Request) string {
+	if c.aberto(req) {
+		return "vale_" + strconv.Itoa(c.porta)
+	}
+	return "__Host-vale"
+}
+
+var reTokenCookie = regexp.MustCompile(`^[\w-]{43}$`)
+
+// Ler devolve o token do cookie de sessão, rejeitando duplicatas e formatos inválidos.
+func (c *Cookies) Ler(req *http.Request) string {
+	prefixo := c.nome(req) + "="
+	bruto := strings.Join(req.Header.Values("Cookie"), "; ")
+	if bruto == "" {
+		return ""
+	}
+	achados := []string{}
+	for _, parte := range strings.Split(bruto, ";") {
+		p := strings.TrimSpace(parte)
+		if strings.HasPrefix(p, prefixo) {
+			achados = append(achados, p[len(prefixo):])
+		}
+	}
+	if len(achados) != 1 || !reTokenCookie.MatchString(achados[0]) {
+		return ""
+	}
+	return achados[0]
+}
+
+// Escrever monta o valor do cabeçalho Set-Cookie.
+func (c *Cookies) Escrever(req *http.Request, token string, segundos int) string {
+	sec := ""
+	if !c.aberto(req) {
+		sec = "; Secure"
+	}
+	return c.nome(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=Strict" + sec
+}
+
+// Apagar monta o cabeçalho Set-Cookie que remove o cookie da sessão.
+func (c *Cookies) Apagar(req *http.Request) string {
+	return c.Escrever(req, "", 0)
+}
+
+// Origem classifica a origem do pedido: "propria", "nenhuma", "sem_https" ou "outra".
+func (c *Cookies) Origem(req *http.Request, publica string) string {
+	vals := req.Header.Values("Origin")
+	if len(vals) == 0 {
+		if req.Header.Get("Sec-Fetch-Site") != "" {
+			return "outra"
+		}
+		return "nenhuma"
+	}
+	o := vals[0]
+	if publica != "" && o == publica {
+		return "propria"
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return "outra"
+	}
+	if u.Host != req.Host || (u.Scheme != "http" && u.Scheme != "https") {
+		return "outra"
+	}
+	if u.Scheme == "https" || c.aberto(req) {
+		return "propria"
+	}
+	return "sem_https"
+}
+
+var senhasComuns = func() map[string]bool {
+	lista := strings.Fields("12345678 123456789 1234567890 0123456789 87654321 987654321 11111111 00000000 12341234 11223344 123123123 1q2w3e4r 1q2w3e4r5t 1qaz2wsx qwertyui qwertyuiop qwerty123 asdfghjk asdfghjkl zxcvbnm1 password password1 password123 passw0rd iloveyou princess football baseball sunshine superman starwars trustno1 whatever letmein1 welcome1 admin123 abcd1234 abc12345 abcdefgh senha123 senha1234 senha12345 minhasenha mudar123 brasil123 flamengo corinthians palmeiras saopaulo valedosecos")
+	m := make(map[string]bool, len(lista))
+	for _, s := range lista {
+		m[s] = true
+	}
+	return m
+}()
+
+var reSoResto = regexp.MustCompile(`^\W*\d{0,4}\W*$`)
+
+// SenhaRuim explica por que a senha não serve para uma conta nova, ou devolve "".
+func SenhaRuim(senha, nome string) string {
+	if utf8.RuneCountInString(senha) < 8 {
+		return "A senha precisa ter pelo menos 8 caracteres."
+	}
+	s := strings.ToLower(senha)
+	n := strings.ToLower(nome)
+	unicos := map[rune]bool{}
+	for _, r := range s {
+		unicos[r] = true
+	}
+	if senhasComuns[s] || len(unicos) < 3 {
+		return "Essa senha é das primeiras que alguém tentaria. Escolha outra; uma frase curta funciona bem."
+	}
+	resto := s
+	if n != "" {
+		resto = strings.ReplaceAll(s, n, "")
+	}
+	if n != "" && strings.Contains(s, n) && reSoResto.MatchString(resto) {
+		return "A senha não pode ser o próprio nome. Escolha outra; uma frase curta funciona bem."
+	}
+	return ""
+}

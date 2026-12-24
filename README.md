@@ -38,7 +38,9 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | Tecla | O que faz |
 |---|---|
 | **WASD**, setas ou clique | anda |
+| **Espaço** | coleta ou ataca o que estiver mais perto; de novo, passa ao próximo |
 | **Clique** em árvores, pedras e criaturas | coleta ou ataca |
+| **Q** | come o alimento da mochila que melhor cobre a vida que falta |
 | **Enter** | abre o chat |
 | **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Missões |
 | **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |
@@ -63,15 +65,37 @@ Rotinas e agentes continuam com o navegador fechado, enquanto o servidor estiver
 
 ### Conectar um agente
 
-No jogo: **Eco → Agente de IA → Gerar chave**. Depois:
+No jogo: **Eco (`E`) → Agente de IA → Gerar chave** (o guia interativo com o endereço do servidor já preenchido também fica em `/wiki#/agente`). Depois, escolha o seu cliente MCP e troque `SUA_CHAVE` pela chave `eco_...` gerada:
 
-**Claude Code**
+**Claude Code** (Streamable HTTP nativo)
 
 ```powershell
 claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header "Authorization: Bearer SUA_CHAVE"
 ```
 
-**Claude Desktop** (fala por stdio, então usa a ponte incluída). Em `claude_desktop_config.json`:
+**Claude Desktop — sem clonar o repositório** (funciona com servidor local ou remoto via `mcp-remote`, requer Node.js). Em `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "vale-dos-ecos": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:3737/mcp",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em `env`: no Windows, o Claude Desktop corrompe argumentos com espaços.
+
+**Claude Desktop — com a ponte local do repositório** (exige Go 1.27+). Em `claude_desktop_config.json` (`VALE_URL` é opcional e assume `http://localhost:3737/mcp` quando omitido):
 
 ```json
 {
@@ -79,20 +103,62 @@ claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header
     "vale-dos-ecos": {
       "command": "go",
       "args": ["-C", "C:/CAMINHO/DO/PROJETO", "run", "./cmd/ponte"],
-      "env": { "VALE_CHAVE": "SUA_CHAVE" }
+      "env": {
+        "VALE_CHAVE": "SUA_CHAVE",
+        "VALE_URL": "http://localhost:3737/mcp"
+      }
     }
   }
 }
 ```
 
-**Outro cliente MCP:** Streamable HTTP em `http://localhost:3737/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
+**Cursor / Windsurf** (Streamable HTTP — ex.: `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "vale-dos-ecos": {
+      "url": "http://localhost:3737/mcp",
+      "headers": { "Authorization": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+**VS Code / GitHub Copilot** (Streamable HTTP — `.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "vale-dos-ecos": {
+      "type": "http",
+      "url": "http://localhost:3737/mcp",
+      "headers": { "Authorization": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+**ChatGPT e outros clientes com OAuth:** use só o endereço `<URL>/mcp`, sem chave. O servidor abre uma página de consentimento e você escolhe entre só ver ou ver e jogar. Precisa de `URL_PUBLICA` (veja [Configuração](#configuração)).
+
+**Outro cliente MCP:** Streamable HTTP em `<URL>/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
 
 Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”*
+
+#### Solução de problemas
+
+- **401 (não autorizado):** chave incorreta, revogada ou substituída por uma chave mais recente (cada conta mantém apenas uma chave ativa). Verifique também o prefixo `Bearer ` no cabeçalho `Authorization`.
+- **429 (limite de taxa):** o servidor limita a 240 chamadas/minuto por conta. Prefira `executar_plano` + `aguardar` em vez de chamar `observar` repetidamente.
+- **Agente conectado mas parado:** confirme que **Permitir que o agente controle o personagem** está marcado em **Eco → Agente de IA** e que o personagem não está em modo *“Você, no lugar do agente”* (clique em **Devolver**).
+- **Claude Desktop em servidor remoto:** defina `VALE_URL` ao usar `cmd/ponte` ou use a configuração com `npx -y mcp-remote`.
+- **Erro ao rodar `cmd/ponte`:** a ponte em Go exige **Go 1.27+**.
+- **Servidor público sem HTTPS:** fora de `localhost`, use um proxy com HTTPS para proteger as chaves e atender aos clientes MCP.
 
 ### Quem manda é o humano
 
 - A intenção e cada passo do plano do agente aparecem na tela.
-- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**.
+- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**. O botão **Assumir** faz o mesmo sem mover o personagem. Se a sua conexão cair, o Eco espera 1 minuto antes de retomar.
+- Pedidos curtos dos painéis, como guardar, vender ou fabricar, passam na frente da rotina, que continua depois.
 - Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
 
 ### Ferramentas MCP
@@ -101,11 +167,15 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 |---|---|
 | `observar` | estado do personagem, arredores, oportunidades e chat |
 | `guia` | regras e tabelas: recursos, receitas, criaturas, preços, lugares |
-| `executar_plano` | envia até 30 passos que o servidor executa sozinho |
+| `objetivos` | contratos e missões com requisitos e próximo passo, e a rota que aproveita caçadas em comum (só recomenda) |
+| `conferir_plano` | simula os pré-requisitos de um plano sem começar nada |
+| `executar_plano` | envia até 30 passos que o servidor executa sozinho; `guarda` liga o farm defensivo |
 | `aguardar` | espera algo importante acontecer (até 50 s) e resume os ganhos |
 | `grupo` | convidar, aceitar, sair e ver a situação de cada membro |
 | `contratos` | ver os quadros, aceitar contratos e missões, desistir |
 | `parar`, `falar`, `mercado`, `grimorio` | interromper, conversar, negociar e guardar planos |
+
+`observar`, `aguardar`, `objetivos`, `conferir_plano` e `executar_plano` devolvem também `structuredContent`, com `outputSchema`: estado, andamento, previsões, objetivos e eventos com id. O texto continua igual para quem já usava.
 
 O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por horas **sem gastar tokens**:
 
@@ -136,12 +206,13 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 - **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
 - **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
 - **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
+- **Mochila cheia:** o que não couber fica no chão por 10 minutos, visível só para o dono, que também pode largar itens de propósito. Ninguém pega o que é de outro: trocas passam pelo mercado.
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
 
 ## Wiki
 
-Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
+Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia) e do [passo a passo do Agente de IA](http://localhost:3737/wiki#/agente). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
 
 Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatualizada. Os textos ficam em `internal/jogo/wiki.go`, e um teste avisa se faltar a descrição de algo novo.
 
@@ -154,6 +225,7 @@ Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatu
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
 - **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `internal/jogo/missoes.go`.
+- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `internal/jogo/npcs.go`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `internal/jogo/vilarejos.go`.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
@@ -162,25 +234,37 @@ Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatu
 ## Código
 
 ```
-internal/jogo/      simulação, dados e regras (pacote único)
-  conteudo.go       itens, recursos, criaturas e receitas (comece por aqui para expandir)
-  mapa.go           geração do mapa e busca de caminhos
-  mundo.go          simulação: combate, coleta, economia e executor de planos
-  plano.go          linguagem de planos e validação
-  contratos.go      contratos diários, progresso das missões e confiança
-  missoes.go        textos, etapas e prêmios das missões
-  resumo.go         mundo descrito em texto
-  mercado.go        anúncios, encomendas, prazos e histórico de preços
-  grupos.go         convites, membros e liderança
-  wiki.go           textos e dados da wiki
-  banco.go          SQLite                       moradores.go  personagens do servidor
-  aparencia.go      opções de visual             falas.go   falas dos moradores e sussurros
-internal/transporte/ servidor HTTP, WebSocket e MCP
-  servidor.go       rotas HTTP, contas e laço do jogo
-  rede.go           WebSocket dos navegadores
-  mcp.go            ferramentas dos agentes
-cmd/                vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa
-web/                cliente em Canvas; a arte é toda desenhada por código em pintura.js
+internal/jogo/          simulação, dados e regras (pacote único)
+  conteudo.go          itens, recursos, criaturas e receitas (comece por aqui para expandir)
+  mapa.go              geração do mapa e busca de caminhos
+  mundo.go             simulação: combate, coleta, economia e executor de planos
+  plano.go             linguagem de planos e validação
+  conferencia.go       pré-requisitos do plano, passo a passo
+  progresso.go         andamento, tempo que falta, ganho previsto e real
+  objetivos.go         contratos e missões reunidos em uma rota
+  contratos.go         contratos diários, progresso das missões e confiança
+  missoes.go           textos, etapas e prêmios das missões
+  npcs.go              quem atende em cada serviço da vila
+  resumo.go            mundo descrito em texto
+  estado.go            os mesmos dados, estruturados
+  mercado.go           anúncios, encomendas, prazos e histórico de preços
+  grupos.go            convites, membros e liderança
+  wiki.go              textos e dados da wiki
+  cripto.go            senhas, tokens e envelope
+  banco.go             SQLite                       moradores.go  personagens do servidor
+  aparencia.go         opções de visual             falas.go   falas dos moradores e sussurros
+internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
+  servidor.go          rotas HTTP, contas e laço do jogo
+  acesso.go            cookie, origem e limite de tentativas
+  oauth.go             entrada de aplicativos por OAuth 2.1
+  rede.go              WebSocket dos navegadores
+  mcp.go               ferramentas dos agentes
+cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
+                       auditoria-saldos, copia-cifrada
+web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
+                       as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
+                       as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
+arte/                  modelos do Blender e scripts que geram esses arquivos
 ```
 
 ```powershell
@@ -199,10 +283,16 @@ go test ./...
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
+| `HTTP_NA_REDE` | | `1` aceita entrar por http fora desta máquina. Só para rede de teste: a senha viaja aberta |
+| `SENHA_SCRYPT` | `manter` | `apagar` aposenta os hashes de senha antigos; depois disso a versão anterior do servidor não aceita mais as senhas |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
+| `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth; sem ele, num servidor público, só a chave do painel Eco vale |
+| `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 
-**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP. Há um `Dockerfile`; monte um volume em `/app/dados`.
+**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Há um `Dockerfile`; monte um volume em `/app/dados`.
+
+`go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
 
 Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto) e [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos).
 

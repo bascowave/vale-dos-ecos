@@ -1,9 +1,11 @@
 package jogo
 
 import (
+	"encoding/binary"
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -140,7 +142,7 @@ func TestWikiTodoItemTemDesenho(t *testing.T) {
 		}
 	}
 	for _, e := range mapaWiki.Estruturas {
-		if e.Tipo == "fogueira" || e.Tipo == "encarregado" {
+		if e.Tipo == "fogueira" || len(e.Aparencia) > 0 {
 			continue
 		}
 		if !tem(estruturas, e.Tipo) {
@@ -155,6 +157,41 @@ func TestWikiTodoItemTemDesenho(t *testing.T) {
 	for k := range RECURSOS {
 		if !tem(recursos, k) {
 			t.Errorf("recurso sem desenho: %s", k)
+		}
+	}
+}
+
+func TestCriaturasFolhaAnimada(t *testing.T) {
+	raw, err := os.ReadFile("../../web/animacao.js")
+	if err != nil {
+		t.Skip("web/animacao.js não encontrado:", err)
+	}
+	s := string(raw)
+	for k := range CRIATURAS {
+		re := regexp.MustCompile(`(?m)^  ` + regexp.QuoteMeta(k) + `: \{.*lado: (\d+)`)
+		m := re.FindStringSubmatch(s)
+		if m == nil {
+			t.Errorf("criatura sem entrada em animacao.js: %s", k)
+			continue
+		}
+		lado, err := strconv.Atoi(m[1])
+		if err != nil || lado <= 0 {
+			t.Errorf("lado inválido para %s: %q", k, m[1])
+			continue
+		}
+		png, err := os.ReadFile("../../web/arte/" + k + ".png")
+		if err != nil || len(png) < 24 {
+			t.Errorf("folha ausente ou inválida para %s: %v", k, err)
+			continue
+		}
+		quadros := 16
+		if strings.Contains(m[0], "PADRAO") {
+			quadros = 17
+		}
+		larg := int(binary.BigEndian.Uint32(png[16:20]))
+		alt := int(binary.BigEndian.Uint32(png[20:24]))
+		if larg != lado*quadros || alt != lado {
+			t.Errorf("%s: tamanho %dx%d, esperado %dx%d", k, larg, alt, lado*quadros, lado)
 		}
 	}
 }

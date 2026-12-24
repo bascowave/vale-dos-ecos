@@ -194,6 +194,40 @@ ogoggggg
 .....oww
 ....owo.
 ....oo..`, { w: '#efe6cf', k: '#4d2f55' }),
+  urso: M(`
+........
+........
+...oo...
+..obbo..
+..obbboo
+.obbbbbb
+.obbkbbb
+.obbbmMM
+.obbbmmk
+oobbBmmm
+obbbBBbb
+obBbbbBb
+obBbbbbb
+.oobBbb.
+..obbo..
+..oooo..`, { b: '#7d5238', B: '#573726', m: '#b98b63', M: '#d9b38c' }),
+  rondante: M(`
+........
+.....ooo
+....onnn
+...onNNn
+...onkkk
+...onkck
+...onkkk
+....oNnn
+...oonnn
+..onNNnn
+..onNnnn
+..onnnNn
+...onNnn
+...on.on
+...o...o
+........`, { n: '#6f8799', N: '#4b5f73', c: '#9ff0e8' }),
   golem: M(`
 ........
 .....ooo
@@ -335,23 +369,6 @@ oBBBBBBB
 oBBBBBBB
 oooooooo
 ........`, { g: '#7cc46a' }),
-  mercadora: M(`
-........
-.....ooo
-....ohhh
-...ohhhh
-..ohhhhh
-..ohhsss
-..ohsksS
-..ohssss
-..ohosss
-..ohcccc
-..occccc
-..oscccC
-..osbbbb
-...opppp
-....ppo.
-....oo..`, { h: '#3b2a4a', c: '#2f9e8f', C: '#1f746d', s: '#b87848', S: '#955b35', p: '#8a3b4a', b: '#f2b63d' }),
 };
 
 // ---------- ícones de itens ----------
@@ -628,6 +645,40 @@ oCcccccw
 ................
 ................
 ................`],
+  vara: [`
+................
+...........oo...
+..........occo..
+.........ocbco..
+........obboow..
+.......obbo..ow.
+......obbo...ow.
+.....obbo....ow.
+....obbo.....ow.
+...obbo......ow.
+..oCbo......oow.
+.ocbo.......oco.
+.oCo........oco.
+..oo........oCo.
+.............oo.
+................`],
+  foice: [`
+................
+......oooooo....
+....oowccccco...
+...owccccccCco..
+..owccoooooCco..
+..occo.....occo.
+...oo.......oco.
+...........occo.
+..........obcco.
+.........obboo..
+........obbo....
+.......obbo.....
+......obbo......
+.....obbo.......
+.....obo........
+......o.........`],
   coroa: [`
 ........
 ........
@@ -646,6 +697,23 @@ oCcccccw
 ........
 ........`, true],
   // interface: barra de atalhos e ouro
+  cadeado: [`
+........
+........
+.....ooo
+....oFFF
+...oFFoo
+...oFo..
+...oFo..
+..oooooo
+.obbbbbb
+.obbbbbb
+.obbbboo
+.obbbboo
+.obbbbbo
+.oBBBBBB
+..oooooo
+........`, true, { b: '#f2b63d', B: '#c17f28', F: '#cbb5bd' }],
   ui_mochila: [`
 ........
 .....ooo
@@ -825,6 +893,8 @@ const ICONES = {
   seda: ['couro', { c: '#efe4f5', C: '#b9a4c6' }], carapaca: ['couro', { c: '#e0734f', C: '#a8483f' }], pele_branca: ['couro', { c: '#eef4f8', C: '#a9bccb' }], nucleo_gelo: ['gema', { c: '#c8f2ff', C: '#6fb4e0' }],
   barra_estelar: ['barra', ESTELAR], elixir: ['pocao', { c: '#8f7be8', C: '#5b48b0' }], espada_estelar: ['espada', ESTELAR], cota_estelar: ['armadura', ESTELAR], manto_seda: ['armadura', { c: '#e9dcf0', C: '#b79cc8' }],
   machado_estelar: ['machado', ESTELAR], picareta_estelar: ['picareta', ESTELAR], coroa_gelo: ['coroa', { y: '#bfeaff', Y: '#6fa8d0', r: '#8f7be8' }],
+  vara_tosca: ['vara', { c: '#9a93a3', C: '#6d667a' }], vara_ferro: ['vara', FERRO], vara_lua: ['vara', LUA], vara_estelar: ['vara', ESTELAR],
+  foice_tosca: ['foice', { c: '#9a93a3', C: '#6d667a' }], foice_ferro: ['foice', FERRO], foice_lua: ['foice', LUA], foice_estelar: ['foice', ESTELAR],
   lambari: ['peixe', { c: '#9fc6d6', C: '#6b98b4' }], dourado: ['peixe', { c: '#f2b63d', C: '#c17f28' }],
   lambari_assado: ['peixe', { c: '#c98a52', C: '#8d5533', w: '#edc48c' }], dourado_assado: ['peixe', { c: '#d9702f', C: '#8f3f27', w: '#f5cb7f' }],
   erva_sol: ['flor', { c: '#f7cf4e', y: '#e07a35' }], flor_noturna: ['flor', { c: '#9a7be0', y: '#f3e6a2' }],
@@ -835,7 +905,7 @@ const ICONES = {
   gibao_couro: ['armadura', { c: '#a8713f', C: '#7d4f2c' }], cota_ferro: ['armadura', FERRO], cota_lua: ['armadura', LUA],
   machado_tosco: ['machado', { c: '#9a93a3', C: '#6d667a' }], machado_ferro: ['machado', FERRO], machado_lua: ['machado', LUA],
   picareta_tosca: ['picareta', { c: '#9a93a3', C: '#6d667a' }], picareta_ferro: ['picareta', FERRO], picareta_lua: ['picareta', LUA], coroa: ['coroa'],
-  ui_mochila: ['ui_mochila'], ui_perfil: ['ui_perfil'], ui_oficio: ['ui_oficio'], ui_pericias: ['ui_pericias'], ui_eco: ['ui_eco'], ui_contratos: ['ui_contratos'], ui_grupo: ['ui_grupo'], ui_mercado: ['ui_mercado'], ui_mapa: ['ui_mapa'], moeda: ['moeda'],
+  cadeado: ['cadeado'], ui_mochila: ['ui_mochila'], ui_perfil: ['ui_perfil'], ui_oficio: ['ui_oficio'], ui_pericias: ['ui_pericias'], ui_eco: ['ui_eco'], ui_contratos: ['ui_contratos'], ui_grupo: ['ui_grupo'], ui_mercado: ['ui_mercado'], ui_mapa: ['ui_mapa'], moeda: ['moeda'],
 };
 const cacheIcone = new Map();
 export function icone(id) {

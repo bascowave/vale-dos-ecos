@@ -14,7 +14,6 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
-	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,7 +32,8 @@ const (
 	pingCada    = 30 * time.Second
 	fichasMax   = 60.0
 	fichasPorMs = 0.03
-	grupoCada   = 8 // quadros entre uma atualização de grupo e outra
+	grupoCada   = 8  // quadros entre uma atualização de grupo e outra
+	andamentoCada = 40 // quadros entre atualizações de andamento (2 s)
 	janelaGrupo = 20_000
 )
 
@@ -46,12 +46,15 @@ var upgrader = websocket.Upgrader{
 type conexao struct {
 	ws         *websocket.Conn
 	wmu        sync.Mutex // um escritor por vez (gorilla não permite concorrência)
+	cookie     string
+	sessao     string
 	p          *jogo.Jogador
 	assiste    bool
 	visto      map[string]int // id da entidade → última versão enviada
 	fichas     float64
 	em         int64  // ms do último quadro de fichas
 	grupo      string // último JSON de grupo enviado (comparação por string, como no TS)
+	andamento  string // última chave de andamento enviada
 	ouvinte    *jogo.Ouvinte
 	fecharOnce sync.Once
 	vivo       atomic.Bool
@@ -63,6 +66,7 @@ type Rede struct {
 	srv        *Servidor
 	mundo      *jogo.Mundo
 	banco      *jogo.Banco
+	lerCookie  func(*http.Request) string
 	conexoes   map[*conexao]bool
 	mu         sync.Mutex // protege conexoes (handleWS e o ticker rodam fora do m.mu do mundo)
 	boasVindas string
@@ -75,9 +79,12 @@ type Rede struct {
 }
 
 // NewRede monta a rede e registra o callback de falas do mundo.
-func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco) *Rede {
-	r := &Rede{srv: s, mundo: m, banco: banco, conexoes: map[*conexao]bool{}}
-	r.boasVindas = string(boasVindasJSON(m))
+func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCookie func(*http.Request) string) *Rede {
+	if lerCookie == nil {
+		lerCookie = func(*http.Request) string { return "" }
+	}
+	r := &Rede{srv: s, mundo: m, banco: banco, lerCookie: lerCookie, conexoes: map[*conexao]bool{}}
+	r.boasVindas = string(boasVindasJSON(m, versao))
 	m.AoFalar = append(m.AoFalar, func(f jogo.Fala) {
 		j := falaJSON(f)
 		var alvos []*conexao
@@ -118,6 +125,13 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco) *Rede {
 				}
 				c.vivo.Store(false)
 				_ = c.ws.WriteControl(websocket.PingMessage, []byte{}, time.Now().Add(5*time.Second))
+				r.mundo.Travar()
+				if c.p != nil && c.sessao != "" {
+					if _, ok := r.banco.ContaDaSessao(c.sessao); !ok {
+						r.expulsar(c)
+					}
+				}
+				r.mundo.Destravar()
 			}
 		}
 	}()
@@ -129,6 +143,32 @@ func (r *Rede) Online() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.conexoes)
+}
+
+// EncerrarSessao expulsa todas as abas abertas com o token dado.
+func (r *Rede) EncerrarSessao(token string) {
+	if token == "" {
+		return
+	}
+	var alvos []*conexao
+	r.mu.Lock()
+	for c := range r.conexoes {
+		alvos = append(alvos, c)
+	}
+	r.mu.Unlock()
+	r.mundo.Travar()
+	defer r.mundo.Destravar()
+	for _, c := range alvos {
+		if c.p != nil && c.sessao == token {
+			r.expulsar(c)
+		}
+	}
+}
+
+func (r *Rede) expulsar(c *conexao) {
+	r.sair(c)
+	c.visto = map[string]int{}
+	r.enviar(c, `{"t":"sessao_invalida"}`)
 }
 
 // Fechar encerra todas as conexões com código 1001.
@@ -275,9 +315,15 @@ func parsePlanoJSON(v any) (*jogo.Plano, bool) {
 		Intencao *string      `json:"intencao"`
 		Passos   []jogo.Passo `json:"passos"`
 		Repetir  *int         `json:"repetir"`
+		Guarda   *jogo.Guarda `json:"guarda"`
 	}
 	if err := json.Unmarshal(b, &fio); err != nil {
 		return nil, false
+	}
+	if fio.Guarda != nil {
+		if err := jogo.ValidarGuarda(fio.Guarda); err != nil {
+			return nil, false
+		}
 	}
 	if fio.Nome != nil {
 		n := strings.TrimSpace(*fio.Nome)
@@ -308,7 +354,7 @@ func parsePlanoJSON(v any) (*jogo.Plano, bool) {
 	if repetir < 0 || repetir > 1000 {
 		return nil, false
 	}
-	return &jogo.Plano{Nome: fio.Nome, Intencao: fio.Intencao, Passos: fio.Passos, Repetir: repetir}, true
+	return &jogo.Plano{Nome: fio.Nome, Intencao: fio.Intencao, Passos: fio.Passos, Repetir: repetir, Guarda: fio.Guarda}, true
 }
 
 // parseInstintosJSON valida o esquemaInstintos completo (todos os campos).
@@ -402,11 +448,13 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 	d := &dadosMsg{}
 	switch t {
 	case "entrar":
-		tok, ok := textoDe(m, "token")
-		if !ok || utf8.RuneCountInString(tok) > 100 {
-			return nil, nil, false
+		if _, tem := m["token"]; tem {
+			tok, ok := textoDe(m, "token")
+			if !ok || utf8.RuneCountInString(tok) > 100 {
+				return nil, nil, false
+			}
 		}
-	case "assistir", "parar", "devolver", "mercado":
+	case "assistir", "parar", "assumir", "devolver", "dispensar_passos", "mercado", "rota":
 	case "dir":
 		if _, ok := inteiroMsg(m, "x", -1, 1); !ok {
 			return nil, nil, false
@@ -430,6 +478,11 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		if !ok {
 			return nil, nil, false
 		}
+		if _, tem := m["breve"]; tem {
+			if _, ok := m["breve"].(bool); !ok {
+				return nil, nil, false
+			}
+		}
 		d.plano = pl
 	case "agente":
 		if _, ok := boolMsg(m, "sim"); !ok {
@@ -444,6 +497,15 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 	case "equipar", "comer":
 		if _, ok := textoMsg(m, "item", 1, 40); !ok {
 			return nil, nil, false
+		}
+	case "largar":
+		if _, ok := textoMsg(m, "item", 1, 40); !ok {
+			return nil, nil, false
+		}
+		if _, tem := m["quantidade"]; tem {
+			if _, ok := inteiroMsg(m, "quantidade", 1, 5000); !ok {
+				return nil, nil, false
+			}
 		}
 	case "chat":
 		if _, ok := textoMsg(m, "texto", 1, 200); !ok {
@@ -539,18 +601,20 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 
 // handleWS atende /ws: só páginas servidas por este mesmo endereço (Origin == Host).
 func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
-	if origem := req.Header.Get("Origin"); origem != "" {
-		u, err := url.Parse(origem)
-		if err != nil || u.Host != req.Host {
-			http.Error(w, "origem recusada", http.StatusForbidden)
-			return
-		}
+	orig := r.srv.cookies.Origem(req, r.srv.urlPublica)
+	if orig == "outra" || orig == "sem_https" {
+		http.Error(w, "origem recusada", http.StatusForbidden)
+		return
 	}
 	ws, err := upgrader.Upgrade(w, req, nil)
 	if err != nil {
 		return // o Upgrade já respondeu o erro
 	}
-	c := &conexao{ws: ws, visto: map[string]int{}, fichas: fichasMax, em: time.Now().UnixMilli()}
+	cookie := ""
+	if orig == "propria" {
+		cookie = r.lerCookie(req)
+	}
+	c := &conexao{ws: ws, cookie: cookie, visto: map[string]int{}, fichas: fichasMax, em: time.Now().UnixMilli()}
 	c.vivo.Store(true)
 	r.mu.Lock()
 	lotado := len(r.conexoes) >= maxConexoes
@@ -604,6 +668,9 @@ func (r *Rede) ler(c *conexao) {
 			r.enviar(c, `{"t":"erro","texto":"Pedido inválido."}`)
 			continue
 		}
+		if m["t"] == "ir" || m["t"] == "rota" {
+			c.fichas -= 2 // procurar caminho e planejar custam mais que as outras mensagens
+		}
 		func() {
 			defer func() {
 				if rec := recover(); rec != nil {
@@ -643,7 +710,7 @@ func (r *Rede) enviar(c *conexao, dado string) {
 
 // ===== boas-vindas (mensagem "mundo") ========================================
 
-func boasVindasJSON(m *jogo.Mundo) []byte {
+func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 	lugares := make([]map[string]any, 0, len(jogo.LUGARES))
 	for _, l := range jogo.LUGARES {
 		lm := map[string]any{
@@ -673,6 +740,7 @@ func boasVindasJSON(m *jogo.Mundo) []byte {
 			var mm map[string]any
 			_ = json.Unmarshal(b, &mm)
 			mm["premio"] = map[string]any{"ouro": premio.Ouro, "xp": premio.XP}
+			mm["minutos"] = jogo.MinutosDaMissao(mi)
 			missoes = append(missoes, mm)
 		}
 		historias[k] = map[string]any{"nome": h.Nome, "quem": h.Quem, "missoes": missoes}
@@ -686,14 +754,15 @@ func boasVindasJSON(m *jogo.Mundo) []byte {
 		niveis = append(niveis, jogo.XpDoNivel(n+1))
 	}
 	b, _ := json.Marshal(map[string]any{
-		"t": "mundo", "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
+		"t": "mundo", "versao": versao, "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
 		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
-		"historias": historias, "confianca": jogo.CONFIANCA, "tamanhos": jogo.TAMANHOS,
-		"maxAceitos": jogo.CONTRATOS_ACEITOS,
-		"itens":      jogo.ITENS, "recursos": jogo.RECURSOS, "criaturas": jogo.CRIATURAS,
-		"receitas": jogo.RECEITAS, "pericias": jogo.PERICIAS, "patentes": jogo.PATENTES,
-		"modos": jogo.MODOS, "limites": limites, "niveis": niveis,
+		"historias": historias, "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
+		"tamanhos": jogo.TAMANHOS, "maxAceitos": jogo.CONTRATOS_ACEITOS,
+		"itens": jogo.ITENS, "recursos": jogo.RECURSOS, "criaturas": jogo.CRIATURAS,
+		"receitas": jogo.RECEITAS, "pericias": jogo.PERICIAS,
+		"mochila": map[string]any{"base": jogo.ESPACOS_MOCHILA, "alforje": jogo.ESPACOS_POR_ALFORJE, "precos": jogo.PRECO_ALFORJES},
+		"patentes": jogo.PATENTES, "modos": jogo.MODOS, "limites": limites, "niveis": niveis,
 	})
 	return b
 }
@@ -712,7 +781,14 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	}
 	if t == "entrar" {
 		token, _ := m["token"].(string)
-		conta, okSessao := r.banco.ContaDaSessao(token)
+		if token == "" {
+			token = c.cookie
+		}
+		var conta int64
+		var okSessao bool
+		if token != "" {
+			conta, okSessao = r.banco.ContaDaSessao(token)
+		}
 		var p *jogo.Jogador
 		if okSessao {
 			p = w.Entrar(conta)
@@ -723,6 +799,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		}
 		r.sair(c)
 		c.p = p
+		c.sessao = token
 		c.assiste = false
 		c.visto = map[string]int{}
 		ausencia := w.Conectar(p)
@@ -745,6 +822,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		})
 		r.enviar(c, string(entrou))
 		c.grupo = ""
+		c.andamento = ""
 		ini := len(w.Falas) - 20
 		if ini < 0 {
 			ini = 0
@@ -783,15 +861,25 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	case "alvo":
 		w.Mirar(p, str("id"))
 	case "plano":
-		res := w.IniciarPlano(p, *d.plano, "humano")
+		breve, _ := boolMsg(m, "breve")
+		res := w.IniciarPlano(p, *d.plano, "humano", breve)
 		if erro(res) {
 			for _, a := range res.Avisos {
 				b, _ := json.Marshal(map[string]any{"t": "erro", "texto": a})
 				r.enviar(c, string(b))
 			}
 		}
+	case "dispensar_passos":
+		p.D.Primeiros = nil
+		p.Sujo = true
+	case "assumir":
+		w.Tomar(p)
 	case "parar":
-		w.Parar(p)
+		if w.Controle(p) == "a" {
+			w.Tomar(p)
+		} else {
+			w.Parar(p)
+		}
 	case "devolver":
 		w.Retomar(p)
 	case "agente":
@@ -804,6 +892,13 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		erro(w.Equipar(p, str("item")))
 	case "comer":
 		erro(w.Comer(p, str("item")))
+	case "largar":
+		var qtd *int
+		if _, tem := m["quantidade"]; tem {
+			q := num("quantidade")
+			qtd = &q
+		}
+		erro(w.LargarItem(p, str("item"), qtd))
 	case "chat":
 		grupo, _ := boolMsg(m, "grupo")
 		erro(w.Falar(p, str("texto"), false, grupo))
@@ -867,6 +962,31 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 				w.Evento(p, "pedido", s)
 			}
 		}
+	case "rota":
+		j := jogo.Planejar(w, p)
+		comTextos := func(rt jogo.Rota) map[string]any {
+			b, _ := json.Marshal(rt)
+			var mm map[string]any
+			_ = json.Unmarshal(b, &mm)
+			textos := make([]string, 0, len(rt.Passos))
+			for _, s := range rt.Passos {
+				textos = append(textos, jogo.DescreverPasso(s))
+			}
+			mm["textos"] = textos
+			return mm
+		}
+		var rotaSeAceitar any
+		if j.RotaSeAceitar != nil {
+			rotaSeAceitar = comTextos(*j.RotaSeAceitar)
+		}
+		b, _ := json.Marshal(map[string]any{
+			"t":             "rota",
+			"objetivos":     j.Objetivos,
+			"rota":          comTextos(j.Rota),
+			"aceitar":       j.Aceitar,
+			"rotaSeAceitar": rotaSeAceitar,
+		})
+		r.enviar(c, string(b))
 	case "anunciar", "encomendar":
 		item := str("item")
 		if id, ok := jogo.Resolver(jogo.ITENS, item); ok {
@@ -947,6 +1067,7 @@ func (r *Rede) sair(c *conexao) {
 	}
 	r.mundo.Desconectar(c.p)
 	c.p = nil
+	c.sessao = ""
 }
 
 // mercado envia o estado do mercado para a conexão.
@@ -1006,7 +1127,9 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 		if k.Aceito {
 			feito = w.Contratos.Feito(p, k)
 		}
-		contratos = append(contratos, contratoMsg(k, feito, w.Contratos.Pronto(p, k)))
+		cm := contratoMsg(k, feito, w.Contratos.Pronto(p, k))
+		cm["minutos"] = jogo.MinutosPara(k.Tipo, k.Alvo, k.Quantidade-feito)
+		contratos = append(contratos, cm)
 	}
 	quadros := map[string]any{}
 	for _, id := range jogo.QUADROS {
@@ -1016,11 +1139,13 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 			etapa = q.Etapa.N
 		}
 		feitoEtapa := 0
-		if _, f, ok := w.Contratos.EtapaEmCurso(p, id); ok {
+		var minutosEtapa *int
+		if eEt, f, ok := w.Contratos.EtapaEmCurso(p, id); ok {
 			feitoEtapa = f
+			minutosEtapa = jogo.MinutosPara(eEt.Tipo, eEt.Alvo, eEt.Quantidade-f)
 		}
 		quadros[id] = map[string]any{
-			"confianca": q.Confianca, "missao": q.Missao, "etapa": etapa,
+			"minutos": minutosEtapa, "confianca": q.Confianca, "missao": q.Missao, "etapa": etapa,
 			"feito": feitoEtapa, "pronta": w.Contratos.MissaoPronta(p, id), "trava": w.Contratos.Trava(p, id),
 		}
 	}
@@ -1038,7 +1163,12 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 			}
 			passos = append(passos, pm)
 		}
+		var depois any
+		if d.Interrompido != nil {
+			depois = d.Interrompido.Origem
+		}
 		pm := map[string]any{
+			"breve": e.Breve, "depois": depois,
 			"situacao": e.Situacao, "origem": e.Origem, "indice": e.Indice,
 			"feito": e.Feito, "volta": e.Volta, "repetir": e.Plano.Repetir, "passos": passos,
 		}
@@ -1047,14 +1177,29 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 		}
 		plano = pm
 	}
+	venda := map[string]int64{}
+	for k, n := range d.Mochila {
+		v, _ := w.Orcar(k, n)
+		venda[k] = v
+	}
+	chao := make([]map[string]any, 0, len(d.Chao))
+	for _, s := range d.Chao {
+		chao = append(chao, map[string]any{
+			"i": "s" + strconv.Itoa(s.ID), "item": s.Item, "n": s.N, "x": s.X, "y": s.Y, "resta": s.Ate - w.Agora,
+		})
+	}
 	pensamento := ""
 	if e != nil && e.Plano.Intencao != nil {
 		pensamento = *e.Plano.Intencao
 	}
 	renoEm := w.Contratos.RenovaEm()
+	var primeiros any
+	if d.Primeiros != nil {
+		primeiros = *d.Primeiros
+	}
 	mm := map[string]any{
 		"t": "eu", "aparencia": d.Aparencia, "desgaste": mapaDesgaste(d),
-		"conserto": w.CustoConserto(p), "veneno": p.Veneno != nil,
+		"conserto": w.CustoConserto(p), "veneno": p.Veneno != nil, "venda": venda,
 		"espacos": w.Capacidade(p), "alforje": w.PrecoAlforje(p),
 		"vida": int(math.Ceil(d.Vida)), "vidaMax": w.VidaMaxima(p), "ouro": d.Ouro,
 		"xp": d.XP, "mochila": mapaInt(d.Mochila), "cofre": mapaInt(d.Cofre), "equipado": mapaSlot(d.Equipado),
@@ -1063,9 +1208,9 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 		"agente":     d.AgentePermitido,
 		"agenteVivo": p.AgenteEm > 0 && w.Agora-p.AgenteEm < 60_000,
 		"assumido":   p.Assumido, "pensamento": pensamento, "caido": p.RenasceEm > 0,
-		"fuga": p.Fuga, "progresso": progresso, "alvo": alvo,
+		"fuga": p.Fuga, "chao": chao, "progresso": progresso, "alvo": alvo,
 		"contratos": contratos, "renova": int(math.Ceil(float64(renoEm) / 60_000)),
-		"quadros": quadros, "plano": plano, "dicas": jogo.Oportunidades(w, p),
+		"quadros": quadros, "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
 	}
 	b, _ := json.Marshal(mm)
 	return string(b)
@@ -1224,6 +1369,9 @@ func (r *Rede) transmitir() {
 		if p != nil && p.Sujo {
 			r.enviar(c, r.eu(p))
 		}
+		if p != nil {
+			r.andamento(c, p)
+		}
 		if p != nil && r.quadros%grupoCada == 0 {
 			j := r.grupo(p)
 			if j != c.grupo {
@@ -1235,6 +1383,35 @@ func (r *Rede) transmitir() {
 	for _, p := range w.Jogadores {
 		p.Sujo = false
 	}
+}
+
+func (r *Rede) andamento(c *conexao, p *jogo.Jogador) {
+	e := p.D.Plano
+	chave := "nada"
+	if e != nil {
+		chave = fmt.Sprintf("%d,%d,%d,%s", e.Inicio, e.Indice, e.Volta, e.Situacao)
+	}
+	if chave == c.andamento && (e == nil || r.quadros%andamentoCada != 0) {
+		return
+	}
+	c.andamento = chave
+	g := jogo.CalcularProgresso(r.mundo, p)
+	var payload any
+	if g != nil {
+		b, _ := json.Marshal(g)
+		var mm map[string]any
+		_ = json.Unmarshal(b, &mm)
+		if g.Passo != nil {
+			mm["falta_passo"] = jogo.DizerPrevisao(g.Passo.Previsao)
+		} else {
+			mm["falta_passo"] = nil
+		}
+		mm["falta_volta"] = jogo.DizerPrevisao(g.PrevisaoVolta)
+		mm["falta_plano"] = jogo.DizerPrevisao(g.PrevisaoPlano)
+		payload = mm
+	}
+	b, _ := json.Marshal(map[string]any{"t": "progresso", "p": payload})
+	r.enviar(c, string(b))
 }
 
 func absDiff(a, b int) int {

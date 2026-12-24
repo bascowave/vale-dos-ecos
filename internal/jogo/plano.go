@@ -3,6 +3,7 @@
 package jogo
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -15,8 +16,90 @@ var separadores = regexp.MustCompile(`[\s-]+`)
 // ACOES são os verbos que um passo aceita (o mesmo vocabulário de `mcp.ts` e do corpo).
 var ACOES = []string{
 	"coletar", "cacar", "ir", "fabricar", "vender", "comprar", "anunciar", "encomendar",
-	"depositar", "retirar", "equipar", "comer", "entregar_contratos", "ampliar_mochila",
+	"depositar", "retirar", "largar", "pegar", "equipar", "comer", "entregar_contratos", "ampliar_mochila",
 	"consertar", "seguir", "reunir_grupo", "esperar",
+}
+
+// Atividade descreve o que o personagem está fazendo agora durante um plano.
+type Atividade string
+
+const (
+	AtividadeAndando      Atividade = "andando"
+	AtividadeColetando    Atividade = "coletando"
+	AtividadeLutando      Atividade = "lutando"
+	AtividadeFabricando   Atividade = "fabricando"
+	AtividadeDescansando  Atividade = "descansando"
+	AtividadeGuardando    Atividade = "guardando"
+	AtividadeReabastecendo Atividade = "reabastecendo"
+	AtividadeEsperando    Atividade = "esperando"
+	AtividadeRecuando     Atividade = "recuando"
+	AtividadeCaido        Atividade = "caido"
+)
+
+// Guarda define limites opcionais de segurança impostos pelo próprio plano.
+type Guarda struct {
+	Regioes         []string `json:"regioes,omitempty"`
+	AcimaDoNivel    int      `json:"acima_do_nivel"`
+	ComidaMinima    int      `json:"comida_minima"`
+	ComidaAlvo      int      `json:"comida_alvo"`
+	OrcamentoComida int      `json:"orcamento_comida"`
+	SemComida       string   `json:"sem_comida"` // "voltar" | "continuar"
+}
+
+// GuardaPadrao devolve uma Guarda preenchida com os padrões do esquema Zod.
+func GuardaPadrao() Guarda {
+	return Guarda{AcimaDoNivel: 3, ComidaAlvo: 10, SemComida: "voltar"}
+}
+
+// UnmarshalJSON aplica os padrões para campos omitidos, preservando zeros explícitos.
+func (g *Guarda) UnmarshalJSON(data []byte) error {
+	type alias Guarda
+	aux := alias(GuardaPadrao())
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	*g = Guarda(aux)
+	return nil
+}
+
+// ValidarGuarda confere os limites numéricos e valores válidos de Guarda.
+func ValidarGuarda(g *Guarda) error {
+	if g == nil {
+		return nil
+	}
+	if g.Regioes != nil && (len(g.Regioes) < 1 || len(g.Regioes) > 6) {
+		return fmt.Errorf("guarda.regioes precisa ter de 1 a 6 lugares.")
+	}
+	for _, r := range g.Regioes {
+		if len(r) > 40 {
+			return fmt.Errorf("guarda.regioes: nome grande demais.")
+		}
+	}
+	if g.AcimaDoNivel < 0 || g.AcimaDoNivel > 40 {
+		return fmt.Errorf("guarda.acima_do_nivel precisa ser entre 0 e 40.")
+	}
+	if g.ComidaMinima < 0 || g.ComidaMinima > 50 {
+		return fmt.Errorf("guarda.comida_minima precisa ser entre 0 e 50.")
+	}
+	if g.ComidaAlvo < 1 || g.ComidaAlvo > 100 {
+		return fmt.Errorf("guarda.comida_alvo precisa ser entre 1 e 100.")
+	}
+	if g.OrcamentoComida < 0 || g.OrcamentoComida > 100_000 {
+		return fmt.Errorf("guarda.orcamento_comida precisa ser entre 0 e 100000.")
+	}
+	if g.SemComida == "" {
+		g.SemComida = "voltar"
+	}
+	if g.SemComida != "voltar" && g.SemComida != "continuar" {
+		return fmt.Errorf(`guarda.sem_comida precisa ser "voltar" ou "continuar".`)
+	}
+	return nil
+}
+
+// DuracaoPasso registra quanto tempo levou a última execução de um passo.
+type DuracaoPasso struct {
+	MS    int64 `json:"ms"`
+	Feito int   `json:"feito"`
 }
 
 // InstintosPadrao é o comportamento de quem não ajustou nada.
@@ -47,20 +130,34 @@ type Plano struct {
 	Intencao *string `json:"intencao,omitempty"`
 	Passos   []Passo `json:"passos"`
 	Repetir  int     `json:"repetir"`
+	Guarda   *Guarda `json:"guarda,omitempty"`
 }
 
 type EstadoPlano struct {
-	Plano       Plano  `json:"plano"`
-	Indice      int    `json:"indice"`
-	Feito       int    `json:"feito"`
-	Volta       int    `json:"volta"`
-	Situacao    string `json:"situacao"`
-	Origem      string `json:"origem"`
-	Inicio      int64  `json:"inicio"`
-	Avancou     bool   `json:"avancou"`
-	Mortes      int    `json:"mortes"`
-	UltimaQueda *int64 `json:"ultimaQueda,omitempty"`
-	Prazo       *int64 `json:"prazo,omitempty"`
+	Plano        Plano               `json:"plano"`
+	Indice       int                 `json:"indice"`
+	Feito        int                 `json:"feito"`
+	Volta        int                 `json:"volta"`
+	Situacao     string              `json:"situacao"`
+	Origem       string              `json:"origem"`
+	Inicio       int64               `json:"inicio"`
+	Avancou      bool                `json:"avancou"`
+	Mortes       int                 `json:"mortes"`
+	UltimaQueda  *int64              `json:"ultimaQueda,omitempty"`
+	Prazo        *int64              `json:"prazo,omitempty"`
+	Ativo        int64               `json:"ativo,omitempty"`
+	AtivoPasso   int64               `json:"ativoPasso,omitempty"`
+	PrimeiroEm   *int64              `json:"primeiroEm,omitempty"`
+	Tempos       map[Atividade]int64 `json:"tempos,omitempty"`
+	Duracoes     []*DuracaoPasso     `json:"duracoes,omitempty"`
+	Ganhos       *Balanco            `json:"ganhos,omitempty"`
+	GastoComida  int                 `json:"gastoComida,omitempty"`
+	Abastecendo  bool                `json:"abastecendo,omitempty"`
+	SemComida    bool                `json:"semComida,omitempty"`
+	Recuos       int                 `json:"recuos,omitempty"`
+	SemAlvoDesde *int64              `json:"semAlvoDesde,omitempty"`
+	Recolher     string              `json:"recolher,omitempty"`
+	Breve        bool                `json:"breve,omitempty"`
 }
 
 func (l Lugar) GetNome() string { return l.Nome }
@@ -170,10 +267,6 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 				erros = append(erros, fmt.Sprintf(`%s: recurso "%s" não existe. Opções: %s.`, onde, texto, strings.Join(ordemRecursos, ", ")))
 				break
 			}
-			r := RECURSOS[id]
-			if lv := nivel(r.Pericia); lv < r.Nivel {
-				erros = append(erros, fmt.Sprintf("%s: %s exige %s nível %d; o seu é %d.", onde, r.Nome, r.Pericia, r.Nivel, lv))
-			}
 			p.Alvo = ptrStr(id)
 			p.Item = nil
 			if p.Quantidade == nil {
@@ -220,18 +313,11 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 			if p.Quantidade == nil {
 				p.Quantidade = ptrInt(1)
 			}
-			if p.Item != nil && *p.Item != "" {
-				if r, ok := RECEITAS[*p.Item]; ok {
-					if lv := nivel("oficio"); lv < r.Nivel {
-						avisos = append(avisos, fmt.Sprintf("%s: exige ofício %d; o seu é %d. Suba ofício antes deste passo.", onde, r.Nivel, lv))
-					}
-				}
-			}
 		case "comprar":
 			precisaItem(func(id string) bool {
 				it, ok := ITENS[id]
 				return ok && it.Loja != 0
-			}, "a mercadora só vende pao, espada_treino, machado_tosco e picareta_tosca")
+			}, "a mercadora só vende pao, espada_treino, machado_tosco, picareta_tosca, vara_tosca e foice_tosca")
 			if p.Quantidade == nil {
 				p.Quantidade = ptrInt(1)
 			}
@@ -246,7 +332,7 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 			if p.Preco == nil || *p.Preco == 0 {
 				erros = append(erros, fmt.Sprintf(`%s: faltou "preco", o ouro por unidade; consulte mercado(operacao: "listar").`, onde))
 			}
-		case "retirar", "equipar", "comer":
+		case "retirar", "largar", "equipar", "comer":
 			precisaItem(func(id string) bool {
 				_, ok := ITENS[id]
 				return ok
@@ -291,6 +377,45 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 	}
 	saida := plano
 	saida.Passos = passos
+	if plano.Guarda != nil {
+		g := *plano.Guarda
+		if g.SemComida == "" {
+			g.SemComida = "voltar"
+		}
+		if err := ValidarGuarda(&g); err != nil {
+			erros = append(erros, err.Error())
+		}
+		lugares := LugarTabela()
+		teto := nivel(PericiaCombate) + g.AcimaDoNivel
+		if g.Regioes != nil {
+			opcoes := make([]string, 0, len(LUGARES))
+			for _, l := range LUGARES {
+				opcoes = append(opcoes, l.ID)
+			}
+			regs := make([]string, 0, len(g.Regioes))
+			for _, t := range g.Regioes {
+				id, ok := Resolver(lugares, t)
+				if !ok {
+					erros = append(erros, fmt.Sprintf(`Guarda: o lugar "%s" não existe. Opções: %s.`, t, strings.Join(opcoes, ", ")))
+					regs = append(regs, t)
+				} else {
+					regs = append(regs, id)
+				}
+			}
+			g.Regioes = regs
+		}
+		if g.ComidaMinima > g.ComidaAlvo {
+			g.ComidaAlvo = g.ComidaMinima
+		}
+		for n, p := range passos {
+			if p.Acao == "cacar" {
+				if c, ok := CRIATURAS[alvoTexto(p)]; ok && c.Nivel > teto {
+					erros = append(erros, fmt.Sprintf("Passo %d (cacar): %s é nível %d e a guarda deste plano só aceita até %d. Aumente acima_do_nivel ou troque o alvo.", n+1, c.Nome, c.Nivel, teto))
+				}
+			}
+		}
+		saida.Guarda = &g
+	}
 	return saida, erros, avisos
 }
 
@@ -374,6 +499,14 @@ func DescreverPasso(p Passo) string {
 			alvo = "recursos e materiais"
 		}
 		return "Depositar " + prefixo + alvo
+	case "largar":
+		prefixo := ""
+		if p.Quantidade != nil && *p.Quantidade != 0 {
+			prefixo = fmt.Sprintf("%d× ", *p.Quantidade)
+		}
+		return "Largar " + prefixo + item
+	case "pegar":
+		return "Pegar o que está no chão"
 	case "equipar":
 		return "Equipar " + item
 	case "comer":
