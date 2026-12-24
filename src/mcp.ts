@@ -8,6 +8,7 @@ import type { Banco } from './banco.ts';
 import type { Evento, Jogador, Mundo, Resultado } from './mundo.ts';
 import { ITENS } from './conteudo.ts';
 import { dadosAguardar, dadosConferir, dadosObjetivos, dadosObservar, dadosPlano, saidaAguardar, saidaConferir, saidaExecutar, saidaObjetivos, saidaObservar } from './estado.ts';
+import { registrarConquistas } from './mcp-conquistas.ts';
 import { FAIXAS, MODOS_ECO, type Faixa, type ModoEco } from './eco.ts';
 import type { OAuth } from './oauth.ts';
 import { IDS_MODELOS } from './ocorrencias.ts';
@@ -209,6 +210,7 @@ export function criarMcp(mundo: Mundo, banco: Banco, oauth: OAuth | null = null)
       if (operacao === 'apagar') return agir(() => { delete g[nome]; p.sujo = true; return texto(`Plano "${nome}" apagado.`); });
       return agir(() => { const r = mundo.iniciarPlano(p, { ...g[nome], nome }, 'agente'); if (!r.ok) return erro(r.erro); zerar(p); return texto(situacao(p)); });
     });
+    if (mundo.feitos?.mostra) registrarConquistas(s, mundo.feitos, eu, META_LER);
     if (mundo.eventos) s.registerTool('eventos', {
       title: 'Eventos do vale', description: 'Minichefe e evento comunitário, com hora marcada. calendario mostra o que abre, quando e se você pode entrar; detalhe explica fases, objetivos e prêmio de um evento; ranking é o da semana, por modo e faixa de nível; resultados traz seus pontos, metas, fragmentos, trocas e últimos eventos. Só consulta: para participar, use o passo evento em executar_plano.',
       inputSchema: z.object({

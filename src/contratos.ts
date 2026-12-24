@@ -198,6 +198,7 @@ export class Contratos {
       p.d.contratos.splice(p.d.contratos.indexOf(c), 1); n++;
       w.ganharOuro(p, c.ouro, 'contratos'); w.ganharXp(p, c.pericia, c.xp); if (p.d.historia) p.d.historia.contratos++;
       w.evento(p, 'contrato', `Contrato cumprido: +${c.ouro} de ouro e +${c.xp} de experiência em ${PERICIAS[c.pericia]}.`);
+      w.feitos?.contrato(p, c.tamanho);
       this.confiar(p, id, confiancaDoContrato(c.tamanho));
     }
     while (this.missaoPronta(p, id)) {
@@ -209,6 +210,7 @@ export class Contratos {
       for (const [k, x] of Object.entries(m.itens)) p.d.cofre[k] = (p.d.cofre[k] ?? 0) + x; // prêmio vai direto ao cofre, mesmo cheio: não pode se perder
       w.evento(p, 'missao', `${h.quem}: “${m.fim}”`);
       w.evento(p, 'missao', `Missão concluída: ${m.nome}. +${g.ouro} de ouro e, no cofre, ${Object.entries(m.itens).map(([k, x]) => `${x}× ${ITENS[k].nome}`).join(', ')}.`);
+      w.feitos?.capitulo(p);
       this.confiar(p, id, confiancaDaMissao(q.missao - 1));
     }
     return n;
@@ -221,6 +223,7 @@ export class Contratos {
   }
   private confiar(p: Jogador, id: string, n: number) {
     const q = this.quadro(p, id), antes = grauDe(q.confianca); q.confianca += n; const g = grauDe(q.confianca); p.sujo = true;
+    this.mundo.feitos?.confianca(p, q.confianca - n, q.confianca);
     if (g > antes) this.mundo.evento(p, 'missao', `${nomeDo(id)}: agora você é “${CONFIANCA[g].nome}”. Contratos novos daqui pagam ${Math.round(CONFIANCA[g].bonus * 100)}% a mais.`);
   }
 }
