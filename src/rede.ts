@@ -23,8 +23,8 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('dir'), x: z.int().min(-1).max(1), y: z.int().min(-1).max(1) }),
   z.object({ t: z.literal('ir'), x: z.int().min(0).max(159), y: z.int().min(0).max(159) }),
   z.object({ t: z.literal('alvo'), id: z.string().max(12) }),
-  z.object({ t: z.literal('plano'), plano: esquemaPlano }),
-  z.object({ t: z.literal('parar') }), z.object({ t: z.literal('devolver') }),
+  z.object({ t: z.literal('plano'), plano: esquemaPlano, breve: z.boolean().optional() }),
+  z.object({ t: z.literal('parar') }), z.object({ t: z.literal('assumir') }), z.object({ t: z.literal('devolver') }),
   z.object({ t: z.literal('agente'), sim: z.boolean() }),
   z.object({ t: z.literal('instintos'), instintos: esquemaInstintos }),
   z.object({ t: z.literal('equipar'), item: nomeCurto }), z.object({ t: z.literal('comer'), item: nomeCurto }),
@@ -125,8 +125,9 @@ export class Rede {
       case 'dir': w.mover(p, m.x, m.y); break;
       case 'ir': w.irPara(p, m.x, m.y); break;
       case 'alvo': w.mirar(p, m.id); break;
-      case 'plano': { const r = w.iniciarPlano(p, m.plano, 'humano'); if (erro(r) && r.ok) for (const a of r.avisos ?? []) this.enviar(c, { t: 'erro', texto: a }); break; }
-      case 'parar': w.parar(p); break;
+      case 'plano': { const r = w.iniciarPlano(p, m.plano, 'humano', m.breve); if (erro(r) && r.ok) for (const a of r.avisos ?? []) this.enviar(c, { t: 'erro', texto: a }); break; }
+      case 'assumir': w.tomar(p); break;
+      case 'parar': if (w.controle(p) === 'a') w.tomar(p); else w.parar(p); break; // parar sem trancar deixaria o agente recomeçar em seguida
       case 'devolver': w.retomar(p); break;
       case 'agente': w.permitirAgente(p, m.sim); break;
       case 'instintos': p.d.instintos = m.instintos; p.sujo = true; break;
@@ -179,7 +180,7 @@ export class Rede {
       progresso: p.progresso ? { dur: p.progresso.dur, resta: p.progresso.fim - this.mundo.agora, item: p.progresso.item } : null, alvo: p.foco?.id ?? null,
       contratos: d.contratos.map(k => ({ ...k, feito: k.aceito ? this.mundo.contratos.feito(p, k) : 0, pronto: this.mundo.contratos.pronto(p, k) })), renova: Math.ceil(this.mundo.contratos.renovaEm / 60_000),
       quadros: Object.fromEntries(QUADROS.map(id => { const q = this.mundo.contratos.quadro(p, id); return [id, { confianca: q.confianca, missao: q.missao, etapa: q.etapa?.n ?? null, feito: this.mundo.contratos.etapa(p, id)?.feito ?? 0, pronta: this.mundo.contratos.missaoPronta(p, id), trava: this.mundo.contratos.trava(p, id) }]; })),
-      plano: e ? { nome: e.plano.nome, situacao: e.situacao, origem: e.origem, indice: e.indice, feito: e.feito, volta: e.volta, repetir: e.plano.repetir, passos: e.plano.passos.map(s => ({ texto: descreverPasso(s), q: ['coletar', 'cacar', 'fabricar'].includes(s.acao) ? s.quantidade : 0 })) } : null,
+      plano: e ? { breve: !!e.breve, depois: d.interrompido ? d.interrompido.origem : null, nome: e.plano.nome, situacao: e.situacao, origem: e.origem, indice: e.indice, feito: e.feito, volta: e.volta, repetir: e.plano.repetir, passos: e.plano.passos.map(s => ({ texto: descreverPasso(s), q: ['coletar', 'cacar', 'fabricar'].includes(s.acao) ? s.quantidade : 0 })) } : null,
       dicas: oportunidades(this.mundo, p),
     });
   }

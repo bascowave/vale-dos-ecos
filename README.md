@@ -92,7 +92,8 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 ### Quem manda é o humano
 
 - A intenção e cada passo do plano do agente aparecem na tela.
-- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**.
+- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**. O botão **Assumir** faz o mesmo sem mover o personagem. Se a sua conexão cair, o Eco espera 1 minuto antes de retomar.
+- Pedidos curtos dos painéis, como guardar, vender ou fabricar, passam na frente da rotina, que continua depois.
 - Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
 
 ### Ferramentas MCP

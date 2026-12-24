@@ -67,6 +67,9 @@ body:not(.fora) #portal { display: none; }
 #c-quem { font-size: 17px; display: flex; gap: 8px; align-items: center; }
 #c-quem::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--humano); flex: none; }
 #comando.eco #c-quem { color: var(--eco); } #comando.eco #c-quem::before { background: var(--eco); animation: onda 1.8s infinite; }
+/* Com o agente no comando, a coluna inteira muda de dourado para verde-água. */
+#ficha, #comando { transition: box-shadow .4s; } #f-nome, #f-rosto { transition: color .4s, border-color .4s, background .4s; }
+#lado:has(#comando.eco) :is(#ficha, #comando) { box-shadow: inset 0 0 0 2px var(--eco); } #lado:has(#comando.eco) #f-nome { color: var(--eco); } #lado:has(#comando.eco) #f-rosto { border-color: var(--eco); background: #24564f; }
 @keyframes onda { from { box-shadow: 0 0 0 0 #7fe3c4aa; } to { box-shadow: 0 0 0 11px #7fe3c400; } }
 #c-intencao { font-style: italic; } #c-intencao:empty { display: none; }
 #c-passos { list-style: none; padding: 0; display: grid; gap: 2px; max-height: 172px; overflow: auto; font-size: 15px; } #c-passos:empty { display: none; }

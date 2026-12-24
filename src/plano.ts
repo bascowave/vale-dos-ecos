@@ -42,6 +42,7 @@ export interface EstadoPlano {
   situacao: 'rodando' | 'pausado'; origem: 'humano' | 'agente';
   inicio: number; avancou: boolean; mortes: number; ultimaQueda?: number;
   prazo?: number; // fim do passo atual, em seguir e reunir_grupo
+  breve?: boolean; // tarefa curta pedida num painel: ao terminar, volta o que estava em andamento
 }
 
 export const INSTINTOS_PADRAO: Instintos = { curar_abaixo: 50, fugir_abaixo: 20, mochila_cheia: 'depositar', revidar: true, esquivar: true };

@@ -30,7 +30,7 @@ export function resumirPlano(p: Jogador): string {
   const conta = passo && (passo.acao === 'coletar' || passo.acao === 'cacar' || passo.acao === 'fabricar') ? ` [${e.feito}/${passo.quantidade}]` : '';
   const volta = e.plano.repetir === 1 ? '' : `, volta ${e.volta + 1}${e.plano.repetir ? `/${e.plano.repetir}` : ' (sem fim)'}`;
   const extra = p.fuga ? ' — recuando para se curar' : p.guardando ? ' — esvaziando a mochila' : '';
-  return `Plano ${e.situacao}${e.plano.nome ? ` "${e.plano.nome}"` : ''}: passo ${Math.min(e.indice + 1, total)}/${total}${volta}: ${passo ? descreverPasso(passo) + conta : 'fechando a volta'}${extra}.`;
+  return `Plano ${e.situacao}${e.plano.nome ? ` "${e.plano.nome}"` : ''}: passo ${Math.min(e.indice + 1, total)}/${total}${volta}: ${passo ? descreverPasso(passo) + conta : 'fechando a volta'}${extra}.${p.d.interrompido ? ' Depois, volta ao plano interrompido.' : ''}`;
 }
 
 export function resumirGrupo(m: Mundo, p: Jogador): string[] {

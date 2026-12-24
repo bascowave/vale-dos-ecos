@@ -35,7 +35,8 @@ export function criarPaineis(J) {
   const corpo = $('#painel-corpo'), pe = el('div', { id: 'painel-pe', hidden: true }); corpo.after(pe); // o detalhe do item fica no pé, à vista mesmo com a lista rolada
   let mostrarSel = false;
   const nome = i => J.mundo.itens[i]?.nome ?? i;
-  const plano = (passos, extra = {}) => J.enviar({ t: 'plano', plano: { passos, repetir: 1, ...extra } });
+  /** Tarefa curta: passa na frente da rotina, que continua depois. */
+  const plano = (passos, extra = {}) => J.enviar({ t: 'plano', breve: true, plano: { passos, repetir: 1, ...extra } });
   const nivel = xp => { let n = 1; while (n < J.mundo.niveis.length - 1 && xp >= J.mundo.niveis[n]) n++; return n; };
   const nv = p => nivel(J.eu.xp[p]);
 
@@ -69,7 +70,7 @@ export function criarPaineis(J) {
   function falar() { if (!conversaAberta) { conversaAberta = rapida = true; } abaConversa = 'chat'; pintarConversa(); $('#fala').focus(); }
   function falou() { $('#fala').blur(); if (rapida) { conversaAberta = rapida = false; pintarConversa(); } }
   pintarConversa();
-  $('#c-botao').addEventListener('click', () => { const e = J.eu; if (e.assumido || e.plano?.situacao === 'pausado') J.enviar({ t: 'devolver' }); else J.enviar({ t: 'parar' }); });
+  $('#c-botao').addEventListener('click', () => { const e = J.eu; J.enviar({ t: e.assumido || e.plano?.situacao === 'pausado' ? 'devolver' : agenteNoComando(e) ? 'assumir' : 'parar' }); });
 
   let noGrupo = false;
   $('#canal').addEventListener('click', () => { noGrupo = !noGrupo; pintarCanal(); $('#fala').focus(); });
@@ -77,7 +78,7 @@ export function criarPaineis(J) {
   /** Quadro lateral, aviso de convite e canal do chat. */
   function grupoMudou() {
     const { membros, lider, convites } = J.grupo, outros = membros.filter(m => m.i !== J.id), q = $('#equipe'); q.hidden = !outros.length;
-    q.replaceChildren(...outros.map(m => el('div', { class: m.v === undefined ? 'ausente' : '' }, el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + (m.i === lider ? ' · lidera' : '')), el('span', { class: 'fraco peq' }, m.v === undefined ? 'fora do vale' : m.v <= 0 ? 'caiu' : J.mundo && Math.max(Math.abs(m.x - (J.ent.get(J.id)?.x ?? m.x)), Math.abs(m.y - (J.ent.get(J.id)?.y ?? m.y))) > 20 ? 'longe' : `combate ${m.l}`)), el('div', { class: 'barra vida', role: 'img', ariaLabel: `Vida ${m.v ?? 0} de ${m.m ?? 0}` }, el('i', { style: `width:${m.m ? (100 * Math.max(0, m.v)) / m.m : 0}%` })))));
+    q.replaceChildren(...outros.map(m => el('div', { class: m.v === undefined ? 'ausente' : '' }, el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + ({ a: ' · IA', r: ' · rotina' }[m.c] ?? '') + (m.i === lider ? ' · lidera' : '')), el('span', { class: 'fraco peq' }, m.v === undefined ? 'fora do vale' : m.v <= 0 ? 'caiu' : J.mundo && Math.max(Math.abs(m.x - (J.ent.get(J.id)?.x ?? m.x)), Math.abs(m.y - (J.ent.get(J.id)?.y ?? m.y))) > 20 ? 'longe' : `combate ${m.l}`)), el('div', { class: 'barra vida', role: 'img', ariaLabel: `Vida ${m.v ?? 0} de ${m.m ?? 0}` }, el('i', { style: `width:${m.m ? (100 * Math.max(0, m.v)) / m.m : 0}%` })))));
     $('#canal').hidden = !membros.length; if (!membros.length && noGrupo) { noGrupo = false; pintarCanal(); }
     selo('grupo', convites.length, convites.length === 1 ? '1 convite' : `${convites.length} convites`);
     if (aberto === 'grupo') desenhar();
@@ -120,17 +121,20 @@ export function criarPaineis(J) {
     comando(e); if (aberto) desenhar();
   }
 
+  const agenteNoComando = e => !e.assumido && (e.plano?.origem === 'agente' || (e.agenteVivo && !e.plano));
   function comando(e) {
-    const p = e.plano, ag = !e.assumido && (p?.origem === 'agente' || (e.agenteVivo && !p)), botao = $('#c-botao');
+    const p = e.plano, ag = agenteNoComando(e), botao = $('#c-botao');
     $('#comando').classList.toggle('eco', ag); const pausado = p?.situacao === 'pausado';
     $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga; // jogando à mão, não há o que mostrar
     botoes.eco.classList.toggle('ativo', ag || (!!p && !pausado && !e.assumido));
-    $('#c-quem').textContent = e.assumido ? 'Você, no lugar do agente' : ag ? 'Seu agente de IA' : p ? (pausado ? 'Você (rotina em pausa)' : 'Sua rotina') : 'Você';
-    botao.hidden = !p && !e.assumido; botao.textContent = e.assumido ? 'Devolver' : pausado ? 'Retomar' : 'Parar'; botao.className = 'fino ' + (e.assumido || pausado ? 'eco' : '');
+    $('#c-quem').textContent = e.assumido ? 'Você, no lugar do agente' : ag ? 'Seu agente de IA' : p ? (pausado ? 'Você (rotina em pausa)' : p.breve ? 'Seu pedido' : 'Sua rotina') : 'Você';
+    botao.hidden = !p && !e.assumido && !ag; botao.textContent = e.assumido ? 'Devolver' : pausado ? 'Retomar' : ag ? 'Assumir' : 'Parar'; botao.className = 'fino ' + (e.assumido || pausado ? 'eco' : ag ? 'forte' : '');
+    botao.title = e.assumido ? 'O agente volta a jogar' : ag ? 'O agente para e espera você devolver' : '';
     $('#c-intencao').textContent = e.fuga ? 'Vida baixa: recuando para a vila.' : ag && e.pensamento ? `“${e.pensamento}”` : '';
-    const chave = JSON.stringify(p && [p.indice, p.feito, p.volta, p.situacao, p.passos.length, p.passos[0]?.texto]); if (chave === ultimoPlano) return; ultimoPlano = chave;
+    const chave = JSON.stringify(p && [p.indice, p.feito, p.volta, p.situacao, p.passos.length, p.passos[0]?.texto, p.depois]); if (chave === ultimoPlano) return; ultimoPlano = chave;
     const l = $('#c-passos'); l.replaceChildren(...(p ? p.passos.map((s, i) => el('li', { class: i < p.indice ? 'feito' : i === p.indice ? 'agora' : '' }, s.texto + (i === p.indice && s.q ? ` · ${p.feito}/${s.q}` : ''))) : []));
     if (p && p.repetir !== 1) l.append(el('li', {}, `Volta ${p.volta + 1}${p.repetir ? ` de ${p.repetir}` : ', sem fim'}`));
+    if (p?.depois) l.append(el('li', {}, p.depois === 'agente' ? 'Depois, volta ao plano do agente' : 'Depois, volta à rotina'));
     const agora = l.querySelector('.agora'); if (agora) l.scrollTop = agora.offsetTop - l.offsetTop - 40;
   }
 
@@ -505,7 +509,7 @@ export function criarPaineis(J) {
   const chat = m => { linha('#chat', m.grupo ? el('b', { class: 'gr' }, '[Grupo] ') : '', el('b', { class: m.agente ? 'ag' : '', title: m.agente ? 'Escrito por um agente de IA' : '' }, m.de + (m.agente ? ' (IA)' : '')), ': ' + m.texto); if (m.de !== J.nome && $('#chat').hidden && performance.now() - entrouEm > 1500) { naoLidas++; pintarConversa(); } };
   const diario = m => linha('#diario', el('time', {}, hora(m.em)), m.texto);
   function boasVindas(a) {
-    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp); for (const t of a.avisos ?? []) diario({ em: Date.now(), texto: t }); if (!itens.length && !xp.length && !a.ouro && !a.mortes) return;
+    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp); for (const t of a.avisos ?? []) diario({ em: Date.now(), texto: t }); if (a.avisos?.length) J.avisar(a.avisos.at(-1)); if (!itens.length && !xp.length && !a.ouro && !a.mortes) return;
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }

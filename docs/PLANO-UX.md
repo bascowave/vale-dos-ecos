@@ -45,6 +45,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 2: controle entre você e o Eco
 
+> **Feita em 24/12/2026.** A espera na queda de rede ficou em 60 s, e a rotina interrompida volta sozinha. Pedidos curtos vão com `breve: true`; testes em `test/controle.test.ts`.
+
 É o coração do produto e mexe em `src/mundo.ts` e `src/rede.ts`. Pede testes automáticos.
 
 | # | Problema | Correção | Grav. | Esf. | Prova |
@@ -137,8 +139,8 @@ Descartado após teste: cantos recortados com `clip-path`, porque quebram a mold
 
 ## Decisões em aberto
 
-1. **Rotina interrompida (2.3):** retomar sozinha (recomendado) ou só oferecer "Voltar à rotina"? A segunda é mais barata, mas trai a promessa de que o Eco cuida do resto.
-2. **Prazo para soltar o controle na queda de rede (2.2):** 60 s é uma proposta.
+1. ~~Rotina interrompida (2.3)~~: retoma sozinha.
+2. **Prazo na queda de rede (2.2):** ficou em 60 s (`VOLTA_DO_HUMANO`, em `src/mundo.ts`); mude ali se quiser outro.
 3. **Contrato inicial menor (6.2):** muda o balanceamento, não só a interface.
 4. **Barra de 7 botões no celular (4.7):** depende de deixar claro que o rosto e o minimapa são tocáveis.
 

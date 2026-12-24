@@ -22,6 +22,7 @@ const DESCANSA_ABAIXO = 0.55;
 const COLEIRA = 14, VISAO_CRIATURA = 4;
 const LIMITE_AUSENCIA = Number(process.env.LIMITE_AUSENCIA_H ?? 12) * 3_600_000;
 const AGENTE_PRESENTE = 180_000;
+const VOLTA_DO_HUMANO = 60_000; // queda de rede ou página recarregada: o Eco espera isto antes de retomar o controle
 
 export interface Balanco { desde: number; itens: Record<string, number>; xp: Partial<Record<Pericia, number>>; ouro: number; abates: Record<string, number>; mortes: number; avisos?: string[] }
 
@@ -41,6 +42,7 @@ export interface DadosPersonagem {
   xp: Record<Pericia, number>; mochila: Record<string, number>; cofre: Record<string, number>;
   equipado: Partial<Record<Slot, string>>; contratos: Contrato[]; proximoContrato: number; quadros?: Record<string, Quadro>;
   grimorio: Record<string, Plano>; plano: EstadoPlano | null; instintos: Instintos;
+  interrompido?: EstadoPlano | null; // o que uma tarefa breve deixou esperando
   agentePermitido: boolean; ausencia: Balanco | null; ultimaPresenca: number; alforjes?: number;
   frase?: string; historia?: Historia;
   xpModo?: XpPorModo; // conta a partir de quando os rankings por modo surgiram
@@ -70,7 +72,7 @@ export interface Jogador extends Corpo {
   agressor: Criatura | null; fuga: boolean; descansando: boolean; guardando: boolean; esperaAte: number;
   evitar: Map<string, number>;
   veneno: { dano: number; restam: number; em: number; de: string } | null;
-  conexoes: number; agenteEm: number; assumido: boolean;
+  conexoes: number; agenteEm: number; assumido: boolean; soltaEm: number; // soltaEm: quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
   eventos: Evento[]; ouvintes: Set<(e: Evento) => void>;
   balanco: Balanco; sujo: boolean; falouEm: number; avisoChaoEm: number;
   recentes: Plano[]; // últimos planos iniciados, para salvar no grimório depois de ver que funcionaram
@@ -244,7 +246,9 @@ export class Mundo {
     const p: Jogador = {
       ...this.corpo('j' + conta, d.x, d.y), classe: 'j', d, dur: 0, livreEm: 0, golpeEm: 0, comerEm: 0, combateEm: 0, renasceEm: 0, regenEm: this.agora + 1000,
       direcao: null, rota: null, rotaPara: '', rotaEm: 0, foco: null, progresso: null, agressor: null, fuga: false, descansando: false, guardando: false, esperaAte: 0,
-      evitar: new Map(), veneno: null, conexoes: 0, agenteEm: 0, assumido: false, eventos: [], ouvintes: new Set(),
+      evitar: new Map(), veneno: null, conexoes: 0, agenteEm: 0, eventos: [], ouvintes: new Set(),
+      // O servidor reiniciou com o humano no comando: vale a mesma espera de quem perdeu a conexão.
+      assumido: d.plano?.situacao === 'pausado' && d.plano.origem === 'agente', soltaEm: d.plano?.situacao === 'pausado' ? this.agora + VOLTA_DO_HUMANO : 0,
       balanco: novoBalanco(this.agora), sujo: true, falouEm: 0, avisoChaoEm: 0, recentes: d.plano ? [d.plano.plano] : [],
     };
     if (d.vida <= 0) d.vida = this.vidaMaxima(p);
@@ -273,7 +277,7 @@ export class Mundo {
   }
 
   conectar(p: Jogador): Balanco | null {
-    p.conexoes++; p.d.ultimaPresenca = this.agora; p.sujo = true;
+    p.conexoes++; p.soltaEm = 0; p.d.ultimaPresenca = this.agora; p.sujo = true;
     if (p.conexoes > 1) return null;
     const a = p.d.ausencia; p.d.ausencia = null;
     return a;
@@ -282,10 +286,15 @@ export class Mundo {
   desconectar(p: Jogador) {
     p.conexoes = Math.max(0, p.conexoes - 1);
     if (p.conexoes) return;
-    p.direcao = null; p.assumido = false; p.d.ultimaPresenca = this.agora;
+    p.direcao = null; p.d.ultimaPresenca = this.agora;
     p.d.ausencia = novoBalanco(this.agora);
-    if (p.d.plano?.situacao === 'pausado') this.retomar(p); // sem o humano por perto, o Eco segue o plano
+    if (p.assumido || p.d.plano?.situacao === 'pausado') p.soltaEm = this.agora + VOLTA_DO_HUMANO;
     this.banco.salvar(p.d);
+  }
+  /** O humano saiu no comando e não voltou a tempo: o Eco segue o plano. */
+  private soltar(p: Jogador) {
+    p.soltaEm = 0; this.retomar(p);
+    if (p.d.ausencia) p.d.ausencia.avisos = [...(p.d.ausencia.avisos ?? []), 'Você saiu no comando e não voltou em 1 minuto: seu Eco retomou o controle.'].slice(-10);
   }
 
   /** Tira do vale um personagem do servidor que não existe mais. O que é dele fica guardado. */
@@ -294,10 +303,10 @@ export class Mundo {
     this.encerrarPlano(p, 'parado', 'Deixou a estrada.'); this.banco.salvar(p.d); this.tirar(p); this.jogadores.delete(id); this.esquecer(p);
   }
   private podeSair(p: Jogador) {
-    if (p.conexoes || p.ouvintes.size || p.renasceEm || this.agora - p.agenteEm < AGENTE_PRESENTE || this.agora - p.combateEm < 10_000) return false;
+    if (p.conexoes || p.soltaEm || p.ouvintes.size || p.renasceEm || this.agora - p.agenteEm < AGENTE_PRESENTE || this.agora - p.combateEm < 10_000) return false;
     if (!p.d.plano) return true;
     if (this.agora - Math.max(p.d.ultimaPresenca, p.agenteEm) < LIMITE_AUSENCIA) return false;
-    this.encerrarPlano(p, 'parado', 'O Eco descansou: limite de tempo sem ninguém por perto.');
+    p.d.interrompido = null; this.encerrarPlano(p, 'parado', 'O Eco descansou: limite de tempo sem ninguém por perto.');
     return true;
   }
 
@@ -391,9 +400,12 @@ export class Mundo {
       p.assumido = true; this.evento(p, 'humano', 'Você assumiu o controle. O agente espera até você devolver.');
     }
     if (e?.situacao === 'rodando') { e.situacao = 'pausado'; }
+    if (p.d.interrompido) p.d.interrompido.situacao = 'pausado';
     p.foco = null; p.rota = null; p.fuga = false; p.guardando = false; p.esperaAte = 0;
     this.largar(p); p.sujo = true; this.mudou(p);
   }
+  /** O botão "Assumir": segura o personagem sem precisar andar. Sem agente nem plano, só o deixa parado. */
+  tomar(p: Jogador) { this.assumir(p); p.direcao = null; }
   private largar(p: Jogador) { if (p.progresso) { p.progresso = null; p.sujo = true; this.mudou(p); } }
 
   mover(p: Jogador, x: number, y: number) {
@@ -425,12 +437,15 @@ export class Mundo {
     return null;
   }
 
-  iniciarPlano(p: Jogador, bruto: Plano, origem: 'humano' | 'agente'): Resultado {
+  /** `breve`: tarefa curta de um painel, que não substitui o plano em andamento, só passa na frente dele. */
+  iniciarPlano(p: Jogador, bruto: Plano, origem: 'humano' | 'agente', breve = false): Resultado {
     const { plano, erros, avisos } = prepararPlano(bruto, per => this.nivel(p, per));
     if (erros.length) return falha(erros.join('\n'));
+    const atual = p.d.plano, espera = breve ? (atual?.breve ? p.d.interrompido : atual) ?? null : null, situacao = espera?.situacao;
     if (origem === 'humano') this.assumir(p);
+    p.d.interrompido = espera; if (espera) espera.situacao = situacao!; // tarefa curta não pausa: o plano volta como estava
     p.direcao = null; p.foco = null; p.rota = null; p.fuga = false; p.guardando = false; p.esperaAte = 0; p.evitar.clear(); this.largar(p);
-    p.d.plano = { plano, indice: 0, feito: 0, volta: 0, situacao: 'rodando', origem, inicio: this.agora, avancou: false, mortes: 0 };
+    p.d.plano = { plano, indice: 0, feito: 0, volta: 0, situacao: 'rodando', origem, inicio: this.agora, avancou: false, mortes: 0, ...(breve ? { breve } : {}) };
     p.recentes = [...p.recentes.slice(-7), plano];
     if (plano.intencao) this.efeito(p, { k: 'pensar', i: p.id, s: plano.intencao });
     this.evento(p, 'plano', `Plano iniciado${plano.nome ? `: ${plano.nome}` : ''}. ${descreverPasso(plano.passos[0])}${plano.passos.length > 1 ? ` e mais ${plano.passos.length - 1} passo(s)` : ''}.`);
@@ -441,6 +456,11 @@ export class Mundo {
     if (!p.d.plano) return;
     p.d.plano = null; p.foco = null; p.rota = null; p.guardando = false; p.fuga = false; p.esperaAte = 0; this.largar(p);
     p.sujo = true; this.mudou(p); this.evento(p, 'plano_' + como, texto);
+    const volta = p.d.interrompido; if (!volta) return;
+    p.d.interrompido = null; p.d.plano = volta; p.evitar.clear();
+    // Quem mandou parar com o jogo aberto quer o personagem parado; e o plano do agente espera a devolução.
+    if (p.conexoes && como === 'parado' || p.assumido && volta.origem === 'agente') volta.situacao = 'pausado';
+    this.evento(p, 'plano', volta.situacao === 'rodando' ? `De volta ${volta.origem === 'agente' ? 'ao plano do agente' : 'à rotina'}${volta.plano.nome ? `: ${volta.plano.nome}` : ''}.` : 'O plano anterior ficou em pausa.');
   }
   parar(p: Jogador) {
     p.foco = null; p.rota = null; p.direcao = null; this.largar(p);
@@ -449,10 +469,12 @@ export class Mundo {
   retomar(p: Jogador) {
     p.assumido = false; p.direcao = null; p.rota = null; p.foco = null;
     if (p.d.plano) p.d.plano.situacao = 'rodando';
+    if (p.d.interrompido) p.d.interrompido.situacao = 'rodando';
     this.evento(p, 'devolvido', 'Controle devolvido ao Eco.'); p.sujo = true; this.mudou(p);
   }
   permitirAgente(p: Jogador, sim: boolean) {
     p.d.agentePermitido = sim;
+    if (!sim && p.d.interrompido?.origem === 'agente') p.d.interrompido = null;
     if (!sim && p.d.plano?.origem === 'agente') this.encerrarPlano(p, 'parado', 'Controle por agente desligado pelo dono.');
     p.sujo = true;
   }
@@ -552,6 +574,7 @@ export class Mundo {
   tick(agora: number) {
     this.agora = agora;
     for (const p of [...this.jogadores.values()]) {
+      if (p.soltaEm && agora >= p.soltaEm) this.soltar(p);
       this.passoJogador(p);
       if (this.podeSair(p)) { this.banco.salvar(p.d); this.tirar(p); this.jogadores.delete(p.d.id); this.esquecer(p); }
     }
