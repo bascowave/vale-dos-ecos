@@ -41,6 +41,13 @@ export function esforco(q: Pick<Pedido, 'tipo' | 'alvo'>): number {
   const c = quemLarga(q.alvo)!, s = c.saque.find(x => x.item === q.alvo)!;
   return luta(c) / ((s.chance * (s.min + s.max)) / 2);
 }
+/** Minutos de rotina para o que falta, sem a viagem. Null quando não dá para prever: chefe depende do grupo, visita depende da distância. */
+export function minutosPara(q: { tipo: string; alvo: string }, falta: number): number | null {
+  if (q.tipo === 'visitar' || (q.tipo === 'cacar' && CRIATURAS[q.alvo].chefe)) return null;
+  return falta <= 0 ? 0 : Math.max(1, Math.ceil((falta * esforco({ tipo: q.tipo === 'cacar' ? 'cacar' : 'entregar', alvo: q.alvo })) / 60));
+}
+/** O tempo das etapas somadas. Entregar o que a etapa anterior mandou fabricar não conta de novo. */
+export const minutosDaMissao = (m: Missao) => m.etapas.reduce((s, e, n) => s + (e.tipo === 'entregar' && m.etapas[n - 1]?.tipo === 'fabricar' && m.etapas[n - 1].alvo === e.alvo ? 0 : minutosPara(e, e.quantidade) ?? 0), 0);
 const redondo = (n: number) => (n >= 100 ? Math.round(n / 10) * 10 : n >= 20 ? Math.round(n / 5) * 5 : Math.max(1, Math.round(n)));
 /** Ouro por unidade: entregar paga um pouco mais que a mercadora com a demanda cheia, e sem o preço cair a cada unidade. */
 const valor = (q: Pick<Pedido, 'tipo' | 'alvo'>) => (q.tipo === 'entregar' ? ITENS[q.alvo].preco * 1.1 : CRIATURAS[q.alvo].chefe ? CRIATURAS[q.alvo].ouro[1] * 2 : CRIATURAS[q.alvo].nivel * 1.5 + 3);
@@ -115,7 +122,7 @@ export class Contratos {
     const c = p.d.contratos.find(q => q.id === id); if (!c) return falha('Esse contrato não está mais no quadro.');
     if (c.aceito) return falha('Você já aceitou esse contrato.');
     if (p.d.contratos.filter(q => q.aceito).length >= CONTRATOS_ACEITOS) return falha(`Você já tem ${CONTRATOS_ACEITOS} contratos em andamento. Entregue um ou desista dele.`);
-    c.aceito = true; p.sujo = true;
+    c.aceito = true; p.sujo = true; this.mundo.primeiro(p, 'contrato');
     return { ok: true, valor: `Contrato aceito: ${descreverPedido(c)}. Entregue em ${nomeDo(c.quadro)}.` };
   }
   desistir(p: Jogador, id: number): Resultado<string> {

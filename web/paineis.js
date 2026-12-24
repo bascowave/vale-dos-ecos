@@ -101,6 +101,19 @@ export function criarPaineis(J) {
       texto: e.assumido ? 'Devolver' : pausado ? 'Retomar' : ag ? 'Assumir' : 'Parar', classe: 'fino ' + (e.assumido || pausado ? 'eco' : ag ? 'forte' : ''), dica: e.assumido ? 'O agente volta a jogar' : ag ? 'O agente para e espera você devolver' : '',
     };
   }
+  /** Primeiros passos de quem acabou de criar o personagem. O servidor marca cada um; no celular aparece só o próximo. */
+  let passosVistos = '';
+  function primeiros(l) {
+    const s = $('#primeiros'), k = JSON.stringify(l); if (k === passosVistos) return; passosVistos = k; s.hidden = !l; if (!l) { s.replaceChildren(); return; }
+    const toque = J.semMouse.matches, b = (r, f) => el('button', { class: 'fino', onclick: ev => { soltar(ev); f(); } }, r);
+    const passos = [['andar', toque ? 'Toque no chão para andar' : 'Ande: WASD, setas ou clique no chão'],
+      ['coletar', toque ? 'Toque numa árvore, pedra ou erva para coletar' : 'Clique numa árvore, pedra ou erva para coletar', () => b('Ir ao Pinheiral', () => plano([{ acao: 'ir', alvo: 'pinheiral' }]))],
+      ['rotina', 'Comece uma rotina: ela trabalha por você', () => b('Abrir Eco', () => { abaEco = 'rotina'; abrir('eco'); })],
+      ['contrato', 'Aceite um contrato em Missões', () => b('Ver quadros', () => { abrir('contratos'); abaMissoes = 'quadros'; desenhar(true); })]];
+    const agora = passos.find(([id]) => !l.includes(id))?.[0];
+    s.replaceChildren(el('div', { class: 'linha' }, el('strong', { id: 'pp-titulo' }, `Primeiros passos · ${l.length} de ${passos.length}`), el('button', { class: 'fino', title: 'Dispensar', ariaLabel: 'Dispensar os primeiros passos', onclick: () => J.enviar({ t: 'dispensar_passos' }) }, '✕')),
+      el('ol', {}, passos.map(([id, texto, acao]) => el('li', { class: l.includes(id) ? 'feito' : id === agora ? 'agora' : '' }, texto, l.includes(id) ? el('span', { class: 'so-leitor' }, ' (feito)') : null, id === agora && acao ? el('div', {}, acao()) : null))));
+  }
   const trocarControle = () => { const e = J.eu; J.enviar({ t: e.assumido || e.plano?.situacao === 'pausado' ? 'devolver' : agenteNoComando(e) ? 'assumir' : 'parar' }); };
   $('#c-botao').addEventListener('click', trocarControle);
 
@@ -159,10 +172,13 @@ export function criarPaineis(J) {
     comando(e); if (aberto) desenhar();
   }
 
+  const tempoDe = min => (min < 60 ? `${min} min` : `${num(min / 60)} h`);
+  const demora = (min, resto = 'de rotina') => min > 0 && el('p', { class: 'fraco', title: 'Para quem está no nível do pedido, sem contar a viagem' }, `Leva cerca de ${tempoDe(min)} ${resto}.`);
   const agenteNoComando = e => !e.assumido && (e.plano?.origem === 'agente' || (e.agenteVivo && !e.plano));
   function comando(e) {
     const p = e.plano, ag = agenteNoComando(e), botao = $('#c-botao');
     $('#comando').classList.toggle('eco', ag); const pausado = p?.situacao === 'pausado';
+    primeiros(e.primeiros);
     $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga; // jogando à mão, não há o que mostrar
     botoes.eco.classList.toggle('ativo', ag || (!!p && !pausado && !e.assumido));
     const c = controle(e); $('#c-quem').textContent = c.quem; botao.hidden = !c.temBotao; botao.textContent = c.texto; botao.className = c.classe; botao.title = c.dica;
@@ -230,6 +246,7 @@ export function criarPaineis(J) {
       el('h3', {}, 'História'), el('div', { class: 'numeros' }, num1(abates.reduce((s, q) => s + q[1], 0), 'criaturas vencidas'), num1(p.historia.missoes, 'missões'), num1(p.historia.contratos, 'contratos'), num1(p.historia.coletados, 'itens reunidos'), num1(p.historia.mortes, 'quedas')),
       abates.length ? el('p', {}, `Mais enfrentou: ${abates.slice(0, 3).map(([k, n]) => `${m.criaturas[k]?.nome ?? k} (${num(n)})`).join(', ')}.`) : null,
       el('p', { class: 'fraco' }, `No vale desde ${data(p.criado)}.${p.historia.desde - p.criado > 86_400_000 ? ` Os números da história contam a partir de ${data(p.historia.desde)}.` : ''}`),
+      ...(eu ? [el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair()))] : []),
     ];
   }
 
@@ -363,7 +380,7 @@ export function criarPaineis(J) {
       novas.length ? el('p', { class: 'fraco' }, 'Esperando você em ', novas.flatMap((id, n) => [n ? ', ' : '', el('button', { class: 'nome', onclick: () => verQuadro(id) }, lugarDoQuadro(id).nome)]), '.') : null,
       el('h3', {}, `Contratos (${cs.length} de ${J.mundo.maxAceitos})`),
       cs.length ? cs.map(c => cartaoDeContrato(c, true)) : el('p', { class: 'fraco' }, 'Nenhum contrato aceito. Escolha nos quadros. Nas caças, só contam os abates feitos depois de aceitar.'),
-      dicas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Dá para fazer agora'), dicas.map(d => el('p', {}, d.replace(/\b[a-z]+(_[a-z]+)+\b/g, k => (J.mundo.itens[k] ? nome(k) : k.replaceAll('_', ' ')))))) : null,
+      dicas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Dá para fazer agora'), dicas.map(d => el('p', {}, d))) : null,
     ];
   }
   const podeComecar = id => { const q = J.eu.quadros[id]; return q.etapa === null && !q.trava && !!J.mundo.historias[id].missoes[q.missao]; };
@@ -403,6 +420,7 @@ export function criarPaineis(J) {
       el('p', { class: 'pedido' }, `“${e ? e.texto : ativa ? 'Tudo feito? Venha contar.' : m.abertura}”`),
       el('ol', { class: 'etapas' }, m.etapas.map((s, n) => el('li', { class: !ativa ? '' : n < q.etapa ? 'feita' : n === q.etapa ? 'agora' : '' }, oQuePede(s) + (ativa && n === q.etapa && s.quantidade > 1 ? ` · ${num(q.feito)}/${num(s.quantidade)}` : '')))),
       e && e.quantidade > 1 ? medida(q.feito, e.quantidade) : null,
+      ativa ? demora(q.minutos, 'para terminar esta etapa') : demora(m.minutos, 'somando as etapas'),
       el('p', { class: 'fraco' }, `Prêmio: ${premio}.`),
       !ativa && q.trava ? el('p', { class: 'destaque' }, q.trava) : null, chefe ? el('p', { class: 'destaque' }, 'Vá em grupo: sozinho não dá.') : null,
       el('div', { class: 'acoes' },
@@ -416,7 +434,7 @@ export function criarPaineis(J) {
     const m = J.mundo, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id }), cheio = aceitos().length >= m.maxAceitos;
     return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, oQuePede(c)), el('span', { class: c.aceito ? '' : 'fraco' }, c.aceito ? `${num(c.feito)}/${num(c.quantidade)}` : m.tamanhos[c.tamanho])),
       comLugar && el('p', { class: 'fraco' }, `${m.tamanhos[c.tamanho]} · ${lugarDoQuadro(c.quadro).nome}`), texto && el('p', { class: 'pedido' }, `“${texto}”`), c.aceito && medida(c.feito, c.quantidade),
-      el('p', { class: 'fraco' }, `${num(c.ouro)} de ouro e ${num(c.xp)} de experiência em ${m.pericias[c.pericia]}`),
+      el('p', { class: 'fraco' }, `${num(c.ouro)} de ouro e ${num(c.xp)} de experiência em ${m.pericias[c.pericia]}`), !c.pronto && demora(c.minutos),
       el('div', { class: 'acoes' }, !c.aceito ? el('button', { class: 'fino forte', disabled: cheio, title: cheio ? 'Você já tem o máximo de contratos aceitos' : '', onclick: op('aceitar') }, cheio ? 'Limite de aceitos' : 'Aceitar')
         : [c.pronto ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(c.quadro)]) }, 'Entregar') : el('button', { class: 'fino', onclick: () => plano([...cumprir(c), entregarEm(c.quadro)]) }, 'Mandar o Eco'), confirma('desistir ' + c.id, 'Desistir', op('desistir'), { class: 'fino', title: 'O pedido não volta hoje' })]));
   }
@@ -508,7 +526,7 @@ export function criarPaineis(J) {
     const abasDaqui = abas([['pericias', 'Perícias'], ['ranking', 'Ranking']], rk.aba, id => { rk.aba = id; if (id === 'ranking') buscarRanking(); desenhar(true); });
     if (rk.aba === 'ranking') return [abasDaqui, ...ranking()];
     const e = J.eu, m = J.mundo;
-    return [abasDaqui, minhaPatente(), el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, e.xp[k] >= ate ? 'Nível máximo' : `${num(e.xp[k] - de)} de ${num(ate - de)} para o nível ${n + 1}`)); }), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), creditos()];
+    return [abasDaqui, minhaPatente(), el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, e.xp[k] >= ate ? 'Nível máximo' : `${num(e.xp[k] - de)} de ${num(ate - de)} para o nível ${n + 1}`)); }), creditos()];
   }
   function minhaPatente() {
     const ps = J.mundo.patentes, soma = Object.keys(J.mundo.pericias).reduce((s, k) => s + nv(k), 0), i = ps.findLastIndex(p => soma >= p.soma), prox = ps[i + 1];

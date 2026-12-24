@@ -108,6 +108,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 6: primeiros minutos
 
+> **Feita em 24/12/2026.** Em 6.2 entrou só a estimativa de tempo; o contrato inicial menor continua na decisão 3. Em 6.6 a opção dos atalhos foi para o Perfil junto com a saída. A lista de 6.1 aparece só para contas novas e, no celular, mostra um passo por vez. Testes em `test/primeiros.test.ts`.
+
 | # | Problema | Correção | Grav. | Esf. | Prova |
 |---|---|---|---|---|---|
 | 6.1 | Quem chega não recebe objetivo nem controles | Lista "Primeiros passos" no espaço do `#comando`: andar, coletar, começar uma rotina no Eco, aceitar um contrato | P1 | M | ✔ |

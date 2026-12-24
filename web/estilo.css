@@ -52,7 +52,7 @@ body:not(.fora) #portal { display: none; }
 #lado { position: fixed; top: 12px; left: 12px; width: 250px; max-height: calc(100dvh - 262px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #lado > * { pointer-events: auto; flex: none; }
 #conversa, #painel { position: fixed; }
-#ficha, #equipe, #comando, #conversa, #painel { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 10px 12px; }
+#ficha, #equipe, #comando, #primeiros, #conversa, #painel { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 10px 12px; }
 #ficha { display: grid; gap: 6px; grid-template-columns: 52px minmax(0, 1fr); } #ficha > :nth-child(n+4) { grid-column: 1 / -1; } #ficha > .linha:nth-child(2) { flex-wrap: wrap; align-content: center; row-gap: 0; }
 #f-rosto { grid-row: span 2; width: 52px; height: 52px; padding: 0; overflow: hidden; background: #7fb4cf; } #f-rosto:hover:not(:disabled) { background: #a5d2e6; border-color: var(--humano); }
 #f-rosto canvas { width: 48px; height: 48px; image-rendering: pixelated; display: block; }
@@ -83,6 +83,7 @@ body:not(.fora) #portal { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }
 #rede.ruim { background: #7d2038; border-color: var(--perigo); color: #fff; } #rede.centro { width: max-content; max-width: 90vw; top: 46%; padding: 12px 26px; font-size: 20px; } #rede:not(:empty, .centro) ~ #avisos { margin-top: 46px; }
 .certeza, .certeza:hover:not(:disabled) { background: #7d2038; border-color: var(--perigo); color: #fff; }
+#primeiros { display: grid; gap: 6px; } #primeiros strong { color: var(--humano); } #primeiros ol { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 15px; } #primeiros li { padding: 3px 8px; border-left: 3px solid var(--linha); color: var(--fraco); } #primeiros li.agora { color: var(--texto); border-color: var(--humano); background: var(--alto); } #primeiros li.feito { text-decoration: line-through; } #primeiros li div { margin: 4px 0 2px; }
 .so-pequena { display: none; } .travada .ic { opacity: .45; } .ir-para { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; } .ir-para label { min-width: 0; max-width: 100%; } .ir-para select { min-width: 0; max-width: 100%; }
 .sem-letras #menu kbd { display: none; }
 .oferta.venda .acoes { grid-column: 2 / -1; }
@@ -188,7 +189,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #portal { padding-top: calc(32px + var(--topo)); padding-bottom: calc(32px + var(--pe)); }
   #lado { top: calc(12px + var(--topo)); width: 190px; max-height: calc(100dvh - 238px - var(--topo) - var(--pe)); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { top: calc(114px + var(--topo)); width: 96px; padding: 1px 4px; font-size: 13px; line-height: 1.15; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 74px; } #mini { top: calc(12px + var(--topo)); width: 96px; height: 96px; }
   /* No celular os avisos ficam embaixo e, com um painel aberto, logo acima dele: não cobrem os botões nem o ✕. */
-  #menu small { font-size: 12px !important; } .so-pequena { display: grid; }
+  #menu small { font-size: 12px !important; } .so-pequena { display: grid; } #primeiros { padding: 8px; } #primeiros li:not(.agora), #comando:not([hidden]) ~ #primeiros { display: none; }
   #avisos { top: auto; bottom: calc(158px + var(--pe)); width: calc(100vw - 24px); } #avisos div:nth-last-child(n + 3) { display: none; }
   #jogo:has(#conversa:not(.min)) ~ #avisos { bottom: calc(286px + var(--pe)); } #jogo:has(#painel:not([hidden])) ~ #avisos { bottom: calc(98px + 60dvh + var(--pe)); }
   #rede:not(.centro) { top: 0; left: 0; right: 0; translate: none; padding-top: calc(4px + var(--topo)); padding-bottom: 4px; border-width: 0 0 2px; border-radius: 0; }
@@ -214,7 +215,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #rede:not(.centro) { top: 0; left: 0; right: 0; translate: none; padding: 2px 16px; border-width: 0 0 2px; border-radius: 0; }
   #menu { left: auto; right: calc(8px + var(--dir)); bottom: calc(6px + var(--pe)); translate: none; max-width: calc(100vw - 166px - var(--esq) - var(--dir)); padding: 4px; gap: 1px; } #menu button { flex: 0 1 48px; min-width: 0; height: 48px; border-width: 1px; align-content: center; } #menu .eco { height: 54px; margin: -6px 0 0; }
   #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
-  #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { left: calc(206px + var(--esq)); width: min(300px, calc(100vw - 214px - var(--esq) - var(--dir))); bottom: calc(72px + var(--pe)); z-index: 1; } .so-pequena { display: grid; } .rolo { height: 62px; }
+  #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { left: calc(206px + var(--esq)); width: min(300px, calc(100vw - 214px - var(--esq) - var(--dir))); bottom: calc(72px + var(--pe)); z-index: 1; } .so-pequena { display: grid; } #primeiros { padding: 8px; } #primeiros li:not(.agora), #comando:not([hidden]) ~ #primeiros { display: none; } .rolo { height: 62px; }
   #painel, #painel.largo { left: auto; right: calc(8px + var(--dir)); top: calc(8px + var(--topo)); bottom: calc(72px + var(--pe)); width: min(420px, calc(100vw - 214px - var(--esq) - var(--dir))); max-height: none; z-index: 2; }
   #painel.largo { width: auto; bottom: calc(8px + var(--pe)); z-index: 3; } #painel.largo #painel-corpo { grid-template-columns: auto minmax(90px, 180px); } #painel.largo #mapa-grande { width: calc(100dvh - 96px - var(--topo) - var(--pe)); } #painel header { padding: 5px 10px; } #painel-corpo { padding: 10px; } .boneco { grid-template-columns: 64px minmax(0, 170px) 64px; justify-content: center; }
 }

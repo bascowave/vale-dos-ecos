@@ -72,7 +72,7 @@ function receber(m) {
       break;
     case 'evento': paineis.diario(m); if (m.tipo === 'morte') { const comida = Object.keys(J.eu?.mochila ?? {}).some(k => J.mundo.itens[k].cura); $('#q-causa').textContent = m.texto; $('#q-dica').textContent = comida ? 'Tente um alvo mais fraco ou um equipamento melhor.' : 'Leve comida na mochila: seu personagem come sozinho quando a vida baixa.'; }
       if (m.tipo === 'plano_concluido' && performance.now() - reciboEm < 1000) break; // o recibo já disse que terminou
-      if (m.tipo === 'venda') { reciboEm = performance.now(); avisar(m.texto, m.texto.startsWith('Nada') ? '' : 'bom'); paineis.vendeu(); } else if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+      if (m.tipo === 'venda') { reciboEm = performance.now(); avisar(m.texto, m.texto.startsWith('Nada') ? '' : 'bom'); paineis.vendeu(); } else if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido', 'primeiros'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;
@@ -394,6 +394,7 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 
 // ---------- portal ----------
 function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+J.semMouse = semMouse;
 J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
 function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); faixa(); enviar({ t: 'entrar', token: r.token }); }
 $('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => entrou(await api('/api/registrar', m)) }));

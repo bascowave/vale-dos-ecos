@@ -17,7 +17,7 @@ const maiuscula = s => s[0].toUpperCase() + s.slice(1);
 
 let D, chao, casas, mini;
 const SECOES = [
-  ['historia', 'História'], ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
+  ['jogar', 'Como jogar'], ['historia', 'História'], ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
   ['equipamentos', 'Equipamentos'], ['materiais', 'Materiais'], ['lugares', 'Lugares'],
 ];
 const secaoDoItem = i => ({ comida: 'comidas', equipamento: 'equipamentos' })[D.itens[i].tipo] ?? 'materiais';
@@ -239,8 +239,10 @@ function origem(id) {
   return l.length > 2 ? [...comVirgulas(l.slice(0, 2)).map(x => (x === ' e ' ? ', ' : x)), ` e mais ${l.length - 2}`] : comVirgulas(l);
 }
 const PAGINAS = {
+  jogar: () => [abertura('Como jogar', 'O que você precisa saber para começar. O resto se aprende andando.'),
+    ...(D.textos.jogar ?? []).map(c => el('section', { class: 'capitulo', id: 'jogar-' + c.id }, el('h2', {}, c.titulo), c.texto.map(p => el('p', {}, p))))],
   historia: () => [abertura('A história do vale', 'O que se conta na praça. O resto, cada um descobre andando.'),
-    ...(D.textos.historia ?? []).map(c => el('section', { class: 'capitulo' }, el('h2', {}, c.titulo), c.texto.map(p => el('p', {}, p)), c.regras && el('ol', { class: 'trato' }, c.regras.map(r => el('li', {}, r)))))],
+    ...(D.textos.historia ?? []).map((c, n) => el('section', { class: 'capitulo', id: 'historia-' + n }, el('h2', {}, c.titulo), c.texto.map(p => el('p', {}, p)), c.regras && el('ol', { class: 'trato' }, c.regras.map(r => el('li', {}, r)))))],
   bestiario() {
     const ids = Object.keys(D.criaturas), de = f => el('div', { class: 'cenas' }, ids.filter(f).map(cartaoBicho)), b = D.textos.bichos;
     return [abertura('Bestiário', 'Todas as criaturas do vale, das mais fracas às mais fortes, cada uma no lugar onde vive.'), secao('Fauna', de(k => b[k].classe === 'fauna' && !D.criaturas[k].chefe)), secao('Monstros', de(k => b[k].classe === 'monstro' && !D.criaturas[k].chefe)), secao('Chefes', el('p', { class: 'fraco' }, 'Sozinho não dá. Reúna um grupo antes de ir.'), de(k => D.criaturas[k].chefe))];
@@ -256,7 +258,7 @@ function inicio() {
   const tiras = { bestiario: Object.keys(D.criaturas).filter(k => !D.criaturas[k].chefe).map(k => ['bicho', k]), natureza: Object.keys(D.recursos).filter(k => RECURSO[k]).map(k => ['recurso', k]), comidas: doTipo('comida').map(k => ['item', k]), equipamentos: ['espada_ferro', 'cota_ferro', 'machado_ferro', 'picareta_ferro', 'espada_lua', 'cota_lua', 'espada_estelar', 'cota_estelar'].map(k => ['item', k]), materiais: ['madeira_pinho', 'minerio_ferro', 'barra_lua', 'couro', 'presa', 'nucleo', 'osso', 'coroa'].map(k => ['item', k]) };
   const total = { bestiario: plural(Object.keys(D.criaturas).length, 'criatura', 'criaturas'), natureza: plural(Object.keys(D.recursos).length, 'recurso', 'recursos'), comidas: plural(doTipo('comida').length, 'receita e compra', 'comidas e poções'), equipamentos: plural(doTipo('equipamento').length, 'peça', 'peças'), materiais: plural(doTipo('recurso', 'material', 'trofeu').length, 'material', 'materiais') };
   return [abertura('Wiki do Vale', 'Tudo o que vive, cresce e se fabrica no Vale dos Ecos. Os números são os mesmos que o jogo usa.'),
-    el('p', {}, 'Chegou agora? ', el('a', { href: '#/historia' }, 'Leia a história do vale'), '.'),
+    el('p', {}, 'Chegou agora? Veja ', el('a', { href: '#/jogar' }, 'como jogar'), ' ou ', el('a', { href: '#/historia' }, 'leia a história do vale'), '.'),
     el('div', { class: 'indice' }, el('div', { class: 'mundo' }, c, D.lugares.map(l => el('a', { class: l.vilarejo ? 'vilarejo' : '', href: HREF.lugar(l.id), style: `left:${l.x / D.lado * 100}%;top:${l.y / D.lado * 100}%` }, l.nome, !l.vilarejo && el('span', {}, `nível ${l.nivel.replace('-', ' a ')}`)))),
       el('nav', { class: 'portas', ariaLabel: 'Seções' }, Object.keys(tiras).map(s => el('a', { href: `#/${s}` }, el('div', { class: 'legenda' }, el('h2', {}, SECOES.find(q => q[0] === s)[1]), el('span', { class: 'fraco' }, total[s])), el('div', { class: 'tira' }, tiras[s].map(([t, k]) => img(t, k, ''))))))) ];
 }
@@ -278,12 +280,18 @@ function rota(primeira) {
   else if (Object.hasOwn(VERBETE, a) && VERBETE[a][1](b)) { p = VERBETE[a][0](b); mostrar(p.titulo, p.secao, p.nos); animadas(); }
   else mostrar('Página não encontrada', '', [abertura('Essa página não existe', 'O endereço pode ter mudado. Use a busca ou volte ao início.'), el('p', {}, el('a', { href: '#/' }, 'Ir para o início'))]);
   if (!primeira) { scrollTo(0, 0); $('#pagina').focus({ preventScroll: true }); }
+  if (b && Object.hasOwn(PAGINAS, a)) document.getElementById(`${a}-${b}`)?.scrollIntoView();
 }
 function buscar() {
   const q = limpo($('#busca').value.trim()); if (!q) return rota(true);
   const tudo = [...Object.entries(D.criaturas).map(([k, c]) => ['bicho', k, c.nome, `Criatura, nível ${c.nivel}`]), ...Object.entries(D.recursos).map(([k, r]) => ['recurso', k, r.nome, `${D.pericias[r.pericia]} ${r.nivel}`]), ...Object.entries(D.itens).map(([k, i]) => ['item', k, i.nome, SECOES.find(s => s[0] === secaoDoItem(k))[1]]), ...D.lugares.map(l => ['lugar', l.id, l.nome, `Lugar, nível ${l.nivel.replace('-', ' a ')}`])];
-  const achados = tudo.filter(r => limpo(r[2]).includes(q)).sort((a, b) => limpo(b[2]).startsWith(q) - limpo(a[2]).startsWith(q));
-  mostrar('Busca', '', [el('div', { class: 'abertura' }, el('h1', {}, 'Busca'), el('p', { role: 'status' }, achados.length ? plural(achados.length, 'resultado', 'resultados') : 'Nada com esse nome. Tente uma parte menor da palavra.')), achados.length > 0 && el('ul', { class: 'lista' }, achados.map(([t, k, , d]) => (t === 'lugar' ? el('li', {}, link(t, k), el('span', { class: 'fim' }, d)) : linha(t, k, d))))]);
+  const x = D.textos, textoDe = { bicho: k => x.bichos[k]?.texto ?? '', recurso: k => x.natureza[k], item: k => x.coisas[k], lugar: k => `${x.lugares[k]} ${D.lugares.find(l => l.id === k).descricao}` };
+  for (const c of x.jogar ?? []) tudo.push(['pagina', `jogar/${c.id}`, c.titulo, 'Como jogar', c.texto.join(' ')]);
+  (x.historia ?? []).forEach((c, n) => tudo.push(['pagina', `historia/${n}`, c.titulo, 'História', [...c.texto, ...(c.regras ?? [])].join(' ')]));
+  // Primeiro o que tem a palavra no nome; depois, onde o texto fala dela.
+  const peso = r => (limpo(r[2]).startsWith(q) ? 3 : limpo(r[2]).includes(q) ? 2 : q.length > 2 && limpo(r[4] ?? textoDe[r[0]](r[1]) ?? '').includes(q) ? 1 : 0);
+  const achados = tudo.map(r => [peso(r), r]).filter(r => r[0]).sort((a, b) => b[0] - a[0] || (b[1][0] === 'pagina') - (a[1][0] === 'pagina')).map(r => r[1]);
+  mostrar('Busca', '', [el('div', { class: 'abertura' }, el('h1', {}, 'Busca'), el('p', { role: 'status' }, achados.length ? plural(achados.length, 'resultado', 'resultados') : 'Nada encontrado. Tente uma parte menor da palavra.')), achados.length > 0 && el('ul', { class: 'lista' }, achados.map(([t, k, n, d]) => (t === 'pagina' ? el('li', {}, el('a', { href: `#/${k}` }, n), el('span', { class: 'fim' }, d)) : t === 'lugar' ? el('li', {}, link(t, k), el('span', { class: 'fim' }, d)) : linha(t, k, d))))]);
 }
 
 for (const [id, nome] of SECOES) $('#secoes').append(el('a', { href: `#/${id}` }, nome));

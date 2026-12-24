@@ -10,16 +10,20 @@ const GRUPOS = [
 ];
 const ROSTO = new Set(['cabelo', 'barba']);
 
+// O que já foi escolhido sobrevive a um Esc ou a um recarregar. A senha nunca é guardada.
+const RASCUNHO = 'vale.rascunho';
+const lerRascunho = () => { try { const r = JSON.parse(sessionStorage.getItem(RASCUNHO)); return r?.a?.length === CAMPOS.length && r.a.every((v, i) => OPCOES[CAMPOS[i]][v] !== undefined) ? r : null; } catch { return null; } };
 /**
  * Abre o criador. Com `criar`, pede nome e senha e chama `criar({ nome, senha, aparencia })`; sem ele, chama `salvar(aparencia)`.
  * As duas podem falhar: a mensagem do erro aparece no próprio formulário.
  */
 export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', senha = '' }) {
-  let a = aparencia ? [...aparencia] : sortear(), aba = 0, quadro = 0;
+  const rascunho = criar ? lerRascunho() : null; nome ||= rascunho?.nome ?? '';
+  let feito = false, a = aparencia ? [...aparencia] : rascunho?.a ?? sortear(), aba = 0, quadro = 0;
   const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const palco = el('canvas', { class: 'retrato', role: 'img', ariaLabel: 'Prévia do personagem' }), opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
   const erro = el('p', { class: 'erro', role: 'alert' }), veste = equipado ?? { arma: 'espada_treino' };
-  const cNome = el('input', { name: 'username', autocomplete: 'username', required: true, minLength: 3, maxLength: 16, spellcheck: false, value: nome });
+  const cNome = el('input', { name: 'username', autocomplete: 'username', required: true, minLength: 3, maxLength: 16, spellcheck: false, value: nome }); cNome.setAttribute('aria-describedby', 'dica-nome');
   const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha });
   const pronto = el('button', { class: 'forte' }, criar ? 'Entrar no vale' : 'Salvar visual');
 
@@ -40,16 +44,18 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
   }
   const form = el('form', { onsubmit: async ev => {
     ev.preventDefault(); erro.textContent = ''; pronto.disabled = true;
-    try { await (criar ? criar({ nome: cNome.value.trim(), senha: cSenha.value, aparencia: a }) : salvar(a)); d.close(); } catch (x) { erro.textContent = x.message; }
+    try { await (criar ? criar({ nome: cNome.value.trim(), senha: cSenha.value, aparencia: a }) : salvar(a)); feito = true; d.close(); } catch (x) { erro.textContent = x.message; }
     pronto.disabled = false;
   } },
     el('header', {}, el('h2', {}, criar ? 'Crie seu personagem' : 'Mudar visual'), el('button', { type: 'button', class: 'fino', ariaLabel: 'Fechar', onclick: () => d.close() }, '✕')),
     el('div', { class: 'previa' }, palco, el('button', { type: 'button', onclick: () => { a = sortear(); pintar(); } }, 'Sortear visual')),
     el('div', { class: 'ajustes' }, abas, opcoes),
-    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome), el('label', {}, 'Senha (8 letras ou mais)', cSenha)), erro,
+    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')), el('label', {}, 'Senha (8 letras ou mais)', cSenha)), erro,
       el('div', { class: 'acoes' }, pronto, el('span', { class: 'fraco' }, criar ? 'Dá para mudar o visual depois, no seu perfil.' : ''))));
   const d = el('dialog', { id: 'criador', ariaLabel: criar ? 'Crie seu personagem' : 'Mudar visual' }, form);
-  d.addEventListener('close', () => { cancelAnimationFrame(quadro); d.remove(); });
+  const guardar = () => { if (!criar) return; if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a })); };
+  addEventListener('pagehide', guardar);
+  d.addEventListener('close', () => { guardar(); removeEventListener('pagehide', guardar); cancelAnimationFrame(quadro); d.remove(); });
   const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, a, veste, t, !calmo && t % 6000 > 3500); };
   pintar(); document.body.append(d); d.showModal(); animar(0); (criar && !nome ? cNome : abas.firstChild).focus({ preventScroll: true });
   return d;

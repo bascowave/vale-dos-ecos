@@ -37,6 +37,8 @@ export interface Perfil {
 /** Itens no chão, à espera do dono. Só ele vê e pega: não há roubo nem troca sem a taxa do mercado. `largado` só volta à mochila se pedirem. */
 export interface Monte { id: number; item: string; n: number; x: number; y: number; ate: number; largado?: boolean }
 
+export const PRIMEIROS = ['andar', 'coletar', 'rotina', 'contrato'] as const;
+export type PrimeiroPasso = (typeof PRIMEIROS)[number];
 export interface DadosPersonagem {
   id: number; nome: string; x: number; y: number; vida: number; ouro: number; aparencia: Aparencia; criado: number;
   xp: Record<Pericia, number>; mochila: Record<string, number>; cofre: Record<string, number>;
@@ -44,7 +46,7 @@ export interface DadosPersonagem {
   grimorio: Record<string, Plano>; plano: EstadoPlano | null; instintos: Instintos;
   interrompido?: EstadoPlano | null; // o que uma tarefa breve deixou esperando
   agentePermitido: boolean; ausencia: Balanco | null; ultimaPresenca: number; alforjes?: number;
-  frase?: string; historia?: Historia;
+  frase?: string; historia?: Historia; primeiros?: PrimeiroPasso[] | null; // null ou ausente: já fez todos, dispensou ou é de antes da lista
   xpModo?: XpPorModo; // conta a partir de quando os rankings por modo surgiram
   chao?: Monte[]; proximoMonte?: number;
   desgaste?: Record<string, number>; // 0 a 100 por tipo de peça, para trocar de cópia não zerar
@@ -236,7 +238,7 @@ export class Mundo {
         id: conta, nome, x: this.mapa.nascimento.x, y: this.mapa.nascimento.y, vida: 48, ouro: 15, aparencia: aparencia ?? aparenciaDe(conta), criado: this.agora,
         xp: Object.fromEntries(Object.keys(PERICIAS).map(k => [k, 0])) as Record<Pericia, number>,
         mochila: { pao: 3 }, cofre: {}, equipado: { arma: 'espada_treino' }, contratos: [], proximoContrato: 1, grimorio: {},
-        plano: null, instintos: { ...INSTINTOS_PADRAO }, agentePermitido: true, ausencia: null, ultimaPresenca: this.agora,
+        plano: null, instintos: { ...INSTINTOS_PADRAO }, agentePermitido: true, ausencia: null, ultimaPresenca: this.agora, primeiros: [],
       };
     }
     d.aparencia = lerAparencia(d.aparencia); d.historia ??= { ...novoBalanco(this.agora), contratos: 0 };
@@ -321,6 +323,12 @@ export class Mundo {
     for (const f of [...p.ouvintes]) f(e);
   }
   private efeito(e: { x: number; y: number }, f: Record<string, unknown>) { this.efeitos.push({ x: e.x, y: e.y, f }); }
+  /** Marca um dos primeiros passos de quem acabou de chegar. */
+  primeiro(p: Jogador, passo: PrimeiroPasso) {
+    const l = p.d.primeiros; if (!l || l.includes(passo)) return;
+    l.push(passo); p.sujo = true;
+    if (l.length === PRIMEIROS.length) { p.d.primeiros = null; this.evento(p, 'primeiros', 'Primeiros passos completos. Daqui em diante, o vale é seu.'); }
+  }
   private anotar(p: Jogador, f: (b: Balanco) => void) { f(p.balanco); if (p.d.ausencia) f(p.d.ausencia); if (p.d.historia) f(p.d.historia); }
   tomarBalanco(p: Jogador) { const b = p.balanco; p.balanco = novoBalanco(this.agora); return b; }
 
@@ -349,7 +357,7 @@ export class Mundo {
     const cabe = Math.min(n, this.espaco(p));
     if (cabe > 0) {
       p.d.mochila[item] = (p.d.mochila[item] ?? 0) + cabe; p.sujo = true;
-      this.anotar(p, b => { b.itens[item] = (b.itens[item] ?? 0) + cabe; });
+      this.anotar(p, b => { b.itens[item] = (b.itens[item] ?? 0) + cabe; }); if (Object.values(RECURSOS).some(r => r.item === item)) this.primeiro(p, 'coletar');
     }
     return cabe;
   }
@@ -411,12 +419,12 @@ export class Mundo {
   mover(p: Jogador, x: number, y: number) {
     const dx = Math.sign(x), dy = Math.sign(y);
     if (!dx && !dy) { p.direcao = null; return; }
-    if (!p.direcao) this.assumir(p);
+    if (!p.direcao) this.assumir(p); this.primeiro(p, 'andar');
     p.direcao = { x: dx, y: dy };
   }
   irPara(p: Jogador, x: number, y: number) {
     if (!this.mapa.dentro(x, y)) return;
-    this.assumir(p); p.direcao = null;
+    this.assumir(p); p.direcao = null; this.primeiro(p, 'andar');
     const rota = this.mapa.caminho(p.x, p.y, x, y, this.mapa.livre(x, y) ? 0 : 1);
     if (rota) { p.rota = rota; p.rotaPara = 'manual'; }
   }
@@ -442,7 +450,7 @@ export class Mundo {
     const { plano, erros, avisos } = prepararPlano(bruto, per => this.nivel(p, per));
     if (erros.length) return falha(erros.join('\n'));
     const atual = p.d.plano, espera = breve ? (atual?.breve ? p.d.interrompido : atual) ?? null : null, situacao = espera?.situacao;
-    if (origem === 'humano') this.assumir(p);
+    if (origem === 'humano') { this.assumir(p); if (!breve) this.primeiro(p, 'rotina'); }
     p.d.interrompido = espera; if (espera) espera.situacao = situacao!; // tarefa curta não pausa: o plano volta como estava
     p.direcao = null; p.foco = null; p.rota = null; p.fuga = false; p.guardando = false; p.esperaAte = 0; p.evitar.clear(); this.largar(p);
     p.d.plano = { plano, indice: 0, feito: 0, volta: 0, situacao: 'rodando', origem, inicio: this.agora, avancou: false, mortes: 0, ...(breve ? { breve } : {}) };

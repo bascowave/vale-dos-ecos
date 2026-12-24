@@ -9,7 +9,7 @@ import { LUGARES } from './mapa.ts';
 import { ALCANCE_CONVERSA } from './npcs.ts';
 import { VILAREJOS } from './vilarejos.ts';
 import { HISTORIAS } from './missoes.ts';
-import { QUADROS, premioDaMissao } from './contratos.ts';
+import { QUADROS, minutosDaMissao, minutosPara, premioDaMissao } from './contratos.ts';
 import { MODOS } from './ranking.ts';
 import { TRATO } from './falas.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
@@ -25,6 +25,7 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('alvo'), id: z.string().max(12) }),
   z.object({ t: z.literal('plano'), plano: esquemaPlano, breve: z.boolean().optional() }),
   z.object({ t: z.literal('parar') }), z.object({ t: z.literal('assumir') }), z.object({ t: z.literal('devolver') }),
+  z.object({ t: z.literal('dispensar_passos') }),
   z.object({ t: z.literal('agente'), sim: z.boolean() }),
   z.object({ t: z.literal('instintos'), instintos: esquemaInstintos }),
   z.object({ t: z.literal('equipar'), item: nomeCurto }), z.object({ t: z.literal('comer'), item: nomeCurto }),
@@ -62,7 +63,7 @@ export class Rede {
     this.boasVindas = JSON.stringify({
       t: 'mundo', versao, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
-      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
+      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m), minutos: minutosDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, mochila: { base: conteudo.ESPACOS_MOCHILA, alforje: conteudo.ESPACOS_POR_ALFORJE, precos: conteudo.PRECO_ALFORJES }, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });
@@ -126,6 +127,7 @@ export class Rede {
       case 'ir': w.irPara(p, m.x, m.y); break;
       case 'alvo': w.mirar(p, m.id); break;
       case 'plano': { const r = w.iniciarPlano(p, m.plano, 'humano', m.breve); if (erro(r) && r.ok) for (const a of r.avisos ?? []) this.enviar(c, { t: 'erro', texto: a }); break; }
+      case 'dispensar_passos': p.d.primeiros = null; p.sujo = true; break;
       case 'assumir': w.tomar(p); break;
       case 'parar': if (w.controle(p) === 'a') w.tomar(p); else w.parar(p); break; // parar sem trancar deixaria o agente recomeçar em seguida
       case 'devolver': w.retomar(p); break;
@@ -178,10 +180,10 @@ export class Rede {
       agente: d.agentePermitido, agenteVivo: p.agenteEm > 0 && this.mundo.agora - p.agenteEm < 60_000, assumido: p.assumido, pensamento: e?.plano.intencao ?? '', caido: p.renasceEm > 0, fuga: p.fuga,
       chao: (d.chao ?? []).map(s => ({ i: 's' + s.id, item: s.item, n: s.n, x: s.x, y: s.y, resta: s.ate - this.mundo.agora })),
       progresso: p.progresso ? { dur: p.progresso.dur, resta: p.progresso.fim - this.mundo.agora, item: p.progresso.item } : null, alvo: p.foco?.id ?? null,
-      contratos: d.contratos.map(k => ({ ...k, feito: k.aceito ? this.mundo.contratos.feito(p, k) : 0, pronto: this.mundo.contratos.pronto(p, k) })), renova: Math.ceil(this.mundo.contratos.renovaEm / 60_000),
-      quadros: Object.fromEntries(QUADROS.map(id => { const q = this.mundo.contratos.quadro(p, id); return [id, { confianca: q.confianca, missao: q.missao, etapa: q.etapa?.n ?? null, feito: this.mundo.contratos.etapa(p, id)?.feito ?? 0, pronta: this.mundo.contratos.missaoPronta(p, id), trava: this.mundo.contratos.trava(p, id) }]; })),
+      contratos: d.contratos.map(k => ({ ...k, minutos: minutosPara(k, k.quantidade - (k.aceito ? this.mundo.contratos.feito(p, k) : 0)), feito: k.aceito ? this.mundo.contratos.feito(p, k) : 0, pronto: this.mundo.contratos.pronto(p, k) })), renova: Math.ceil(this.mundo.contratos.renovaEm / 60_000),
+      quadros: Object.fromEntries(QUADROS.map(id => { const q = this.mundo.contratos.quadro(p, id), s = this.mundo.contratos.etapa(p, id); return [id, { minutos: s && minutosPara(s, s.quantidade - s.feito), confianca: q.confianca, missao: q.missao, etapa: q.etapa?.n ?? null, feito: this.mundo.contratos.etapa(p, id)?.feito ?? 0, pronta: this.mundo.contratos.missaoPronta(p, id), trava: this.mundo.contratos.trava(p, id) }]; })),
       plano: e ? { breve: !!e.breve, depois: d.interrompido ? d.interrompido.origem : null, nome: e.plano.nome, situacao: e.situacao, origem: e.origem, indice: e.indice, feito: e.feito, volta: e.volta, repetir: e.plano.repetir, passos: e.plano.passos.map(s => ({ texto: descreverPasso(s), q: ['coletar', 'cacar', 'fabricar'].includes(s.acao) ? s.quantidade : 0 })) } : null,
-      dicas: oportunidades(this.mundo, p),
+      dicas: oportunidades(this.mundo, p, true), primeiros: d.primeiros ?? null,
     });
   }
 

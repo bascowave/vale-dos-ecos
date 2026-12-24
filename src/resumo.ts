@@ -89,25 +89,27 @@ function manhas(c: Criatura): string {
 }
 
 /** Oportunidades concretas agora. Poupam o agente de cruzar tabelas sozinho. */
-export function oportunidades(m: Mundo, p: Jogador): string[] {
+/** O que dá para fazer agora. O agente recebe os ids e os nomes dos passos; a pessoa, o texto do jogo. */
+export function oportunidades(m: Mundo, p: Jogador, pessoa = false): string[] {
+  const nome = (k: string) => (pessoa ? ITENS[k].nome : k);
   const o: string[] = [], tem = (k: string) => (p.d.mochila[k] ?? 0) + (p.d.cofre[k] ?? 0);
   const k = m.contratos, prontos = QUADROS.map(id => [id, p.d.contratos.filter(c => c.quadro === id && k.pronto(p, c)).length + (k.missaoPronta(p, id) ? 1 : 0)] as const).filter(q => q[1]);
-  if (prontos.length) o.push(`Pronto para entregar: ${prontos.map(([id, n]) => `${n} em ${LUGARES.find(l => l.id === id)!.nome}${id === 'vila' ? '' : ` (alvo ${id})`}`).join(', ')}. Use o passo entregar_contratos.`);
+  if (prontos.length) o.push(`Pronto para entregar: ${prontos.map(([id, n]) => `${n} em ${LUGARES.find(l => l.id === id)!.nome}${id === 'vila' || pessoa ? '' : ` (alvo ${id})`}`).join(', ')}.${pessoa ? '' : ' Use o passo entregar_contratos.'}`);
   const novas = QUADROS.filter(id => HISTORIAS[id].missoes[k.quadro(p, id).missao] && !k.quadro(p, id).etapa && !k.trava(p, id));
   if (novas.length) o.push(`Missão esperando você em: ${novas.map(id => LUGARES.find(l => l.id === id)!.nome).join(', ')}.`);
   const custo = m.precoAlforje(p);
-  if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro: passo ampliar_mochila.`);
+  if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro${pessoa ? ', com Iara, na vila' : ': passo ampliar_mochila'}.`);
   const gastas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= 60);
-  if (gastas.length) o.push(`${gastas.map(k => `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`).join(', ')}: passo consertar (${m.custoConserto(p)} de ouro). Rende cada vez menos e, em 100%, quebra e se perde.`);
+  if (gastas.length) o.push(`${gastas.map(k => (pessoa ? `${nome(k)}: ${Math.floor(p.d.desgaste![k])}% de desgaste` : `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`)).join(', ')}${pessoa ? `. Conserte na forja da vila por ${m.custoConserto(p)} de ouro.` : `: passo consertar (${m.custoConserto(p)} de ouro).`} Rende cada vez menos e, em 100%, quebra e se perde.`);
   const forca = (k?: string) => { const i = ITENS[k ?? '']; return i ? (i.ataque ?? 0) + (i.defesa ?? 0) + (i.rapidez ?? 0) * 100 : 0; };
   for (const [k, i] of Object.entries(ITENS)) {
     if (!i.slot || forca(k) <= forca(p.d.equipado[i.slot])) continue;
     const podeUsar = m.nivel(p, PERICIA_DO_SLOT[i.slot]) >= (i.nivel ?? 1), r = RECEITAS[k];
-    if (tem(k) && podeUsar) o.push(`Você tem ${k}, melhor que o equipado: ${p.d.mochila[k] ? '' : 'retirar e '}equipar.`);
-    else if (!tem(k) && podeUsar && r && m.nivel(p, 'oficio') >= r.nivel && p.d.ouro >= (r.ouro ?? 0) && Object.entries(r.ingredientes).every(([g, n]) => tem(g) >= n)) o.push(`Dá para fabricar ${k} agora, melhor que o equipado.`);
-    else if (!tem(k) && podeUsar && i.loja && !p.d.equipado[i.slot] && p.d.ouro >= i.loja) o.push(`Dá para comprar ${k} por ${i.loja} de ouro.`);
+    if (tem(k) && podeUsar) o.push(pessoa ? `Você tem algo melhor para usar: ${nome(k)}. ${p.d.mochila[k] ? 'Equipe pela mochila' : 'Está no cofre: retire e equipe'}.` : `Você tem ${k}, melhor que o equipado: ${p.d.mochila[k] ? '' : 'retirar e '}equipar.`);
+    else if (!tem(k) && podeUsar && r && m.nivel(p, 'oficio') >= r.nivel && p.d.ouro >= (r.ouro ?? 0) && Object.entries(r.ingredientes).every(([g, n]) => tem(g) >= n)) o.push(pessoa ? `Dá para fabricar agora, e é melhor que o que você usa: ${nome(k)}.` : `Dá para fabricar ${k} agora, melhor que o equipado.`);
+    else if (!tem(k) && podeUsar && i.loja && !p.d.equipado[i.slot] && p.d.ouro >= i.loja) o.push(`Dá para comprar ${nome(k)} por ${i.loja} de ouro.`);
   }
-  if (!Object.keys(p.d.mochila).some(k => ITENS[k].cura)) o.push('Sem comida na mochila: leve pao, lambari_assado ou pocao_vida antes de lutar.');
+  if (!Object.keys(p.d.mochila).some(k => ITENS[k].cura)) o.push(`Sem comida na mochila: leve ${nome('pao')}, ${nome('lambari_assado')} ou ${nome('pocao_vida')} antes de lutar.`);
   return o.slice(0, 5);
 }
 

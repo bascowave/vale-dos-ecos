@@ -35,7 +35,7 @@ a { color: var(--ouro); text-underline-offset: 3px; } a:hover { color: #ffe6b4; 
 figure { display: grid; gap: 8px; } figure .cena { height: clamp(230px, 36vw, 340px); } figure.vista .cena { height: clamp(260px, 48vw, 500px); } figcaption { color: var(--fraco); font-size: 16px; }
 
 /* história */
-.capitulo { max-width: 62ch; } .capitulo p { text-wrap: pretty; } .trato { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; font-size: 1.1em; color: var(--ouro); }
+.capitulo { max-width: 62ch; scroll-margin-top: 112px; } .capitulo p { text-wrap: pretty; } .trato { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; font-size: 1.1em; color: var(--ouro); }
 
 /* verbete */
 .migalha { font-size: 16px; margin-bottom: -28px; }

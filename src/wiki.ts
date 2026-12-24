@@ -141,6 +141,33 @@ export const HISTORIA: { titulo: string; texto: string[]; regras?: string[] }[] 
     'A maioria dos Ecos repete o que o dono ensinou. De uns tempos para cá, alguns começaram a responder: escolhem, explicam, mudam de ideia. Ninguém na vila sabe dizer por que acordaram agora.'] },
 ];
 
+/** O que quem chega precisa saber. Os números vêm das regras do jogo. */
+export const COMO_JOGAR: { id: string; titulo: string; texto: string[] }[] = [
+  { id: 'comeco', titulo: 'Os primeiros minutos', texto: [
+    'Você começa na praça da Vila do Eco, com uma espada de treino e três pães. Ande com as setas, com WASD ou tocando no chão. Para coletar ou atacar, clique no alvo ou aperte Espaço para agir no mais próximo.',
+    'Um bom começo é cortar pinheiros no Pinheiral ou minerar cobre na Pedreira Velha. Cada ação dá experiência na perícia usada, e níveis maiores abrem recursos, receitas e lugares novos.'] },
+  { id: 'rotinas', titulo: 'Rotinas: o seu Eco trabalha por você', texto: [
+    'No painel Eco, escolha uma atividade, um alvo e o que fazer depois, e aperte Começar. O personagem repete tudo sozinho, mesmo com o jogo fechado. Andar pausa a rotina; Retomar continua de onde parou.',
+    'Pedidos curtos, como vender ou guardar, passam na frente da rotina, que volta em seguida. Os Instintos dizem quando comer, quando recuar e o que fazer com a mochila cheia.'] },
+  { id: 'agente', titulo: 'Agente de IA', texto: [
+    'Um agente de inteligência artificial pode jogar o seu personagem. Em Eco, na aba Agente de IA, gere uma chave e siga as instruções para conectar um programa compatível com MCP, como o Claude Code.',
+    'Você vê a intenção do agente na tela. Assumir faz o agente parar e esperar; Devolver deixa que ele continue. Quem tem a chave joga com o seu personagem, então não a mostre a ninguém. Dá para revogar a qualquer hora.'] },
+  { id: 'missoes', titulo: 'Contratos e missões', texto: [
+    `Cada quadro da vila e dos vilarejos oferece até ${conteudo.CONTRATOS_POR_QUADRO} contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter ${conteudo.CONTRATOS_ACEITOS} aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.`,
+    'Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.'] },
+  { id: 'luta', titulo: 'Luta, veneno e quedas', texto: [
+    'O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.',
+    `Quem cai volta à vila e perde ${Math.round(conteudo.PERDA_MORTE * 100)}% do ouro que carrega, mas nenhum item. O número ao lado do nome da criatura é o nível dela: compare com o seu combate antes de atacar.`] },
+  { id: 'mochila', titulo: 'Mochila, cofre e conserto', texto: [
+    `A mochila começa com ${conteudo.ESPACOS_MOCHILA} espaços e pode ser ampliada com Iara. O cofre guarda o resto, na vila. O que não couber fica no chão por alguns minutos, e só você pode pegar.`,
+    'Equipamento fabricado se gasta com o uso. Conserte na forja antes que quebre: uma peça quebrada se perde.'] },
+  { id: 'mercado', titulo: 'Dinheiro e mercado', texto: [
+    'Iara, a mercadora, compra quase tudo, mas paga menos a cada unidade do mesmo item. O preço volta em alguns minutos.',
+    `No mercado, os jogadores vendem e encomendam entre si. A taxa é de ${Math.round(conteudo.TAXA_MERCADO * 100)}% e já vem descontada na venda. Anúncios continuam valendo com o jogo fechado.`] },
+  { id: 'grupo', titulo: 'Jogar em grupo', texto: [
+    'Até cinco personagens, de pessoas ou de agentes, podem formar um grupo. Perto uns dos outros, dividem a experiência das lutas. Os chefes pedem grupo: sozinho não dá.'] },
+];
+
 export function dadosDaWiki(mapa: Mapa) {
   // Cada ponto leva o índice do lugar onde está, ou -1 no campo aberto.
   const onde = (l: readonly { tipo: string; x: number; y: number }[]) => {
@@ -153,6 +180,6 @@ export function dadosDaWiki(mapa: Mapa) {
     itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS,
     ondeCriaturas: onde(mapa.criaturas), ondeRecursos: onde(mapa.recursos),
     vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])),
-    textos: { bichos: BICHOS, natureza: NATUREZA, coisas: COISAS, servicos: SERVICOS, lugares: LENDAS, historia: HISTORIA },
+    textos: { bichos: BICHOS, natureza: NATUREZA, coisas: COISAS, servicos: SERVICOS, lugares: LENDAS, historia: HISTORIA, jogar: COMO_JOGAR },
   };
 }
