@@ -55,10 +55,10 @@ export class Rede {
   private quadros = 0;
   private camera = { x: 80, y: 80, id: '' as string, ate: 0 };
 
-  constructor(servidor: Server, mundo: Mundo, banco: Banco) {
+  constructor(servidor: Server, mundo: Mundo, banco: Banco, versao: string) {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
-      t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
+      t: 'mundo', versao, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
       historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
