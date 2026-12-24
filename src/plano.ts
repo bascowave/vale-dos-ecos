@@ -4,16 +4,17 @@ import * as z from 'zod';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
 
-export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
+export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
   alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera'),
-  item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, depositar, retirar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
-  quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar'),
+  item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
+  quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)'),
+  preco: z.int().min(1).max(1_000_000).optional().describe('Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)'),
   x: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada x, no lugar de alvo'),
   y: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada y'),
-  segundos: z.int().min(1).max(600).optional().describe('Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo'),
+  segundos: z.int().min(1).max(43_200).optional().describe('Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600'),
 });
 
 export const esquemaInstintos = z.object({
@@ -64,6 +65,7 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
       const id = resolver(ITENS, p.item);
       if (!id || !Object.hasOwn(tabela, id)) erros.push(`${onde}: item "${p.item}" não serve aqui; ${dica}.`); else p.item = id;
     };
+    if (p.acao !== 'encomendar' && (p.segundos ?? 0) > 600) erros.push(`${onde}: "segundos" vai até 600.`);
     switch (p.acao) {
       case 'coletar': {
         const texto = p.alvo ?? p.item ?? '';
@@ -95,6 +97,10 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
         break;
       case 'comprar':
         precisaItem(Object.fromEntries(Object.entries(ITENS).filter(([, i]) => i.loja)), 'a mercadora só vende pao, espada_treino, machado_tosco e picareta_tosca'); p.quantidade ??= 1; break;
+      case 'anunciar': case 'encomendar':
+        precisaItem(); p.quantidade ??= 10;
+        if (!p.preco) erros.push(`${onde}: faltou "preco", o ouro por unidade; consulte mercado(operacao: "listar").`);
+        break;
       case 'retirar': case 'equipar': case 'comer': precisaItem(); if (p.acao === 'retirar') p.quantidade ??= 1; break;
       case 'vender': case 'depositar': if (p.item) precisaItem(); break;
       case 'esperar': p.segundos ??= 10; break;
@@ -113,6 +119,8 @@ export function descreverPasso(p: Passo): string {
     case 'ir': return p.alvo ? `Ir até ${LUGARES.find(l => l.id === p.alvo)?.nome}` : `Ir até (${p.x}, ${p.y})`;
     case 'fabricar': return `Fabricar ${q}× ${item}`;
     case 'comprar': return `Comprar ${q}× ${item}`;
+    case 'anunciar': return `Anunciar até ${q}× ${item} a ${p.preco} cada`;
+    case 'encomendar': return `Encomendar até ${q}× ${item} a ${p.preco} cada`;
     case 'retirar': return `Retirar ${q}× ${item}`;
     case 'vender': return `Vender ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;
     case 'depositar': return `Depositar ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;

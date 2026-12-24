@@ -189,6 +189,11 @@ export const PRECO_ALFORJES = [150, 500, 1500, 4000]; // cada ampliação custa 
 export const RENOVA_CONTRATO = 240_000; // espera por um contrato novo; limita o ouro criado por quem joga sem parar
 export const ESPACOS_COFRE = 2000;
 export const TAXA_MERCADO = 0.05;       // destruída a cada venda entre jogadores
+export const PRAZO_ANUNCIO = 7 * 86_400_000; // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período
+export const MAX_ANUNCIOS = 12;         // abertos por personagem, somando vendas e encomendas
+export const JANELA_COMPRA = 4 * 3_600_000;
+/** Quanto cada um pode comprar de um item a cada 4 h: ninguém esvazia o mercado sozinho. */
+export const limiteDeCompra = (item: string) => (['equipamento', 'trofeu'].includes(ITENS[item].tipo) ? 10 : 400);
 export const CONSERTO = 1;              // consertar uma peça toda gasta custa esta fração do preço dela
 export const DURA_GOLPES = 3000;        // golpes dados, recebidos ou coletas até a peça se gastar por inteiro
 export const PERDA_MORTE = 0.08;        // fração do ouro perdida ao cair

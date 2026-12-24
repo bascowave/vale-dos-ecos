@@ -8,7 +8,7 @@ import type { Banco } from './banco.ts';
 import type { Evento, Jogador, Mundo, Resultado } from './mundo.ts';
 import { ITENS } from './conteudo.ts';
 import { esquemaInstintos, esquemaPasso, esquemaPlano, resolver } from './plano.ts';
-import { TEMAS, guia, observar, resumirBalanco, resumirGrupo, resumirPlano } from './resumo.ts';
+import { TEMAS, guia, observar, resumirBalanco, resumirGrupo, resumirPlano, minhasOfertas, resumirMercado, verMercado } from './resumo.ts';
 
 const INSTRUCOES = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:
@@ -122,30 +122,29 @@ export function criarMcp(mundo: Mundo, banco: Banco) {
     });
 
     s.registerTool('mercado', {
-      title: 'Mercado entre jogadores', description: 'Compra e venda entre jogadores. listar mostra as ofertas; anunciar põe itens seus à venda; comprar e cancelar usam o id da oferta. Fora listar, é preciso estar na vila. Compras vão para o cofre; o vendedor recebe com 5% de taxa.',
+      title: 'Mercado entre jogadores', description: 'Compra e venda entre jogadores. listar resume os preços de todos os itens ou, com item, mostra as ofertas e o histórico dele; minhas mostra o que você tem aberto; anunciar põe itens à venda; encomendar pede para comprar e retém o ouro; fechar negocia direto com uma oferta pelo id (compra de um anúncio, vende para uma encomenda); cancelar devolve o que estava retido. Anúncios e encomendas compatíveis se cruzam na hora, pelo preço de quem chegou primeiro, e vencem em 7 dias. Para negociar é preciso estar na vila. Compras vão para o cofre; quem vende paga 5% de taxa. Em rotinas, use os passos anunciar e encomendar.',
       inputSchema: z.object({
-        operacao: z.enum(['listar', 'anunciar', 'comprar', 'cancelar']),
-        item: z.string().max(40).optional().describe('Id do item: filtro em listar, obrigatório em anunciar'),
-        quantidade: z.int().min(1).max(2000).optional().describe('Unidades em anunciar e comprar'),
-        preco_unitario: z.int().min(1).max(1_000_000).optional().describe('Ouro por unidade, em anunciar'),
-        oferta: z.int().optional().describe('Id da oferta em comprar e cancelar'),
+        operacao: z.enum(['listar', 'minhas', 'anunciar', 'encomendar', 'fechar', 'cancelar']),
+        item: z.string().max(40).optional().describe('Id do item: detalha em listar, obrigatório em anunciar e encomendar'),
+        quantidade: z.int().min(1).max(2000).optional().describe('Unidades em anunciar, encomendar e fechar (padrão em fechar: 1)'),
+        preco_unitario: z.int().min(1).max(1_000_000).optional().describe('Ouro por unidade: o mínimo que você aceita em anunciar, o máximo que paga em encomendar'),
+        oferta: z.int().optional().describe('Id da oferta em fechar e cancelar'),
       }), annotations: { destructiveHint: false, openWorldHint: false },
     }, async a => {
       const item = a.item ? resolver(ITENS, a.item) : undefined;
       if (item === null) return erro(`Item "${a.item}" não existe; veja guia(tema: "itens").`);
-      if (a.operacao === 'listar') {
-        const o = banco.ofertas(item);
-        return texto(o.length ? o.slice(0, 50).map(x => `#${x.id} ${x.item}×${x.quantidade} a ${x.preco} cada, de ${x.vendedor_nome} (a mercadora paga ${mundo.precoDeVenda(x.item)})`).join('\n') : 'Nenhuma oferta no momento.');
-      }
+      if (a.operacao === 'listar') return texto(item ? verMercado(mundo, item) : resumirMercado(mundo));
+      if (a.operacao === 'minhas') return texto(minhasOfertas(mundo, eu()).join('\n') || 'Você não tem nada aberto no mercado.');
       return agir(p => {
-        if (a.operacao === 'anunciar') {
-          if (!item || !a.quantidade || !a.preco_unitario) return erro('anunciar precisa de item, quantidade e preco_unitario.');
-          const r = mundo.anunciar(p, item, a.quantidade, a.preco_unitario);
-          return r.ok ? texto(`Oferta #${r.valor} criada: ${a.quantidade}× ${item} a ${a.preco_unitario} cada.`) : erro(r.erro);
+        const m = mundo.mercado;
+        if (a.operacao === 'anunciar' || a.operacao === 'encomendar') {
+          if (!item || !a.quantidade || !a.preco_unitario) return erro(`${a.operacao} precisa de item, quantidade e preco_unitario.`);
+          const r = m[a.operacao](p, item, a.quantidade, a.preco_unitario);
+          return r.ok ? texto(r.valor!.texto + (r.valor!.id ? ` Oferta #${r.valor!.id}.` : '')) : erro(r.erro);
         }
         if (!a.oferta) return erro(`${a.operacao} precisa do id em "oferta".`);
-        if (a.operacao === 'cancelar') return responder(mundo.cancelarOferta(p, a.oferta), 'Oferta cancelada; os itens voltaram para o cofre.');
-        const r = mundo.comprarOferta(p, a.oferta, a.quantidade ?? 1); return r.ok ? texto('Comprado: ' + r.valor) : erro(r.erro);
+        const r = a.operacao === 'cancelar' ? m.cancelar(p, a.oferta) : m.fechar(p, a.oferta, a.quantidade ?? 1);
+        return r.ok ? texto(r.valor!) : erro(r.erro);
       });
     });
 

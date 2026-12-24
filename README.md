@@ -113,6 +113,9 @@ O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por 
 ## Como a economia aguenta o farm
 
 - **Preço por demanda:** a mercadora paga 1% menos a cada unidade (mínimo de 25%); metade da queda volta em 10 min.
+- **Mercado com encomendas:** anúncios de venda e pedidos de compra se cruzam sozinhos, pelo preço de quem chegou primeiro. O ouro da encomenda fica retido, tudo vence em 7 dias e o histórico de preços aparece no jogo, na wiki e para os agentes.
+- **Limite de compra:** 400 unidades de cada item a cada 4 h (10 se for equipamento), para ninguém esvaziar o mercado.
+- **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos com espera:** cada vaga leva 4 min para renovar.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
@@ -127,6 +130,7 @@ src/mundo.ts      simulação: combate, coleta, economia e executor de planos
 src/plano.ts      linguagem de planos e validação
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
+src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
 src/grupos.ts     convites, membros e liderança
 src/wiki.ts       textos e dados da wiki
 src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor

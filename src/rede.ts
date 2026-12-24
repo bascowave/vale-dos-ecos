@@ -25,7 +25,8 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('grupo'), op: z.enum(['convidar', 'aceitar', 'recusar', 'sair', 'expulsar']), nome: nomeCurto.optional() }),
   z.object({ t: z.literal('mercado') }),
   z.object({ t: z.literal('anunciar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
-  z.object({ t: z.literal('comprar_oferta'), id: z.int(), quantidade: z.int().min(1).max(2000) }),
+  z.object({ t: z.literal('encomendar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
+  z.object({ t: z.literal('fechar_oferta'), id: z.int(), quantidade: z.int().min(1).max(2000) }),
   z.object({ t: z.literal('cancelar_oferta'), id: z.int() }),
   z.object({ t: z.literal('grimorio'), op: z.enum(['salvar', 'apagar']), nome: nomeCurto, plano: esquemaPlano.optional() }),
 ]);
@@ -48,7 +49,7 @@ export class Rede {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
       t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES,
-      itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS,
+      itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });
     const wss = new WebSocketServer({
@@ -105,6 +106,7 @@ export class Rede {
     }
     const p = c.p; if (!p) return;
     const erro = (r: { ok: boolean; erro?: string }) => { if (!r.ok) this.enviar(c, { t: 'erro', texto: r.erro }); return r.ok; };
+    const feito = (texto: string) => { w.evento(p, 'mercado', texto); this.mercado(c, p); };
     switch (m.t) {
       case 'dir': w.mover(p, m.x, m.y); break;
       case 'ir': w.irPara(p, m.x, m.y); break;
@@ -124,9 +126,9 @@ export class Rede {
         break;
       }
       case 'mercado': this.mercado(c, p); break;
-      case 'anunciar': if (erro(w.anunciar(p, resolver(conteudo.ITENS, m.item) ?? m.item, m.quantidade, m.preco))) this.mercado(c, p); break;
-      case 'comprar_oferta': if (erro(w.comprarOferta(p, m.id, m.quantidade))) this.mercado(c, p); break;
-      case 'cancelar_oferta': if (erro(w.cancelarOferta(p, m.id))) this.mercado(c, p); break;
+      case 'anunciar': case 'encomendar': { const r = w.mercado[m.t](p, resolver(conteudo.ITENS, m.item) ?? m.item, m.quantidade, m.preco); if (erro(r) && r.ok) feito(r.valor!.texto); break; }
+      case 'fechar_oferta': { const r = w.mercado.fechar(p, m.id, m.quantidade); if (erro(r) && r.ok) feito(r.valor!); break; }
+      case 'cancelar_oferta': { const r = w.mercado.cancelar(p, m.id); if (erro(r) && r.ok) feito(r.valor!); break; }
       case 'grimorio':
         if (m.op === 'apagar') { if (Object.hasOwn(p.d.grimorio, m.nome)) delete p.d.grimorio[m.nome]; p.sujo = true; }
         else {
@@ -140,7 +142,9 @@ export class Rede {
   private mercado(c: Conexao, p: Jogador) {
     this.enviar(c, {
       t: 'mercado', precos: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, this.mundo.precoDeVenda(k)])),
-      ofertas: this.banco.ofertas().map(o => ({ id: o.id, item: o.item, q: o.quantidade, preco: o.preco, de: o.vendedor_nome, minha: o.vendedor === p.d.id })),
+      resumo: this.mundo.mercado.resumo(), perto: this.mundo.mapa.naVila(p.x, p.y),
+      ofertas: this.banco.ofertas().map(o => ({ id: o.id, lado: o.lado, item: o.item, q: o.quantidade, preco: o.preco, de: o.dono_nome, minha: o.dono === p.d.id })),
+      minhas: this.banco.ofertasDe(p.d.id).map(o => ({ id: o.id, lado: o.lado, item: o.item, q: o.quantidade, preco: o.preco, resta: o.vence - this.mundo.agora })),
     });
   }
 

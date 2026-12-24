@@ -2,6 +2,7 @@
 import { CRIATURAS, type Criatura, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
 import { contar, type Balanco, type Jogador, type Mundo } from './mundo.ts';
+import type { ResumoItem } from './mercado.ts';
 import { descreverPasso } from './plano.ts';
 import { MAX_GRUPO } from './grupos.ts';
 
@@ -36,6 +37,21 @@ export function resumirGrupo(m: Mundo, p: Jogador): string[] {
   }).join('; ')}.`);
   const c = m.grupos.convitesPara(p); if (c.length) l.push(`Convites de grupo esperando resposta: ${c.map(q => q.nome).join(', ')}. Responda com a ferramenta grupo.`);
   return l;
+}
+
+const falta = (ms: number) => (ms > 86_400_000 ? `${Math.round(ms / 86_400_000)} d` : `${Math.max(1, Math.round(ms / 3_600_000))} h`);
+/** O que o personagem tem aberto no mercado. */
+export function minhasOfertas(m: Mundo, p: Jogador): string[] {
+  return m.banco.ofertasDe(p.d.id).map(o => `#${o.id} ${o.lado === 'venda' ? 'vende' : 'encomenda'} ${o.item}×${o.quantidade} a ${o.preco} cada (vence em ${falta(o.vence - m.agora)})`);
+}
+const historia = (r?: ResumoItem) => (r?.volume ? `7 dias: média ${r.media}, último ${r.ultimo}, ${r.volume} un.` : 'sem negócios em 7 dias');
+export function resumirMercado(m: Mundo): string {
+  const l = Object.entries(m.mercado.resumo()).map(([k, r]) => `${k}: ${r.venda ? `à venda desde ${r.venda}` : 'ninguém vende'}; ${r.compra ? `encomendas até ${r.compra}` : 'ninguém procura'}; ${historia(r)}; mercadora paga ${m.precoDeVenda(k)}`);
+  return l.length ? l.join('\n') + '\nUse listar com item para ver as ofertas e os ids.' : 'Mercado vazio no momento.';
+}
+export function verMercado(m: Mundo, item: string): string {
+  const o = m.banco.ofertas(item, 15), l = (lado: string) => o.filter(x => x.lado === lado).map(x => `  #${x.id} ${x.quantidade}× a ${x.preco}, de ${x.dono_nome}`);
+  return [`${item}: ${historia(m.mercado.resumo()[item])}; a mercadora paga ${m.precoDeVenda(item)}.`, 'À venda (use fechar para comprar):', ...(l('venda').length ? l('venda') : ['  nada']), 'Encomendas (use fechar para vender):', ...(l('compra').length ? l('compra') : ['  nenhuma'])].join('\n');
 }
 
 /** O que uma criatura faz além de bater, para decidir se vale a luta. */
@@ -81,7 +97,7 @@ export function observar(m: Mundo, p: Jogador): string {
     const feito = c.tipo === 'cacar' ? c.feito : Math.min(c.quantidade, (p.d.mochila[c.alvo] ?? 0) + (p.d.cofre[c.alvo] ?? 0));
     return `  - ${c.tipo} ${c.alvo} ${feito}/${c.quantidade} → ${c.ouro} de ouro, ${c.xp} xp de ${c.pericia}`;
   });
-  const dicas = oportunidades(m, p);
+  const dicas = oportunidades(m, p), minhas = minhasOfertas(m, p);
   return [
     `${p.d.nome}: vida ${Math.ceil(p.d.vida)}/${m.vidaMaxima(p)}, ouro ${p.d.ouro}, em ${l?.nome ?? 'campo aberto'} (${p.x},${p.y}).${p.renasceEm ? ' CAÍDO, renascendo.' : ''}`,
     `Perícias: ${pericias}.`,
@@ -92,6 +108,7 @@ export function observar(m: Mundo, p: Jogador): string {
     `Instintos: ${JSON.stringify(p.d.instintos)}`,
     ...resumirGrupo(m, p),
     'Contratos:', ...contratos,
+    ...(minhas.length ? ['No mercado:', ...minhas.map(o => '  - ' + o)] : []),
     `Perto: ${[...perto].sort((a, b) => a[1].d - b[1].d).slice(0, 10).map(([t, v]) => `${t}×${v.n} (a ${v.d})`).join(', ') || 'nada de interesse'}.`,
     pessoas.length ? `Personagens por perto: ${pessoas.slice(0, 8).join('; ')}.` : 'Ninguém por perto.',
     ...(dicas.length ? ['Oportunidades:', ...dicas.map(d => '  - ' + d)] : []),
@@ -104,7 +121,8 @@ export function guia(m: Mundo, p: Jogador, tema: (typeof TEMAS)[number]): string
     case 'geral': return `Vale dos Ecos é um MMO-RPG persistente: humanos e agentes de IA jogam com as mesmas regras, tempos e limites.
 Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipamento → ir a regiões mais difíceis. Os grandes desafios são o Guardião de Cinzas (ruinas, 3 ou mais por volta do nível 24) e o Soberano do Inverno (picos, 4 ou mais por volta do nível 36).
 - A mochila começa com ${ESPACOS_MOCHILA} espaços e cada ampliação dá mais ${ESPACOS_POR_ALFORJE} (custos em ouro: ${PRECO_ALFORJES.join(', ')}); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8% do ouro sim.
-- A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou anuncie no mercado entre jogadores (taxa de 5%).
+- A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
+- No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
 - São três contratos por vez; cada vaga entregue leva 4 minutos para trazer outro.
 - Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso e, em 100%, rendem metade: ponha o passo consertar nas rotinas longas (só vai à forja se algo passou de 30%). Peças de nível alto cobram taxa da oficina.
@@ -114,10 +132,11 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir. Leve poções. Se a luta passar de 150 s, ele enfurece; se todos se afastarem, recupera a vida.
 - Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`;
     case 'planos': return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).
+- comprar é na mercadora; anunciar e encomendar são no mercado entre jogadores. Neles, quantidade é o total que você quer aberto: numa rotina, a volta seguinte só completa o que falta. encomendar com segundos espera a entrega antes de seguir; o que chega fica no cofre, onde fabricar encontra.
 - repetir: 1 = uma vez, N = N voltas, 0 = sem fim. Para se uma volta inteira não render nada.
 Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"acao":"fabricar","item":"barra_cobre","quantidade":20},{"acao":"vender","item":"barra_cobre"}], repetir 5.`;
     case 'recursos': return Object.entries(RECURSOS).map(([k, r]) => `${k}: ${r.pericia} ${r.nivel}+, dá ${r.item}, ${r.xp} xp, ${r.tempo / 1000}s${m.nivel(p, r.pericia) < r.nivel ? ' (bloqueado para você)' : ''}`).join('\n');
@@ -125,6 +144,6 @@ Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"aca
     case 'receitas': return Object.entries(RECEITAS).map(([k, r]) => `${k}: ofício ${r.nivel}+, ${Object.entries(r.ingredientes).map(([i, n]) => `${n} ${i}`).join(' + ')}${r.ouro ? ` + ${r.ouro} de ouro` : ''}, ${r.xp} xp${m.nivel(p, 'oficio') < r.nivel ? ' (bloqueado para você)' : ''}`).join('\n');
     case 'itens': return Object.entries(ITENS).map(([k, i]) => `${k}: ${i.tipo}${i.cura ? `, cura ${i.cura}` : ''}${i.antidoto ? ', corta veneno' : ''}${i.ataque ? `, ataque ${i.ataque}` : ''}${i.defesa ? `, defesa ${i.defesa}` : ''}${i.rapidez ? `, coleta ${Math.round(i.rapidez * 100)}% mais rápida` : ''}${i.nivel ? `, exige ${PERICIA_DO_SLOT[i.slot as Slot]} ${i.nivel}` : ''}${i.loja ? `, à venda por ${i.loja}` : ''}`).join('\n');
     case 'lugares': return LUGARES.map(l => `${l.id} (${l.x},${l.y}) níveis ${l.nivel}: ${l.descricao}`).join('\n');
-    case 'precos': return 'A mercadora paga agora (preço cheio entre parênteses):\n' + Object.entries(ITENS).map(([k, i]) => `${k} ${m.precoDeVenda(k)} (${i.preco})`).join(', ');
+    case 'precos': return 'A mercadora paga agora (preço cheio entre parênteses):\n' + Object.entries(ITENS).map(([k, i]) => `${k} ${m.precoDeVenda(k)} (${i.preco})`).join(', ') + '\n\nMercado entre jogadores:\n' + resumirMercado(m);
   }
 }

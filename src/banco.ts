@@ -2,9 +2,12 @@
 // o mundo vive em memória e o banco é só a cópia durável.
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { PRAZO_ANUNCIO } from './conteudo.ts';
 import type { DadosPersonagem } from './mundo.ts';
 
-export interface Oferta { id: number; vendedor: number; vendedor_nome: string; item: string; quantidade: number; preco: number; criado: number }
+export type Lado = 'venda' | 'compra';
+/** Um anúncio de venda ou uma encomenda (lado 'compra'). */
+export interface Oferta { id: number; lado: Lado; dono: number; dono_nome: string; item: string; quantidade: number; preco: number; criado: number; vence: number }
 
 const resumo = (s: string) => createHash('sha256').update(s).digest('hex');
 const DIAS_SESSAO = 30;
@@ -30,8 +33,18 @@ export class Banco {
         id INTEGER PRIMARY KEY, vendedor INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
         item TEXT NOT NULL, quantidade INTEGER NOT NULL CHECK (quantidade > 0),
         preco INTEGER NOT NULL CHECK (preco > 0), criado INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS negocios (
+        id INTEGER PRIMARY KEY, item TEXT NOT NULL, quantidade INTEGER NOT NULL, preco INTEGER NOT NULL, comprador INTEGER NOT NULL, em INTEGER NOT NULL);
+      CREATE INDEX IF NOT EXISTS negocios_item ON negocios (item, em);
+      CREATE INDEX IF NOT EXISTS negocios_comprador ON negocios (comprador, item, em);
       CREATE TABLE IF NOT EXISTS mundo (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);
     `);
+    // Bancos antigos só tinham anúncios de venda, sem prazo: ganham o prazo cheio a partir de agora. A coluna "vendedor" guarda o dono, dos dois lados.
+    if (!this.db.prepare('PRAGMA table_info(ofertas)').all().some(c => c.name === 'lado')) this.transacao(() => {
+      this.db.exec("ALTER TABLE ofertas ADD COLUMN lado TEXT NOT NULL DEFAULT 'venda'; ALTER TABLE ofertas ADD COLUMN vence INTEGER NOT NULL DEFAULT 0;");
+      this.db.prepare('UPDATE ofertas SET vence = ?').run(Date.now() + PRAZO_ANUNCIO);
+    });
+    this.db.exec('CREATE INDEX IF NOT EXISTS ofertas_item ON ofertas (item, lado, preco); CREATE INDEX IF NOT EXISTS ofertas_dono ON ofertas (vendedor);');
   }
 
   fechar() { this.db.close(); }
@@ -101,21 +114,34 @@ export class Banco {
   }
 
   // --- mercado ------------------------------------------------------------
-  ofertas(item?: string): Oferta[] {
-    return this.db.prepare(`SELECT o.*, c.nome AS vendedor_nome FROM ofertas o JOIN contas c ON c.id = o.vendedor
-      WHERE ?1 IS NULL OR o.item = ?1 ORDER BY o.item, o.preco, o.id LIMIT 200`).all(item ?? null) as unknown as Oferta[];
+  private readonly colunas = 'o.id, o.lado, o.vendedor AS dono, c.nome AS dono_nome, o.item, o.quantidade, o.preco, o.criado, o.vence';
+  /** As melhores ofertas de cada item, dos dois lados: vendas da mais barata, encomendas da que paga mais. */
+  ofertas(item?: string, porLado = 8): Oferta[] {
+    return this.db.prepare(`SELECT * FROM (SELECT ${this.colunas}, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
+      FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE ?1 IS NULL OR o.item = ?1) WHERE ordem <= ?2 ORDER BY item, lado DESC, ordem`).all(item ?? null, porLado) as unknown as Oferta[];
   }
-  oferta(id: number) {
-    return this.db.prepare('SELECT o.*, c.nome AS vendedor_nome FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.id = ?').get(id) as unknown as Oferta | undefined;
+  oferta(id: number) { return this.db.prepare(`SELECT ${this.colunas} FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.id = ?`).get(id) as unknown as Oferta | undefined; }
+  ofertasDe(conta: number) { return this.db.prepare(`SELECT ${this.colunas} FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.vendedor = ? ORDER BY o.id`).all(conta) as unknown as Oferta[]; }
+  vencidas(agora: number) { return this.db.prepare(`SELECT ${this.colunas} FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.vence <= ?`).all(agora) as unknown as Oferta[]; }
+  /** Com quem dá para fechar agora, do melhor preço para o pior e, no empate, de quem chegou primeiro. */
+  contrapartes(lado: Lado, item: string, preco: number, menos: number): Oferta[] {
+    return this.db.prepare(`SELECT ${this.colunas} FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ? AND o.vendedor <> ? AND ${lado === 'venda' ? "o.lado = 'compra' AND o.preco >= ? ORDER BY o.preco DESC" : "o.lado = 'venda' AND o.preco <= ? ORDER BY o.preco"}, o.id`).all(item, menos, preco) as unknown as Oferta[];
   }
-  ofertasDe(conta: number) { return (this.db.prepare('SELECT COUNT(*) n FROM ofertas WHERE vendedor = ?').get(conta) as { n: number }).n; }
-  criarOferta(vendedor: number, item: string, quantidade: number, preco: number) {
-    return Number(this.db.prepare('INSERT INTO ofertas (vendedor, item, quantidade, preco, criado) VALUES (?, ?, ?, ?, ?)').run(vendedor, item, quantidade, preco, Date.now()).lastInsertRowid);
+  criarOferta(lado: Lado, dono: number, item: string, quantidade: number, preco: number, criado: number, vence: number) {
+    return Number(this.db.prepare('INSERT INTO ofertas (lado, vendedor, item, quantidade, preco, criado, vence) VALUES (?, ?, ?, ?, ?, ?, ?)').run(lado, dono, item, quantidade, preco, criado, vence).lastInsertRowid);
   }
   baixarOferta(id: number, quantidade: number) {
     this.db.prepare('DELETE FROM ofertas WHERE id = ? AND quantidade <= ?').run(id, quantidade);
     this.db.prepare('UPDATE ofertas SET quantidade = quantidade - ? WHERE id = ?').run(quantidade, id);
   }
+  melhoresPrecos() { return this.db.prepare("SELECT item, lado, CASE lado WHEN 'venda' THEN MIN(preco) ELSE MAX(preco) END AS preco FROM ofertas GROUP BY item, lado").all() as unknown as { item: string; lado: Lado; preco: number }[]; }
+  registrarNegocio(item: string, quantidade: number, preco: number, comprador: number, em: number) { this.db.prepare('INSERT INTO negocios (item, quantidade, preco, comprador, em) VALUES (?, ?, ?, ?, ?)').run(item, quantidade, preco, comprador, em); }
+  compradoDesde(conta: number, item: string, desde: number) { return (this.db.prepare('SELECT COALESCE(SUM(quantidade), 0) n FROM negocios WHERE comprador = ? AND item = ? AND em > ?').get(conta, item, desde) as { n: number }).n; }
+  historico(desde: number) {
+    return this.db.prepare(`SELECT item, SUM(quantidade) AS volume, 1.0 * SUM(quantidade * preco) / SUM(quantidade) AS media, (SELECT preco FROM negocios u WHERE u.item = n.item ORDER BY u.id DESC LIMIT 1) AS ultimo
+      FROM negocios n WHERE em > ? GROUP BY item`).all(desde) as unknown as { item: string; volume: number; media: number; ultimo: number }[];
+  }
+  esquecerNegocios(antesDe: number) { this.db.prepare('DELETE FROM negocios WHERE em < ?').run(antesDe); }
 
   // --- estado global ------------------------------------------------------
   ler<V>(chave: string): V | null {

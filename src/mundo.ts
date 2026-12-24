@@ -2,11 +2,12 @@
 // Todo o tempo vem de `this.agora`, então os testes podem acelerar o relógio.
 import {
   CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO,
-  TAXA_MERCADO, nivelDoXp, type Pericia, type Slot,
+  nivelDoXp, type Pericia, type Slot,
 } from './conteudo.ts';
 import { LUGARES, Mapa, type Estrutura } from './mapa.ts';
 import type { Banco } from './banco.ts';
 import { Grupos, type Grupo } from './grupos.ts';
+import { Mercado } from './mercado.ts';
 import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type EstadoPlano, type Instintos, type Plano } from './plano.ts';
 
 export const TICK = 50;
@@ -19,7 +20,7 @@ const LIMITE_AUSENCIA = Number(process.env.LIMITE_AUSENCIA_H ?? 12) * 3_600_000;
 const AGENTE_PRESENTE = 180_000;
 
 export interface Contrato { id: number; tipo: 'entregar' | 'cacar'; alvo: string; quantidade: number; feito: number; ouro: number; xp: number; pericia: Pericia; desde?: number }
-export interface Balanco { desde: number; itens: Record<string, number>; xp: Partial<Record<Pericia, number>>; ouro: number; abates: Record<string, number>; mortes: number }
+export interface Balanco { desde: number; itens: Record<string, number>; xp: Partial<Record<Pericia, number>>; ouro: number; abates: Record<string, number>; mortes: number; avisos?: string[] }
 
 export interface DadosPersonagem {
   id: number; nome: string; x: number; y: number; vida: number; ouro: number; aparencia: number; criado: number;
@@ -78,6 +79,7 @@ export class Mundo {
   readonly entidades = new Map<string, Entidade>();
   readonly moradores = new Set<number>();
   readonly grupos: Grupos;
+  readonly mercado: Mercado;
   readonly falas: Fala[] = [];
   efeitos: Efeito[] = [];
   private readonly avisos = new Set<Criatura>(); // quem está com um golpe em área anunciado
@@ -99,6 +101,7 @@ export class Mundo {
     this.estrutura = Object.fromEntries(this.mapa.estruturas.map(e => [e.tipo, e])) as Record<Estrutura['tipo'], Estrutura>;
     this.demanda = banco.ler('demanda') ?? {};
     this.grupos = new Grupos(this, banco);
+    this.mercado = new Mercado(this, banco);
     this.mapa.recursos.forEach((p, n) => {
       const r: NoRecurso = { ...this.corpo('r' + n, p.x, p.y), classe: 'r', tipo: p.tipo, cargas: RECURSOS[p.tipo].cargas, renasceEm: 0 };
       this.recursos.set(r.id, r); this.por(r);
@@ -271,7 +274,7 @@ export class Mundo {
     }
     return cabe;
   }
-  private tirarDe(m: Record<string, number>, item: string, n: number) {
+  tirarDe(m: Record<string, number>, item: string, n: number) {
     m[item] = (m[item] ?? 0) - n; if (m[item] <= 0) delete m[item];
   }
 
@@ -458,50 +461,14 @@ export class Mundo {
     return n;
   }
 
-  anunciar(p: Jogador, item: string, quantidade: number, preco: number): Resultado<number> {
-    if (!this.mapa.naVila(p.x, p.y)) return falha('Só dá para negociar estando na vila (passo {"acao":"ir","alvo":"vila"}).');
-    if (!ITENS[item]) return falha(`Item "${item}" não existe.`);
-    if (!Number.isInteger(quantidade) || quantidade < 1 || !Number.isInteger(preco) || preco < 1 || preco > 1_000_000) return falha('Quantidade e preço precisam ser inteiros positivos.');
-    const m = p.d.mochila[item] ?? 0, c = p.d.cofre[item] ?? 0;
-    if (m + c < quantidade) return falha(`Você tem ${m + c}× ${ITENS[item].nome}, não ${quantidade}.`);
-    if (this.banco.ofertasDe(p.d.id) >= 12) return falha('Limite de 12 anúncios por personagem.');
-    const tira = Math.min(m, quantidade);
-    const id = this.banco.transacao(() => {
-      if (tira) this.tirarDe(p.d.mochila, item, tira);
-      if (quantidade > tira) this.tirarDe(p.d.cofre, item, quantidade - tira);
-      const novo = this.banco.criarOferta(p.d.id, item, quantidade, preco); this.banco.salvar(p.d); return novo;
-    });
-    p.sujo = true; return { ok: true, valor: id };
-  }
-
-  comprarOferta(p: Jogador, id: number, quantidade: number): Resultado<string> {
-    if (!this.mapa.naVila(p.x, p.y)) return falha('Só dá para negociar estando na vila (passo {"acao":"ir","alvo":"vila"}).');
-    const o = this.banco.oferta(id); if (!o) return falha('Essa oferta não existe mais.');
-    if (!Number.isInteger(quantidade) || quantidade < 1) return falha('Quantidade inválida.');
-    const n = Math.min(quantidade, o.quantidade), total = n * o.preco;
-    if (o.vendedor === p.d.id) return falha('A oferta é sua; use cancelar.');
-    if (p.d.ouro < total) return falha(`Custa ${total} de ouro e você tem ${p.d.ouro}.`);
-    if (contar(p.d.cofre) + n > ESPACOS_COFRE) return falha('Seu cofre está cheio.');
-    const recebe = total - Math.ceil(total * TAXA_MERCADO);
-    const online = this.jogadores.get(o.vendedor);
-    this.banco.transacao(() => {
-      this.banco.baixarOferta(id, n);
-      p.d.ouro -= total; p.d.cofre[o.item] = (p.d.cofre[o.item] ?? 0) + n; this.banco.salvar(p.d);
-      const v = online?.d ?? this.banco.carregar(o.vendedor);
-      if (v) { if (online) this.ganharOuro(online, recebe); else { v.ouro += recebe; if (v.ausencia) v.ausencia.ouro += recebe; } this.banco.salvar(v); }
-    });
-    if (online) this.evento(online, 'mercado', `${p.d.nome} comprou ${n}× ${ITENS[o.item].nome}: +${recebe} de ouro (taxa já descontada).`);
-    p.sujo = true;
-    return { ok: true, valor: `${n}× ${ITENS[o.item].nome} por ${total} de ouro; está no seu cofre.` };
-  }
-
-  cancelarOferta(p: Jogador, id: number): Resultado {
-    const o = this.banco.oferta(id);
-    if (!o || o.vendedor !== p.d.id) return falha('Essa oferta não é sua ou não existe mais.');
-    this.banco.transacao(() => {
-      this.banco.baixarOferta(id, o.quantidade); p.d.cofre[o.item] = (p.d.cofre[o.item] ?? 0) + o.quantidade; this.banco.salvar(p.d);
-    });
-    p.sujo = true; return { ok: true };
+  /** Acerta ouro e cofre de um personagem, esteja ele no vale ou não. Quem está fora lê o aviso ao voltar. Só dentro de uma transação. */
+  lancar(conta: number, l: { ouro?: number; item?: string; n?: number; devolucao?: boolean; aviso?: string }) {
+    const p = this.jogadores.get(conta), d = p?.d ?? this.banco.carregar(conta); if (!d) throw new Error(`Personagem ${conta} não encontrado.`);
+    const contas = (b: Balanco) => { b.ouro += l.ouro ?? 0; if (l.item && !l.devolucao) b.itens[l.item] = (b.itens[l.item] ?? 0) + l.n!; };
+    d.ouro += l.ouro ?? 0; if (l.item) d.cofre[l.item] = (d.cofre[l.item] ?? 0) + l.n!;
+    if (p) { this.anotar(p, contas); p.sujo = true; if (l.aviso) this.evento(p, 'mercado', l.aviso); }
+    else { contas(d.ausencia ??= novoBalanco(this.agora)); if (l.aviso) d.ausencia.avisos = [...(d.ausencia.avisos ?? []), l.aviso].slice(-10); }
+    this.banco.salvar(d);
   }
 
   // ===== simulação =========================================================
@@ -513,6 +480,7 @@ export class Mundo {
     }
     for (const c of this.criaturas) this.passoCriatura(c);
     for (const r of this.recursos.values()) if (r.renasceEm && agora >= r.renasceEm) { r.renasceEm = 0; r.cargas = RECURSOS[r.tipo].cargas; this.mudou(r); }
+    this.mercado.tick();
     if (agora >= this.salvarEm) { this.salvarEm = agora + 15_000; this.salvarTudo(); }
   }
   private esquecer(p: Jogador) { for (const c of this.criaturas) { if (c.alvo === p) c.alvo = null; } }
@@ -949,6 +917,26 @@ export class Mundo {
         if (total) { this.anotar(p, b => { b.ouro -= total; }); this.evento(p, 'oficio', `Equipamento consertado por ${total} de ouro.`); this.mudou(p); }
         else this.evento(p, 'aviso', `Faltou ouro para o conserto (${this.custoConserto(p)}).`);
         p.sujo = true; this.proximoPasso(p); return;
+      }
+      case 'anunciar': { // "até N à venda": repetir a rotina não empilha anúncios
+        if (!this.naEstrutura(p, 'mercado')) return;
+        const k = passo.item!, falta = passo.quantidade! - this.mercado.aberto(p, 'venda', k), n = Math.min(falta, (p.d.mochila[k] ?? 0) + (p.d.cofre[k] ?? 0));
+        if (n > 0) { const r = this.mercado.anunciar(p, k, n, passo.preco!); this.evento(p, r.ok ? 'mercado' : 'aviso', r.ok ? r.valor!.texto : r.erro); if (r.ok) e.avancou = true; }
+        else if (falta > 0) this.evento(p, 'aviso', `Não há ${ITENS[k].nome} para anunciar.`);
+        this.proximoPasso(p); return;
+      }
+      case 'encomendar': {
+        if (!this.naEstrutura(p, 'mercado')) return;
+        const k = passo.item!, preco = passo.preco!, aberto = this.mercado.aberto(p, 'compra', k);
+        if (!e.feito) { // na chegada: completa a encomenda até N, com o ouro que houver
+          e.feito = 1; const falta = passo.quantidade! - aberto, n = Math.min(falta, Math.floor(p.d.ouro / preco), this.mercado.podeComprar(p, k), this.mercado.espacoNoCofre(p));
+          if (n > 0) {
+            const r = this.mercado.encomendar(p, k, n, preco); if (!r.ok) { falhar(r.erro); return; }
+            this.evento(p, 'mercado', r.valor!.texto + (n < falta ? ` Pediu ${n} de ${falta}: o ouro, o cofre ou o limite de compra não deu para mais.` : '')); e.avancou = true;
+          } else if (falta > 0 && !aberto) { falhar(p.d.ouro < preco ? `uma unidade de ${ITENS[k].nome} a ${preco} não cabe nos seus ${p.d.ouro} de ouro.` : `o cofre ou o limite de compra a cada 4 horas não permite encomendar mais ${ITENS[k].nome}.`); return; }
+          if (passo.segundos) { e.prazo = t + passo.segundos * 1000; return; }
+        } else if (aberto && t < e.prazo!) { p.esperaAte = t + 1000; return; }
+        this.proximoPasso(p); return;
       }
       case 'depositar': if (this.naEstrutura(p, 'cofre')) { this.depositar(p, passo.item, passo.quantidade); this.proximoPasso(p); } return;
       case 'retirar': {

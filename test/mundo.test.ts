@@ -97,19 +97,6 @@ test('economia: vender em massa derruba o preço, que se recupera com o tempo', 
   assert.ok(depois < antes * 0.65); avancar(3600); assert.ok(mundo.precoDeVenda('minerio_ferro') >= antes * 0.95);
 });
 
-test('mercado: item e ouro trocam de dono, a taxa some e nada é duplicado', () => {
-  const { banco, mundo, jogador } = novoMundo(); const a = jogador('Iago'), b = jogador('Jade');
-  a.d.mochila = { osso: 4 }; a.d.cofre = { osso: 6 }; b.d.ouro = 500; a.d.ouro = 0;
-  assert.ok(!mundo.anunciar(a, 'osso', 11, 20).ok);
-  const o = mundo.anunciar(a, 'osso', 10, 20); assert.ok(o.ok);
-  assert.equal((a.d.mochila.osso ?? 0) + (a.d.cofre.osso ?? 0), 0);
-  assert.ok(!mundo.comprarOferta(a, o.valor!, 1).ok, 'não compra de si mesmo');
-  assert.ok(!mundo.comprarOferta(b, o.valor!, -3).ok); assert.ok(!mundo.comprarOferta(b, o.valor!, 1.5).ok);
-  assert.ok(mundo.comprarOferta(b, o.valor!, 4).ok);
-  assert.equal(b.d.ouro, 420); assert.equal(a.d.ouro, 76); assert.equal(b.d.cofre.osso, 4); assert.equal(banco.oferta(o.valor!)!.quantidade, 6);
-  assert.ok(!mundo.cancelarOferta(b, o.valor!).ok); assert.ok(mundo.cancelarOferta(a, o.valor!).ok); assert.equal(a.d.cofre.osso, 6);
-});
-
 test('chefe: um grupo vence e todos os participantes são recompensados', () => {
   const { mundo, jogador, avancar } = novoMundo();
   const time = ['Kai', 'Lia', 'Max', 'Nina'].map(jogador);

@@ -57,7 +57,7 @@ function receber(m) {
     case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
-    case 'mercado': J.mercado = m; paineis.redesenhar('mercado'); break;
+    case 'mercado': J.mercado = m; paineis.atualizar(); break;
     case 'erro': avisar(m.texto, 'ruim'); break;
   }
 }
@@ -260,7 +260,7 @@ cv.addEventListener('pointermove', e => { rato = pos(e); cv.style.cursor = achar
 cv.addEventListener('pointerleave', () => { rato = { x: -1, y: -1 }; });
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
-  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos' }[a.tipo]); return; }
+  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos' }[a.tipo], a.tipo === 'mercadora' ? 'iara' : undefined); return; }
   if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const x = Math.floor((p.x - Math.round(W / 2 - cam.x * Z)) / Z / 16), y = Math.floor((p.y - Math.round(H / 2 - cam.y * Z)) / Z / 16);
   if (x >= 0 && y >= 0 && x < J.mundo.lado && y < J.mundo.lado) { enviar({ t: 'ir', x, y }); marca = { x, y, t: performance.now() }; }

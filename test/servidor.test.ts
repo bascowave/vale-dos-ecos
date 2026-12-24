@@ -67,7 +67,13 @@ test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o pla
   assert.ok(!(await chamar(c, 'grimorio', { operacao: 'salvar', nome: 'Lanche' })).erro);
   const fim = await chamar(c, 'aguardar', { segundos: 20 }); assert.match(fim.texto, /Plano concluído/); assert.match(fim.texto, /-7 de ouro/);
   assert.match((await chamar(c, 'grimorio', { operacao: 'listar' })).texto, /Lanche/);
-  assert.ok((await chamar(c, 'mercado', { operacao: 'comprar', oferta: 999 })).erro);
+  assert.ok((await chamar(c, 'mercado', { operacao: 'fechar', oferta: 999 })).erro);
+  assert.ok((await chamar(c, 'mercado', { operacao: 'encomendar', item: 'nada', quantidade: 1, preco_unitario: 1 })).erro);
+  const pedido = await chamar(c, 'mercado', { operacao: 'encomendar', item: 'Osso antigo', quantidade: 2, preco_unitario: 3 }); assert.match(pedido.texto, /Encomendou 2× Osso antigo a 3 cada.*Oferta #\d+/);
+  assert.match((await chamar(c, 'mercado', { operacao: 'listar', item: 'osso' })).texto, /2× a 3, de Teste/); assert.match((await chamar(c, 'mercado', { operacao: 'listar' })).texto, /osso: ninguém vende; encomendas até 3/);
+  assert.match((await chamar(c, 'observar')).texto, /encomenda osso×2 a 3 cada \(vence em 7 d\)/);
+  const { resumo } = await (await fetch(BASE + '/mercado.json')).json() as any; assert.equal(resumo.osso.compra, 3);
+  const meu = /#(\d+)/.exec((await chamar(c, 'mercado', { operacao: 'minhas' })).texto)![1]; assert.match((await chamar(c, 'mercado', { operacao: 'cancelar', oferta: +meu })).texto, /6 de ouro voltaram/);
   await c.close();
 });
 

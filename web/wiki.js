@@ -189,6 +189,16 @@ function usos(id) {
 }
 const PERICIA_DO_SLOT = { arma: 'combate', armadura: 'combate', machado: 'corte', picareta: 'mineracao' };
 const efeito = i => (i.ataque ? `+${i.ataque} de ataque` : i.defesa ? `+${i.defesa} de defesa` : i.rapidez ? `${num(i.rapidez * 100)}% mais rápido` : '');
+/** Preços do momento, buscados no jogo. Se não vierem, a seção não aparece. */
+function noMercado(id) {
+  const s = secao('No mercado agora'); s.hidden = true; const fato = (t, v) => el('li', {}, t, el('span', { class: 'fim' }, v));
+  fetch('mercado.json').then(r => r.json()).then(({ precos, resumo }) => {
+    const r = resumo[id] ?? {}, ouro = n => `${num(n, 1)} de ouro`; s.hidden = false;
+    s.append(el('ul', { class: 'lista' }, fato('Jogadores vendem a partir de', r.venda ? ouro(r.venda) : 'ninguém vende'), fato('Encomendas pagam até', r.compra ? ouro(r.compra) : 'ninguém procura'),
+      fato('Média em 7 dias', r.volume ? `${ouro(r.media)}, ${plural(r.volume, 'unidade', 'unidades')}` : 'sem negócios'), fato('Iara paga', ouro(precos[id]))));
+  }).catch(() => {});
+  return s;
+}
 function verItem(id) {
   const i = D.itens[id], r = D.receitas[id], fontes = Object.entries(D.recursos).filter(([, q]) => q.item === id), quem = Object.entries(D.criaturas).filter(([, c]) => c.saque.some(s => s.item === id)), s = secaoDoItem(id);
   const iguais = Object.keys(D.itens).filter(k => secaoDoItem(k) === s);
@@ -196,7 +206,7 @@ function verItem(id) {
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
       r && secao('Como fazer', el('p', {}, maiuscula(ESTACAO[r.estacao]), `, com Ofício ${r.nivel}. Os materiais podem estar na mochila ou no cofre.`), el('ul', { class: 'lista' }, Object.entries(r.ingredientes).map(([k, n]) => linha('item', k, `${n}`)), r.ouro && el('li', {}, 'Taxa da oficina', el('span', { class: 'fim' }, `${num(r.ouro)} de ouro`)))),
       (fontes.length > 0 || quem.length > 0 || i.loja) && secao(r ? 'Outras formas de conseguir' : 'Como conseguir', el('ul', { class: 'lista' }, fontes.map(([k, q]) => linha('recurso', k, `${D.pericias[q.pericia]} ${q.nivel}`)), quem.map(([k, c]) => { const q = c.saque.find(z => z.item === id); return linha('bicho', k, `${num(q.chance * 100)}% de chance, ${faixa(q.min, q.max)}`); }), i.loja && el('li', {}, img('estrutura', 'mercadora'), el('span', {}, 'Iara, a mercadora, na ', link('lugar', 'vila')), el('span', { class: 'fim' }, `${num(i.loja)} de ouro`)))),
-      usos(id)),
+      usos(id), noMercado(id)),
     el('div', { class: 'ficha' }, fatos([i.cura && ['Cura', `${num(i.cura)} de vida`], i.tipo === 'comida' && ['Corta veneno', i.antidoto ? 'Sim' : 'Não'], i.slot && ['Efeito', efeito(i)], i.slot && ['Exige', i.nivel ? `${D.pericias[PERICIA_DO_SLOT[i.slot]]} ${i.nivel}` : 'Nada'], ['Iara paga até', `${num(i.preco)} de ouro`]]))),
     vizinhos('item', iguais, id)] };
 }

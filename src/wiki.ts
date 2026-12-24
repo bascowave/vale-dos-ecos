@@ -90,7 +90,7 @@ export const SERVICOS: Record<Estrutura['tipo'], string> = {
   bancada: 'Onde se fazem o gibão, o manto, os machados e as picaretas.',
   fogueira: 'Assa peixe e ferve poções.',
   quadro: 'Pedidos de caça e de entrega, pagos em ouro e experiência.',
-  mercado: 'Compra e venda entre jogadores.',
+  mercado: 'Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.',
 };
 
 export function dadosDaWiki(mapa: Mapa) {

@@ -9,7 +9,7 @@ import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
 import { Moradores } from './moradores.ts';
-import { nivelDoXp } from './conteudo.ts';
+import { ITENS, nivelDoXp } from './conteudo.ts';
 import { dadosDaWiki } from './wiki.ts';
 
 const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
@@ -101,6 +101,7 @@ const servidor = createServer(async (req, res) => {
     if (rota.startsWith('/api/')) return await api(req, res, rota);
     if (rota === '/codigo') { res.writeHead(302, { location: CODIGO_FONTE, 'cache-control': 'no-store' }); return res.end(); }
     if (rota === '/wiki.json' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(wiki); }
+    if (rota === '/mercado.json' && req.method === 'GET') return responder(res, 200, { precos: Object.fromEntries(Object.keys(ITENS).map(k => [k, mundo.precoDeVenda(k)])), resumo: mundo.mercado.resumo() });
     const arq = Object.hasOwn(PUBLICOS, rota) ? PUBLICOS[rota] : null;
     if (!arq || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
     const dado = await readFile(arq);

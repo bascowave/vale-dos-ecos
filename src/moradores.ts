@@ -1,26 +1,34 @@
 // Moradores: personagens do próprio servidor que mantêm o vale vivo e o mercado abastecido.
-// Usam a mesma linguagem de planos dos jogadores: são também o exemplo mais simples de "agente".
+// Usam a mesma linguagem de planos e o mesmo mercado dos jogadores, só com o ouro que ganham: são também o exemplo mais simples de "agente".
 import { randomBytes } from 'node:crypto';
 import type { Banco } from './banco.ts';
-import type { Jogador, Mundo } from './mundo.ts';
-import { ITENS, RECURSOS, type Pericia } from './conteudo.ts';
+import { contar, type Jogador, type Mundo } from './mundo.ts';
+import { ITENS, RECEITAS, RECURSOS, type Estacao, type Pericia } from './conteudo.ts';
 import type { Passo } from './plano.ts';
 
 const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Benedito', 'Lindalva', 'Osvaldo', 'Rosalina'];
 const OFICIOS: Pericia[] = ['corte', 'mineracao', 'pesca', 'coleta'];
+const COLETORES = 4;      // os primeiros só coletam; do quinto em diante, também fabricam
+const LOTE = 10;          // quantas peças um fabricante faz por vez
+const PARTE_DO_OURO = 0.4; // quanto do próprio ouro arrisca numa encomenda
+const PACIENCIA = 3_600_000; // oferta parada por este tempo cede um pouco no preço
+const ESTOQUE = 500;      // o que passa disso num item é doado à vila: morador não acumula sem fim
 
 export class Moradores {
   private readonly mundo: Mundo;
   private readonly banco: Banco;
   private readonly ids: Set<number>;
-  constructor(mundo: Mundo, banco: Banco, quantos: number) {
-    this.mundo = mundo; this.banco = banco; this.ids = mundo.moradores;
+  private readonly oficinas = new Map<number, Estacao[]>();
+  private readonly sorte: () => number;
+  constructor(mundo: Mundo, banco: Banco, quantos: number, sorte: () => number = Math.random) {
+    this.mundo = mundo; this.banco = banco; this.ids = mundo.moradores; this.sorte = sorte;
     const conhecidos = banco.ler<Record<string, number>>('moradores') ?? {};
-    for (const nome of NOMES.slice(0, quantos)) {
+    NOMES.slice(0, quantos).forEach((nome, n) => {
       // Se um jogador já usa o nome, o morador simplesmente não aparece.
-      const id = conhecidos[nome] ?? banco.criarConta(nome, randomBytes(24).toString('hex'));
-      if (id) { conhecidos[nome] = id; this.ids.add(id); }
-    }
+      const id = conhecidos[nome] ?? banco.criarConta(nome, randomBytes(24).toString('hex')); if (!id) return;
+      conhecidos[nome] = id; this.ids.add(id);
+      if (n >= COLETORES) this.oficinas.set(id, n % 2 ? ['fogueira', 'bancada'] : ['forja']);
+    });
     banco.gravar('moradores', conhecidos);
     for (const id of Object.values(conhecidos)) this.ids.add(id);
   }
@@ -29,28 +37,93 @@ export class Moradores {
   pensar() {
     for (const id of this.ids) {
       const p = this.mundo.entrar(id);
-      if (p && !p.d.plano && !p.renasceEm) { this.anunciarSobras(p); this.mundo.iniciarPlano(p, { passos: this.escolher(p), repetir: 1 }, 'humano'); }
+      if (!p || p.d.plano || p.renasceEm) continue;
+      if (this.mundo.mapa.naVila(p.x, p.y)) { this.doar(p); this.ceder(p); this.vender(p); }
+      this.mundo.iniciarPlano(p, { passos: this.fabricar(p) ?? this.escolher(p), repetir: 1 }, 'humano');
     }
   }
 
+  private entre(a: number, b: number) { return a + this.sorte() * (b - a); }
+  private tem(p: Jogador, item: string) { return (p.d.mochila[item] ?? 0) + (p.d.cofre[item] ?? 0); }
+  private fim(): Passo[] { return [{ acao: 'entregar_contratos' }, { acao: 'consertar' }, { acao: 'depositar' }, { acao: 'esperar', segundos: Math.round(this.entre(5, 25)) }]; }
+
   private escolher(p: Jogador): Passo[] {
-    const m = this.mundo, fim: Passo[] = [{ acao: 'entregar_contratos' }, { acao: 'consertar' }, { acao: 'depositar' }, { acao: 'esperar', segundos: 5 + ((Math.random() * 20) | 0) }];
+    const m = this.mundo, fim = this.fim();
     const custo = m.precoAlforje(p); if (custo !== null && p.d.ouro > custo * 1.5) return [{ acao: 'ampliar_mochila' }, ...fim];
-    const oficio = OFICIOS[p.d.id % OFICIOS.length];
-    if (Math.random() < 0.25) {
+    // Quem fabrica não colhe o próprio material: depende dos coletores e dos jogadores.
+    const oficio = this.oficinas.has(p.d.id) ? (this.oficinas.get(p.d.id)!.includes('forja') ? 'corte' : 'coleta') : OFICIOS[p.d.id % OFICIOS.length];
+    if (this.sorte() < 0.25) {
       const nv = m.nivel(p, 'combate'), alvo = nv < 4 ? 'rato' : nv < 9 ? 'gosma' : 'lobo';
-      return [...(p.d.ouro > 30 ? [{ acao: 'comprar', item: 'pao', quantidade: 3 } as Passo] : []), { acao: 'cacar', alvo, quantidade: 6 }, ...fim];
+      return [...this.lanche(p), { acao: 'cacar', alvo, quantidade: 6 }, ...fim];
     }
     const contrato = p.d.contratos.find(c => c.tipo === 'entregar' && this.mundo.contratoAberto(c));
     const doContrato = contrato && Object.keys(RECURSOS).find(r => RECURSOS[r].item === contrato.alvo);
     const possiveis = Object.keys(RECURSOS).filter(r => RECURSOS[r].pericia === oficio && RECURSOS[r].nivel <= m.nivel(p, oficio));
-    const alvo = doContrato && Math.random() < 0.5 ? doContrato : possiveis.at(-1)!;
-    return [{ acao: 'coletar', alvo, quantidade: 12 + ((Math.random() * 16) | 0) }, ...fim];
+    const alvo = doContrato && this.sorte() < 0.5 ? doContrato : possiveis.at(-1)!;
+    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...fim];
   }
 
-  private anunciarSobras(p: Jogador) {
-    if (!this.mundo.mapa.naVila(p.x, p.y) || this.banco.ofertasDe(p.d.id) >= 2) return;
-    const sobra = Object.keys(p.d.cofre).find(k => p.d.cofre[k] >= 40);
-    if (sobra) this.mundo.anunciar(p, sobra, 20, Math.max(2, Math.round(ITENS[sobra].preco * (1.3 + Math.random() * 0.5))));
+  /** Comida para a caça: peixe assado, que vem de quem cozinha, ou pão da mercadora enquanto a encomenda não chega. */
+  private lanche(p: Jogador): Passo[] {
+    if (this.tem(p, 'lambari_assado') < 4 && !this.fabrica(p, 'lambari_assado')) this.pedir(p, 'lambari_assado', 8);
+    if ((p.d.cofre.lambari_assado ?? 0) >= 3) return [{ acao: 'retirar', item: 'lambari_assado', quantidade: 3 }];
+    return p.d.ouro > 30 ? [{ acao: 'comprar', item: 'pao', quantidade: 3 }] : [];
   }
+
+  // ----- quem fabrica -----
+  private receitas(p: Jogador) {
+    const e = this.oficinas.get(p.d.id) ?? [], nv = this.mundo.nivel(p, 'oficio');
+    return Object.entries(RECEITAS).filter(([, r]) => e.includes(r.estacao) && r.nivel <= nv);
+  }
+  /** Fabrica o que o estoque permite; sem material, encomenda e vai trabalhar em outra coisa enquanto não chega. */
+  private fabricar(p: Jogador): Passo[] | null {
+    const minhas = this.receitas(p).reverse(); if (!minhas.length) return null; // das mais difíceis para as mais simples
+    for (const [k, r] of minhas) {
+      const peca = !!ITENS[k].slot, da = Math.min(...Object.entries(r.ingredientes).map(([i, n]) => Math.floor(this.tem(p, i) / n)));
+      if (this.tem(p, k) + this.mundo.mercado.aberto(p, 'venda', k) >= (peca ? 1 : 3 * LOTE)) continue; // já tem o bastante para vender
+      if (da < (peca ? 1 : LOTE / 2) || (r.ouro ?? 0) > p.d.ouro * PARTE_DO_OURO) continue;
+      return [{ acao: 'fabricar', item: k, quantidade: peca ? 1 : Math.min(da, LOTE) }, ...this.fim()];
+    }
+    // Encalhou: um lote vai para a mercadora, e só com o preço cheio, para não estragar a venda dos jogadores.
+    const parado = minhas.find(([k]) => !ITENS[k].slot && this.tem(p, k) >= LOTE && this.tem(p, k) + this.mundo.mercado.aberto(p, 'venda', k) >= 3 * LOTE && this.mundo.precoDeVenda(k) >= ITENS[k].preco * 0.95);
+    if (parado) return [{ acao: 'retirar', item: parado[0], quantidade: LOTE }, { acao: 'vender', item: parado[0] }, ...this.fim()];
+    if (this.mundo.mapa.naVila(p.x, p.y)) {
+      const [k, r] = minhas[(this.sorte() * minhas.length) | 0], lotes = ITENS[k].slot ? 1 : LOTE;
+      for (const [i, n] of Object.entries(r.ingredientes)) if (this.tem(p, i) < n * lotes) this.pedir(p, i, n * lotes - this.tem(p, i));
+    }
+    return null;
+  }
+
+  /** Encomenda um item, se ainda não encomendou, arriscando só parte do ouro. */
+  private pedir(p: Jogador, item: string, n: number) {
+    const m = this.mundo.mercado; if (!this.mundo.mapa.naVila(p.x, p.y) || m.aberto(p, 'compra', item) || contar(p.d.cofre) > 1500) return;
+    const preco = Math.max(2, Math.round(ITENS[item].preco * this.entre(1.15, 1.5))), q = Math.min(n, Math.floor((p.d.ouro * PARTE_DO_OURO) / preco));
+    if (q > 0) m.encomendar(p, item, q, preco);
+  }
+
+  private doar(p: Jogador) { for (const k of Object.keys(p.d.cofre)) if (p.d.cofre[k] > ESTOQUE) { this.mundo.tirarDe(p.d.cofre, k, p.d.cofre[k] - ESTOQUE); p.sujo = true; } }
+
+  /** Oferta parada há muito tempo muda de preço, até um limite: é assim que quem vende e quem procura se encontram. */
+  private ceder(p: Jogador) {
+    const m = this.mundo.mercado, cheio = (i: string) => ITENS[i].preco;
+    for (const o of this.banco.ofertasDe(p.d.id)) {
+      if (this.mundo.agora - o.criado < PACIENCIA) continue;
+      const preco = o.lado === 'venda' ? Math.max(Math.ceil(cheio(o.item) * 1.1), Math.min(o.preco - 1, Math.floor(o.preco * 0.93))) : Math.min(Math.floor(cheio(o.item) * 1.6), Math.max(o.preco + 1, Math.ceil(o.preco * 1.07)));
+      if (o.lado === 'venda' ? preco >= o.preco : preco <= o.preco) continue; // já chegou ao limite
+      if (m.cancelar(p, o.id).ok) { if (o.lado === 'venda') m.anunciar(p, o.item, o.quantidade, preco); else m.encomendar(p, o.item, Math.min(o.quantidade, Math.max(1, Math.floor(p.d.ouro / preco))), preco); }
+    }
+  }
+  private oferecido(item: string) { return this.banco.ofertas(item).reduce((s, o) => s + (o.lado === 'venda' ? o.quantidade : 0), 0); }
+
+  /** Anuncia o que fabricou e as sobras da coleta, um item por vez, sem empilhar anúncios iguais. */
+  private vender(p: Jogador) {
+    if (this.banco.ofertasDe(p.d.id).filter(o => o.lado === 'venda').length >= 3) return;
+    const uso = new Set(this.receitas(p).flatMap(([, r]) => Object.keys(r.ingredientes)));
+    const k = Object.keys(p.d.cofre).find(i => this.mundo.mercado.aberto(p, 'venda', i) === 0 && (!uso.has(i) || this.fabrica(p, i)) && this.oferecido(i) < 40 && (ITENS[i].slot ? RECEITAS[i] : p.d.cofre[i] >= (this.fabrica(p, i) ? 5 : 40)))
+      ?? Object.keys(p.d.mochila).find(i => this.fabrica(p, i) && this.mundo.mercado.aberto(p, 'venda', i) === 0);
+    if (!k) return;
+    const feito = this.fabrica(p, k), preco = Math.max(2, Math.round(ITENS[k].preco * (feito ? this.entre(1.35, 1.65) : this.entre(1.1, 1.7))));
+    this.mundo.mercado.anunciar(p, k, Math.min(this.tem(p, k), ITENS[k].slot ? 1 : feito ? LOTE : 20), preco);
+  }
+  private fabrica(p: Jogador, item: string) { return this.receitas(p).some(([k]) => k === item); }
 }
