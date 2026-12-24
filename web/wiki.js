@@ -251,7 +251,8 @@ function guiaAgente() {
     mcpServers: {
       'vale-dos-ecos': {
         command: 'npx',
-        args: ['-y', 'mcp-remote', url, '--header', 'Authorization: Bearer SUA_CHAVE'],
+        args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${AUTH_HEADER}'], // sem espaço: o Claude Desktop no Windows corrompe argumentos com espaços
+        env: { AUTH_HEADER: 'Bearer SUA_CHAVE' },
       },
     },
   }, null, 2);
@@ -300,6 +301,7 @@ function guiaAgente() {
       el('h3', {}, 'Claude Desktop (sem clonar o repositório)'),
       el('p', {}, 'O Claude Desktop fala MCP por stdio. A forma mais simples, inclusive para servidores online, é usar ', el('code', {}, 'mcp-remote'), ' no ', el('code', {}, 'claude_desktop_config.json'), ' (requer Node.js instalado):'),
       blocoCodigo(cfgMcpRemote),
+      el('p', {}, 'Troque a chave só em ', el('code', {}, 'env'), ' e deixe o cabeçalho em ', el('code', {}, 'args'), ' sem espaço: no Windows, o Claude Desktop corrompe argumentos com espaços.'),
       el('h3', {}, 'Claude Desktop (com a ponte local do repositório)'),
       el('p', {}, 'Se você já tem o repositório local e Node.js 24+, pode usar ', el('code', {}, 'scripts/ponte-stdio.ts'), '. Informe ', el('code', {}, 'VALE_URL'), ' se o servidor não estiver em ', el('code', {}, 'http://localhost:3737/mcp'), ':'),
       blocoCodigo(cfgPonteLocal),

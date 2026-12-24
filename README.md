@@ -79,12 +79,15 @@ claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header
         "mcp-remote",
         "http://localhost:3737/mcp",
         "--header",
-        "Authorization: Bearer SUA_CHAVE"
-      ]
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer SUA_CHAVE" }
     }
   }
 }
 ```
+
+Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em `env`: no Windows, o Claude Desktop corrompe argumentos com espaços.
 
 **Claude Desktop — com a ponte local do repositório** (exige Node.js 24+). Em `claude_desktop_config.json` (`VALE_URL` é opcional e assume `http://localhost:3737/mcp` quando omitido):
 
