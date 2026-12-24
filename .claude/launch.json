@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "vale",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "src/servidor.ts"
+      ],
+      "port": 3737
+    }
+  ]
+}

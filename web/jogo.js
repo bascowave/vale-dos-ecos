@@ -1,0 +1,291 @@
+// Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
+import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, icone, pessoa, pintarBloco, tela as novaTela } from './pintura.js';
+import { criarPaineis } from './paineis.js';
+
+const $ = s => document.querySelector(s);
+const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
+const HUMANO = '#ffd27a', ECO = '#7fe3c4';
+export const J = {
+  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', grupo: { membros: [], convites: [], lider: null },
+  token: localStorage.getItem('vale.token'), enviar, api, avisar, lugarDe, minimapa: null, ent: new Map(),
+};
+let doGrupo = new Set();
+let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let Z = 3, W = 0, H = 0, flutuantes = [], baloes = new Map(), rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
+const paineis = criarPaineis(J);
+const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---------- rede ----------
+async function api(rota, corpo = {}) {
+  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(J.token ? { authorization: 'Bearer ' + J.token } : {}) }, body: JSON.stringify(corpo) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.erro ?? 'O servidor não respondeu.'); return j;
+}
+function enviar(m) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
+function conectar() {
+  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+  ws.onopen = () => { tentativas = 0; J.ent.clear(); enviar(J.token ? { t: 'entrar', token: J.token } : { t: 'assistir' }); };
+  ws.onmessage = e => receber(JSON.parse(e.data));
+  ws.onclose = () => { if (tentativas === 1) avisar('Conexão perdida. Tentando voltar…', 'ruim'); setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
+}
+function receber(m) {
+  const t = performance.now();
+  switch (m.t) {
+    case 'mundo': {
+      J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); blocos.clear();
+      casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); fazerMinimapa(); break;
+    }
+    case 'entrou':
+      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; $('#f-nome').textContent = m.nome;
+      $('#diario').replaceChildren(); $('#chat').replaceChildren(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
+    case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); enviar({ t: 'assistir' }); break;
+    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; break;
+    case 'q':
+      for (const id of m.s) J.ent.delete(id);
+      for (const n of m.e) {
+        const a = J.ent.get(n.i);
+        if (!a) { J.ent.set(n.i, { ...n, px: n.x, py: n.y, ax: n.x, ay: n.y, t0: 0, dir: 1, ate: 0 }); continue; }
+        if (a.x !== n.x || a.y !== n.y) {
+          if (n.x !== a.x) a.dir = n.x > a.x ? 1 : -1;
+          const salto = Math.max(Math.abs(n.x - a.px), Math.abs(n.y - a.py)) > 3 || !n.d;
+          a.ax = salto ? n.x : a.px; a.ay = salto ? n.y : a.py; a.t0 = t; a.dur = (n.d || 1) + 25; a.ate = t + a.dur + 60;
+        }
+        Object.assign(a, n);
+      }
+      for (const f of m.f) efeito(f, t);
+      if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
+      break;
+    case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+    case 'chat': paineis.chat(m); break;
+    case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
+    case 'mercado': J.mercado = m; paineis.redesenhar('mercado'); break;
+    case 'erro': avisar(m.texto, 'ruim'); break;
+  }
+}
+function avisar(texto, classe = '') {
+  const d = document.createElement('div'); d.textContent = texto; d.className = classe; const a = $('#avisos');
+  a.append(d); while (a.children.length > 3) a.firstChild.remove(); setTimeout(() => d.remove(), 2500 + texto.length * 45);
+}
+function efeito(f, t) {
+  const cor = { dano: f.i === J.id ? '#ff8f78' : '#fff6e0', cura: '#a5e887', nivel: HUMANO };
+  if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
+  else if (f.k === 'cura') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
+  else if (f.k === 'item') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
+  else if (f.k === 'nivel') flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
+  else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45 });
+  else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
+  if (flutuantes.length > 80) flutuantes.shift();
+}
+
+// ---------- mapa ----------
+function fazerMinimapa() {
+  const n = J.mundo.lado, c = novaTela(n, n), k = c.getContext('2d'), im = k.createImageData(n, n);
+  chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); });
+  k.putImageData(im, 0, 0); J.minimapa = c;
+}
+function lugarDe(x, y) {
+  let m = null, d = 1.15; for (const l of J.mundo?.lugares ?? []) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m;
+}
+function bloco(bx, by) {
+  const k = by * 100 + bx; let c = blocos.get(k);
+  if (!c) { c = pintarBloco(chao, J.mundo.lado, bx, by); blocos.set(k, c); if (blocos.size > 60) blocos.delete(blocos.keys().next().value); }
+  return c;
+}
+
+// ---------- desenho ----------
+function medir() {
+  const r = devicePixelRatio || 1; W = cv.width = Math.round(innerWidth * r); H = cv.height = Math.round(innerHeight * r);
+  // O servidor só mostra 25×17 casas ao redor: o zoom garante que as bordas nunca apareçam vazias.
+  Z = Math.max(2, Math.ceil(Math.max(W / (46 * 16), H / (30 * 16))), Math.round(Math.min(W / (24 * 16), H / (15 * 16)))); g.imageSmoothingEnabled = false;
+}
+addEventListener('resize', medir); medir();
+
+const contorno = (s, x, y, cor, tam = 11, alinhar = 'center') => {
+  g.font = `700 ${Math.round(tam * Math.max(1, Z / 2.6))}px Texto, sans-serif`; g.textAlign = alinhar; g.lineJoin = 'round'; g.lineWidth = Math.max(3, Z); g.strokeStyle = '#2a1b33d0'; g.strokeText(s, x, y); g.fillStyle = cor; g.fillText(s, x, y);
+};
+const sombra = (x, y, l) => { g.fillStyle = '#2a1b3340'; g.beginPath(); g.ellipse(x, y, l * Z, l * 0.42 * Z, 0, 0, 7); g.fill(); };
+function balao(b, x, y) {
+  const tam = Math.round(13 * Math.max(1, Z / 3)); g.font = `${b.eco ? 'italic ' : ''}${tam}px Texto, sans-serif`; g.textAlign = 'center';
+  const linhas = []; let l = ''; for (const p of b.s.split(' ')) { if (g.measureText(l + ' ' + p).width > 190 * Z / 3 && l) { linhas.push(l); l = p; } else l = l ? l + ' ' + p : p; } linhas.push(l); if (linhas.length > 4) { linhas.length = 4; linhas[3] += '…'; }
+  const larg = Math.max(...linhas.map(q => g.measureText(q).width)) + 6 * Z, alt = linhas.length * tam * 1.2 + 3 * Z; y -= alt;
+  g.fillStyle = b.eco ? '#24483fee' : '#fff6e0f2'; g.strokeStyle = b.eco ? ECO : '#2a1b33'; g.lineWidth = Math.max(2, Z * 0.7); g.beginPath(); g.roundRect(x - larg / 2, y, larg, alt, Z * 1.5); g.fill(); g.stroke();
+  g.fillStyle = b.eco ? '#e6fff6' : '#2a1b33'; linhas.forEach((q, i) => g.fillText(q, x, y + (i + 0.95) * tam * 1.2 + Z * 0.6));
+}
+
+let caido = 0;
+function quadro(t) {
+  requestAnimationFrame(quadro);
+  if (!J.mundo) return;
+  for (const e of J.ent.values()) if (e.t0) { const f = Math.min(1, (t - e.t0) / e.dur); e.px = e.ax + (e.x - e.ax) * f; e.py = e.ay + (e.y - e.ay) * f; if (f === 1) e.t0 = 0; }
+  const eu = J.ent.get(J.id), foco = eu ? { x: eu.px, y: eu.py } : alvoCam;
+  if (foco) {
+    const fx = foco.x * 16 + 8, fy = foco.y * 16 + 4;
+    if (!cam.pronta || Math.hypot(fx - cam.x, fy - cam.y) > 400) { cam.x = fx; cam.y = fy; cam.pronta = true; } else { const s = eu ? 0.16 : 0.05; cam.x += (fx - cam.x) * s; cam.y += (fy - cam.y) * s; }
+  }
+  const deslocar = !eu && innerWidth > 820 ? 0.16 * W : 0; // na entrada, a cena fica à direita do formulário
+  const ox = Math.round(W / 2 + deslocar - cam.x * Z), oy = Math.round(H / 2 - cam.y * Z), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
+  const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
+  g.fillStyle = '#4a97b0'; g.fillRect(0, 0, W, H);
+  let novos = 0;
+  for (let by = Math.floor(-oy / B); by * B + oy < H; by++) for (let bx = Math.floor(-ox / B); bx * B + ox < W; bx++) {
+    if (bx < 0 || by < 0 || bx >= nb || by >= nb) continue;
+    if (!blocos.has(by * 100 + bx) && novos++ > 1) continue; // no máximo dois blocos novos por quadro
+    g.drawImage(bloco(bx, by), bx * B + ox, by * B + oy, B, B);
+  }
+  // brilhos na água
+  const x0 = Math.floor(-ox / 16 / Z), y0 = Math.floor(-oy / 16 / Z), x1 = x0 + W / 16 / Z + 2, y1 = y0 + H / 16 / Z + 2, n = J.mundo.lado;
+  g.fillStyle = '#d8f3f0b0';
+  for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
+    if (chao[y * n + x] !== 4) continue; const f = (t / 2600 + azar(x, y, 21) * 5) % 5; if (f > 1) continue;
+    const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
+  }
+  if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
+
+  const cena = [];
+  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 2 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z) });
+  for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) cena.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
+  for (const e of J.ent.values()) cena.push({ z: e.py + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f();
+  luz(t, X, Y);
+
+  const mirado = achar(rato.x, rato.y);
+  for (const e of J.ent.values()) {
+    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (e.t === 'guardiao' ? 10 : 2) * Z;
+    if (e.k === 'j') {
+      const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
+      contorno(e.n, cx, topo - Z, cor);
+      if (e.i !== J.id && doGrupo.has(e.i)) { const q = cx - g.measureText(e.n).width / 2 - 4 * Z, w = topo - 3.5 * Z; for (const [r, c] of [[2.4, '#2a1b33'], [1.6, '#9cc9ff']]) { g.fillStyle = c; g.beginPath(); g.moveTo(q, w - r * Z); g.lineTo(q + r * Z, w); g.lineTo(q, w + r * Z); g.lineTo(q - r * Z, w); g.fill(); } } if (e.v < e.m && e.v > 0) vida(cx, topo + 0.5 * Z, e, 16);
+    } else if (e.k === 'c' && (e.v < e.m || mirado === e || J.mundo.criaturas[e.t].chefe)) {
+      const c = J.mundo.criaturas[e.t]; vida(cx, topo + Z, e, c.chefe ? 34 : 16); if (mirado === e || c.chefe) contorno(`${c.nome} · ${c.nivel}`, cx, topo - Z, c.agressivo ? '#ffb3a0' : '#fff6e0');
+    } else if (e.k === 'r' && mirado === e) { const r = J.mundo.recursos[e.t]; contorno(e.g ? `${r.nome} · ${J.mundo.pericias[r.pericia]} ${r.nivel}` : `${r.nome} (esgotado)`, cx, Y(e.py) - (e.t.startsWith('cardume') ? 0 : /pinheiro|carvalho|arvore/.test(e.t) && e.g ? 18 : 2) * Z, '#fff6e0'); }
+  }
+  if (mirado?.tipo) contorno(mirado.nome, X(mirado.x) + 8 * Z, Y(mirado.y) - 3 * Z, HUMANO);
+  if (J.eu?.progresso && eu) { const p = J.eu.progresso, f = Math.min(1, Math.max(0, 1 - (p.resta - (t - J.eu.recebido)) / p.dur)), l = 16 * Z, x = X(eu.px), y = Y(eu.py) + 18 * Z; g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, l + 2 * Z, 4 * Z); g.fillStyle = HUMANO; g.fillRect(x, y, l * f, 2 * Z); }
+  for (const [id, b] of baloes) { const e = J.ent.get(id); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - 9 * Z); }
+  flutuantes = flutuantes.filter(f => t - f.t < 1100);
+  for (const f of flutuantes) {
+    const a = (t - f.t) / 1100, x = X(f.x) + 8 * Z, y = Y(f.y) - (4 + (calmo ? 6 : 14 * (1 - (1 - a) ** 2))) * Z; g.globalAlpha = Math.min(1, (1 - a) * 2.5);
+    if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
+    g.globalAlpha = 1;
+  }
+  if (t - caido > 200) { caido = t; desenharMini(eu); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+}
+const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
+
+function desenharEstrutura(s, x, y, t) {
+  sombra(x + 8 * Z, y + 14 * Z, 8);
+  if (s.tipo === 'fogueira') {
+    const r = (a, b, l, h, c) => { g.fillStyle = c; g.fillRect(x + a * Z, y + b * Z, l * Z, h * Z); };
+    r(1, 11, 14, 4, '#2a1b33'); r(2, 12, 12, 2, '#6e4128'); r(3, 9, 10, 3, '#2a1b33'); r(4, 10, 8, 1, '#9a6238');
+    for (const [l, h, c] of [[8, 11, '#d9553f'], [6, 8, '#f08a3c'], [3, 5, '#ffe08a']]) for (let k = 0; k < l; k++) { const a = Math.max(1, Math.round((h - Math.abs(k - l / 2 + 0.5) * 2.2) * (0.75 + 0.25 * Math.sin(t / 90 + k * 2.1 + l)))); r(8 - l / 2 + k, 11 - a, 1, a, c); }
+    return;
+  }
+  const img = ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
+}
+
+function desenharEntidade(e, x, y, t) {
+  if (e.k === 'r') {
+    if (e.t.startsWith('cardume')) {
+      if (!e.g) return; const c = e.t === 'cardume_dourado' ? '#f2c14d' : '#dff2f4';
+      for (let k = 0; k < 3; k++) { const a = t / 900 + k * 2.1 + e.x, px = Math.round(8 + Math.cos(a) * 4 - 2), py = Math.round(8 + Math.sin(a) * 3); g.fillStyle = '#2b607d90'; g.fillRect(x + (px - 1) * Z, y + (py + 1) * Z, 6 * Z, 2 * Z); g.fillStyle = c; g.fillRect(x + px * Z, y + py * Z, 4 * Z, Z); }
+      const f = (t / 1500 + e.y) % 1; g.strokeStyle = `rgba(230,248,246,${0.7 * (1 - f)})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 9 * Z, f * 9 * Z, f * 6 * Z, 0, 0, 7); g.stroke(); return;
+    }
+    const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
+    sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
+  }
+  const morto = e.k === 'j' && e.v <= 0, anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
+  if (e.k === 'j' && e.c === 'a' && !morto) { // a assinatura do jogo: ondas de eco sob quem é jogado por IA
+    for (let k = 0; k < 2; k++) { const f = calmo ? 0.5 + k * 0.4 : (t / 2000 + k / 2) % 1; g.strokeStyle = `rgba(127,227,196,${(1 - f) * 0.95})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 14.5 * Z, (4 + f * 11) * Z, (2 + f * 5.5) * Z, 0, 0, 7); g.stroke(); }
+  }
+  let img = e.k === 'c' ? CRIATURA[e.t] : pessoa(e.a, e.q[1], anda ? 1 + (Math.floor(t / 110) % 2) : 0), pulo = 0;
+  sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36);
+  if (e.k === 'c') pulo = e.t === 'gosma' ? Math.round(Math.abs(Math.sin(t / (anda ? 120 : 420) + e.x)) * (anda ? 4 : 1)) : anda ? Math.floor(t / 100) % 2 : 0; else if (anda) pulo = Math.floor(t / 110) % 2;
+  const inv = golpe < 160 ? 3 * e.dir : 0, l = img.width * Z, h = img.height * Z, px = x + (8 - img.width / 2 + inv) * Z, py = y + (16 - img.height - pulo) * Z;
+  g.save();
+  if (morto) { g.translate(x + 8 * Z, y + 12 * Z); g.rotate(Math.PI / 2); g.globalAlpha = 0.7; g.drawImage(img, -l / 2, -h / 2, l, h); g.restore(); return; }
+  if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
+  if (e.dir < 0) { g.translate(px + l, py); g.scale(-1, 1); g.drawImage(img, 0, 0, l, h); } else g.drawImage(img, px, py, l, h);
+  g.restore();
+  if (e.k !== 'j') return;
+  const acao = e.z, luta = golpe < 1400; if (!acao && !luta) return;
+  const ferramenta = luta ? e.q[0] : { corte: 'machado_ferro', mineracao: 'picareta_ferro' }[acao];
+  const bate = luta ? golpe < 170 : Math.floor(t / 260) % 2;
+  if (ferramenta) { g.save(); g.translate(x + (8 + e.dir * 9) * Z, y + 9 * Z); g.scale(e.dir, 1); if (bate) g.rotate(0.9); g.drawImage(icone(ferramenta), -6 * Z, -9 * Z, 12 * Z, 12 * Z); g.restore(); }
+  else if (acao === 'pesca') { const s = Math.round(Math.sin(t / 500)); g.strokeStyle = '#8a5a3a'; g.lineWidth = Z; g.beginPath(); g.moveTo(x + (8 + e.dir * 5) * Z, y + 11 * Z); g.lineTo(x + (8 + e.dir * 14) * Z, y + 2 * Z); g.stroke(); g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.lineTo(x + (8 + e.dir * 16) * Z, y + (13 + s) * Z); g.stroke(); }
+}
+
+// ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem
+const lc = novaTela(1, 1), gl = lc.getContext('2d');
+function luz(t, X, Y) {
+  const fase = (Date.now() / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4; if (noite < 0.03) return;
+  const k = 6, w = Math.ceil(W / k), h = Math.ceil(H / k); if (lc.width !== w || lc.height !== h) { lc.width = w; lc.height = h; }
+  const m = (a, b) => Math.round(a + (b - a) * noite); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(255, 136)},${m(255, 130)},${m(255, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
+  const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
+  for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
+  for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); }
+  for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (e.t === 'guardiao') foco(e.px + 0.5, e.py, 5, 0.8);
+  g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
+}
+function desenharMini(eu) {
+  if (!J.minimapa) return; const c = eu ?? { px: 80, py: 80 }, r = 32; gm.imageSmoothingEnabled = false; gm.fillStyle = '#4a97b0'; gm.fillRect(0, 0, 160, 160);
+  const s = 160 / (r * 2), P = (x, y, cor, l = 3) => { gm.fillStyle = cor; gm.fillRect(Math.round((x - c.px + r) * s - l / 2), Math.round((y - c.py + r) * s - l / 2), l, l); };
+  gm.drawImage(J.minimapa, (r - c.px) * s, (r - c.py) * s, J.mundo.lado * s, J.mundo.lado * s);
+  for (const q of J.mundo.estruturas) P(q.x, q.y, '#2a1b33', 4);
+  for (const e of J.ent.values()) if (e.k === 'c') P(e.px, e.py, '#d9405a'); else if (e.k === 'j' && e !== eu) P(e.px, e.py, e.c === 'a' ? ECO : '#fff6e0', 4);
+  if (eu) for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, m.x)), y = Math.max(c.py - l, Math.min(c.py + l, m.y)); P(x, y, '#2a1b33', 8); P(x, y, '#9cc9ff', 5); } // companheiros longe ficam na borda
+  if (eu) { P(eu.px, eu.py, '#2a1b33', 8); P(eu.px, eu.py, HUMANO, 5); }
+}
+
+// ---------- entrada ----------
+function achar(sx, sy) { // entidade sob o cursor (coordenadas de tela em px físicos)
+  if (sx < 0 || !J.mundo || !J.id) return null;
+  const ox = Math.round(W / 2 - cam.x * Z), oy = Math.round(H / 2 - cam.y * Z), wx = (sx - ox) / Z / 16, wy = (sy - oy) / Z / 16; let m = null, d = 1.05;
+  for (const e of J.ent.values()) {
+    if (e.k === 'j') continue; const alto = e.t === 'guardiao' || (e.g && /pinheiro|carvalho|arvore/.test(e.t)) ? 1 : 0;
+    const q = Math.max(Math.abs(wx - e.px - 0.5), Math.max(0, Math.abs(wy - e.py - 0.4 + alto * 0.5) - alto * 0.5)) + (e.k === 'r' ? 0.25 : 0); if (q < d) { d = q; m = e; }
+  }
+  for (const s of J.mundo.estruturas) if (Math.abs(wx - s.x - 0.5) < 0.6 && Math.abs(wy - s.y - 0.4) < 0.7) m = s;
+  return m;
+}
+const pos = e => { const r = W / innerWidth; return { x: e.clientX * r, y: e.clientY * r }; };
+cv.addEventListener('pointermove', e => { rato = pos(e); cv.style.cursor = achar(rato.x, rato.y) ? 'pointer' : 'default'; });
+cv.addEventListener('pointerleave', () => { rato = { x: -1, y: -1 }; });
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
+  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos' }[a.tipo]); return; }
+  if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
+  const x = Math.floor((p.x - Math.round(W / 2 - cam.x * Z)) / Z / 16), y = Math.floor((p.y - Math.round(H / 2 - cam.y * Z)) / Z / 16);
+  if (x >= 0 && y >= 0 && x < J.mundo.lado && y < J.mundo.lado) { enviar({ t: 'ir', x, y }); marca = { x, y, t: performance.now() }; }
+});
+const teclas = new Set(), RUMO = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+let ultima = '0,0';
+function direcao() { let x = 0, y = 0; for (const k of teclas) { x += RUMO[k][0]; y += RUMO[k][1]; } x = Math.sign(x); y = Math.sign(y); if (`${x},${y}` !== ultima) { ultima = `${x},${y}`; enviar({ t: 'dir', x, y }); } }
+const digitando = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '');
+addEventListener('keydown', e => {
+  if (!J.id || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'Escape') { if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
+  if (digitando()) return;
+  if (RUMO[e.code]) { e.preventDefault(); teclas.add(e.code); direcao(); return; }
+  if (e.code === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); $('#fala').focus(); return; }
+  if (!e.repeat) paineis.atalho(e.key.toLowerCase());
+});
+addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });
+addEventListener('blur', () => { teclas.clear(); direcao(); });
+mini.addEventListener('click', () => paineis.abrir('mapa'));
+$('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s) enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() }); f.value = ''; f.blur(); });
+
+// ---------- portal ----------
+function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; }
+J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
+$('#acesso').addEventListener('submit', async e => {
+  e.preventDefault(); const acao = e.submitter?.value ?? 'entrar', erro = $('#acesso-erro'); erro.textContent = '';
+  for (const b of e.target.querySelectorAll('button')) b.disabled = true;
+  try { const r = await api('/api/' + acao, { nome: $('#nome').value.trim(), senha: $('#senha').value }); J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); enviar({ t: 'entrar', token: r.token }); J.ent.clear(); }
+  catch (x) { erro.textContent = x.message; }
+  for (const b of e.target.querySelectorAll('button')) b.disabled = false;
+});
+async function vivos() {
+  if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
+}
+if (J.token) document.body.classList.remove('fora');
+setInterval(vivos, 5000); vivos(); conectar(); requestAnimationFrame(quadro);
+window.J = J; // facilita depurar pelo console

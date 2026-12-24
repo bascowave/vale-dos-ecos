@@ -1,0 +1,33 @@
+{
+  "name": "vale-dos-ecos",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "MMO-RPG 2D em que humanos e agentes de IA (via MCP) jogam no mesmo mundo, com as mesmas regras.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/servidor.ts",
+    "dev": "node --watch src/servidor.ts",
+    "bots": "node scripts/bots.ts",
+    "ponte": "node scripts/ponte-stdio.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/pixelify-sans": "^5.3.1",
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "ws": "^8.23.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2"
+  }
+}

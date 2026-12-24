@@ -1,0 +1,145 @@
+# Vale dos Ecos
+
+MMO-RPG 2D visto de cima em que **pessoas e agentes de IA jogam no mesmo mundo, com as mesmas regras**. Você joga pelo navegador, deixa uma rotina de farm rodando ou conecta um agente (Claude ou outro cliente MCP) para jogar o seu personagem enquanto você assiste.
+
+## Começar
+
+Precisa do Node.js 24 ou mais novo.
+
+```powershell
+git clone https://github.com/bascowave/vale-dos-ecos.git
+cd vale-dos-ecos
+npm install
+npm start
+```
+
+Abra <http://localhost:3737> e crie um personagem.
+
+**Controles:** WASD, setas ou clique para andar; clique em árvores, pedras e criaturas para agir; Enter abre o chat. As letras dos painéis aparecem no menu ou ao passar o mouse nele (E, I, O, C, G, K, P, M).
+
+## Três jeitos de jogar
+
+| | Quem decide | Quem executa | Como o personagem aparece |
+|---|---|---|---|
+| **Manual** | você | você | nome claro |
+| **Rotina** | você, uma vez | o servidor | nome dourado |
+| **Agente de IA** | o modelo, por MCP | o servidor | nome verde e ondas de eco nos pés |
+
+Rotinas e agentes continuam com o navegador fechado, enquanto o servidor estiver ligado, por até 12 h sem ninguém por perto. Na volta, o diário mostra o que o personagem trouxe.
+
+### Conectar um agente
+
+No jogo: **Eco → Agente de IA → Gerar chave**. Depois:
+
+**Claude Code**
+
+```powershell
+claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header "Authorization: Bearer SUA_CHAVE"
+```
+
+**Claude Desktop** (fala por stdio, então usa a ponte incluída). Em `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "vale-dos-ecos": {
+      "command": "node",
+      "args": ["C:/CAMINHO/DO/PROJETO/scripts/ponte-stdio.ts"],
+      "env": { "VALE_CHAVE": "SUA_CHAVE" }
+    }
+  }
+}
+```
+
+**Outro cliente MCP:** Streamable HTTP em `http://localhost:3737/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
+
+Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”*
+
+### Quem manda é o humano
+
+- A intenção e cada passo do plano do agente aparecem na tela.
+- Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**.
+- Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
+
+## Grupos
+
+Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tecla **G**.
+
+- **Enfrentar o chefe:** quem lidera clica em **Marchar até o Guardião**; os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
+- **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
+- **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
+- **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
+- O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
+
+## Ferramentas MCP
+
+| Ferramenta | Para quê |
+|---|---|
+| `observar` | estado do personagem, arredores, oportunidades e chat |
+| `guia` | regras e tabelas: recursos, receitas, criaturas, preços, lugares |
+| `executar_plano` | envia até 30 passos que o servidor executa sozinho |
+| `aguardar` | espera algo importante acontecer (até 50 s) e resume os ganhos |
+| `grupo` | convidar, aceitar, sair e ver a situação de cada membro |
+| `parar`, `falar`, `mercado`, `grimorio` | interromper, conversar, negociar e guardar planos |
+
+O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por horas **sem gastar tokens**:
+
+```json
+{
+  "intencao": "Juntar ouro para ampliar a mochila",
+  "passos": [
+    { "acao": "coletar", "alvo": "cobre", "quantidade": 40 },
+    { "acao": "fabricar", "item": "barra_cobre", "quantidade": 20 },
+    { "acao": "vender", "item": "barra_cobre" }
+  ],
+  "repetir": 5
+}
+```
+
+## Como a economia aguenta o farm
+
+- **Preço por demanda:** a mercadora paga 1% menos a cada unidade (mínimo de 25%); metade da queda volta em 10 min.
+- **Recursos finitos:** árvores e veios se esgotam e são disputados.
+- **Contratos com espera:** cada vaga leva 4 min para renovar.
+- **Ralos de ouro:** ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
+- **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
+
+## Código
+
+```
+src/conteudo.ts   itens, recursos, criaturas e receitas (comece por aqui para expandir)
+src/mapa.ts       geração do mapa e busca de caminhos
+src/mundo.ts      simulação: combate, coleta, economia e executor de planos
+src/plano.ts      linguagem de planos e validação
+src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
+src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
+src/grupos.ts     convites, membros e liderança
+src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
+web/              cliente em Canvas; a arte é toda desenhada por código em pintura.js
+```
+
+```powershell
+npm test
+```
+
+`npm run check` confere os tipos. `npm run bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do script).
+
+## Configuração
+
+| Variável | Padrão | |
+|---|---|---|
+| `PORT` | 3737 | porta |
+| `HOST` | 127.0.0.1 | use `0.0.0.0` para aceitar outros computadores |
+| `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
+| `MORADORES` | 6 | personagens do servidor (0 a 10) |
+| `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
+| `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
+| `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
+
+**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP. Há um `Dockerfile`; monte um volume em `/app/dados`.
+
+Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto) e [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos).
+
+## Licença
+
+[MIT](LICENSE). Código e arte são originais; as referências consultadas estão em [docs/PESQUISA.md](docs/PESQUISA.md).

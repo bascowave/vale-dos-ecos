@@ -1,0 +1,118 @@
+// Como o mundo é descrito em texto para um modelo de linguagem: curto, com ids prontos para uso.
+import { CRIATURAS, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
+import { LUGARES } from './mapa.ts';
+import { contar, type Balanco, type Jogador, type Mundo } from './mundo.ts';
+import { descreverPasso } from './plano.ts';
+import { MAX_GRUPO } from './grupos.ts';
+
+const lista = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => `${k}×${n}`).join(', ') || 'vazio';
+const NOME_CONTROLE = { h: 'humano', r: 'rotina', a: 'agente de IA', m: 'morador do servidor' };
+
+export function resumirBalanco(b: Balanco): string {
+  const partes = [
+    ...Object.entries(b.itens).map(([k, n]) => `+${n} ${k}`),
+    ...Object.entries(b.xp).map(([k, n]) => `+${n} xp de ${k}`),
+    ...Object.entries(b.abates).map(([k, n]) => `${n} ${k} abatido(s)`),
+  ];
+  if (b.ouro) partes.push(`${b.ouro > 0 ? '+' : ''}${b.ouro} de ouro`);
+  if (b.mortes) partes.push(`${b.mortes} queda(s)`);
+  return partes.join(', ') || 'nada novo';
+}
+
+export function resumirPlano(p: Jogador): string {
+  const e = p.d.plano; if (!e) return 'Sem plano ativo (personagem parado).';
+  const passo = e.plano.passos[e.indice], total = e.plano.passos.length;
+  const conta = passo && (passo.acao === 'coletar' || passo.acao === 'cacar' || passo.acao === 'fabricar') ? ` [${e.feito}/${passo.quantidade}]` : '';
+  const volta = e.plano.repetir === 1 ? '' : `, volta ${e.volta + 1}${e.plano.repetir ? `/${e.plano.repetir}` : ' (sem fim)'}`;
+  const extra = p.fuga ? ' — recuando para se curar' : p.guardando ? ' — esvaziando a mochila' : '';
+  return `Plano ${e.situacao}${e.plano.nome ? ` "${e.plano.nome}"` : ''}: passo ${Math.min(e.indice + 1, total)}/${total}${volta}: ${passo ? descreverPasso(passo) + conta : 'fechando a volta'}${extra}.`;
+}
+
+export function resumirGrupo(m: Mundo, p: Jogador): string[] {
+  const g = m.grupos.de(p), l: string[] = [];
+  if (g) l.push(`Grupo (${g.membros.length}/${MAX_GRUPO}): ${g.membros.map(q => {
+    const j = m.jogadores.get(q.id), papel = q.id === g.lider ? ', lidera' : '';
+    return j ? `${q.nome}${j === p ? ' (você)' : ''} [vida ${Math.ceil(j.d.vida)}/${m.vidaMaxima(j)}, combate ${m.nivel(j, 'combate')}, ${NOME_CONTROLE[m.controle(j)]}, ${m.mapa.lugarEm(j.x, j.y)?.nome ?? 'campo aberto'} (${j.x},${j.y})${papel}]` : `${q.nome} [fora do vale${papel}]`;
+  }).join('; ')}.`);
+  const c = m.grupos.convitesPara(p); if (c.length) l.push(`Convites de grupo esperando resposta: ${c.map(q => q.nome).join(', ')}. Responda com a ferramenta grupo.`);
+  return l;
+}
+
+/** Oportunidades concretas agora. Poupam o agente de cruzar tabelas sozinho. */
+export function oportunidades(m: Mundo, p: Jogador): string[] {
+  const o: string[] = [], tem = (k: string) => (p.d.mochila[k] ?? 0) + (p.d.cofre[k] ?? 0);
+  const prontos = p.d.contratos.filter(c => m.contratoPronto(p, c)).length;
+  if (prontos) o.push(`${prontos} contrato(s) pronto(s): use o passo entregar_contratos.`);
+  const custo = m.precoAlforje(p);
+  if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro: passo ampliar_mochila.`);
+  const forca = (k?: string) => { const i = ITENS[k ?? '']; return i ? (i.ataque ?? 0) + (i.defesa ?? 0) + (i.rapidez ?? 0) * 100 : 0; };
+  for (const [k, i] of Object.entries(ITENS)) {
+    if (!i.slot || forca(k) <= forca(p.d.equipado[i.slot])) continue;
+    const podeUsar = m.nivel(p, PERICIA_DO_SLOT[i.slot]) >= (i.nivel ?? 1), r = RECEITAS[k];
+    if (tem(k) && podeUsar) o.push(`Você tem ${k}, melhor que o equipado: ${p.d.mochila[k] ? '' : 'retirar e '}equipar.`);
+    else if (!tem(k) && podeUsar && r && m.nivel(p, 'oficio') >= r.nivel && Object.entries(r.ingredientes).every(([g, n]) => tem(g) >= n)) o.push(`Dá para fabricar ${k} agora, melhor que o equipado.`);
+    else if (!tem(k) && podeUsar && i.loja && !p.d.equipado[i.slot] && p.d.ouro >= i.loja) o.push(`Dá para comprar ${k} por ${i.loja} de ouro.`);
+  }
+  if (!Object.keys(p.d.mochila).some(k => ITENS[k].cura)) o.push('Sem comida na mochila: leve pao, lambari_assado ou pocao_vida antes de lutar.');
+  return o.slice(0, 5);
+}
+
+export function observar(m: Mundo, p: Jogador): string {
+  const l = m.mapa.lugarEm(p.x, p.y), pericias = (Object.keys(PERICIAS) as Pericia[]).map(k => { const n = m.nivel(p, k); return `${k} ${n}${n < NIVEL_MAXIMO ? ` (faltam ${xpDoNivel(n + 1) - p.d.xp[k]} xp)` : ''}`; }).join(', ');
+  const perto = new Map<string, { n: number; d: number }>(), pessoas: string[] = [];
+  for (const e of m.vizinhos(p.x, p.y)) {
+    if (e === p) continue;
+    const d = Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y));
+    if (e.classe === 'j') { pessoas.push(`${e.d.nome} (combate ${m.nivel(e, 'combate')}, ${NOME_CONTROLE[m.controle(e)]}, a ${d} casas)`); continue; }
+    if (e.classe === 'r' ? e.cargas <= 0 : e.renasceEm > 0) continue;
+    const v = perto.get(e.tipo) ?? { n: 0, d }; v.n++; v.d = Math.min(v.d, d); perto.set(e.tipo, v);
+  }
+  const contratos = p.d.contratos.map(c => {
+    if (!m.contratoAberto(c)) return `  - vaga em renovação: contrato novo em ${Math.ceil((c.desde! - m.agora) / 1000)}s`;
+    const feito = c.tipo === 'cacar' ? c.feito : Math.min(c.quantidade, (p.d.mochila[c.alvo] ?? 0) + (p.d.cofre[c.alvo] ?? 0));
+    return `  - ${c.tipo} ${c.alvo} ${feito}/${c.quantidade} → ${c.ouro} de ouro, ${c.xp} xp de ${c.pericia}`;
+  });
+  const dicas = oportunidades(m, p);
+  return [
+    `${p.d.nome}: vida ${Math.ceil(p.d.vida)}/${m.vidaMaxima(p)}, ouro ${p.d.ouro}, em ${l?.nome ?? 'campo aberto'} (${p.x},${p.y}).${p.renasceEm ? ' CAÍDO, renascendo.' : ''}`,
+    `Perícias: ${pericias}.`,
+    `Equipado: ${Object.entries(p.d.equipado).map(([s, i]) => `${s}=${i}`).join(', ') || 'nada'}.`,
+    `Mochila (${contar(p.d.mochila)}/${m.capacidade(p)}): ${lista(p.d.mochila)}.`,
+    `Cofre: ${lista(p.d.cofre)}.`,
+    resumirPlano(p),
+    `Instintos: ${JSON.stringify(p.d.instintos)}`,
+    ...resumirGrupo(m, p),
+    'Contratos:', ...contratos,
+    `Perto: ${[...perto].sort((a, b) => a[1].d - b[1].d).slice(0, 10).map(([t, v]) => `${t}×${v.n} (a ${v.d})`).join(', ') || 'nada de interesse'}.`,
+    pessoas.length ? `Personagens por perto: ${pessoas.slice(0, 8).join('; ')}.` : 'Ninguém por perto.',
+    ...(dicas.length ? ['Oportunidades:', ...dicas.map(d => '  - ' + d)] : []),
+  ].join('\n');
+}
+
+export const TEMAS = ['geral', 'planos', 'recursos', 'criaturas', 'receitas', 'itens', 'lugares', 'precos'] as const;
+export function guia(m: Mundo, p: Jogador, tema: (typeof TEMAS)[number]): string {
+  switch (tema) {
+    case 'geral': return `Vale dos Ecos é um MMO-RPG persistente: humanos e agentes de IA jogam com as mesmas regras, tempos e limites.
+Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipamento → ir a regiões mais difíceis. O objetivo final é o Guardião de Cinzas (ruinas), que pede grupo.
+- A mochila começa com ${ESPACOS_MOCHILA} espaços e cada ampliação dá mais ${ESPACOS_POR_ALFORJE} (custos em ouro: ${PRECO_ALFORJES.join(', ')}); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8% do ouro sim.
+- A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou anuncie no mercado entre jogadores (taxa de 5%).
+- São três contratos por vez; cada vaga entregue leva 4 minutos para trazer outro.
+- Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
+- Grupos têm até 5 membros. Quem está a até 20 casas do abate divide a experiência (o total cresce com o grupo) e o ouro; os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque. Quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
+- Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir.
+- Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`;
+    case 'planos': return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{} ampliar_mochila{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+- O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
+- Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
+- fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).
+- repetir: 1 = uma vez, N = N voltas, 0 = sem fim. Para se uma volta inteira não render nada.
+Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"acao":"fabricar","item":"barra_cobre","quantidade":20},{"acao":"vender","item":"barra_cobre"}], repetir 5.`;
+    case 'recursos': return Object.entries(RECURSOS).map(([k, r]) => `${k}: ${r.pericia} ${r.nivel}+, dá ${r.item}, ${r.xp} xp, ${r.tempo / 1000}s${m.nivel(p, r.pericia) < r.nivel ? ' (bloqueado para você)' : ''}`).join('\n');
+    case 'criaturas': return Object.entries(CRIATURAS).map(([k, c]) => `${k}: nível ${c.nivel}, vida ${c.vida}, ataque ${c.ataque}, ${c.xp} xp, ${c.agressivo ? 'agressivo' : 'pacífico'}${c.chefe ? ', CHEFE (vá em grupo)' : ''}; saque: ${c.saque.map(s => `${s.item} ${Math.round(s.chance * 100)}%`).join(', ')}`).join('\n');
+    case 'receitas': return Object.entries(RECEITAS).map(([k, r]) => `${k}: ofício ${r.nivel}+, ${Object.entries(r.ingredientes).map(([i, n]) => `${n} ${i}`).join(' + ')}, ${r.xp} xp${m.nivel(p, 'oficio') < r.nivel ? ' (bloqueado para você)' : ''}`).join('\n');
+    case 'itens': return Object.entries(ITENS).map(([k, i]) => `${k}: ${i.tipo}${i.cura ? `, cura ${i.cura}` : ''}${i.ataque ? `, ataque ${i.ataque}` : ''}${i.defesa ? `, defesa ${i.defesa}` : ''}${i.rapidez ? `, coleta ${Math.round(i.rapidez * 100)}% mais rápida` : ''}${i.nivel ? `, exige ${PERICIA_DO_SLOT[i.slot as Slot]} ${i.nivel}` : ''}${i.loja ? `, à venda por ${i.loja}` : ''}`).join('\n');
+    case 'lugares': return LUGARES.map(l => `${l.id} (${l.x},${l.y}) níveis ${l.nivel}: ${l.descricao}`).join('\n');
+    case 'precos': return 'A mercadora paga agora (preço cheio entre parênteses):\n' + Object.entries(ITENS).map(([k, i]) => `${k} ${m.precoDeVenda(k)} (${i.preco})`).join(', ');
+  }
+}

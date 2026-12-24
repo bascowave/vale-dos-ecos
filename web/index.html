@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vale dos Ecos</title>
+<meta name="description" content="MMO-RPG 2D em que humanos e agentes de IA jogam no mesmo mundo.">
+<link rel="icon" href="/icone.svg">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body class="fora">
+<canvas id="tela" aria-label="Mundo do jogo"></canvas>
+
+<main id="portal">
+  <h1>Vale dos Ecos</h1>
+  <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
+  <form id="acesso">
+    <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
+    <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
+    <p id="acesso-erro" role="alert"></p>
+    <div class="linha"><button class="forte" name="acao" value="entrar">Entrar</button><button name="acao" value="registrar">Criar personagem</button></div>
+  </form>
+  <p id="vivos" aria-live="off"></p>
+</main>
+
+<div id="jogo" hidden>
+  <div id="lado">
+  <section id="ficha" aria-label="Seu personagem">
+    <div class="linha"><strong id="f-nome"></strong><span id="f-nivel"></span></div>
+    <div class="barra vida" role="img"><i></i><span></span></div>
+    <div class="barra xp" role="img"><i></i></div>
+    <div class="linha"><span id="f-ouro"></span><span id="f-lugar"></span></div>
+  </section>
+
+  <section id="equipe" aria-label="Seu grupo" hidden></section>
+
+  <section id="comando" aria-label="Quem está jogando">
+    <div class="linha"><span id="c-quem"></span><button id="c-botao" hidden></button></div>
+    <p id="c-intencao"></p>
+    <ol id="c-passos"></ol>
+  </section>
+  </div>
+
+  <canvas id="mini" width="160" height="160" title="Abrir mapa"></canvas>
+  <div id="avisos" role="status"></div>
+
+  <section id="conversa" aria-label="Chat e diário">
+    <div class="abas"><button data-aba="chat" aria-pressed="true">Chat</button><button data-aba="diario" aria-pressed="false">Diário</button></div>
+    <div id="chat" class="rolo"></div><div id="diario" class="rolo" hidden></div>
+    <form id="falar"><button type="button" id="canal" class="fino" hidden aria-label="Trocar canal do chat">Vale</button><input id="fala" maxlength="200" placeholder="Enter para falar com o vale" autocomplete="off" aria-label="Mensagem"></form>
+  </section>
+
+  <nav id="menu" aria-label="Painéis"></nav>
+  <aside id="painel" hidden><header><h2></h2><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
+</div>
+<div id="queda" hidden><strong>Você caiu.</strong><span>Voltando para a vila…</span></div>
+<script type="module" src="/jogo.js"></script>
+</body>
+</html>

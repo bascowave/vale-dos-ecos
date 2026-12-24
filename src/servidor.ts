@@ -1,0 +1,136 @@
+// Ponto de entrada: HTTP (página, contas), WebSocket, MCP e o laço do jogo.
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
+import { localhostHostValidation } from '@modelcontextprotocol/node';
+import { Banco } from './banco.ts';
+import { Mundo, TICK } from './mundo.ts';
+import { Rede } from './rede.ts';
+import { criarMcp } from './mcp.ts';
+import { Moradores } from './moradores.ts';
+import { nivelDoXp } from './conteudo.ts';
+
+const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
+const RAIZ = resolve(import.meta.dirname, '..');
+const ARQUIVO = process.env.BANCO ?? join(RAIZ, 'dados', 'vale.db');
+const QTD_MORADORES = Number(process.env.MORADORES ?? 6);
+const LIMITE_CONTAS = Number(process.env.LIMITE_CONTAS ?? 20);   // tentativas de login/cadastro por IP a cada 10 min
+const ATRAS_DE_PROXY = process.env.PROXY === '1';                // confia em X-Forwarded-For
+const local = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1';
+
+if (ARQUIVO !== ':memory:') mkdirSync(dirname(ARQUIVO), { recursive: true });
+const banco = new Banco(ARQUIVO);
+const mundo = new Mundo(banco);
+const moradores = new Moradores(mundo, banco, QTD_MORADORES);
+const mcp = criarMcp(mundo, banco);
+
+const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fontsource', familia, 'files', arq);
+// Lista fechada de arquivos públicos: nada fora dela é servido.
+const PUBLICOS: Record<string, string> = {
+  '/': join(RAIZ, 'web/index.html'),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'paineis.js', 'icone.svg'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
+  '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
+  '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
+  '/fontes/texto-700.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-700-normal.woff2'),
+};
+
+const responder = (res: ServerResponse, status: number, corpo: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(corpo)); };
+async function corpo(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let s = ''; for await (const p of req) { s += p; if (s.length > 4096) throw new Error('grande demais'); }
+  const j = JSON.parse(s || '{}'); return j && typeof j === 'object' ? j : {};
+}
+
+const tentativas = new Map<string, { n: number; em: number }>();
+setInterval(() => { for (const [k, v] of tentativas) if (Date.now() - v.em > 600_000) tentativas.delete(k); }, 60_000).unref();
+function excedeu(req: IncomingMessage) {
+  const ip = (ATRAS_DE_PROXY && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim()) || req.socket.remoteAddress || '?';
+  const t = tentativas.get(ip) ?? { n: 0, em: Date.now() }; tentativas.set(ip, t); return ++t.n > LIMITE_CONTAS;
+}
+const sessao = (req: IncomingMessage) => { const t = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]; return t ? { token: t, conta: banco.contaDaSessao(t) } : null; };
+
+async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
+  if (rota === '/api/estado') {
+    const ativos = [...mundo.jogadores.values()], conta = { humanos: 0, rotinas: 0, agentes: 0, moradores: 0 };
+    for (const p of ativos) { conta[({ h: 'humanos', r: 'rotinas', a: 'agentes', m: 'moradores' } as const)[mundo.controle(p)]]++; }
+    return responder(res, 200, conta);
+  }
+  if (rota === '/api/ranking') {
+    const soma = (xp: Record<string, number>) => Object.values(xp).reduce((s, v) => s + nivelDoXp(v), 0);
+    return responder(res, 200, banco.ranking().filter(r => !mundo.moradores.has(r.dados.id)).map(r => ({ nome: r.nome, total: soma(r.dados.xp), combate: nivelDoXp(r.dados.xp.combate) })).sort((a, b) => b.total - a.total).slice(0, 20));
+  }
+  if (req.method !== 'POST') return responder(res, 405, { erro: 'Método não permitido.' });
+  if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) return responder(res, 415, { erro: 'Envie JSON.' });
+  if (rota === '/api/registrar' || rota === '/api/entrar') {
+    if (excedeu(req)) return responder(res, 429, { erro: 'Muitas tentativas. Espere alguns minutos.' });
+    const { nome, senha } = await corpo(req);
+    if (typeof nome !== 'string' || typeof senha !== 'string' || senha.length > 200) return responder(res, 400, { erro: 'Informe nome e senha.' });
+    let conta: number | null;
+    if (rota === '/api/registrar') {
+      if (!/^[\p{L}][\p{L}\p{N}_]{2,15}$/u.test(nome)) return responder(res, 400, { erro: 'O nome precisa ter de 3 a 16 letras ou números, começando por letra.' });
+      if (senha.length < 8) return responder(res, 400, { erro: 'A senha precisa ter pelo menos 8 caracteres.' });
+      conta = banco.criarConta(nome, senha);
+      if (!conta) return responder(res, 409, { erro: 'Esse nome já tem dono.' });
+    } else {
+      conta = banco.conferirSenha(nome, senha);
+      if (!conta) return responder(res, 401, { erro: 'Nome ou senha não conferem.' });
+    }
+    return responder(res, 200, { token: banco.criarSessao(conta), nome: banco.nomeDaConta(conta) });
+  }
+  const s = sessao(req); if (!s?.conta) return responder(res, 401, { erro: 'Entre de novo.' });
+  if (rota === '/api/chave') return responder(res, 200, { chave: banco.gerarChave(s.conta) });
+  if (rota === '/api/chave/revogar') { banco.revogarChave(s.conta); return responder(res, 200, { ok: true }); }
+  if (rota === '/api/sair') { banco.encerrarSessao(s.token); return responder(res, 200, { ok: true }); }
+  responder(res, 404, { erro: 'Não existe.' });
+}
+
+const validarHost = localhostHostValidation();
+const servidor = createServer(async (req, res) => {
+  try {
+    const rota = new URL(req.url ?? '/', 'http://x').pathname;
+    // Em modo local, recusa nomes de host estranhos (proteção contra DNS rebinding).
+    if (local && !validarHost(req, res)) return;
+    if (rota === '/mcp') return await mcp(req, res);
+    if (rota.startsWith('/api/')) return await api(req, res, rota);
+    const arq = Object.hasOwn(PUBLICOS, rota) ? PUBLICOS[rota] : null;
+    if (!arq || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
+    const dado = await readFile(arq);
+    res.writeHead(200, {
+      'content-type': TIPOS[extname(arq)], 'cache-control': extname(arq) === '.woff2' ? 'public, max-age=604800' : 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+      'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'",
+    });
+    res.end(req.method === 'HEAD' ? undefined : dado);
+  } catch (e) {
+    if (e instanceof SyntaxError) return responder(res, 400, { erro: 'JSON inválido.' });
+    console.error('Erro HTTP', e); if (!res.headersSent) responder(res, 500, { erro: 'Erro interno.' }); else res.end();
+  }
+});
+const rede = new Rede(servidor, mundo, banco);
+
+// Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.
+let proximo = Date.now(), lentoEm = 0;
+const laco = setInterval(() => {
+  let n = 0;
+  while (Date.now() >= proximo && n++ < 5) {
+    const t0 = performance.now();
+    try { mundo.tick(proximo); rede.transmitir(); } catch (e) { console.error('Erro no tick', e); }
+    const ms = performance.now() - t0;
+    if (ms > TICK && Date.now() - lentoEm > 10_000) { lentoEm = Date.now(); console.warn(`Tick lento: ${ms.toFixed(0)} ms`); }
+    proximo += TICK;
+  }
+  if (Date.now() - proximo > 1000) proximo = Date.now();
+}, TICK / 2);
+const pensar = setInterval(() => { try { moradores.pensar(); } catch (e) { console.error('Erro nos moradores', e); } }, 2000);
+
+servidor.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `A porta ${PORTA} já está em uso. Defina outra com PORT.` : e); process.exit(1); });
+servidor.listen(PORTA, HOST, () => console.log(`Vale dos Ecos no ar\n  Jogo: http://localhost:${PORTA}\n  MCP:  http://localhost:${PORTA}/mcp`));
+
+let saindo = false;
+function encerrar() {
+  if (saindo) return; saindo = true;
+  clearInterval(laco); clearInterval(pensar); rede.fechar(); mundo.salvarTudo(); banco.fechar();
+  servidor.close(); setTimeout(() => process.exit(0), 200);
+}
+process.on('SIGINT', encerrar); process.on('SIGTERM', encerrar);
