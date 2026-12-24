@@ -52,6 +52,8 @@ th { text-align: left; color: var(--fraco); font-weight: 400; font-size: 16px; }
 .nome { display: flex; gap: 12px; align-items: center; font-weight: 700; }
 .vizinhos { display: flex; justify-content: space-between; gap: 20px; border-top: 2px solid var(--linha); padding-top: 16px; } .vizinhos :last-child { margin-left: auto; text-align: right; }
 
+.creditos { max-width: 1160px; margin: 0 auto; padding: 20px 20px 36px; color: var(--fraco); font-size: 15px; } .creditos a { color: inherit; }
+
 /* início */
 .mundo { position: relative; container-type: inline-size; } .mundo canvas { width: 100%; display: block; image-rendering: pixelated; border-radius: 4px; }
 .mundo a { position: absolute; translate: -50% -50%; text-align: center; line-height: 1.1; font-weight: 700; color: var(--ouro); text-decoration: none; white-space: nowrap; padding: 4px; font-size: clamp(12px, 2.6cqw, 19px); paint-order: stroke; -webkit-text-stroke: 4px var(--tinta); }

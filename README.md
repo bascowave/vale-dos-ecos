@@ -149,6 +149,7 @@ npm test
 | `MORADORES` | 6 | personagens do servidor (0 a 10) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
+| `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 
 **Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP. Há um `Dockerfile`; monte um volume em `/app/dados`.
@@ -157,4 +158,18 @@ Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir
 
 ## Licença
 
-[MIT](LICENSE). Código e arte são originais; as referências consultadas estão em [docs/PESQUISA.md](docs/PESQUISA.md).
+**[AGPL-3.0](LICENSE) + [licença comercial](LICENCA-COMERCIAL.md)** (licença dupla). Este resumo não substitui os textos.
+
+**Pode, de graça:** usar, modificar, hospedar em servidor próprio, usar comercialmente, cobrar mensalidade e usar sua própria marca, mantendo o crédito original.
+
+**Não pode, na versão gratuita:**
+
+- remover o crédito obrigatório ([NOTICE](NOTICE));
+- distribuir ou oferecer pela rede uma versão modificada sem dar o código-fonte dela aos usuários;
+- distribuir versões derivadas sob licença proprietária.
+
+**Com a licença comercial**, conforme o contrato: modificações em código fechado, remoção do crédito e white label.
+
+Se você modificar o jogo e deixar outras pessoas jogarem, publique seu código e defina `CODIGO_FONTE` com o endereço dele: o link **Código-fonte** do jogo passa a levar até lá.
+
+Versões até o commit `acbd182` saíram sob MIT e continuam disponíveis sob ela. Código e arte são originais; as referências consultadas estão em [docs/PESQUISA.md](docs/PESQUISA.md). Para contribuir, leia [CONTRIBUTING.md](CONTRIBUTING.md).

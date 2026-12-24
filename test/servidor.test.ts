@@ -49,6 +49,11 @@ test('wiki: página e dados abrem sem conta', async () => {
   const d = await (await fetch(BASE + '/wiki.json')).json() as Record<string, any>; assert.equal(d.criaturas.lobo.nome, 'Lobo'); assert.ok(d.ondeCriaturas.lobo.length > 0);
 });
 
+test('licença: crédito e código-fonte ao alcance de quem joga', async () => {
+  const r = await fetch(BASE + '/codigo', { redirect: 'manual' }); assert.equal(r.status, 302); assert.match(r.headers.get('location')!, /^https:\/\/github\.com\//);
+  for (const p of ['/', '/wiki', '/paineis.js']) { const t = await (await fetch(BASE + p)).text(); assert.match(t, /Baseado em/, p); assert.match(t, /bascowave/, p); assert.match(t, /codigo['"]/, p); }
+});
+
 test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o plano', async () => {
   const c = await conectar(chave);
   const nomes = (await c.listTools()).tools.map(t => t.name).sort();

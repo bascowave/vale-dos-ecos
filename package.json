@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "MMO-RPG 2D em que humanos e agentes de IA (via MCP) jogam no mesmo mundo, com as mesmas regras.",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "engines": {
     "node": ">=24"
   },

@@ -5,6 +5,7 @@ COPY package*.json ./
 RUN npm ci --omit=dev
 COPY src ./src
 COPY web ./web
+COPY LICENSE NOTICE ./
 RUN mkdir -p dados && chown node:node dados
 USER node
 VOLUME /app/dados

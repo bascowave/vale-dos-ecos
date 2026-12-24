@@ -18,6 +18,9 @@ const ARQUIVO = process.env.BANCO ?? join(RAIZ, 'dados', 'vale.db');
 const QTD_MORADORES = Number(process.env.MORADORES ?? 6);
 const LIMITE_CONTAS = Number(process.env.LIMITE_CONTAS ?? 20);   // tentativas de login/cadastro por IP a cada 10 min
 const ATRAS_DE_PROXY = process.env.PROXY === '1';                // confia em X-Forwarded-For
+// A AGPL exige oferecer o código a quem joga pela rede: quem modificar o jogo aponta para o próprio repositório.
+const CODIGO_FONTE = new URL(process.env.CODIGO_FONTE || 'https://github.com/bascowave/vale-dos-ecos').href;
+if (!/^https?:/.test(CODIGO_FONTE)) throw new Error('CODIGO_FONTE precisa ser um endereço http ou https.');
 const local = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1';
 
 if (ARQUIVO !== ':memory:') mkdirSync(dirname(ARQUIVO), { recursive: true });
@@ -96,6 +99,7 @@ const servidor = createServer(async (req, res) => {
     if (local && !validarHost(req, res)) return;
     if (rota === '/mcp') return await mcp(req, res);
     if (rota.startsWith('/api/')) return await api(req, res, rota);
+    if (rota === '/codigo') { res.writeHead(302, { location: CODIGO_FONTE, 'cache-control': 'no-store' }); return res.end(); }
     if (rota === '/wiki.json' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(wiki); }
     const arq = Object.hasOwn(PUBLICOS, rota) ? PUBLICOS[rota] : null;
     if (!arq || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }

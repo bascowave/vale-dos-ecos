@@ -11,6 +11,10 @@ const img = id => el('img', { class: 'ic', src: iconeUrl(id), alt: '' });
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const MENU = [['eco', 'Eco', 'e'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['pericias', 'Perícias', 'p'], ['mapa', 'Mapa', 'm']];
 
+// Crédito exigido pela licença (veja NOTICE): precisa continuar visível em versões modificadas.
+const fora = (href, texto) => el('a', { href, target: '_blank', rel: 'noopener' }, texto);
+const creditos = () => el('p', { class: 'creditos' }, 'Baseado em ', fora('https://github.com/bascowave/vale-dos-ecos', 'Vale dos Ecos'), ', de bascowave. ', fora('/codigo', 'Código-fonte'), ' sob AGPL-3.0, sem garantia.');
+
 // Seção da wiki que cada painel abre.
 const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, texto);
 const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares' };
@@ -190,7 +194,7 @@ export function criarPaineis(J) {
   function pericias() {
     const e = J.eu, m = J.mundo, corpoRank = el('div', { class: 'cartao' }, el('h3', {}, 'Maiores do vale'), el('p', { class: 'fraco' }, 'Carregando…'));
     fetch('/api/ranking').then(r => r.json()).then(l => corpoRank.replaceChildren(el('h3', {}, 'Maiores do vale'), ...l.slice(0, 10).map((r, i) => el('div', { class: 'linha' }, el('span', {}, `${i + 1}. ${r.nome}`), el('span', { class: 'fraco' }, `soma ${r.total}`))))).catch(() => {});
-    return [el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, `${e.xp[k]} / ${ate}`)); }), corpoRank, el('div', {}, el('button', { onclick: () => J.sair() }, 'Sair da conta'))];
+    return [el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, `${e.xp[k]} / ${ate}`)); }), corpoRank, el('div', {}, el('button', { onclick: () => J.sair() }, 'Sair da conta')), creditos()];
   }
   function mapa() {
     const c = el('canvas', { id: 'mapa-grande', width: 640, height: 640 }), g = c.getContext('2d'), eu = J.ent.get(J.id); g.imageSmoothingEnabled = false; g.drawImage(J.minimapa, 0, 0, 640, 640);

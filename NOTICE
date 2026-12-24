@@ -1,0 +1,37 @@
+Vale dos Ecos
+Copyright (C) 2026 bascowave
+
+Este programa é software livre: você pode redistribuí-lo e modificá-lo sob os
+termos da GNU Affero General Public License, versão 3 somente
+(SPDX: AGPL-3.0-only), como publicada pela Free Software Foundation. O texto
+completo está no arquivo LICENSE. O programa é distribuído na esperança de ser
+útil, mas SEM NENHUMA GARANTIA, nem mesmo a garantia implícita de
+COMERCIALIZAÇÃO ou de ADEQUAÇÃO A UM FIM ESPECÍFICO.
+
+Quem precisar de outros termos pode contratar uma licença comercial
+(LICENCA-COMERCIAL.md).
+
+TERMO ADICIONAL, SEÇÃO 7(b) DA AGPL-3.0: CRÉDITOS
+Toda cópia deste programa e toda obra baseada nele que tenha interface com o
+usuário deve manter, nos avisos legais e em um lugar que qualquer usuário
+encontre a partir da tela de entrada ou dos menus, inclusive quem usa pela
+rede, este crédito:
+
+    Baseado em Vale dos Ecos, de bascowave
+    https://github.com/bascowave/vale-dos-ecos
+
+Você pode usar seu próprio nome e sua marca ao lado do crédito e pode
+traduzi-lo. Não pode removê-lo, escondê-lo nem mudar o sentido dele.
+
+TERMO ADICIONAL, SEÇÃO 7(e) DA AGPL-3.0: NOME
+A licença não concede direito de usar o nome "Vale dos Ecos" como marca do seu
+produto. Citar o nome no crédito acima é permitido e obrigatório.
+
+COMPONENTES DE TERCEIROS
+Cada um mantém a própria licença, incluída no respectivo pacote npm:
+- Fontes Pixelify Sans e Alegreya Sans (@fontsource): SIL Open Font License 1.1
+- Bibliotecas listadas em package-lock.json: MIT, Apache-2.0 e ISC
+
+VERSÕES ANTERIORES
+As versões publicadas até o commit acbd182, inclusive, saíram sob a licença MIT
+e continuam disponíveis sob ela. As versões seguintes seguem este aviso.
