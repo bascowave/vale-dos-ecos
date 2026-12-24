@@ -107,6 +107,11 @@ body:not(.fora) #portal { display: none; }
 .vaga { position: relative; aspect-ratio: 1; padding: 4px; background: var(--tinta); display: grid; place-items: center; } .vaga.sel { border-color: var(--humano); }
 .ic { width: 32px; height: 32px; image-rendering: pixelated; display: block; flex: none; }
 .vaga span { position: absolute; right: 3px; bottom: 0; font-size: 13px; font-weight: 700; text-shadow: 0 0 3px #000, 0 1px 0 #000; }
+.vaga small { position: absolute; left: 3px; top: 0; font-size: 11px; color: var(--humano); text-shadow: 0 0 3px #000, 0 1px 0 #000; }
+.espacos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .bolsa, .alforje { display: grid; gap: 2px; grid-template-columns: repeat(10, 1fr); position: relative; } .bolsa { grid-column: 1 / -1; grid-template-columns: repeat(20, 1fr); }
+.espacos i { height: 15px; background: var(--tinta); box-shadow: inset 0 0 0 1px var(--linha); border-radius: 2px; } .espacos i.cheio { background: var(--humano); box-shadow: inset 0 -3px 0 #b97a26; } .espacos i.trava { background: repeating-linear-gradient(135deg, var(--tinta) 0 3px, var(--alto) 3px 6px); }
+.alforje button { position: absolute; inset: 3px auto; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 4px; padding: 0 7px; white-space: nowrap; background: var(--fundo-solido); } .alforje button:active:not(:disabled) { translate: -50% 1px; } .alforje button.forte { background: var(--humano); } .alforje button:disabled { opacity: 1; color: var(--fraco); } .alforje .ic { width: 16px; height: 16px; }
+.cheia { color: var(--perigo); font-weight: 700; }
 .uso { position: absolute; left: 4px; right: 4px; bottom: 3px; height: 4px; border-radius: 2px; background: linear-gradient(var(--cor, var(--eco)) 0 0) 0 / var(--resta) 100% no-repeat #0009; } .uso.gasto { --cor: var(--humano); } .uso.critico { --cor: var(--perigo); }
 .cartao { background: var(--alto); padding: 9px 11px; border-radius: 4px; display: grid; gap: 7px; } .cartao.pronto { box-shadow: inset 4px 0 0 var(--humano); } .cartao p { font-size: 15px; }
 .acoes { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; } .acoes input[type=number] { width: 76px; } .acoes select { flex: 1; min-width: 130px; } .acoes.junto { flex-wrap: nowrap; flex: none; }
