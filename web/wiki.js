@@ -59,18 +59,18 @@ const medidor = new ResizeObserver(l => { for (const e of l) if (e.target.pintad
 function quadro(t) { requestAnimationFrame(quadro); for (const c of ativas) if (!c.isConnected) ativas.delete(c); else if (c.visivel && c.pintada) c.pintar(t); }
 
 /** `luta` põe um aventureiro na cena e repete o golpe especial da criatura. */
-function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = null } = {}) {
+function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = null, desce = 0 } = {}) {
   const cv = el('canvas', { class: 'cena', role: 'img', ariaLabel: rotulo });
   cv.pintar = t => {
     const r = devicePixelRatio || 1, W = Math.round(cv.clientWidth * r), H = Math.round(cv.clientHeight * r); if (!W || !H) return;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
     const g = cv.getContext('2d'), Z = Math.max(1, Math.round(zoom * r)); cv.pintada = true; g.imageSmoothingEnabled = false;
-    const ox = Math.round(W / 2 - (centro.x + 0.5) * 16 * Z), oy = Math.round(H / 2 - (centro.y + 0.4) * 16 * Z), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z), B = TAM_BLOCO * 16 * Z;
+    const ox = Math.round(W / 2 - (centro.x + 0.5) * 16 * Z), oy = Math.round(H / 2 - ((centro.y + 0.4) * 16 - desce) * Z), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z), B = TAM_BLOCO * 16 * Z;
     for (let by = Math.floor(-oy / B); by * B + oy < H; by++) for (let bx = Math.floor(-ox / B); bx * B + ox < W; bx++) g.drawImage(bloco(bx, by), bx * B + ox, by * B + oy, B, B);
     const x0 = -ox / 16 / Z - 2, x1 = x0 + W / 16 / Z + 4, y0 = -oy / 16 / Z - 2, y1 = y0 + H / 16 / Z + 5, dentro = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
     const sombra = (x, y, l) => { g.fillStyle = '#2a1b3340'; g.beginPath(); g.ellipse(x, y, l * Z, l * 0.42 * Z, 0, 0, 7); g.fill(); };
     const figura = (img, x, y, pulo = 0, vira = false) => { const l = img.width * Z, h = img.height * Z, px = x + Math.round((8 - img.width / 2) * Z), py = y + (16 - img.height - pulo) * Z; g.save(); if (vira) { g.translate(px + l, py); g.scale(-1, 1); g.drawImage(img, 0, 0, l, h); } else g.drawImage(img, px, py, l, h); g.restore(); };
-    const bicho = (tipo, x, y, vira, avanco = 0, aviso = null) => { const folha = animacao(tipo); if (folha) { sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, folha.sombra); desenharQuadro(g, folha, quadroDe(folha, t, { aviso, fase: x, calmo }), X(x), Y(y), Z, vira); return; } const img = CRIATURA[tipo], pulo = tipo === 'gosma' ? Math.round(Math.abs(Math.sin(t / 420 + x))) : Math.sin(t / 520 + x * 2) > 0.55 ? 1 : 0; sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, img.width * 0.36); figura(img, X(x) + avanco * Z, Y(y), calmo ? 0 : pulo, vira); };
+    const bicho = (tipo, x, y, vira, avanco = 0, aviso = null, bate = Infinity) => { const folha = animacao(tipo); if (folha) { sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, folha.sombra); desenharQuadro(g, folha, quadroDe(folha, t, { aviso, golpe: bate, fase: x, calmo }), X(x), Y(y), Z, vira); return; } const img = CRIATURA[tipo], pulo = tipo === 'gosma' ? Math.round(Math.abs(Math.sin(t / 420 + x))) : Math.sin(t / 520 + x * 2) > 0.55 ? 1 : 0; sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, img.width * 0.36); figura(img, X(x) + avanco * Z, Y(y), calmo ? 0 : pulo, vira); };
     const golpe = luta && lutar(luta, foco, centro.lado, t);
 
     if (golpe?.area) {
@@ -87,7 +87,7 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
     }]);
     for (const [tipo, l] of Object.entries(D.ondeCriaturas)) for (const [x, y] of l) if (dentro(x, y)) {
       const principal = foco && x === foco.x && y === foco.y; if (golpe && !principal && Math.abs(y - foco.y) < 2 && Math.abs(x - foco.x) < 6) continue; // deixa o palco livre
-      coisas.push([y, () => bicho(tipo, x, y, principal ? centro.lado < 0 : x % 2 > 0, principal ? golpe?.avanco ?? 0 : 0, principal ? golpe?.aviso : null)]);
+      coisas.push([y, () => bicho(tipo, x, y, principal ? centro.lado < 0 : x % 2 > 0, principal ? golpe?.avanco ?? 0 : 0, principal ? golpe?.aviso : null, principal ? golpe?.golpe : Infinity)]);
     }
     if (golpe) coisas.push([foco.y + 0.01, () => {
       const p = golpe.heroi, x = X(p.x), y = Y(foco.y);
@@ -114,12 +114,12 @@ function lutar(c, foco, lado, t) {
     return { area, aviso: q > INI ? { passou: q - INI, dura: aviso } : null, avanco: q > INI + aviso && q < INI + aviso + 160 ? 3 * lado : 0, heroi: { x: casaDele + (fora - casaDele) * (saida - volta), anda: (saida > 0 && saida < 1) || (volta > 0 && volta < 1), volta: volta > 0 && volta < 1 } };
   }
   const q = calmo ? 90 : t % 1800, x = foco.x + lado * (c.alcance ? c.alcance - 1 : 1);
-  if (c.alcance) return { heroi: { x, ferido: q > 220 && q < 330 }, flecha: q < 220 ? q / 220 : undefined, avanco: q < 120 ? -lado : 0 };
-  return { heroi: { x, ferido: !calmo && q < 110, veneno: true }, avanco: q < 160 ? 3 * lado : 0 };
+  if (c.alcance) return { golpe: q, heroi: { x, ferido: q > 220 && q < 330 }, flecha: q < 220 ? q / 220 : undefined, avanco: q < 120 ? -lado : 0 };
+  return { golpe: q, heroi: { x, ferido: !calmo && q < 110, veneno: true }, avanco: q < 160 ? 3 * lado : 0 };
 }
 
 const palco = c => (c.pancada ? c.pancada.raio + (c.pancada.onde === 'si' ? 1 : 2) : c.alcance ? c.alcance - 1 : c.veneno ? 1 : 0);
-const cenaDoBicho = (id, op = {}) => { const c = D.criaturas[id], p = melhorPonto(D.ondeCriaturas[id], palco(c)), l = op.luta ? palco(c) / 2 * p.lado : 0; return cena({ ...p, x: p.x + l }, `${c.nome} em seu ambiente`, { ...op, foco: p }); };
+const cenaDoBicho = (id, op = {}) => { const c = D.criaturas[id], p = melhorPonto(D.ondeCriaturas[id], palco(c)), l = op.luta ? palco(c) / 2 * p.lado : 0; return cena({ ...p, x: p.x + l }, `${c.nome} em seu ambiente`, { ...op, foco: p, desce: (animacao(id)?.acima ?? 0) * (op.luta ? 0.65 : 0.5) }); };
 const cenaDoRecurso = (id, op) => cena(melhorPonto(D.ondeRecursos[id]), `${D.recursos[id].nome} no vale`, op);
 
 // ---------- peças de texto ----------

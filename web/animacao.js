@@ -3,10 +3,26 @@
 // As folhas nascem no Blender; os modelos e os scripts ficam em arte/.
 import { tela } from './pintura.js';
 
+const QUADROS = { parado: [0, 1, 2, 3], andar: [4, 5, 6, 7, 8, 9], bater: [10, 11, 12, 13, 14, 15] }, PADRAO = { ...QUADROS, dano: 16 };
 const FOLHAS = {
+  // Quadros: 0-3 parado, 4-9 andar, 10-15 bater, 16 levar dano (só quem tem `dano`).
   // lado: tamanho do quadro; sola: pixels entre a sola e a borda de baixo; acima: quanto passa do topo da casa; sombra: meia largura
   // bater: recolhe, ergue, segura no alto, desce, impacto, volta
-  golem: { arquivo: 'golem.png', lado: 40, sola: 8, acima: 8, sombra: 10, parado: [0, 1, 2, 3], andar: [4, 5, 6, 7, 8, 9], bater: [10, 11, 12, 13, 14, 15] },
+  golem: { arquivo: 'golem.png', lado: 40, sola: 8, acima: 8, sombra: 10, ...QUADROS },
+  aranha: { ...PADRAO, arquivo: 'aranha.png', lado: 56, sola: 12, acima: 0, sombra: 10 },
+  arqueiro: { ...PADRAO, arquivo: 'arqueiro.png', lado: 48, sola: 12, acima: 3, sombra: 6 },
+  caranguejo: { ...PADRAO, arquivo: 'caranguejo.png', lado: 56, sola: 12, acima: 0, sombra: 12 },
+  esqueleto: { ...PADRAO, arquivo: 'esqueleto.png', lado: 56, sola: 12, acima: 6, sombra: 6 },
+  goblin: { ...PADRAO, arquivo: 'goblin.png', lado: 48, sola: 12, acima: 1, sombra: 6 },
+  golem_gelo: { ...PADRAO, arquivo: 'golem_gelo.png', lado: 64, sola: 12, acima: 11, sombra: 12 },
+  gosma: { ...PADRAO, arquivo: 'gosma.png', lado: 32, sola: 12, acima: 0, sombra: 7 },
+  guardiao: { ...PADRAO, arquivo: 'guardiao.png', lado: 128, sola: 24, acima: 24, sombra: 16 },
+  lobo: { ...PADRAO, arquivo: 'lobo.png', lado: 56, sola: 12, acima: 0, sombra: 10 },
+  lobo_branco: { ...PADRAO, arquivo: 'lobo_branco.png', lado: 64, sola: 12, acima: 1, sombra: 11 },
+  rato: { ...PADRAO, arquivo: 'rato.png', lado: 32, sola: 12, acima: 0, sombra: 8 },
+  rondante: { ...PADRAO, arquivo: 'rondante.png', lado: 48, sola: 12, acima: 8, sombra: 7 },
+  soberano: { ...PADRAO, arquivo: 'soberano.png', lado: 128, sola: 24, acima: 20, sombra: 16 },
+  urso: { ...PADRAO, arquivo: 'urso.png', lado: 80, sola: 12, acima: 5, sombra: 12 },
 };
 const IMPACTO = 160, VOLTA = 420; // ms depois do golpe
 
@@ -18,18 +34,20 @@ export const folhasProntas = Promise.all(Object.values(FOLHAS).map(f => {
 export const animacao = tipo => (Object.hasOwn(FOLHAS, tipo) && FOLHAS[tipo].img ? FOLHAS[tipo] : null);
 
 /**
- * Qual quadro mostrar. `golpe`: ms desde o último golpe dado. `aviso`: quanto do golpe anunciado já passou, em ms, e quanto dura.
+ * Qual quadro mostrar. `golpe` e `ferido`: ms desde o último golpe dado e levado. `aviso`: quanto do golpe anunciado já passou, em ms, e quanto dura.
  * `fase` desencontra a respiração de quem está lado a lado.
  */
-export function quadroDe(f, t, { anda = false, golpe = Infinity, aviso = null, fase = 0, calmo = false } = {}) {
+export function quadroDe(f, t, { anda = false, golpe = Infinity, ferido = Infinity, aviso = null, fase = 0, calmo = false } = {}) {
   const [recolhe, ergue, segura, desce, impacto, volta] = f.bater;
   if (aviso && aviso.passou < aviso.dura) {
     const falta = aviso.dura - aviso.passou, p = aviso.passou / aviso.dura;
     return falta < 90 ? desce : p < 0.25 ? recolhe : p < 0.4 ? ergue : segura;
   }
   const depois = Math.min(golpe, aviso ? aviso.passou - aviso.dura : Infinity);
+  if (depois < 45) return desce;
   if (depois < IMPACTO) return impacto;
   if (depois < VOLTA) return volta;
+  if (f.dano !== undefined && ferido < 200) return f.dano;
   if (anda) return f.andar[Math.floor(t / 130) % f.andar.length];
   return calmo ? f.parado[0] : f.parado[Math.floor(t / 260 + fase) % f.parado.length];
 }
@@ -41,7 +59,8 @@ export function desenharQuadro(g, f, n, x, y, Z, vira) {
   g.drawImage(f.img, n * f.lado, 0, f.lado, f.lado, 0, 0, l, l); g.restore();
 }
 
-/** Retrato de 32 × 32 para as listas da wiki. */
+/** Retrato quadrado para as listas da wiki: 32 × 32, ou maior se a criatura não couber. */
 export function retratoAnimado(f) {
-  const c = tela(32, 32), m = (f.lado - 32) / 2; c.getContext('2d').drawImage(f.img, f.parado[0] * f.lado + m, m + 1, 32, 32, 0, 0, 32, 32); return c;
+  const l = 2 * Math.ceil(Math.max(32, f.acima + 24, f.sombra * 2.7) / 2), c = tela(l, l);
+  c.getContext('2d').drawImage(f.img, f.parado[0] * f.lado + (f.lado - l) / 2, f.lado - f.sola + 3 - l, l, l, 0, 0, l, l); return c;
 }

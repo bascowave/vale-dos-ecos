@@ -33,3 +33,12 @@ test('wiki: todo item, criatura e recurso tem desenho próprio', () => {
   for (const k in CRIATURAS) assert.ok(tem(parte('export const CRIATURA', '// ---------- estruturas'), k), k);
   for (const k in RECURSOS) assert.ok(tem(parte('export const RECURSO', '// ---------- casas'), k), k);
 });
+
+test('criaturas: cada uma tem sua folha animada, no tamanho que o jogo espera', () => {
+  const s = readFileSync(new URL('../web/animacao.js', import.meta.url), 'utf8');
+  for (const k in CRIATURAS) {
+    const linha = s.match(new RegExp(`^  ${k}: \\{.*lado: (\\d+)`, 'm')); assert.ok(linha, k);
+    const png = readFileSync(new URL(`../web/arte/${k}.png`, import.meta.url)), lado = Number(linha[1]);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [lado * (linha[0].includes('PADRAO') ? 17 : 16), lado], k);
+  }
+});

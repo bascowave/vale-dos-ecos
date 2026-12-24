@@ -13,7 +13,7 @@ import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
 import { OAuth, lerUrlPublica } from './oauth.ts';
 import { Moradores } from './moradores.ts';
-import { ITENS } from './conteudo.ts';
+import { CRIATURAS, ITENS } from './conteudo.ts';
 import { LISTAS, MODOS, classificar, type Concorrente, type Modo } from './ranking.ts';
 import { dadosDaWiki } from './wiki.ts';
 
@@ -44,7 +44,7 @@ const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fon
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
   '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'), '/autorizar': join(RAIZ, 'web/autorizar.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/golem.png', 'arte/pessoa.bin'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/pessoa.bin', ...Object.keys(CRIATURAS).map(c => `arte/${c}.png`)].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),

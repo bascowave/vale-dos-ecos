@@ -4,7 +4,7 @@ import { novoMundo, plano } from './ajuda.ts';
 import { Mapa } from '../src/mapa.ts';
 import { ITENS } from '../src/conteudo.ts';
 
-test('itens inventados: nome herdado de objeto não vira NaN na mochila nem no ouro', () => {
+test('itens: só os da tabela e em quantidade inteira são aceitos', () => {
   const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); const antes = structuredClone(p.d.mochila);
   for (const item of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'nada']) {
     assert.ok(!mundo.largarItem(p, item).ok, item); assert.ok(!mundo.equipar(p, item).ok, item); assert.ok(!mundo.comer(p, item).ok, item);
@@ -15,10 +15,10 @@ test('itens inventados: nome herdado de objeto não vira NaN na mochila nem no o
   assert.ok(mundo.largarItem(p, 'pao', 2).ok, 'largar de verdade continua funcionando');
 });
 
-test('conta já estragada pelo NaN volta ao normal ao entrar', () => {
+test('conta com valores inválidos volta ao normal ao entrar', () => {
   const { banco, mundo, jogador } = novoMundo(), d = structuredClone(jogador('Ana').d) as any; mundo.jogadores.clear();
   d.ouro = NaN; d.mochila = { pao: 3, constructor: NaN, inexistente: 2, osso: -4 }; d.cofre = { seda: 5, lambari: 1.5 }; d.chao = [{ id: 1, item: 'constructor', n: NaN, x: 80, y: 82, ate: mundo.agora + 1000 }]; banco.salvar(d);
-  const q = mundo.entrar(d.id)!; assert.equal(q.d.ouro, 0); assert.deepEqual(q.d.mochila, { pao: 3 }); assert.deepEqual(q.d.cofre, { seda: 5 }); assert.deepEqual(q.d.chao, []);
+  const aviso = console.warn, avisos: string[] = []; console.warn = t => { avisos.push(t); }; const q = mundo.entrar(d.id)!; console.warn = aviso; assert.equal(avisos.length, 1); assert.match(avisos[0], /inexistente 2/); assert.equal(q.d.ouro, 0); assert.deepEqual(q.d.mochila, { pao: 3 }); assert.deepEqual(q.d.cofre, { seda: 5 }); assert.deepEqual(q.d.chao, []);
 });
 
 test('um personagem com dado ruim não para o vale para os outros', () => {

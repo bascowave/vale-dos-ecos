@@ -101,12 +101,14 @@ const MAX_RECUOS = 3;          // recuos da guarda até o plano ser dado como in
 const SEM_ALVO = 5 * 60_000;   // tempo procurando um alvo seguro até desistir
 const tempoCurto = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1).replace('.', ',')} h`);
 
-/** Conta salva com números impossíveis (NaN vira null no JSON): o que não é contagem válida de um item que existe sai. */
+/** Ao carregar: o que não é contagem válida de um item que existe sai. Conta em ordem passa sem mudança; o que sair fica no log, para dar para conferir com o backup. */
 function sanear(d: DadosPersonagem) {
   const conta = (n: unknown) => Number.isSafeInteger(n) && (n as number) > 0;
-  if (!Number.isFinite(d.ouro)) d.ouro = 0;
-  for (const m of [d.mochila, d.cofre]) for (const k of Object.keys(m)) if (!Object.hasOwn(ITENS, k) || !conta(m[k])) delete m[k];
-  if (d.chao) d.chao = d.chao.filter(s => Object.hasOwn(ITENS, s.item) && conta(s.n));
+  const saiu: string[] = [];
+  if (!Number.isFinite(d.ouro)) { saiu.push(`ouro ${d.ouro}`); d.ouro = 0; }
+  for (const m of [d.mochila, d.cofre]) for (const k of Object.keys(m)) if (!Object.hasOwn(ITENS, k) || !conta(m[k])) { saiu.push(`${k.slice(0, 40)} ${m[k]}`); delete m[k]; }
+  if (d.chao) d.chao = d.chao.filter(s => { const ok = Object.hasOwn(ITENS, s.item) && conta(s.n); if (!ok) saiu.push(`chão: ${String(s.item).slice(0, 40)} ${s.n}`); return ok; });
+  if (saiu.length) console.warn(`Conta ${d.id}: valores inválidos retirados ao carregar: ${saiu.join(', ')}`);
 }
 
 export class Mundo {
@@ -584,7 +586,7 @@ export class Mundo {
     return { ok: true };
   }
   largarItem(p: Jogador, item: string, n = Infinity): Resultado {
-    // "constructor" e companhia existem em qualquer objeto: sem isto, a conta vira NaN e o ouro deixa de ter limite.
+    // Só itens da tabela e quantidades inteiras chegam às contas.
     if (!Object.hasOwn(ITENS, item)) return falha(`Item "${item}" não existe.`);
     if (n !== Infinity && !(Number.isInteger(n) && n >= 1)) return falha('Quantidade inválida.');
     const q = Math.min(n, p.d.mochila[item] ?? 0);
