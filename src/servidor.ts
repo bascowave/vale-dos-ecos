@@ -6,6 +6,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { localhostHostValidation } from '@modelcontextprotocol/node';
 import { esquemaAparencia } from './aparencia.ts';
 import { Banco } from './banco.ts';
+import { Medidor } from './medidor.ts';
 import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
@@ -122,20 +123,15 @@ const servidor = createServer(async (req, res) => {
 const rede = new Rede(servidor, mundo, banco);
 
 // Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.
-let proximo = Date.now(), lentoEm = 0, lentos = 0;
+const medidor = new Medidor(TICK);
+let proximo = Date.now();
 const laco = setInterval(() => {
   let n = 0;
   while (Date.now() >= proximo && n++ < 5) {
-    const t0 = performance.now(), g0 = banco.msGravando, c0 = process.cpuUsage(); let t1 = t0;
-    try { mundo.tick(proximo); t1 = performance.now(); rede.transmitir(); } catch (e) { console.error('Erro no tick', e); }
-    const ms = performance.now() - t0;
-    if (ms > TICK) lentos++;
-    if (ms > TICK && Date.now() - lentoEm > 10_000) {
-      // CPU bem menor que o total quer dizer que o processo ficou esperando (disco ou máquina ocupada), não calculando.
-      const c = process.cpuUsage(c0), gravacao = banco.msGravando - g0, envio = t1 > t0 ? performance.now() - t1 : 0;
-      console.warn(`Tick lento: ${ms.toFixed(0)} ms (gravação ${gravacao.toFixed(0)}, envio ${envio.toFixed(0)}, simulação ${Math.max(0, ms - gravacao - envio).toFixed(0)}; CPU ${((c.user + c.system) / 1000).toFixed(0)}); ${lentos} desde o último aviso`);
-      lentoEm = Date.now(); lentos = 0;
-    }
+    const inicio = performance.now(), g0 = banco.msGravando, c0 = process.cpuUsage(); let simulado = inicio;
+    try { mundo.tick(proximo); simulado = performance.now(); rede.transmitir(); } catch (e) { console.error('Erro no tick', e); }
+    const fim = performance.now(), c = process.cpuUsage(c0);
+    medidor.tick({ inicio, simulado, fim, gravacao: banco.msGravando - g0, cpu: (c.user + c.system) / 1000 });
     proximo += TICK;
   }
   if (Date.now() - proximo > 1000) proximo = Date.now();
