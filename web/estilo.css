@@ -47,7 +47,7 @@ input, select { background: var(--tinta); border: 2px solid var(--linha); paddin
 body:not(.fora) #portal { display: none; }
 
 /* interface */
-#lado { position: fixed; top: 12px; left: 12px; width: 250px; max-height: calc(100vh - 262px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+#lado { position: fixed; top: 12px; left: 12px; width: 250px; max-height: calc(100dvh - 262px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 #lado > * { pointer-events: auto; flex: none; }
 #conversa, #painel { position: fixed; }
 #ficha, #equipe, #comando, #conversa, #painel { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 10px 12px; }
@@ -81,6 +81,7 @@ body:not(.fora) #portal { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }
 #rede.ruim { background: #7d2038; border-color: var(--perigo); color: #fff; } #rede.centro { width: max-content; max-width: 90vw; top: 46%; padding: 12px 26px; font-size: 20px; } #rede:not(:empty, .centro) ~ #avisos { margin-top: 46px; }
 .certeza, .certeza:hover:not(:disabled) { background: #7d2038; border-color: var(--perigo); color: #fff; }
+.so-pequena { display: none; }
 .oferta.venda .acoes { grid-column: 2 / -1; }
 #avisos { z-index: 3; position: fixed; top: 14px; left: 50%; translate: -50% 0; display: grid; gap: 6px; justify-items: center; width: min(440px, 44vw); pointer-events: none; }
 #avisos div { background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; padding: 6px 14px; font-weight: 700; animation: surge .18s; text-align: center; }
@@ -107,8 +108,8 @@ body:not(.fora) #portal { display: none; }
 .selo { position: absolute; right: -5px; top: -6px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--humano); color: var(--tinta); font: 700 13px/20px Texto, sans-serif; text-align: center; }
 #menu button::after { content: attr(data-nome); position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0; padding: 2px 9px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 3px; font-size: 15px; white-space: nowrap; pointer-events: none; visibility: hidden; z-index: 3; }
 #menu button:focus-visible::after { visibility: visible; } @media (hover: hover) { #menu button:hover::after { visibility: visible; } }
-#painel { right: 12px; bottom: 100px; width: min(420px, calc(100vw - 24px)); max-height: calc(100vh - 322px); display: flex; flex-direction: column; padding: 0; background: var(--fundo-solido); }
-#painel.largo { width: min(640px, calc(100vw - 24px)); max-height: calc(100vh - 112px); z-index: 2; }
+#painel { right: 12px; bottom: 100px; width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 322px); display: flex; flex-direction: column; padding: 0; background: var(--fundo-solido); }
+#painel.largo { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 112px); z-index: 2; }
 #painel header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 8px; border-bottom: 2px solid var(--linha); } #painel h2 { font-size: 26px; }
 #painel h2, #criador h2 { font-weight: 500; } /* no peso 700 os vãos do "e" e do "c" fecham abaixo de uns 34 px */
 #painel header button { padding: 0 9px; } #painel-corpo { overflow: auto; padding: 12px; display: grid; gap: 12px; align-content: start; }
@@ -136,7 +137,7 @@ body:not(.fora) #portal { display: none; }
 pre { background: var(--tinta); padding: 9px; border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, Consolas, monospace; user-select: all; }
 .chave { display: flex; gap: 8px; align-items: flex-start; } .chave input { margin-top: 4px; accent-color: var(--eco); width: 18px; height: 18px; flex: none; }
 input[type=range] { padding: 0; accent-color: var(--humano); width: 100%; }
-#mapa-grande { width: 100%; image-rendering: pixelated; border-radius: 3px; cursor: crosshair; display: block; }
+#mapa-grande { width: min(100%, calc(100dvh - 220px)); margin: 0 auto; image-rendering: pixelated; border-radius: 3px; cursor: crosshair; display: block; }
 
 /* missões e contratos */
 .missao { border: 2px solid var(--linha); } .etapas { margin: 0; padding-left: 1.4em; display: grid; gap: 3px; font-size: 15px; color: var(--fraco); } .etapas .agora { color: var(--texto); font-weight: 700; } .etapas .feita { text-decoration: line-through; }
@@ -170,22 +171,32 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 
 #queda { z-index: 3; padding: 0 24px; gap: 6px; font-size: 18px; position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #2a1b33d9; pointer-events: none; } #q-dica { color: var(--humano); } #queda strong { font: 700 44px Titulo, sans-serif; color: var(--perigo); }
 
+/* No toque: áreas de 44 px e o nome no lugar da tecla de atalho. */
+@media (hover: none) {
+  button.fino, .abas button, #painel header button, #minimizar, #painel-corpo :is(input:not([type=checkbox]), select), #fala { min-height: 44px; } #painel .acoes button { min-height: 44px; } #painel header button, #minimizar, button.fino { min-width: 44px; } .linha > button.fino { flex: none; } .abas button { padding-inline: 12px; }
+  .alforje i { height: 21px; } .alforje button { min-height: 0; inset-block: 0; } #ajuda, a.wiki { padding-block: 11px; } .chave { padding-block: 8px; }
+  #menu { --vaga: 60px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 12px; line-height: 1.1; } #menu button { align-content: center; }
+}
 /* Com espaço de sobra o painel desce ao lado da barra; sem ele, a barra vai para a direita e abre lugar para a conversa. */
-@media (min-width: 1420px) { #painel:not(.largo) { bottom: 12px; max-height: calc(100vh - 234px); } }
+@media (min-width: 1420px) { #painel:not(.largo) { bottom: 12px; max-height: calc(100dvh - 234px); } }
 @media (max-width: 1300px) { #menu { left: auto; right: 12px; translate: none; } #menu button:last-child::after { left: auto; right: -2px; translate: none; } }
 @media (max-width: 1000px) { #menu { --vaga: 42px; gap: 3px; } #conversa:not(.min) { width: min(320px, calc(100vw - 24px)); } }
 @media (max-width: 820px) {
   #portal { padding-top: calc(32px + var(--topo)); padding-bottom: calc(32px + var(--pe)); }
-  #lado { top: calc(12px + var(--topo)); width: 190px; max-height: calc(100vh - 238px - var(--topo) - var(--pe)); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { top: calc(114px + var(--topo)); width: 96px; padding: 1px 4px; font-size: 13px; line-height: 1.15; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 74px; } #mini { top: calc(12px + var(--topo)); width: 96px; height: 96px; }
+  #lado { top: calc(12px + var(--topo)); width: 190px; max-height: calc(100dvh - 238px - var(--topo) - var(--pe)); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { top: calc(114px + var(--topo)); width: 96px; padding: 1px 4px; font-size: 13px; line-height: 1.15; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 74px; } #mini { top: calc(12px + var(--topo)); width: 96px; height: 96px; }
   /* No celular os avisos ficam embaixo e, com um painel aberto, logo acima dele: não cobrem os botões nem o ✕. */
-  #avisos { top: auto; bottom: calc(140px + var(--pe)); width: calc(100vw - 24px); } #avisos div:nth-last-child(n + 3) { display: none; }
-  #jogo:has(#conversa:not(.min)) ~ #avisos { bottom: calc(238px + var(--pe)); } #jogo:has(#painel:not([hidden])) ~ #avisos { bottom: calc(98px + 60vh + var(--pe)); }
+  #menu small { font-size: 12px !important; } .so-pequena { display: grid; }
+  #avisos { top: auto; bottom: calc(158px + var(--pe)); width: calc(100vw - 24px); } #avisos div:nth-last-child(n + 3) { display: none; }
+  #jogo:has(#conversa:not(.min)) ~ #avisos { bottom: calc(286px + var(--pe)); } #jogo:has(#painel:not([hidden])) ~ #avisos { bottom: calc(98px + 60dvh + var(--pe)); }
   #rede:not(.centro) { top: 0; left: 0; right: 0; translate: none; padding-top: calc(4px + var(--topo)); padding-bottom: 4px; border-width: 0 0 2px; border-radius: 0; }
   #conversa, #conversa:not(.min) { width: auto; right: 12px; bottom: calc(92px + var(--pe)); } #conversa.min { right: auto; } .rolo { height: 62px; }
   #menu { left: 4px; right: 4px; bottom: calc(6px + var(--pe)); padding: 4px; gap: 1px; justify-content: center; } #menu button { flex: 0 1 60px; min-width: 0; height: 54px; border-width: 1px; align-content: center; } #menu .eco { height: 64px; margin: -10px 0 0; }
   #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
-  #painel, #painel.largo { left: 12px; width: auto; bottom: calc(92px + var(--pe)); max-height: 60vh; z-index: 2; }
+  #painel, #painel.largo { left: 12px; width: auto; bottom: calc(92px + var(--pe)); max-height: 60dvh; z-index: 2; }
 }
+/* Em pé, sete botões maiores: Perfil abre pelo rosto e Mapa pelo minimapa. */
+@media (max-width: 820px) and (orientation: portrait) { #menu :is([data-painel=perfil], [data-painel=mapa]) { display: none; } #menu { gap: 3px; } #menu button { flex: 1 1 0; max-width: 72px; } }
+@media (max-width: 350px) { #menu small { font-size: 11px !important; } }
 @media (max-height: 620px) and (min-width: 821px) { .rolo { height: 70px; } #c-passos { max-height: 80px; } }
 /* Celular deitado: falta altura, então o painel ocupa a lateral e a barra divide o rodapé com a conversa.
    A largura mínima evita confundir com a tela em pé encolhida pelo teclado. */
@@ -193,15 +204,22 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #portal { width: min(460px, 100%); padding: calc(16px + var(--topo)) 24px calc(16px + var(--pe)) calc(24px + var(--esq)); gap: 10px; } #portal::after { left: min(460px, 100%); } #portal h1 { font-size: 40px; } .lenda { font-size: 18px; } .chamada { font-size: 16px; }
   #acesso { grid-template-columns: 1fr 1fr; } #acesso-erro, #acesso .linha { grid-column: 1 / -1; }
   #criador { max-width: calc(100vw - 24px - 2 * max(var(--esq), var(--dir))); } #criador form { grid-template-columns: 200px minmax(0, 1fr); padding: 12px 16px; gap: 12px 18px; } #criador h2 { font-size: 24px; } .ajustes { min-height: 0; }
-  #lado { top: calc(8px + var(--topo)); left: calc(8px + var(--esq)); width: 190px; max-height: calc(100vh - 78px - var(--topo) - var(--pe)); gap: 6px; } #ficha, #comando, #equipe { padding: 7px 8px; } #f-nome { font-size: 18px; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 62px; }
+  #lado { top: calc(8px + var(--topo)); left: calc(8px + var(--esq)); width: 190px; max-height: calc(100dvh - 78px - var(--topo) - var(--pe)); gap: 6px; } #ficha, #comando, #equipe { padding: 7px 8px; } #f-nome { font-size: 18px; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 62px; }
   #mini { top: calc(8px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; height: 88px; } #f-lugar { top: calc(101px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; padding: 1px 4px; font-size: 13px; line-height: 1.15; }
   #avisos { top: calc(8px + var(--topo)); bottom: auto; left: calc(206px + var(--esq)); right: calc(106px + var(--dir)); width: auto; translate: none; } #avisos div:nth-last-child(n + 3) { display: none; }
   #jogo:has(#painel:not([hidden])) ~ #avisos { top: auto; bottom: calc(78px + var(--pe)); right: auto; left: calc(8px + var(--esq)); width: max(190px, calc(100vw - 444px - var(--esq) - var(--dir))); } /* à esquerda do painel */
   #rede:not(.centro) { top: 0; left: 0; right: 0; translate: none; padding: 2px 16px; border-width: 0 0 2px; border-radius: 0; }
   #menu { left: auto; right: calc(8px + var(--dir)); bottom: calc(6px + var(--pe)); translate: none; max-width: calc(100vw - 166px - var(--esq) - var(--dir)); padding: 4px; gap: 1px; } #menu button { flex: 0 1 48px; min-width: 0; height: 48px; border-width: 1px; align-content: center; } #menu .eco { height: 54px; margin: -6px 0 0; }
   #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
-  #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { width: 300px; bottom: calc(72px + var(--pe)); z-index: 1; } .rolo { height: 62px; }
+  #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { left: calc(206px + var(--esq)); width: min(300px, calc(100vw - 214px - var(--esq) - var(--dir))); bottom: calc(72px + var(--pe)); z-index: 1; } .so-pequena { display: grid; } .rolo { height: 62px; }
   #painel, #painel.largo { left: auto; right: calc(8px + var(--dir)); top: calc(8px + var(--topo)); bottom: calc(72px + var(--pe)); width: min(420px, calc(100vw - 214px - var(--esq) - var(--dir))); max-height: none; z-index: 2; }
-  #painel.largo { width: min(640px, calc(100vw - 16px - var(--esq) - var(--dir))); } #painel header { padding: 5px 10px; } #painel-corpo { padding: 10px; } .boneco { grid-template-columns: 64px minmax(0, 170px) 64px; justify-content: center; }
+  #painel.largo { width: auto; bottom: calc(8px + var(--pe)); z-index: 3; } #painel.largo #painel-corpo { grid-template-columns: auto minmax(90px, 180px); } #painel.largo #mapa-grande { width: calc(100dvh - 96px - var(--topo) - var(--pe)); } #painel header { padding: 5px 10px; } #painel-corpo { padding: 10px; } .boneco { grid-template-columns: 64px minmax(0, 170px) 64px; justify-content: center; }
 }
+/* Com o teclado aberto sobra pouca altura: a barra sai e o campo desce até ele. */
+@media (hover: none) and (max-width: 820px), (hover: none) and (max-height: 500px) {
+  body:has(#jogo input:not([type=checkbox]):focus) #menu { display: none; }
+  body:has(#fala:focus) #conversa:not(.min) { bottom: calc(6px + var(--pe)); max-height: calc(100dvh - 12px); grid-template-rows: auto minmax(0, 1fr) auto; z-index: 3; } body:has(#fala:focus) .rolo { min-height: 0; }
+  body:has(#painel input:not([type=checkbox]):focus) #painel { bottom: calc(6px + var(--pe)); }
+}
+@media (hover: none) and (max-height: 260px) { body:has(#fala:focus) #conversa .abas { display: none; } body:has(#fala:focus) #conversa { grid-template-rows: minmax(0, 1fr) auto !important; } }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }

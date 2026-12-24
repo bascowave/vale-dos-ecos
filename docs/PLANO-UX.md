@@ -74,6 +74,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 4: celular
 
+> **Feita em 24/12/2026.** Falta conferir o teclado virtual (4.6) em aparelhos reais: o teste só reduziu a altura da tela, e o Safari do iPhone pode ignorar `interactive-widget`.
+
 | # | Problema | Correção | Grav. | Esf. | Prova |
 |---|---|---|---|---|---|
 | 4.1 | No toque, nome e nível do alvo nunca aparecem | Guardar o alvo tocado por 4 s; em criaturas, enquanto durar a luta | P1 | P | ✔ |
