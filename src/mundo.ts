@@ -111,7 +111,7 @@ const chebyshev = (a: { x: number; y: number }, b: { x: number; y: number }) => 
 const VIGIA = 9;               // casas em volta da toca de uma criatura agressiva onde ela pode alcançar alguém: o passeio dela mais a visão
 const MAX_RECUOS = 3;          // recuos da guarda até o plano ser dado como inviável
 const SEM_ALVO = 5 * 60_000;   // tempo procurando um alvo seguro até desistir
-const tempoCurto = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1).replace('.', ',')} h`);
+export const tempoCurto = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1).replace('.', ',')} h`);
 
 /** Ao carregar: o que não é contagem válida de um item que existe sai. Conta em ordem passa sem mudança; o que sair fica no log, para dar para conferir com o backup. */
 function sanear(d: DadosPersonagem) {

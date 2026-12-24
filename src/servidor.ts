@@ -15,6 +15,8 @@ import { OAuth, lerUrlPublica } from './oauth.ts';
 import { Moradores } from './moradores.ts';
 import { CRIATURAS, ITENS } from './conteudo.ts';
 import { LISTAS, MODOS, classificar, type Concorrente, type Modo } from './ranking.ts';
+import { FAIXAS, MODOS_ECO, type Faixa, type ModoEco } from './eco.ts';
+import { CRIATURAS_EVENTO } from './ocorrencias.ts';
 import { dadosDaWiki } from './wiki.ts';
 
 const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
@@ -32,7 +34,7 @@ const URL_PUBLICA = process.env.URL_PUBLICA ? lerUrlPublica(process.env.URL_PUBL
 
 if (ARQUIVO !== ':memory:') mkdirSync(dirname(ARQUIVO), { recursive: true });
 const banco = new Banco(ARQUIVO);
-const mundo = new Mundo(banco);
+const mundo = new Mundo(banco, { eventos: process.env.EVENTOS === '1' }); // desligados, nada de novo começa; prêmios já ganhos continuam sendo entregues
 const moradores = new Moradores(mundo, banco, QTD_MORADORES);
 const dispensar = (conta: number) => { const p = mundo.jogadores.get(conta); if (p) mundo.dispensarAgente(p); };
 const oauth = URL_PUBLICA ? new OAuth(banco, URL_PUBLICA, { hosts: (process.env.OAUTH_HOSTS ?? '').split(','), aoSair: dispensar, excedeu: (req, que, limite) => excedeu(req, que, limite) }) : null;
@@ -44,7 +46,7 @@ const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fon
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
   '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'), '/autorizar': join(RAIZ, 'web/autorizar.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/pessoa.bin', ...Object.keys(CRIATURAS).map(c => `arte/${c}.png`)].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'eventos.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/pessoa.bin', ...Object.keys({ ...CRIATURAS, ...CRIATURAS_EVENTO }).map(c => `arte/${c}.png`)].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
@@ -77,6 +79,14 @@ function lerConcorrentes() {
   return concorrentes;
 }
 
+// O ranking de eventos também: cada combinação de filtros vale por 10 s.
+const rankings = new Map<string, { em: number; linhas: ReturnType<NonNullable<typeof mundo.eventos>['ranking']> }>();
+function rankingDeEventos(modo?: ModoEco, faixa?: Faixa, passada = false) {
+  const k = `${modo}|${faixa}|${passada}`; let r = rankings.get(k);
+  if (!r || Date.now() - r.em > 10_000) rankings.set(k, r = { em: Date.now(), linhas: mundo.eventos!.ranking({ modo, faixa, semana: mundo.eventos!.semana - +passada }) });
+  return r.linhas;
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
   if (rota === '/api/estado') {
     const ativos = [...mundo.jogadores.values()], conta = { humanos: 0, rotinas: 0, agentes: 0, moradores: 0 };
@@ -88,6 +98,14 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
     if (!LISTAS.includes(lista) || (modo && !Object.hasOwn(MODOS, modo))) return responder(res, 400, { erro: 'Esse ranking não existe.' });
     const todos = classificar(lerConcorrentes(), lista, (modo || undefined) as Modo | undefined), conta = sessao(req)?.conta;
     const publica = ({ id, ...p }: (typeof todos)[number]) => p, eu = todos.find(p => p.id === conta);
+    return responder(res, 200, { linhas: todos.slice(0, 20).map(publica), total: todos.length, voce: eu ? publica(eu) : null });
+  }
+  if (rota === '/api/eventos/ranking') {
+    if (!mundo.eventos) return responder(res, 404, { erro: 'Os eventos estão desligados neste servidor.' });
+    const q = new URL(req.url ?? '/', 'http://x').searchParams, modo = q.get('modo'), faixa = q.get('faixa'), semana = q.get('semana') || 'atual';
+    if ((modo && !Object.hasOwn(MODOS_ECO, modo)) || (faixa && !Object.hasOwn(FAIXAS, faixa)) || !['atual', 'passada'].includes(semana)) return responder(res, 400, { erro: 'Esse ranking não existe.' });
+    const todos = rankingDeEventos((modo || undefined) as ModoEco | undefined, (faixa || undefined) as Faixa | undefined, semana === 'passada'), conta = sessao(req)?.conta;
+    const publica = ({ conta: _, ...p }: (typeof todos)[number]) => p, eu = todos.find(p => p.conta === conta);
     return responder(res, 200, { linhas: todos.slice(0, 20).map(publica), total: todos.length, voce: eu ? publica(eu) : null });
   }
   if (req.method !== 'POST') return responder(res, 405, { erro: 'Método não permitido.' });

@@ -212,7 +212,7 @@ export class Eventos {
   }
   private surgirLider(o: Ocorrencia) {
     const v = this.vaga(101, 106), nico = o.pontos.at(-1)!; o.chefe = this.mundo.surgir('espantalho', v.x, v.y, o.id, ficha('espantalho').vida + VIDA_POR_LIDER_EXTRA * (Math.min(ESCALA_MAXIMA, Math.max(1, o.n)) - 1)); o.chefe.meta = { x: nico.x, y: nico.y };
-    this.mundo.dizer(o.chefe, ficha('espantalho').falas!.inicio);
+    this.versao++; this.mundo.dizer(o.chefe, ficha('espantalho').falas!.inicio);
   }
   private passoDaInvasao(o: Ocorrencia, la: { i: Inscrito; p: Jogador }[]) {
     const t = this.mundo.agora;
@@ -240,6 +240,7 @@ export class Eventos {
   aoFerir(c: Criatura, p: Jogador, dano: number) {
     const o = this.vivas.get(c.evento!), i = o?.inscritos.get(p.d.id); if (!o || !i) return;
     if (o.estado === 'aberta') this.iniciar(o); if (!i.contado) this.contar(o, i, p);
+    if (c === o.chefe && c.vida <= c.vidaMax * 0.5 && c.vida + dano > c.vidaMax * 0.5) this.versao++; // a entrada fechou: o botão some da tela
     i.golpeEm = this.mundo.agora; if (!this.valida(p)) return;
     const m = this.modo(p); i.dano[m] += dano; this.marcar(o, i);
     if (o.modelo !== 'invasao_prado') return;

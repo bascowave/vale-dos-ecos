@@ -61,6 +61,18 @@ test('entrada tardia aumenta só a vida que falta; sair não a diminui', () => {
   w.mundo.eventos!.sair(q, o.id); w.avancar(0.3); assert.equal(c.vidaMax, 5650); assert.ok(!w.mundo.eventos!.naLuta(o.id, q));
 });
 
+test('a tela fica em dia: toda mudança que ela mostra avança a versão', () => {
+  for (const id of ['lobo_alfa', 'invasao_prado'] as const) {
+    const w = novoMundo(31, { eventos: true }), g = gente(w, 3, 9), o = abrir(w, id), ev = w.mundo.eventos!, visto = { chefe: false, fechada: false }; let versao = 0, tela = '';
+    g.forEach((p, i) => { por(w.mundo, p, id === 'lobo_alfa' ? 34 + i : 100 + i, id === 'lobo_alfa' ? 60 : 95); participar(w, p, id); });
+    w.avancar(640, () => {
+      const v = ev.vista().find(x => x.id === o.id), agora = JSON.stringify(v && { ...v, ate: null }); if (ev.versao !== versao) { versao = ev.versao; tela = agora; } assert.equal(tela, agora);
+      if (v?.estado === 'ativa') { visto.chefe ||= !!v.chefe; visto.fechada ||= !!v.fechada; } return !!o.fim;
+    });
+    assert.deepEqual(visto, { chefe: true, fechada: true }, id);
+  }
+});
+
 test('conta parada e carona de grupo não recebem prêmio nem pontos', () => {
   const w = novoMundo(21, { eventos: true }), [a, b, afk, carona] = gente(w, 4, 12), o = abrir(w, 'lobo_alfa');
   assert.ok(w.mundo.grupos.convidar(a, carona.d.nome).ok); assert.ok(w.mundo.grupos.responder(carona, true).ok);

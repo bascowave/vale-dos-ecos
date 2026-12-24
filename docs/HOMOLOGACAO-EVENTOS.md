@@ -1,0 +1,34 @@
+# Homologação dos eventos: Lobo Alfa e Invasão do Prado
+
+Roteiro para conferir num servidor separado, com contas fictícias. A chave `EVENTOS=1` liga tudo; sem ela, o jogo é o de sempre.
+
+## Antes
+
+1. Copie o banco. Ao ligar, quatro tabelas são criadas (`economia`, `ocorrencias`, `participacoes`, `recompensas`), mesmo com a chave desligada; nenhuma antiga muda.
+2. Suba primeiro com `EVENTOS` desligado e confira o jogo comum. Uma mudança vale para todos: quem derruba chefe não o vê renascer num reinício, porque o tempo de volta passou a ser gravado.
+3. Suba com `EVENTOS=1`. A primeira aparição do Lobo Alfa é de 10 a 20 min depois; as seguintes, de 45 a 75 min depois da última. A Invasão é às 13h e às 19h de Brasília (16h e 22h UTC).
+
+## Conferir
+
+| O quê | Como | Esperado |
+|---|---|---|
+| Agenda | botão Eventos (V) | horário local, contagem, requisito, prêmio |
+| Participar | inscrever-se e ir até lá | cartão com fase, objetivo e tempo; área tracejada no chão |
+| Quem só passa | atravessar a área sem se inscrever | não apanha, não conta, não recebe |
+| Agente | passo `evento` em `executar_plano` | inscreve quando é anunciado, vai, luta e segue o plano |
+| Assumir | tomar o controle no meio da luta | contribuição dividida entre os modos; menos de 90% num só vira Misto |
+| Reinício | parar o servidor no meio da luta e ligar em até 10 min | volta ao começo da fase, com a contribuição de todos |
+| Cofre cheio | ganhar sem espaço | itens em "Esperando espaço no cofre", em Eventos → Semana; entram sozinhos |
+| Troca | 5 fragmentos, 60 de ouro e materiais | machado de ferro no cofre |
+| Rankings | Perícias → Ranking | iguais aos de antes: evento não conta abate de chefe |
+
+## Acompanhar
+
+`node scripts/relatorio-eventos.ts copia.db 14`, numa cópia do banco, mostra participação, vitórias, quedas, prêmios, peso no ouro do dia e se o portão da Fase 2 passa. "Pares a conferir" pede olhar humano: amigos e o próprio agente também jogam juntos.
+
+`node scripts/simular-eventos.ts invasao_prado 1x5,3x5 4` repete o balanceamento em memória.
+
+## Desligar e voltar atrás
+
+- **Desligar:** reinicie com `EVENTOS=0`. A luta em curso não continua. Prêmios já ganhos ainda são pagos; pontos, fragmentos e títulos ficam guardados. Ao religar, o que ficou parado mais de 10 min é cancelado e a agenda segue.
+- **Voltar à versão anterior:** antes, desligue os eventos e pare os planos que tenham os passos `evento` ou `trocar`, inclusive os guardados no grimório: a versão antiga não os conhece. Ela ignora as tabelas e os campos novos, e tudo reaparece ao atualizar de novo. Prêmios pendentes esperam a volta.
