@@ -5,6 +5,7 @@
 :root {
   --tinta: #2a1b33; --fundo: #33233dee; --fundo-solido: #33233d; --alto: #46324f; --linha: #63496b;
   --texto: #fdf1d8; --fraco: #cbb5bd; --humano: #ffd27a; --eco: #7fe3c4; --perigo: #ff8f78; --vida: #e0506a; --xp: #7fb4e8;
+  --topo: env(safe-area-inset-top, 0px); --pe: env(safe-area-inset-bottom, 0px); --esq: env(safe-area-inset-left, 0px); --dir: env(safe-area-inset-right, 0px); /* recorte da câmera e barra de gestos */
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
@@ -92,6 +93,7 @@ body:not(.fora) #portal { display: none; }
 #menu kbd { position: absolute; left: 4px; top: 1px; font: 700 12px/1.2 Texto, sans-serif; color: var(--fraco); text-shadow: 0 1px 0 var(--tinta); } #menu [aria-pressed=true] kbd { color: var(--texto); }
 #menu .eco { width: calc(var(--vaga) + 14px); height: calc(var(--vaga) + 14px); margin: -14px 6px 0; background: #234a4a; border-color: #3f9f85; } #menu .eco .ic { width: 48px; height: 48px; }
 #menu .eco:hover:not(:disabled) { background: #2f6460; border-color: var(--eco); } #menu .eco[aria-pressed=true] { background: #3a7a70; border-color: var(--humano); } #menu .eco kbd { color: var(--eco); }
+#menu small { display: none; }
 #menu .eco.ativo { border-color: var(--eco); animation: onda 1.8s infinite; }
 .selo { position: absolute; right: -5px; top: -6px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--humano); color: var(--tinta); font: 700 13px/20px Texto, sans-serif; text-align: center; }
 #menu button::after { content: attr(data-nome); position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0; padding: 2px 9px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 3px; font-size: 15px; white-space: nowrap; pointer-events: none; visibility: hidden; z-index: 3; }
@@ -155,11 +157,28 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 @media (max-width: 1300px) { #menu { left: auto; right: 12px; translate: none; } #menu button:last-child::after { left: auto; right: -2px; translate: none; } }
 @media (max-width: 1000px) { #menu { --vaga: 42px; gap: 3px; } #conversa:not(.min) { width: min(320px, calc(100vw - 24px)); } }
 @media (max-width: 820px) {
-  #lado { width: 190px; max-height: calc(100vh - 230px); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { top: 114px; width: 96px; padding: 1px 4px; font-size: 13px; line-height: 1.15; } #f-xp { display: none; } #c-passos { max-height: 74px; } #mini { width: 96px; height: 96px; }
-  #avisos { top: 144px; right: 12px; left: auto; translate: none; width: calc(100vw - 226px); }
-  #conversa, #conversa:not(.min) { width: auto; right: 12px; bottom: 84px; } #conversa.min { right: auto; } .rolo { height: 62px; }
-  #menu { left: 8px; right: 8px; bottom: 8px; padding: 4px; justify-content: center; } #menu button { flex: 0 1 52px; min-width: 0; height: 44px; } #menu .eco { flex-basis: 60px; height: 56px; margin: -12px 0 0; } #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; }
-  #painel, #painel.largo { left: 12px; width: auto; bottom: 84px; max-height: 60vh; z-index: 2; }
+  #portal { padding-top: calc(32px + var(--topo)); padding-bottom: calc(32px + var(--pe)); }
+  #lado { top: calc(12px + var(--topo)); width: 190px; max-height: calc(100vh - 238px - var(--topo) - var(--pe)); } #ficha, #comando, #equipe { padding: 8px; } #f-lugar { top: calc(114px + var(--topo)); width: 96px; padding: 1px 4px; font-size: 13px; line-height: 1.15; } #f-xp { display: none; } #c-passos { max-height: 74px; } #mini { top: calc(12px + var(--topo)); width: 96px; height: 96px; }
+  #avisos { top: calc(144px + var(--topo)); right: 12px; left: auto; translate: none; width: calc(100vw - 226px); }
+  #conversa, #conversa:not(.min) { width: auto; right: 12px; bottom: calc(92px + var(--pe)); } #conversa.min { right: auto; } .rolo { height: 62px; }
+  #menu { left: 4px; right: 4px; bottom: calc(6px + var(--pe)); padding: 4px; gap: 1px; justify-content: center; } #menu button { flex: 0 1 60px; min-width: 0; height: 54px; border-width: 1px; align-content: center; } #menu .eco { height: 64px; margin: -10px 0 0; }
+  #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
+  #painel, #painel.largo { left: 12px; width: auto; bottom: calc(92px + var(--pe)); max-height: 60vh; z-index: 2; }
 }
 @media (max-height: 620px) and (min-width: 821px) { .rolo { height: 70px; } #c-passos { max-height: 80px; } }
+/* Celular deitado: falta altura, então o painel ocupa a lateral e a barra divide o rodapé com a conversa.
+   A largura mínima evita confundir com a tela em pé encolhida pelo teclado. */
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  #portal { width: min(460px, 100%); padding: calc(16px + var(--topo)) 24px calc(16px + var(--pe)) calc(24px + var(--esq)); gap: 10px; background: linear-gradient(90deg, #2a1b33f5 94%, #2a1b3300); } #portal h1 { font-size: 40px; } .lenda { font-size: 18px; } .chamada { font-size: 16px; }
+  #acesso { grid-template-columns: 1fr 1fr; } #acesso-erro, #acesso .linha { grid-column: 1 / -1; }
+  #criador { max-width: calc(100vw - 24px - 2 * max(var(--esq), var(--dir))); } #criador form { grid-template-columns: 200px minmax(0, 1fr); padding: 12px 16px; gap: 12px 18px; } #criador h2 { font-size: 24px; } .ajustes { min-height: 0; }
+  #lado { top: calc(8px + var(--topo)); left: calc(8px + var(--esq)); width: 190px; max-height: calc(100vh - 78px - var(--topo) - var(--pe)); gap: 6px; } #ficha, #comando, #equipe { padding: 7px 8px; } #f-nome { font-size: 18px; } #f-xp { display: none; } #c-passos { max-height: 62px; }
+  #mini { top: calc(8px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; height: 88px; } #f-lugar { top: calc(101px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; padding: 1px 4px; font-size: 13px; line-height: 1.15; }
+  #avisos { top: calc(8px + var(--topo)); left: calc(206px + var(--esq)); right: calc(106px + var(--dir)); width: auto; translate: none; }
+  #menu { left: auto; right: calc(8px + var(--dir)); bottom: calc(6px + var(--pe)); translate: none; max-width: calc(100vw - 166px - var(--esq) - var(--dir)); padding: 4px; gap: 1px; } #menu button { flex: 0 1 48px; min-width: 0; height: 48px; border-width: 1px; align-content: center; } #menu .eco { height: 54px; margin: -6px 0 0; }
+  #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
+  #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { width: 300px; bottom: calc(72px + var(--pe)); z-index: 1; } .rolo { height: 62px; }
+  #painel, #painel.largo { left: auto; right: calc(8px + var(--dir)); top: calc(8px + var(--topo)); bottom: calc(72px + var(--pe)); width: min(420px, calc(100vw - 214px - var(--esq) - var(--dir))); max-height: none; z-index: 2; }
+  #painel.largo { width: min(640px, calc(100vw - 16px - var(--esq) - var(--dir))); } #painel header { padding: 5px 10px; } #painel-corpo { padding: 10px; } .boneco { grid-template-columns: 64px minmax(0, 170px) 64px; justify-content: center; }
+}
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }

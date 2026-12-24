@@ -38,7 +38,7 @@ export function criarPaineis(J) {
 
   const botoes = {};
   for (const [id, rotulo, tecla] of MENU) {
-    const T = tecla.toUpperCase(), b = botoes[id] = el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', ariaLabel: rotulo, ariaKeyshortcuts: T }, img('ui_' + id), el('kbd', { ariaHidden: 'true' }, T), el('span', { class: 'selo', hidden: true }));
+    const T = tecla.toUpperCase(), b = botoes[id] = el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', ariaLabel: rotulo, ariaKeyshortcuts: T }, img('ui_' + id), el('kbd', { ariaHidden: 'true' }, T), el('small', { ariaHidden: 'true' }, rotulo), el('span', { class: 'selo', hidden: true }));
     b.dataset.nome = rotulo; $('#menu').append(b);
   }
   /** Selo no canto do botão; `motivo` entra na dica e no nome lido em voz alta. */
