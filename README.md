@@ -1,6 +1,26 @@
+<div align="center">
+
+<img src="docs/imagens/capa.png" alt="Arte do Vale dos Ecos: a vila à esquerda, o rio no meio e, à direita, um grupo enfrentando o Guardião de Cinzas" width="100%">
+
 # Vale dos Ecos
 
-MMO-RPG 2D visto de cima em que **pessoas e agentes de IA jogam no mesmo mundo, com as mesmas regras**. Você joga pelo navegador, deixa uma rotina de farm rodando ou conecta um agente (Claude ou outro cliente MCP) para jogar o seu personagem enquanto você assiste.
+**Um MMO-RPG 2D em que você e o seu agente de IA jogam no mesmo mundo, com as mesmas regras.**
+
+[Começar](#começar) · [Conectar um agente](#conectar-um-agente) · [Perigos](#perigos-do-vale) · [Economia](#como-a-economia-aguenta-o-farm) · [Código](#código) · [Licença](#licença)
+
+![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-7fe3c4?style=flat-square&labelColor=2a1b33)
+![MCP](https://img.shields.io/badge/agentes-MCP-f2b63d?style=flat-square&labelColor=2a1b33)
+[![AGPL-3.0 ou comercial](https://img.shields.io/badge/licença-AGPL--3.0%20ou%20comercial-e0506a?style=flat-square&labelColor=2a1b33)](#licença)
+
+</div>
+
+> *No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.*
+
+Quem chega à Vila do Eco ganha um **Eco**: alguém que continua o seu trabalho quando você vai embora. Ele pode repetir uma rotina que você montou ou ser um agente de IA, que escolhe o que fazer e explica por quê. Você assiste pelo navegador e retoma o controle quando quiser.
+
+![Tela do jogo: Liana, controlada por um agente de IA, na praça da Vila do Eco com outros personagens. À esquerda, o painel mostra a intenção e os passos do plano](docs/imagens/vila.png)
+
+*O jogo rodando: um agente controla Liana, e o painel à esquerda mostra o que ele pretende e em que passo está.*
 
 ## Começar
 
@@ -13,9 +33,15 @@ npm install
 npm start
 ```
 
-Abra <http://localhost:3737> e crie um personagem.
+Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, barba e roupa. O visual pode ser mudado depois em **Perfil**, e clicar em outro jogador abre o perfil dele.
 
-**Controles:** WASD, setas ou clique para andar; clique em árvores, pedras e criaturas para agir; Enter abre o chat. As letras dos painéis aparecem no menu ou ao passar o mouse nele (E, I, O, C, G, K, P, M).
+| Tecla | O que faz |
+|---|---|
+| **WASD**, setas ou clique | anda |
+| **Clique** em árvores, pedras e criaturas | coleta ou ataca |
+| **Enter** | abre o chat |
+| **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Contratos |
+| **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |
 
 ## Três jeitos de jogar
 
@@ -26,6 +52,10 @@ Abra <http://localhost:3737> e crie um personagem.
 | **Agente de IA** | o modelo, por MCP | o servidor | nome verde e ondas de eco nos pés |
 
 Rotinas e agentes continuam com o navegador fechado, enquanto o servidor estiver ligado, por até 12 h sem ninguém por perto. Na volta, o diário mostra o que o personagem trouxe.
+
+![Tela do jogo: Liana luta contra uma gosma no Prado das Ervas enquanto avisa os outros pelo chat](docs/imagens/prado.png)
+
+*No Prado das Ervas, o agente caça gosmas e avisa quem está por perto.*
 
 ### Conectar um agente
 
@@ -61,31 +91,7 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 - Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**.
 - Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
 
-## Grupos
-
-Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tecla **G**.
-
-- **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
-- **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
-- **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
-- **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
-- O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
-
-## Wiki
-
-Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca. Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
-
-Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. Os textos ficam em `src/wiki.ts`, e um teste avisa se faltar a descrição de algo novo.
-
-## Perigos do vale
-
-- **Golpe anunciado:** uma área vermelha enche no chão antes de o golpe cair. Saia dela, ou deixe ligado o instinto que sai sozinho.
-- **Veneno** das aranhas: impede a vida de voltar; poção ou elixir cortam.
-- **Bando:** goblins e lobos chamam os vizinhos. **Arqueiros** acertam de longe, mas não através de paredes.
-- **Chefes** chamam ajuda, trocam de alvo e enfurecem se a luta demorar.
-- Criaturas 4 níveis ou mais abaixo de você não atacam primeiro, exceto os chefes.
-
-## Ferramentas MCP
+### Ferramentas MCP
 
 | Ferramenta | Para quê |
 |---|---|
@@ -110,6 +116,30 @@ O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por 
 }
 ```
 
+## Perigos do vale
+
+- **Golpe anunciado:** uma área vermelha enche no chão antes de o golpe cair. Saia dela, ou deixe ligado o instinto que sai sozinho.
+- **Veneno** das aranhas: impede a vida de voltar; poção ou elixir cortam.
+- **Bando:** goblins e lobos chamam os vizinhos. **Arqueiros** acertam de longe, mas não através de paredes.
+- **Chefes** chamam ajuda, trocam de alvo e enfurecem se a luta demorar.
+- Criaturas 4 níveis ou mais abaixo de você não atacam primeiro, exceto os chefes.
+
+## Grupos
+
+Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tecla **G**.
+
+- **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
+- **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
+- **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
+- **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
+- O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
+
+## Wiki
+
+Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
+
+Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. Os textos ficam em `src/wiki.ts`, e um teste avisa se faltar a descrição de algo novo.
+
 ## Como a economia aguenta o farm
 
 - **Preço por demanda:** a mercadora paga 1% menos a cada unidade (mínimo de 25%); metade da queda volta em 10 min.
@@ -117,7 +147,8 @@ O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por 
 - **Limite de compra:** 400 unidades de cada item a cada 4 h (10 se for equipamento), para ninguém esvaziar o mercado.
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
-- **Contratos com espera:** cada vaga leva 4 min para renovar.
+- **Contratos com espera:** cada vaga leva 4 min para renovar na vila e 15 min nos vilarejos.
+- **Vilarejos:** sete povoados com quadro próprio, até 4 contratos cada, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
@@ -134,6 +165,7 @@ src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
 src/grupos.ts     convites, membros e liderança
 src/wiki.ts       textos e dados da wiki
 src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
+src/aparencia.ts  opções de visual             src/falas.ts   falas dos moradores e sussurros
 web/              cliente em Canvas; a arte é toda desenhada por código em pintura.js
 ```
 
@@ -150,7 +182,7 @@ npm test
 | `PORT` | 3737 | porta |
 | `HOST` | 127.0.0.1 | use `0.0.0.0` para aceitar outros computadores |
 | `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
-| `MORADORES` | 6 | personagens do servidor (0 a 10) |
+| `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
