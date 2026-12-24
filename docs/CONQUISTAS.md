@@ -42,14 +42,14 @@ Voltar para `0`, ou para uma versão sem conquistas, não apaga nada: a tabela `
 
 ## Integrar com os eventos (pendente)
 
-A branch `eventos/ecos-do-vale-fase-0-1` não foi tocada nem juntada. O adaptador `fonteDoBanco` lê `ocorrencias` e `participacoes` como estavam nela em 24/12/2026 e foi testado com tabelas sintéticas. Depois que ela for aprovada e integrada:
+A branch `eventos/ecos-do-vale-fase-0-1` não foi tocada nem juntada. O adaptador `fonteDoBanco` lê `ocorrencias` e `participacoes` como estavam nela em 24/12/2026 (`04c6529`): foi testado com tabelas sintéticas e com o esquema criado pelo `banco.ts` dela, nunca com um evento jogado. Depois que ela for aprovada e integrada:
 
 1. Em `servidor.ts`, junte as opções num só construtor: `new Mundo(banco, { eventos: ..., conquistas: ... })`. Em seguida: `if (mundo.eventos) mundo.feitos?.ligarOcorrencias(fonteDoBanco(banco.db), ['eventos']);`
 2. Onde a ocorrência é encerrada, fora da transação, chame `mundo.feitos?.aoConcluir(conta)` para cada participante. Repetir a chamada não soma de novo.
 3. `Mundo.atomico` restaura campos do personagem quando uma gravação falha: inclua `feitos` nas duas listas. Sem isso, um contrato desfeito deixaria o contador somado.
 4. Confira que a criatura do evento chega com `c.evento`: ela não pode dar abate comum.
 5. O título das conquistas fica em `perfil.conquistas.titulo`, separado do título dos eventos. Decidam qual aparece no topo do perfil.
-6. Conflitos de texto esperados: `banco.ts` (linha idêntica), `mundo.ts` (construtor, `golpe`, `abater`, `perfil`), `servidor.ts`, `rede.ts`, `paineis.js`, `jogo.js`, `estilo.css` e o número de ferramentas MCP nos testes.
+6. Conflitos no ensaio com `04c6529`: `mcp.ts`, `mundo.ts`, `rede.ts`, `servidor.ts`, `test/ajuda.ts`, `paineis.js` e `pintura.js`. O número de ferramentas MCP nos testes também muda. Com `login/pq-ready` em `4e77a86`: `servidor.ts` e `jogo.js`.
 7. Repita os testes com uma ocorrência real: vitória, derrota, participação sem direito, repetição e reinício.
 
 A masmorra usa o mesmo caminho, com `categoria = 'masmorra'` e `ligarOcorrencias(..., ['eventos', 'masmorras'])`. Tentar deixa uma marca sem pontos; a primeira conclusão é rara; contam até 2 por dia (UTC).

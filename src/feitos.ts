@@ -171,7 +171,7 @@ export class Feitos {
     g[MODO[this.mundo.controle(p)]] += dano;
   }
   caiu(p: Jogador) {
-    for (const c of this.mundo.criaturas) if (CRIATURAS[c.tipo].chefe && c.lutaDesde && !c.renasceEm && (c.danos.has(p.d.id) || c.alvo === p || Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y)) <= PERTO_DO_CHEFE)) this.luta(c).cairam.add(p.d.id);
+    for (const c of this.mundo.criaturas) if (CRIATURAS[c.tipo]?.chefe && c.lutaDesde && !c.renasceEm && (c.danos.has(p.d.id) || c.alvo === p || Math.max(Math.abs(c.x - p.x), Math.abs(c.y - p.y)) <= PERTO_DO_CHEFE)) this.luta(c).cairam.add(p.d.id);
   }
   /** Antes de o mundo limpar a luta. Vale o dano de cada um, esteja no vale ou não; grupo não empresta crédito. */
   abateu(c: Criatura) {

@@ -228,3 +228,7 @@ test('calibração: o script lê a contagem de uma cópia, julga a meta e não a
     assert.match(r.stdout, /coleta_pinheiro_1 \| 3000 \| 1,5 \| 1,5 .*dentro da faixa/); assert.match(r.stdout, /coleta_cobre_1 \| 3000 \| 9 \| 1,5 .*puxada/); assert.doesNotMatch(r.stdout, /caca_rato_1/); assert.doesNotMatch(r.stdout, /Ana/); assert.deepEqual(readFileSync(arq), antes);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+test('evento: criatura fora da tabela comum (como o Lobo Alfa) não quebra golpe, queda nem abate', () => {
+  const { mundo, jogador, avancar } = novoMundo(7, 'mostrar'), p = jogador('Ana'), f = mundo.feitos!; mundo.conectar(p); avancar(1); const c = { ...criatura(mundo, 'lobo'), id: 'e1', tipo: 'lobo_alfa', evento: 'lobo_alfa:1', lutaDesde: mundo.agora, danos: new Map([[p.d.id, 50]]) } as Criatura;
+  mundo.criaturas.push(c); try { f.feriu(p, c, 50); f.caiu(p); f.abateu(c); } finally { mundo.criaturas.pop(); } assert.equal(total(p, 'abate:lobo_alfa'), 0);
+});
