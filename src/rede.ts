@@ -7,6 +7,7 @@ import type { Banco } from './banco.ts';
 import { esquemaAparencia } from './aparencia.ts';
 import { LUGARES } from './mapa.ts';
 import { VILAREJOS } from './vilarejos.ts';
+import { TRATO } from './falas.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
 import { descreverPasso, esquemaInstintos, esquemaPlano, prepararPlano, resolver } from './plano.ts';
 import { oportunidades } from './resumo.ts';
@@ -53,7 +54,7 @@ export class Rede {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
       t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
-      vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])),
+      vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });

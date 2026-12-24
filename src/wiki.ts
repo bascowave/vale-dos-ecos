@@ -3,6 +3,7 @@
 import * as conteudo from './conteudo.ts';
 import { LUGARES, type Estrutura, type Mapa } from './mapa.ts';
 import { VILAREJOS } from './vilarejos.ts';
+import { TRATO } from './falas.ts';
 
 /** `classe` separa os bichos do vale (fauna) do que não nasceu bicho (monstro). Chefes têm seção própria. */
 export const BICHOS: Record<string, { classe: 'fauna' | 'monstro'; texto: string }> = {
@@ -92,6 +93,7 @@ export const SERVICOS: Record<Estrutura['tipo'], string> = {
   fogueira: 'Assa peixe e ferve poções.',
   quadro: 'Pedidos de caça e de entrega, pagos em ouro e experiência. Todo trabalho tem quem o pediu, e um fim.',
   encarregado: 'Cuida do quadro do vilarejo e responde por cada pedido que está nele.',
+  placa: 'As quatro regras que a vila segue desde a fundação, gravadas em pedra da Pedreira Velha.',
   mercado: 'Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.',
 };
 
@@ -132,7 +134,7 @@ export const HISTORIA: { titulo: string; texto: string[]; regras?: string[] }[] 
     'O rei subiu aos picos e nunca mais desceu. Naquele ano começou o inverno que ainda está lá.'] },
   { titulo: 'O Trato', texto: [
     'Quitéria levou os sobreviventes para o meio do vale e fundou a Vila do Eco. Muitos queriam proibir os ecos. Ela dizia que a culpa não era da fornalha que trabalhava sozinha, era de não haver ninguém que respondesse por ela. Escreveu quatro regras, que valem até hoje:'],
-    regras: ['Todo eco tem dono.', 'O dono vê o que o eco faz.', 'O dono pode tomar o lugar do eco a qualquer hora.', 'Eco que ninguém visita descansa.'] },
+    regras: TRATO },
   { titulo: 'Você e o seu Eco', texto: [
     'Você chega de fora, com uma espada de madeira e sem profecia nenhuma. Ao pisar na praça, o vale grava o seu primeiro passo, e você passa a ter um Eco. Se cair em luta, a terra lembra de você de pé e o devolve à praça. O ouro que rolou da bolsa fica onde caiu.',
     'A maioria dos Ecos repete o que o dono ensinou. De uns tempos para cá, alguns começaram a responder: escolhem, explicam, mudam de ideia. Ninguém na vila sabe dizer por que acordaram agora.'] },

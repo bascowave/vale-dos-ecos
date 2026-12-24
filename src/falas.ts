@@ -1,5 +1,13 @@
 // O que se ouve pelo vale. O que todo mundo sabe da história está em docs/HISTORIA-PUBLICA.md.
 
+/** As quatro regras que a vila segue desde a fundação. Estão na placa da praça e na wiki. */
+export const TRATO = [
+  'Todo eco tem dono.',
+  'O dono vê o que o eco faz.',
+  'O dono pode tomar o lugar do eco a qualquer hora.',
+  'Eco que ninguém visita descansa.',
+];
+
 /** Pedaços de um recado antigo. O brejo os repete fora de ordem, e o recado inteiro nunca aparece. */
 export const SUSSURROS = [
   '...mino, pode...',

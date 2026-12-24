@@ -19,7 +19,7 @@ const creditos = () => el('p', { class: 'creditos' }, 'Baseado em ', fora('https
 
 // Seção da wiki que cada painel abre.
 const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, texto);
-const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares' };
+const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares', placa: 'historia' };
 
 export function criarPaineis(J) {
   let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
@@ -105,14 +105,20 @@ export function criarPaineis(J) {
     const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, e.ouro >= e.alforje], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, e.contratos.map(c => [c.id, c.feito, c.pronto, Math.ceil(c.espera / 60)]), e.dicas], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: [e.xp, e.ataque, e.defesa], mapa: [Math.floor(performance.now() / 1000)] }[aberto];
     const s = aberto + JSON.stringify(dados); if (s === assinatura) return;
     if (!forcar && corpo.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
-    assinatura = s; $('#painel h2').textContent = MENU.find(m => m[0] === aberto)[1]; const rolo = corpo.scrollTop; corpo.replaceChildren(...PAINEIS[aberto]().flat().filter(Boolean)); corpo.scrollTop = rolo;
+    assinatura = s; $('#painel h2').textContent = MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; corpo.replaceChildren(...PAINEIS[aberto]().flat().filter(Boolean)); corpo.scrollTop = rolo;
   }
   const abas = (l, atual, f) => el('div', { class: 'abas' }, l.map(([id, r]) => el('button', { ariaPressed: String(id === atual), onclick: () => f(id) }, r)));
 
   const PAINEIS = {
     eco: () => [abas([['rotina', 'Rotinas'], ['agente', 'Agente de IA'], ['instintos', 'Instintos']], abaEco, id => { abaEco = id; desenhar(true); }), { rotina, agente, instintos }[abaEco]()],
-    mochila, oficio, contratos, grupo, mercado, pericias, mapa, perfil: fichaDePerfil,
+    mochila, oficio, contratos, grupo, mercado, pericias, mapa, perfil: fichaDePerfil, placa,
   };
+
+  /** A placa da praça: só abre clicando nela, não está no menu. */
+  function placa() {
+    return [el('p', {}, 'Letras gravadas fundo na pedra, gastas de tanto passarem a mão:'), el('ol', { class: 'trato' }, J.mundo.trato.map(r => el('li', {}, r))),
+      el('p', { class: 'fraco' }, 'Embaixo, riscado à mão por outra pessoa: “Volta para ver.”')];
+  }
 
   // ----- Perfil -----
   const TITULOS = [[40, 'Lenda em'], [30, 'Mestre em'], [20, 'Especialista em'], [10, 'Experiente em'], [5, 'Aprendiz de'], [0, '']];

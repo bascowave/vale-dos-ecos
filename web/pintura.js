@@ -301,6 +301,23 @@ export const ESTRUTURA = {
 ...obo..
 ..ooooo.
 ........`, { k: '#a58a72' }),
+  placa: M(`
+........
+...ooooo
+..ogGGGG
+.ogggggg
+.oggkkkk
+.ogggggg
+.oggkkkg
+.ogggggg
+.oggkkkk
+.ogggggg
+.oggkkgg
+.ogggggg
+.ogggggg
+.oDDDDDD
+oooooooo
+........`, { g: '#a8a2b4', G: '#c9c4d2', D: '#7b7489', k: '#5a5268' }),
   mercado: M(`
 .ooooooo
 .orrwwrr

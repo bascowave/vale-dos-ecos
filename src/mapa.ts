@@ -9,7 +9,7 @@ export const T = {
 const BLOQUEIA = new Set<number>([T.agua, T.penhasco, T.muro, T.casa]);
 
 export interface Lugar { id: string; nome: string; x: number; y: number; raio: number; nivel: string; descricao: string; vilarejo?: true }
-export interface Estrutura { id: string; tipo: 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado' | 'encarregado'; nome: string; x: number; y: number; quadro?: string; aparencia?: Aparencia } // `quadro`: id do vilarejo a que pertence
+export interface Estrutura { id: string; tipo: 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado' | 'encarregado' | 'placa'; nome: string; x: number; y: number; quadro?: string; aparencia?: Aparencia } // `quadro`: id do vilarejo a que pertence
 export interface PontoRecurso { tipo: string; x: number; y: number }
 export interface PontoCriatura { tipo: string; x: number; y: number }
 export interface Casa { x: number; y: number; l: number; a: number; cor: number }
@@ -199,6 +199,7 @@ export class Mapa {
     estrutura('e_fogueira', 'fogueira', 'Fogueira', 80, 79);
     estrutura('e_quadro', 'quadro', 'Quadro de contratos', 80, 75);
     estrutura('e_mercado', 'mercado', 'Banca do mercado', 86, 80);
+    estrutura('e_placa', 'placa', 'A placa do Trato', 77, 82);
 
     // Só se espalha conteúdo onde se chega a pé.
     const alcance = this.alcancaveis();

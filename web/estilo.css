@@ -113,7 +113,7 @@ input[type=range] { padding: 0; accent-color: var(--humano); width: 100%; }
 /* contratos */
 .rosto-peq { width: 36px; height: 36px; border-radius: 3px; background: var(--tinta); display: grid; place-items: center; overflow: hidden; flex: none; } .rosto-peq canvas { width: 36px; height: 36px; image-rendering: pixelated; display: block; }
 .lista-mercado .oferta:has(.rosto-peq), .encarregado { grid-template-columns: 36px 1fr auto; } .lista-mercado .oferta.pronto { box-shadow: inset 4px 0 0 var(--humano); } .destaque { color: var(--humano); font-weight: 700; }
-.encarregado { display: grid; gap: 10px; align-items: start; grid-template-columns: 36px 1fr; } .pedido { font-style: italic; }
+.trato { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; font-size: 19px; line-height: 1.3; color: var(--humano); } .encarregado { display: grid; gap: 10px; align-items: start; grid-template-columns: 36px 1fr; } .pedido { font-style: italic; }
 
 /* perfil */
 .retrato { image-rendering: pixelated; aspect-ratio: 48 / 44; width: 100%; border: 2px solid var(--linha); border-radius: 4px; display: block; }
