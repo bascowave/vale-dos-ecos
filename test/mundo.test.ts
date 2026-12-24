@@ -117,20 +117,9 @@ test('grimório: guarda um plano que já terminou, pelo nome ou o mais recente',
   assert.ok(mundo.salvarNoGrimorio(p, 'novo').ok); assert.equal(p.d.grimorio.novo.passos[0].item, 'machado_tosco');
 });
 
-test('contratos: entrega paga ouro e gera um novo', () => {
-  const { mundo, jogador, avancar } = novoMundo(); const p = jogador('Olga');
-  p.d.contratos[0] = { id: 99, tipo: 'entregar', alvo: 'lambari', quantidade: 5, feito: 0, ouro: 40, xp: 20, pericia: 'pesca' };
-  mundo.iniciarPlano(p, plano([{ acao: 'coletar', alvo: 'lambari', quantidade: 5 }, { acao: 'entregar_contratos' }]), 'agente');
-  avancar(300, () => !p.d.plano);
-  assert.match(ultimo(p, 'plano')!, /concluído/); assert.ok(p.d.ouro >= 55); assert.equal(p.d.contratos.filter(c => !c.quadro).length, 4); assert.ok(!p.d.contratos.some(c => c.id === 99));
-});
-
-test('ralos de ouro: contrato novo demora a abrir e a mochila pode ser ampliada', () => {
-  const { mundo, jogador, avancar } = novoMundo(); const p = jogador('Rui'); mundo.conectar(p);
-  p.d.contratos[0] = { id: 99, tipo: 'cacar', alvo: 'rato', quantidade: 1, feito: 1, ouro: 200, xp: 5, pericia: 'combate' };
-  mundo.iniciarPlano(p, plano([{ acao: 'entregar_contratos' }, { acao: 'ampliar_mochila' }]), 'agente'); avancar(30, () => !p.d.plano);
+test('ralo de ouro: a mochila pode ser ampliada', () => {
+  const { mundo, jogador, avancar } = novoMundo(); const p = jogador('Rui'); mundo.conectar(p); p.d.ouro = 215;
+  mundo.iniciarPlano(p, plano([{ acao: 'ampliar_mochila' }]), 'agente'); avancar(30, () => !p.d.plano);
   assert.equal(mundo.capacidade(p), 80); assert.equal(p.d.ouro, 65);
-  assert.ok(!mundo.contratoAberto(p.d.contratos[0])); p.d.contratos[0].feito = 99; assert.ok(!mundo.contratoPronto(p, p.d.contratos[0]));
-  avancar(240); assert.ok(mundo.contratoAberto(p.d.contratos[0]));
   mundo.iniciarPlano(p, plano([{ acao: 'ampliar_mochila' }]), 'agente'); avancar(1); assert.match(ultimo(p, 'plano')!, /custa 500/);
 });

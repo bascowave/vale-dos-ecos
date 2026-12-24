@@ -56,7 +56,7 @@ function receber(m) {
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
       break;
-    case 'evento': paineis.diario(m); if (['nivel', 'patente', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+    case 'evento': paineis.diario(m); if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;

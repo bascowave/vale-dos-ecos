@@ -125,7 +125,7 @@ export interface Criatura {
   saque: { item: string; chance: number; min: number; max: number }[];
 }
 
-// Em ordem de nível: os contratos usam as mais fortes que o personagem aguenta.
+// Em ordem de nível.
 export const CRIATURAS: Record<string, Criatura> = {
   rato: { nome: 'Rato-do-campo', nivel: 1, vida: 18, ataque: 3, defesa: 0, xp: 12, passo: 420, agressivo: false, ouro: [0, 1], renasce: 14_000, saque: [{ item: 'couro', chance: 0.3, min: 1, max: 1 }] },
   gosma: { nome: 'Gosma', nivel: 3, vida: 42, ataque: 5, defesa: 0, xp: 38, passo: 520, agressivo: false, ouro: [0, 3], renasce: 16_000, veneno: { chance: 0.25, dano: 1, vezes: 4 }, saque: [{ item: 'gosma', chance: 0.6, min: 1, max: 2 }] },
@@ -200,10 +200,19 @@ export const patenteDaSoma = (soma: number) => PATENTES.findLastIndex(p => soma 
 export const ESPACOS_MOCHILA = 60;      // unidades carregadas, antes das ampliações
 export const ESPACOS_POR_ALFORJE = 20;
 export const PRECO_ALFORJES = [150, 500, 1500, 4000]; // cada ampliação custa mais: é o principal ralo de ouro
-export const RENOVA_CONTRATO = 240_000; // espera por um contrato novo; limita o ouro criado por quem joga sem parar
-export const VAGAS_VILA = 4;            // contratos abertos por vez no quadro da vila
-export const VAGAS_VILAREJO = 4;        // e no de cada vilarejo
-export const RENOVA_VILAREJO = 900_000; // os vilarejos demoram mais a ter serviço novo: quem viaja entre eles ganha mais do que quem espera
+// Contratos: as ofertas trocam uma vez por dia, em todos os quadros ao mesmo tempo. Limita o ouro criado e dá peso à escolha.
+export const CICLO_CONTRATOS = 24 * 3_600_000;
+export const HORA_DOS_QUADROS = 6 * 3_600_000; // 6 h em UTC, 3 h da manhã em Brasília
+export const CONTRATOS_POR_QUADRO = 3;  // um de cada tamanho
+export const CONTRATOS_ACEITOS = 3;     // em andamento ao mesmo tempo; aceito, não vence
+export const TAMANHOS = ['Serviço', 'Empreitada', 'Trabalho de fôlego'];
+export const MINUTOS_TAMANHO = [6, 15, 30]; // tempo de rotina no nível do pedido, sem contar a viagem até o quadro
+export const BONUS_TAMANHO = [1, 1.15, 1.35];
+/** Quanto cada povoado confia no personagem: abre capítulos da história de lá e melhora o pagamento. */
+export const CONFIANCA = [
+  { nome: 'Desconhecido', pontos: 0, bonus: 0 }, { nome: 'Conhecido', pontos: 4, bonus: 0.05 },
+  { nome: 'De confiança', pontos: 14, bonus: 0.1 }, { nome: 'Da casa', pontos: 32, bonus: 0.15 },
+];
 export const ESPACOS_COFRE = 2000;
 export const TAXA_MERCADO = 0.05;       // destruída a cada venda entre jogadores
 export const PRAZO_ANUNCIO = 7 * 86_400_000; // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período

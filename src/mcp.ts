@@ -8,7 +8,7 @@ import type { Banco } from './banco.ts';
 import type { Evento, Jogador, Mundo, Resultado } from './mundo.ts';
 import { ITENS } from './conteudo.ts';
 import { esquemaInstintos, esquemaPasso, esquemaPlano, resolver } from './plano.ts';
-import { TEMAS, guia, observar, resumirBalanco, resumirGrupo, resumirPlano, minhasOfertas, resumirMercado, verMercado } from './resumo.ts';
+import { TEMAS, guia, observar, resumirBalanco, resumirGrupo, resumirPlano, minhasOfertas, resumirMercado, verMercado, verQuadros } from './resumo.ts';
 
 const INSTRUCOES = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:
@@ -61,7 +61,7 @@ export function criarMcp(mundo: Mundo, banco: Banco) {
     const responder = (r: Resultado, sim: string) => (r.ok ? texto(sim) : erro(r.erro));
 
     s.registerTool('observar', {
-      title: 'Observar', description: 'Mostra o estado completo do seu personagem (vida, perícias, mochila, cofre, plano, contratos), o que há por perto, oportunidades do momento e o chat recente.',
+      title: 'Observar', description: 'Mostra o estado completo do seu personagem (vida, perícias, mochila, cofre, plano, contratos e missões em andamento), o que há por perto, oportunidades do momento e o chat recente.',
       inputSchema: z.object({}), annotations: { readOnlyHint: true, openWorldHint: false },
     }, async () => { const p = eu(); return texto([observar(mundo, p), conversa(p)].filter(Boolean).join('\n')); });
 
@@ -146,6 +146,22 @@ export function criarMcp(mundo: Mundo, banco: Banco) {
         }
         if (!a.oferta) return erro(`${a.operacao} precisa do id em "oferta".`);
         const r = a.operacao === 'cancelar' ? m.cancelar(p, a.oferta) : m.fechar(p, a.oferta, a.quantidade ?? 1);
+        return r.ok ? texto(r.valor!) : erro(r.erro);
+      });
+    });
+
+    s.registerTool('contratos', {
+      title: 'Contratos e missões', description: 'Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro. Dá para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos.',
+      inputSchema: z.object({
+        operacao: z.enum(['ver', 'aceitar', 'desistir', 'aceitar_missao']),
+        contrato: z.int().optional().describe('Número do contrato em aceitar e desistir'),
+        quadro: z.string().max(40).optional().describe('Id do lugar em aceitar_missao: vila ou o id do vilarejo'),
+      }), annotations: { destructiveHint: false, openWorldHint: false },
+    }, async a => {
+      if (a.operacao === 'ver') return texto(verQuadros(mundo, eu()));
+      return agir(p => {
+        if (a.operacao === 'aceitar_missao' ? !a.quadro : !a.contrato) return erro(a.operacao === 'aceitar_missao' ? 'Informe o quadro.' : 'Informe o número do contrato.');
+        const r = a.operacao === 'aceitar_missao' ? mundo.contratos.aceitarMissao(p, a.quadro!) : a.operacao === 'aceitar' ? mundo.contratos.aceitar(p, a.contrato!) : mundo.contratos.desistir(p, a.contrato!);
         return r.ok ? texto(r.valor!) : erro(r.erro);
       });
     });

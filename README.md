@@ -40,7 +40,7 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | **WASD**, setas ou clique | anda |
 | **Clique** em árvores, pedras e criaturas | coleta ou ataca |
 | **Enter** | abre o chat |
-| **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Contratos |
+| **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Missões |
 | **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |
 
 ## Rankings e patentes
@@ -104,6 +104,7 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 | `executar_plano` | envia até 30 passos que o servidor executa sozinho |
 | `aguardar` | espera algo importante acontecer (até 50 s) e resume os ganhos |
 | `grupo` | convidar, aceitar, sair e ver a situação de cada membro |
+| `contratos` | ver os quadros, aceitar contratos e missões, desistir |
 | `parar`, `falar`, `mercado`, `grimorio` | interromper, conversar, negociar e guardar planos |
 
 O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por horas **sem gastar tokens**:
@@ -151,8 +152,10 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Limite de compra:** 400 unidades de cada item a cada 4 h (10 se for equipamento), para ninguém esvaziar o mercado.
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
-- **Contratos com espera:** cada vaga leva 4 min para renovar na vila e 15 min nos vilarejos.
-- **Vilarejos:** sete povoados com quadro próprio, até 4 contratos cada, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
+- **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
+- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
+- **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
+- **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
@@ -163,6 +166,8 @@ src/conteudo.ts   itens, recursos, criaturas e receitas (comece por aqui para ex
 src/mapa.ts       geração do mapa e busca de caminhos
 src/mundo.ts      simulação: combate, coleta, economia e executor de planos
 src/plano.ts      linguagem de planos e validação
+src/contratos.ts  contratos diários, progresso das missões e confiança
+src/missoes.ts    textos, etapas e prêmios das missões
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços

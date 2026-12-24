@@ -9,7 +9,7 @@ export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar',
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
-  alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila'),
+  alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão)'),
   item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
   quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)'),
   preco: z.int().min(1).max(1_000_000).optional().describe('Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)'),
@@ -134,7 +134,7 @@ export function descreverPasso(p: Passo): string {
     case 'depositar': return `Depositar ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;
     case 'equipar': return `Equipar ${item}`;
     case 'comer': return `Consumir ${item}`;
-    case 'entregar_contratos': return `Entregar contratos ${p.alvo ? `em ${LUGARES.find(l => l.id === p.alvo)?.nome}` : 'na vila'}`;
+    case 'entregar_contratos': return `Entregar no quadro ${p.alvo ? `em ${LUGARES.find(l => l.id === p.alvo)?.nome}` : 'na vila'}`;
     case 'ampliar_mochila': return 'Ampliar a mochila';
     case 'consertar': return 'Consertar o equipamento';
     case 'seguir': return `Seguir ${p.alvo ?? 'quem lidera o grupo'}${p.segundos ? ` por ${p.segundos}s` : ''}`;

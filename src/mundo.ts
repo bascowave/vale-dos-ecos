@@ -1,7 +1,7 @@
 // Simulação autoritativa do vale. Ninguém fora deste arquivo altera o estado do jogo.
 // Todo o tempo vem de `this.agora`, então os testes podem acelerar o relógio.
 import {
-  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PATENTES, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO, RENOVA_VILAREJO, VAGAS_VILA, VAGAS_VILAREJO,
+  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PATENTES, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS,
   nivelDoXp, patenteDaSoma, somaDosNiveis, type Pericia, type Slot,
 } from './conteudo.ts';
 import { LUGARES, Mapa, type Estrutura } from './mapa.ts';
@@ -11,7 +11,7 @@ import { SUSSURROS } from './falas.ts';
 import { Grupos, type Grupo } from './grupos.ts';
 import { Mercado } from './mercado.ts';
 import type { XpPorModo } from './ranking.ts';
-import { VILAREJOS, type Pedido, type Vilarejo } from './vilarejos.ts';
+import { Contratos, type Contrato, type Quadro } from './contratos.ts';
 import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type EstadoPlano, type Instintos, type Plano } from './plano.ts';
 
 export const TICK = 50;
@@ -23,21 +23,20 @@ const COLEIRA = 14, VISAO_CRIATURA = 4;
 const LIMITE_AUSENCIA = Number(process.env.LIMITE_AUSENCIA_H ?? 12) * 3_600_000;
 const AGENTE_PRESENTE = 180_000;
 
-export interface Contrato { id: number; tipo: 'entregar' | 'cacar'; alvo: string; quantidade: number; feito: number; ouro: number; xp: number; pericia: Pericia; desde?: number; quadro?: string } // `quadro`: id do vilarejo; sem ele, é da vila
 export interface Balanco { desde: number; itens: Record<string, number>; xp: Partial<Record<Pericia, number>>; ouro: number; abates: Record<string, number>; mortes: number; avisos?: string[] }
 
 /** O que o personagem já fez na vida, para o perfil. Contas antigas começam a contar da primeira vez que entram. */
-export interface Historia extends Balanco { contratos: number }
+export interface Historia extends Balanco { contratos: number; missoes?: number }
 /** O que qualquer jogador pode ver de outro: nada de ouro, mochila ou lugar. */
 export interface Perfil {
   id: string; nome: string; frase: string; aparencia: Aparencia; equipado: Partial<Record<Slot, string>>; criado: number; niveis: Record<Pericia, number>; patente: number | null; controle: string | null;
-  vidaMaxima: number; ataque: number; defesa: number; historia: { desde: number; abates: Record<string, number>; mortes: number; contratos: number; coletados: number };
+  vidaMaxima: number; ataque: number; defesa: number; historia: { desde: number; abates: Record<string, number>; mortes: number; contratos: number; missoes: number; coletados: number };
 }
 
 export interface DadosPersonagem {
   id: number; nome: string; x: number; y: number; vida: number; ouro: number; aparencia: Aparencia; criado: number;
   xp: Record<Pericia, number>; mochila: Record<string, number>; cofre: Record<string, number>;
-  equipado: Partial<Record<Slot, string>>; contratos: Contrato[]; proximoContrato: number;
+  equipado: Partial<Record<Slot, string>>; contratos: Contrato[]; proximoContrato: number; quadros?: Record<string, Quadro>;
   grimorio: Record<string, Plano>; plano: EstadoPlano | null; instintos: Instintos;
   agentePermitido: boolean; ausencia: Balanco | null; ultimaPresenca: number; alforjes?: number;
   frase?: string; historia?: Historia;
@@ -83,16 +82,6 @@ const novoBalanco = (desde: number): Balanco => ({ desde, itens: {}, xp: {}, our
 const chebyshev = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 const guardavel = (id: string) => ITENS[id].tipo === 'recurso' || ITENS[id].tipo === 'material';
 
-/** De onde sai o que um pedido quer: a perícia e o nível que ele exige, e quanto ensina por unidade. */
-export function fonteDoPedido(q: Pick<Pedido, 'tipo' | 'alvo'>): { pericia: Pericia; nivel: number; xp: number } {
-  if (q.tipo === 'cacar') return { pericia: 'combate', ...CRIATURAS[q.alvo] };
-  const r = Object.values(RECURSOS).find(x => x.item === q.alvo); if (r) return r;
-  if (RECEITAS[q.alvo]) return { pericia: 'oficio', nivel: RECEITAS[q.alvo].nivel, xp: RECEITAS[q.alvo].xp };
-  const c = Object.values(CRIATURAS).find(x => !x.chefe && x.saque.some(s => s.item === q.alvo));
-  if (!c) throw new Error(`Pedido sem origem: ${q.alvo}`);
-  return { pericia: 'combate', nivel: c.nivel, xp: c.xp };
-}
-
 export class Mundo {
   readonly mapa: Mapa;
   readonly banco: Banco;
@@ -104,6 +93,7 @@ export class Mundo {
   readonly moradores = new Set<number>();
   readonly grupos: Grupos;
   readonly mercado: Mercado;
+  readonly contratos: Contratos;
   readonly falas: Fala[] = [];
   efeitos: Efeito[] = [];
   private readonly avisos = new Set<Criatura>(); // quem está com um golpe em área anunciado
@@ -127,6 +117,7 @@ export class Mundo {
     this.demanda = banco.ler('demanda') ?? {};
     this.grupos = new Grupos(this, banco);
     this.mercado = new Mercado(this, banco);
+    this.contratos = new Contratos(this, this.sorte);
     this.mapa.recursos.forEach((p, n) => {
       const r: NoRecurso = { ...this.corpo('r' + n, p.x, p.y), classe: 'r', tipo: p.tipo, cargas: RECURSOS[p.tipo].cargas, renasceEm: 0 };
       this.recursos.set(r.id, r); this.por(r);
@@ -233,7 +224,7 @@ export class Mundo {
       balanco: novoBalanco(this.agora), sujo: true, falouEm: 0, recentes: d.plano ? [d.plano.plano] : [],
     };
     if (d.vida <= 0) d.vida = this.vidaMaxima(p);
-    this.completarContratos(p);
+    this.contratos.renovar(p);
     this.jogadores.set(conta, p); this.por(p);
     return p;
   }
@@ -253,7 +244,7 @@ export class Mundo {
       id: 'j' + conta, nome: d.nome, frase: d.frase ?? '', aparencia: lerAparencia(d.aparencia), equipado: d.equipado, criado: d.criado, controle: p ? this.controle(p) : null,
       niveis: Object.fromEntries(Object.entries(d.xp).map(([k, xp]) => [k, nivelDoXp(xp)])) as Record<Pericia, number>, patente: this.patente(d),
       vidaMaxima: this.vidaMaxima(j), ataque: Math.round(this.ataque(j)), defesa: Math.round(this.defesa(j)),
-      historia: { desde: h?.desde ?? this.agora, abates: h?.abates ?? {}, mortes: h?.mortes ?? 0, contratos: h?.contratos ?? 0, coletados: contar(h?.itens ?? {}) },
+      historia: { desde: h?.desde ?? this.agora, abates: h?.abates ?? {}, mortes: h?.mortes ?? 0, contratos: h?.contratos ?? 0, missoes: h?.missoes ?? 0, coletados: contar(h?.itens ?? {}) },
     };
   }
 
@@ -295,14 +286,14 @@ export class Mundo {
   private anotar(p: Jogador, f: (b: Balanco) => void) { f(p.balanco); if (p.d.ausencia) f(p.d.ausencia); if (p.d.historia) f(p.d.historia); }
   tomarBalanco(p: Jogador) { const b = p.balanco; p.balanco = novoBalanco(this.agora); return b; }
 
-  private ganharXp(p: Jogador, per: Pericia, xp: number) {
+  ganharXp(p: Jogador, per: Pericia, xp: number) {
     const antes = this.nivel(p, per), patente = this.patente(p.d), modo = this.controle(p); p.d.xp[per] += Math.round(xp);
     if (modo !== 'm') { const m = ((p.d.xpModo ??= {})[modo] ??= {}); m[per] = (m[per] ?? 0) + Math.round(xp); }
     this.anotar(p, b => { b.xp[per] = (b.xp[per] ?? 0) + Math.round(xp); });
     const depois = this.nivel(p, per);
     if (depois > antes) {
       if (per === 'combate') p.d.vida = this.vidaMaxima(p);
-      this.completarContratos(p); // nível novo pode abrir pedidos que antes não cabiam
+      this.contratos.renovar(p); // nível novo pode preencher quadros que estavam sem pedido ao alcance
       this.efeito(p, { k: 'nivel', i: p.id, p: PERICIAS[per], n: depois });
       this.evento(p, 'nivel', `${PERICIAS[per]} subiu para o nível ${depois}.`);
       const nova = this.patente(p.d); if (nova !== null && nova !== patente) this.evento(p, 'patente', `Nova patente: ${PATENTES[nova].nome}!`);
@@ -310,7 +301,7 @@ export class Mundo {
     }
     p.sujo = true;
   }
-  private ganharOuro(p: Jogador, n: number) { if (n) { p.d.ouro += n; this.anotar(p, b => { b.ouro += n; }); p.sujo = true; } }
+  ganharOuro(p: Jogador, n: number) { if (n) { p.d.ouro += n; this.anotar(p, b => { b.ouro += n; }); p.sujo = true; } }
   capacidade(p: Jogador) { return ESPACOS_MOCHILA + ESPACOS_POR_ALFORJE * (p.d.alforjes ?? 0); }
   /** Preço da próxima ampliação, ou null se já está no máximo. */
   precoAlforje(p: Jogador): number | null { return PRECO_ALFORJES[p.d.alforjes ?? 0] ?? null; }
@@ -474,64 +465,6 @@ export class Mundo {
     return ouro;
   }
 
-  /** Preenche as vagas de cada quadro. Vilarejo sem pedido ao alcance do nível fica com vagas em branco. */
-  private completarContratos(p: Jogador) {
-    const l = p.d.contratos;
-    for (let n = l.filter(c => !c.quadro).length; n < VAGAS_VILA; n++) l.push(this.novoContrato(p));
-    for (const v of VILAREJOS) for (let n = l.filter(c => c.quadro === v.id).length; n < VAGAS_VILAREJO; n++) { const c = this.contratoDe(p, v); if (!c) break; l.push(c); }
-  }
-  /** Sorteia um pedido do vilarejo que o personagem já dá conta de cumprir. `sai` é o contrato que ele substitui. */
-  private contratoDe(p: Jogador, v: Vilarejo, sai?: Contrato): Contrato | null {
-    const usados = new Set(p.d.contratos.filter(c => c.quadro === v.id && c !== sai).map(c => c.tipo + c.alvo));
-    let ops = v.pedidos.filter(q => !usados.has(q.tipo + q.alvo) && this.daConta(p, q));
-    if (sai && ops.length > 1) ops = ops.filter(q => q.tipo !== sai.tipo || q.alvo !== sai.alvo);
-    if (!ops.length) return null;
-    const { tipo, alvo } = ops[(this.sorte() * ops.length) | 0], base = { id: p.d.proximoContrato++, tipo, alvo, feito: 0, quadro: v.id }, f = fonteDoPedido({ tipo, alvo }), preco = ITENS[alvo]?.preco ?? 0;
-    const ate = (min: number, max: number) => min + ((this.sorte() * (max - min + 1)) | 0);
-    if (tipo === 'cacar') { const c = CRIATURAS[alvo], q = ate(4, 8); return { ...base, quantidade: q, ouro: Math.round(q * (c.nivel * 1.5 + 3)), xp: Math.round(q * c.xp * 0.5), pericia: 'combate' }; }
-    const q = f.pericia !== 'combate' && f.pericia !== 'oficio' ? ate(8, 16) : preco >= 40 ? ate(2, 3) : ate(4, 7);
-    return { ...base, quantidade: q, ouro: Math.round(q * preco * 1.6 + 6), xp: Math.round(q * f.xp * 0.5), pericia: f.pericia };
-  }
-  private daConta(p: Jogador, q: Pedido) { const f = fonteDoPedido(q); return this.nivel(p, f.pericia) + (f.pericia === 'combate' ? 2 : 0) >= f.nivel; }
-
-  private novoContrato(p: Jogador, sai?: Contrato): Contrato {
-    const id = p.d.proximoContrato++;
-    const escolher = <V,>(l: V[]) => l[(this.sorte() * l.length) | 0];
-    const usados = new Set(p.d.contratos.filter(c => !c.quadro && c !== sai).map(c => c.alvo));
-    if (this.sorte() < 0.35) {
-      const nv = this.nivel(p, 'combate');
-      const ops = Object.keys(CRIATURAS).filter(c => !CRIATURAS[c].chefe && CRIATURAS[c].nivel <= nv + 2 && !usados.has(c)).slice(-3);
-      if (ops.length) {
-        const alvo = escolher(ops), c = CRIATURAS[alvo], q = 4 + ((this.sorte() * 5) | 0);
-        return { id, tipo: 'cacar', alvo, quantidade: q, feito: 0, ouro: Math.round(q * (c.nivel * 1.5 + 3)), xp: Math.round(q * c.xp * 0.5), pericia: 'combate' };
-      }
-    }
-    const ops = Object.values(RECURSOS).filter(r => r.nivel <= this.nivel(p, r.pericia) && !usados.has(r.item)).sort((a, b) => a.nivel - b.nivel).slice(-6);
-    const r = escolher(ops.length ? ops : [RECURSOS.pinheiro]), q = 8 + ((this.sorte() * 9) | 0);
-    return { id, tipo: 'entregar', alvo: r.item, quantidade: q, feito: 0, ouro: Math.round(q * ITENS[r.item].preco * 1.6 + 6), xp: Math.round(q * r.xp * 0.5), pericia: r.pericia };
-  }
-  contratoAberto(c: Contrato) { return (c.desde ?? 0) <= this.agora; }
-  contratoPronto(p: Jogador, c: Contrato) {
-    if (!this.contratoAberto(c)) return false;
-    return c.tipo === 'cacar' ? c.feito >= c.quantidade : (p.d.mochila[c.alvo] ?? 0) + (p.d.cofre[c.alvo] ?? 0) >= c.quantidade;
-  }
-  private entregar(p: Jogador, quadro?: string) {
-    let n = 0;
-    for (const c of [...p.d.contratos]) {
-      if (c.quadro !== quadro || !this.contratoPronto(p, c)) continue;
-      if (c.tipo === 'entregar') {
-        const daMochila = Math.min(c.quantidade, p.d.mochila[c.alvo] ?? 0);
-        if (daMochila) this.tirarDe(p.d.mochila, c.alvo, daMochila);
-        if (c.quantidade > daMochila) this.tirarDe(p.d.cofre, c.alvo, c.quantidade - daMochila);
-      }
-      this.ganharOuro(p, c.ouro); this.ganharXp(p, c.pericia, c.xp); n++; if (p.d.historia) p.d.historia.contratos++;
-      this.evento(p, 'contrato', `Contrato cumprido: +${c.ouro} de ouro e +${c.xp} de experiência em ${PERICIAS[c.pericia]}.`);
-      const v = VILAREJOS.find(q => q.id === c.quadro), novo = v ? this.contratoDe(p, v, c) : this.novoContrato(p, c), n0 = p.d.contratos.indexOf(c);
-      if (novo) p.d.contratos[n0] = { ...novo, desde: this.agora + (v ? RENOVA_VILAREJO : RENOVA_CONTRATO) }; else p.d.contratos.splice(n0, 1);
-    }
-    return n;
-  }
-
   /** Acerta ouro e cofre de um personagem, esteja ele no vale ou não. Quem está fora lê o aviso ao voltar. Só dentro de uma transação. */
   lancar(conta: number, l: { ouro?: number; item?: string; n?: number; devolucao?: boolean; aviso?: string }) {
     const p = this.jogadores.get(conta), d = p?.d ?? this.banco.carregar(conta); if (!d) throw new Error(`Personagem ${conta} não encontrado.`);
@@ -588,7 +521,9 @@ export class Mundo {
       this.ferir(p, v.dano, v.de, 'veneno'); if (p.renasceEm) return;
     }
     if (t >= p.regenEm) {
-      p.regenEm = t + 1000; const max = this.vidaMaxima(p);
+      p.regenEm = t + 1000; const max = this.vidaMaxima(p), lugar = this.mapa.lugarEm(p.x, p.y);
+      if (p.d.quadros!.vila.ciclo !== this.contratos.ciclo) this.contratos.renovar(p);
+      if (lugar) this.contratos.registrar(p, 'visitar', lugar.id);
       if (p.d.vida < max && !p.veneno && t - p.combateEm > 6000) {
         p.d.vida = Math.min(max, p.d.vida + max * (this.mapa.seguro(p.x, p.y) ? 0.07 : 0.02)); p.sujo = true; this.mudou(p);
       }
@@ -730,7 +665,7 @@ export class Mundo {
 
   private creditarAbate(j: Jogador, tipo: string) {
     this.anotar(j, b => { b.abates[tipo] = (b.abates[tipo] ?? 0) + 1; });
-    for (const ct of j.d.contratos) if (ct.tipo === 'cacar' && this.contratoAberto(ct) && ct.alvo === tipo && ct.feito < ct.quantidade) ct.feito++;
+    this.contratos.registrar(j, 'cacar', tipo);
     j.sujo = true;
     const ep = j.d.plano; if (ep?.situacao !== 'rodando') return;
     const passos = ep.plano.passos, agora = passos[ep.indice]?.acao, seguinte = passos[ep.indice + 1];
@@ -1041,7 +976,7 @@ export class Mundo {
       }
       case 'entregar_contratos': {
         if (!this.naEstrutura(p, 'quadro', passo.alvo)) return;
-        if (this.entregar(p, passo.alvo)) e.avancou = true; else this.evento(p, 'aviso', 'Nenhum contrato pronto para entregar.');
+        if (this.contratos.entregar(p, passo.alvo ?? 'vila')) e.avancou = true; else this.evento(p, 'aviso', 'Nada pronto para entregar neste quadro.');
         this.proximoPasso(p); return;
       }
       case 'seguir': {
@@ -1082,7 +1017,7 @@ export class Mundo {
         for (const [k, n] of ing) this.tirarDe(p.d.mochila, k, n);
         if (r.ouro) { const taxa = r.ouro; p.d.ouro -= taxa; this.anotar(p, b => { b.ouro -= taxa; }); }
         this.receber(p, item, 1); this.ganharXp(p, 'oficio', r.xp); this.efeito(p, { k: 'item', i: p.id, t: item, q: 1 });
-        e.avancou = true;
+        this.contratos.registrar(p, 'fabricar', item); e.avancou = true;
         if (++e.feito >= quantidade) { this.evento(p, 'oficio', `Fabricou ${quantidade}× ${ITENS[item].nome}.`); this.proximoPasso(p); }
       }
       return;

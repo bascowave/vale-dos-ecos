@@ -81,11 +81,13 @@ export class Moradores {
       return [...this.lanche(p), { acao: 'cacar', alvo, quantidade: 6 }, ...fim];
     }
     // Um pedido qualquer, da vila ou dos vilarejos: é o que põe gente nas estradas.
-    const pedidos = p.d.contratos.filter(c => c.tipo === 'entregar' && this.mundo.contratoAberto(c) && Object.values(RECURSOS).some(r => r.item === c.alvo)), contrato = pedidos[(this.sorte() * pedidos.length) | 0];
+    const servico = m.contratos, pronto = p.d.contratos.find(c => servico.pronto(p, c)); if (pronto) return this.fim(pronto.quadro === 'vila' ? undefined : pronto.quadro);
+    const pedidos = p.d.contratos.filter(c => c.tipo === 'entregar' && Object.values(RECURSOS).some(r => r.item === c.alvo)), aceitos = pedidos.filter(c => c.aceito), menores = pedidos.filter(c => c.tamanho === 0);
+    const contrato = aceitos[0] ?? menores[(this.sorte() * menores.length) | 0]; if (contrato && !contrato.aceito) servico.aceitar(p, contrato.id);
     const doContrato = contrato && Object.keys(RECURSOS).find(r => RECURSOS[r].item === contrato.alvo);
     const possiveis = Object.keys(RECURSOS).filter(r => RECURSOS[r].pericia === oficio && RECURSOS[r].nivel <= m.nivel(p, oficio));
     const alvo = doContrato && this.sorte() < 0.5 ? doContrato : possiveis.at(-1)!;
-    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...(alvo === doContrato ? this.fim(contrato.quadro) : fim)];
+    return [{ acao: 'coletar', alvo, quantidade: Math.round(this.entre(12, 27)) }, ...fim];
   }
 
   /** Comida para a caça: peixe assado, que vem de quem cozinha, ou pão da mercadora enquanto a encomenda não chega. */

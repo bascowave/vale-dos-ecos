@@ -7,6 +7,8 @@ import type { Banco } from './banco.ts';
 import { esquemaAparencia } from './aparencia.ts';
 import { LUGARES } from './mapa.ts';
 import { VILAREJOS } from './vilarejos.ts';
+import { HISTORIAS } from './missoes.ts';
+import { QUADROS, premioDaMissao } from './contratos.ts';
 import { MODOS } from './ranking.ts';
 import { TRATO } from './falas.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
@@ -30,6 +32,8 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('personalizar'), aparencia: esquemaAparencia.optional(), frase: z.string().max(80).optional() }),
   z.object({ t: z.literal('perfil'), nome: nomeCurto }),
   z.object({ t: z.literal('mercado') }),
+  z.object({ t: z.literal('contrato'), op: z.enum(['aceitar', 'desistir']), id: z.int() }),
+  z.object({ t: z.literal('missao'), quadro: nomeCurto }),
   z.object({ t: z.literal('anunciar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('encomendar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('fechar_oferta'), id: z.int(), quantidade: z.int().min(1).max(2000) }),
@@ -56,6 +60,7 @@ export class Rede {
     this.boasVindas = JSON.stringify({
       t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
+      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });
@@ -135,6 +140,10 @@ export class Rede {
       case 'personalizar': w.personalizar(p, m); break;
       case 'perfil': { const f = w.perfil(m.nome); if (f) this.enviar(c, { t: 'perfil', ...f }); else this.enviar(c, { t: 'erro', texto: 'Ninguém com esse nome.' }); break; }
       case 'mercado': this.mercado(c, p); break;
+      case 'contrato': case 'missao': {
+        const r = m.t === 'missao' ? w.contratos.aceitarMissao(p, m.quadro) : m.op === 'aceitar' ? w.contratos.aceitar(p, m.id) : w.contratos.desistir(p, m.id);
+        if (erro(r) && r.ok) w.evento(p, 'pedido', r.valor!); break;
+      }
       case 'anunciar': case 'encomendar': { const r = w.mercado[m.t](p, resolver(conteudo.ITENS, m.item) ?? m.item, m.quantidade, m.preco); if (erro(r) && r.ok) feito(r.valor!.texto); break; }
       case 'fechar_oferta': { const r = w.mercado.fechar(p, m.id, m.quantidade); if (erro(r) && r.ok) feito(r.valor!); break; }
       case 'cancelar_oferta': { const r = w.mercado.cancelar(p, m.id); if (erro(r) && r.ok) feito(r.valor!); break; }
@@ -164,7 +173,8 @@ export class Rede {
       ataque: Math.round(this.mundo.ataque(p)), defesa: Math.round(this.mundo.defesa(p)), instintos: d.instintos, grimorio: d.grimorio,
       agente: d.agentePermitido, agenteVivo: p.agenteEm > 0 && this.mundo.agora - p.agenteEm < 60_000, assumido: p.assumido, pensamento: e?.plano.intencao ?? '', caido: p.renasceEm > 0, fuga: p.fuga,
       progresso: p.progresso ? { dur: p.progresso.dur, resta: p.progresso.fim - this.mundo.agora, item: p.progresso.item } : null, alvo: p.foco?.id ?? null,
-      contratos: d.contratos.map(k => ({ ...k, espera: Math.max(0, Math.ceil(((k.desde ?? 0) - this.mundo.agora) / 1000)), feito: k.tipo === 'cacar' ? k.feito : Math.min(k.quantidade, (d.mochila[k.alvo] ?? 0) + (d.cofre[k.alvo] ?? 0)), pronto: this.mundo.contratoPronto(p, k) })),
+      contratos: d.contratos.map(k => ({ ...k, feito: k.aceito ? this.mundo.contratos.feito(p, k) : 0, pronto: this.mundo.contratos.pronto(p, k) })), renova: Math.ceil(this.mundo.contratos.renovaEm / 60_000),
+      quadros: Object.fromEntries(QUADROS.map(id => { const q = this.mundo.contratos.quadro(p, id); return [id, { confianca: q.confianca, missao: q.missao, etapa: q.etapa?.n ?? null, feito: this.mundo.contratos.etapa(p, id)?.feito ?? 0, pronta: this.mundo.contratos.missaoPronta(p, id), trava: this.mundo.contratos.trava(p, id) }]; })),
       plano: e ? { nome: e.plano.nome, situacao: e.situacao, origem: e.origem, indice: e.indice, feito: e.feito, volta: e.volta, repetir: e.plano.repetir, passos: e.plano.passos.map(s => ({ texto: descreverPasso(s), q: ['coletar', 'cacar', 'fabricar'].includes(s.acao) ? s.quantidade : 0 })) } : null,
       dicas: oportunidades(this.mundo, p),
     });

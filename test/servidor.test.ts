@@ -78,7 +78,7 @@ test('licença: crédito e código-fonte ao alcance de quem joga', async () => {
 test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o plano', async () => {
   const c = await conectar(chave);
   const nomes = (await c.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(nomes, ['aguardar', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'observar', 'parar']);
+  assert.deepEqual(nomes, ['aguardar', 'contratos', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'observar', 'parar']);
   assert.match((await chamar(c, 'observar')).texto, /Teste: vida 48\/48, ouro 15, em Vila do Eco/);
   for (const tema of ['geral', 'planos', 'recursos', 'criaturas', 'receitas', 'itens', 'lugares', 'precos']) assert.ok((await chamar(c, 'guia', { tema })).texto.length > 80);
   const ruim = await chamar(c, 'executar_plano', { intencao: 'x', passos: [{ acao: 'coletar', alvo: 'ouro' }] });
@@ -156,7 +156,7 @@ test('WebSocket: recusa páginas de outra origem', async () => {
 test('ponte stdio: expõe as mesmas ferramentas', async () => {
   const c = new Client({ name: 'teste-stdio', version: '1' });
   await c.connect(new StdioClientTransport({ command: process.execPath, args: ['scripts/ponte-stdio.ts'], cwd: RAIZ, env: { ...process.env as Record<string, string>, VALE_CHAVE: chave, VALE_URL: BASE + '/mcp' } }));
-  assert.equal((await c.listTools()).tools.length, 9); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/); await c.close();
+  assert.equal((await c.listTools()).tools.length, 10); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/); await c.close();
 });
 
 test('contas: excesso de tentativas é barrado', async () => {
