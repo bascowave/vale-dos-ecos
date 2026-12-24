@@ -34,6 +34,16 @@ export class Banco {
         token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS chaves (
         conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, chave TEXT NOT NULL UNIQUE, criado INTEGER NOT NULL);
+      -- Aplicativos ligados por OAuth. Apagar a autorização leva junto os tokens que ela gerou.
+      CREATE TABLE IF NOT EXISTS oauth_clientes (
+        id TEXT PRIMARY KEY, nome TEXT NOT NULL, redirects TEXT NOT NULL, usado INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS oauth_autorizacoes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, cliente TEXT NOT NULL REFERENCES oauth_clientes(id) ON DELETE CASCADE,
+        escopos TEXT NOT NULL, recurso TEXT NOT NULL, criado INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS oauth_tokens (
+        token TEXT PRIMARY KEY, tipo TEXT NOT NULL, autorizacao INTEGER NOT NULL REFERENCES oauth_autorizacoes(id) ON DELETE CASCADE,
+        escopos TEXT NOT NULL, expira INTEGER NOT NULL, usado INTEGER NOT NULL DEFAULT 0);
+      CREATE INDEX IF NOT EXISTS oauth_tokens_da_autorizacao ON oauth_tokens(autorizacao);
       CREATE TABLE IF NOT EXISTS personagens (
         id INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, dados TEXT NOT NULL, salvo INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS ofertas (
@@ -115,6 +125,32 @@ export class Banco {
   }
   revogarChave(conta: number) { this.db.prepare('DELETE FROM chaves WHERE conta = ?').run(conta); }
   temChave(conta: number) { return !!this.db.prepare('SELECT 1 FROM chaves WHERE conta = ?').get(conta); }
+  // ===== OAuth: os tokens ficam só como hash ===============================
+  criarCliente(id: string, nome: string, redirects: string[], agora: number): boolean {
+    if ((this.db.prepare('SELECT COUNT(*) n FROM oauth_clientes').get() as { n: number }).n >= 20_000) return false;
+    this.db.prepare('INSERT INTO oauth_clientes VALUES (?, ?, ?, ?)').run(id, nome, JSON.stringify(redirects), agora); return true;
+  }
+  cliente(id: string): { id: string; nome: string; redirects: string[] } | null {
+    const r = this.db.prepare('SELECT id, nome, redirects FROM oauth_clientes WHERE id = ?').get(id) as { id: string; nome: string; redirects: string } | undefined; return r ? { ...r, redirects: JSON.parse(r.redirects) } : null;
+  }
+  criarAutorizacao(conta: number, cliente: string, escopos: string, recurso: string, agora: number): number {
+    this.db.prepare('UPDATE oauth_clientes SET usado = ? WHERE id = ?').run(agora, cliente);
+    return Number(this.db.prepare('INSERT INTO oauth_autorizacoes (conta, cliente, escopos, recurso, criado) VALUES (?, ?, ?, ?, ?)').run(conta, cliente, escopos, recurso, agora).lastInsertRowid);
+  }
+  /** Devolve a conta que perdeu o acesso. */
+  apagarAutorizacao(id: number): number | null { return (this.db.prepare('DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta').get(id) as { conta: number } | undefined)?.conta ?? null; }
+  autorizacoes(conta: number) { return this.db.prepare('SELECT a.id, c.nome, a.escopos, a.criado FROM oauth_autorizacoes a JOIN oauth_clientes c ON c.id = a.cliente WHERE a.conta = ? ORDER BY a.id DESC').all(conta) as { id: number; nome: string; escopos: string; criado: number }[]; }
+  guardarToken(token: string, tipo: 'acesso' | 'renovacao', autorizacao: number, escopos: string, expira: number) { this.db.prepare('INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)').run(resumo(token), tipo, autorizacao, escopos, expira); }
+  token(token: string, tipo: 'acesso' | 'renovacao') {
+    return this.db.prepare('SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?').get(resumo(token), tipo) as { autorizacao: number; escopos: string; expira: number; usado: number; conta: number; cliente: string; recurso: string } | undefined;
+  }
+  gastarToken(token: string) { this.db.prepare('UPDATE oauth_tokens SET usado = 1 WHERE token = ?').run(resumo(token)); }
+  /** Tokens vencidos, ligações sem nenhum token e aplicativos parados há 90 dias sem ninguém ligado. */
+  limparOAuth(agora: number) {
+    this.db.prepare('DELETE FROM oauth_tokens WHERE expira < ?').run(agora); this.db.prepare('DELETE FROM oauth_autorizacoes WHERE id NOT IN (SELECT autorizacao FROM oauth_tokens)').run();
+    this.db.prepare('DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)').run(agora - 90 * 86_400_000);
+  }
+
   contaDaChave(chave: string): number | null {
     const r = this.db.prepare('SELECT conta FROM chaves WHERE chave = ?').get(resumo(chave)) as { conta: number } | undefined;
     return r?.conta ?? null;

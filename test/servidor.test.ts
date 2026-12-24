@@ -83,7 +83,7 @@ test('licença: crédito e código-fonte ao alcance de quem joga', async () => {
 test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o plano', async () => {
   const c = await conectar(chave);
   const nomes = (await c.listTools()).tools.map(t => t.name).sort();
-  assert.deepEqual(nomes, ['aguardar', 'contratos', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'observar', 'parar']);
+  assert.deepEqual(nomes, ['aguardar', 'conferir_plano', 'contratos', 'executar_plano', 'falar', 'grimorio', 'grupo', 'guia', 'mercado', 'objetivos', 'observar', 'parar']);
   assert.match((await chamar(c, 'observar')).texto, /Teste: vida 48\/48, ouro 15, em Vila do Eco/);
   for (const tema of ['geral', 'planos', 'recursos', 'criaturas', 'receitas', 'itens', 'lugares', 'precos']) assert.ok((await chamar(c, 'guia', { tema })).texto.length > 80);
   const ruim = await chamar(c, 'executar_plano', { intencao: 'x', passos: [{ acao: 'coletar', alvo: 'ouro' }] });
@@ -101,6 +101,19 @@ test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o pla
   const { resumo } = await (await fetch(BASE + '/mercado.json')).json() as any; assert.equal(resumo.osso.compra, 3);
   const meu = /#(\d+)/.exec((await chamar(c, 'mercado', { operacao: 'minhas' })).texto)![1]; assert.match((await chamar(c, 'mercado', { operacao: 'cancelar', oferta: +meu })).texto, /6 de ouro voltaram/);
   await c.close();
+});
+
+test('MCP: dados estruturados ao lado do texto, anotações certas e nenhum segredo', async () => {
+  const c = await conectar(chave), { tools } = await c.listTools(), le = tools.filter(t => t.annotations?.readOnlyHint).map(t => t.name).sort(); // listar antes faz o cliente conferir cada resposta contra o outputSchema
+  assert.deepEqual(le, ['aguardar', 'conferir_plano', 'guia', 'objetivos', 'observar']); assert.ok(tools.every(t => typeof t.annotations?.readOnlyHint === 'boolean' && typeof t.annotations?.destructiveHint === 'boolean' && (t._meta as any).securitySchemes));
+  const dados = async (name: string, args: Record<string, unknown> = {}) => { const r = await c.callTool({ name, arguments: args }); assert.ok(!r.isError, JSON.stringify(r.content)); assert.ok(!/eco_|vat_|vrt_|senha|token/i.test(JSON.stringify(r.structuredContent)), name); return r.structuredContent as any; };
+  const nao = await dados('conferir_plano', { passos: [{ acao: 'fabricar', item: 'barra_cobre', quantidade: 5 }] }); assert.equal(nao.pode_comecar, false); assert.equal(nao.conferencia[0].tipo, 'impossivel');
+  assert.equal((await dados('observar')).plano, null, 'conferir não começa nada'); assert.equal((await dados('conferir_plano', { passos: [{ acao: 'coletar', alvo: 'cobre', quantidade: 10 }, { acao: 'fabricar', item: 'barra_cobre', quantidade: 5 }] })).pode_comecar, true);
+  const x = await dados('executar_plano', { intencao: 'Juntar lenha', passos: [{ acao: 'coletar', alvo: 'pinheiro', quantidade: 5 }], guarda: { regioes: ['Pinheiral'], comida_minima: 0 } }); assert.equal(x.plano.passo.quantidade, 5); assert.equal(x.plano.situacao, 'rodando');
+  const recusa = await chamar(c, 'executar_plano', { intencao: 'x', passos: [{ acao: 'cacar', alvo: 'golem' }], guarda: { acima_do_nivel: 0 } }); assert.ok(recusa.erro); assert.match(recusa.texto, /guarda deste plano/);
+  const a = await dados('aguardar', { segundos: 1 }), o = await dados('observar'); assert.equal(a.plano.passos_total, 1); assert.ok(o.pericias.combate.nivel >= 1 && o.mochila.capacidade > 0); assert.ok(o.eventos.length && o.eventos.every((e: any, n: number) => !n || e.id > o.eventos[n - 1].id), 'ids crescentes');
+  const j = await dados('objetivos'); assert.equal(j.vagas, 3); assert.equal(j.objetivos.filter((q: any) => q.tipo === 'missao').length, 8); assert.match((await chamar(c, 'objetivos')).texto, /Contratos aceitos: 0 de 3/); assert.match((await chamar(c, 'observar')).texto, /Andamento: 0\/1 passos/);
+  await chamar(c, 'parar'); await c.close();
 });
 
 test('MCP: chave inválida é recusada e gerar outra revoga a anterior', async () => {
@@ -161,7 +174,8 @@ test('WebSocket: recusa páginas de outra origem', async () => {
 test('ponte stdio: expõe as mesmas ferramentas', async () => {
   const c = new Client({ name: 'teste-stdio', version: '1' });
   await c.connect(new StdioClientTransport({ command: process.execPath, args: ['scripts/ponte-stdio.ts'], cwd: RAIZ, env: { ...process.env as Record<string, string>, VALE_CHAVE: chave, VALE_URL: BASE + '/mcp' } }));
-  assert.equal((await c.listTools()).tools.length, 10); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/); await c.close();
+  assert.equal((await c.listTools()).tools.length, 12); assert.match((await chamar(c, 'observar')).texto, /Teste: vida/);
+  assert.equal(((await c.callTool({ name: 'observar', arguments: {} })).structuredContent as any).nome, 'Teste', 'os dados estruturados atravessam a ponte'); await c.close();
 });
 
 test('contas: excesso de tentativas é barrado', async () => {

@@ -130,7 +130,7 @@ export class Mundo {
   private readonly demanda: Record<string, { fator: number; em: number }>;
   private readonly estrutura: Record<Estrutura['tipo'], Estrutura>;
   private readonly sorte: () => number;
-  private seq = 0;
+  private seq: number; // parte do relógio, para os ids dos eventos continuarem crescendo depois de reiniciar
   private versoes = 1;
   private salvarEm = 0;
   private sussurroEm = 0;
@@ -140,7 +140,7 @@ export class Mundo {
   constructor(banco: Banco, opcoes: { agora?: number; sorte?: () => number; seed?: number } = {}) {
     this.banco = banco;
     this.agora = opcoes.agora ?? Date.now();
-    this.sorte = opcoes.sorte ?? Math.random;
+    this.seq = this.agora; this.sorte = opcoes.sorte ?? Math.random;
     this.mapa = new Mapa(opcoes.seed);
     this.estrutura = Object.fromEntries(this.mapa.estruturas.filter(e => !e.quadro).map(e => [e.tipo, e])) as Record<Estrutura['tipo'], Estrutura>;
     this.demanda = banco.ler('demanda') ?? {};
@@ -490,7 +490,7 @@ export class Mundo {
     });
   }
   /** Todos os pontos onde o alvo existe, com o lugar de origem no caso das criaturas. */
-  private pontos(acao: 'coletar' | 'cacar', tipo: string) { return acao === 'coletar' ? this.porTipo.get(tipo) ?? [] : this.criaturas.filter(c => c.tipo === tipo).map(c => ({ x: c.origemX, y: c.origemY })); }
+  pontos(acao: 'coletar' | 'cacar', tipo: string) { return acao === 'coletar' ? this.porTipo.get(tipo) ?? [] : this.criaturas.filter(c => c.tipo === tipo).map(c => ({ x: c.origemX, y: c.origemY })); }
   /** Teste de um ponto contra a guarda: região permitida e longe de criaturas acima do limite. */
   private dentroDa(g: Pick<Guarda, 'regioes' | 'acima_do_nivel'>, combate: number) {
     const m = this.mascara(combate + g.acima_do_nivel), l = g.regioes?.map(id => LUGARES.find(q => q.id === id)!);

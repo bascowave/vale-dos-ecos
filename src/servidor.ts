@@ -11,6 +11,7 @@ import { Medidor } from './medidor.ts';
 import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
+import { OAuth, lerUrlPublica } from './oauth.ts';
 import { Moradores } from './moradores.ts';
 import { ITENS } from './conteudo.ts';
 import { LISTAS, MODOS, classificar, type Concorrente, type Modo } from './ranking.ts';
@@ -26,20 +27,24 @@ const ATRAS_DE_PROXY = process.env.PROXY === '1';                // confia em X-
 const CODIGO_FONTE = new URL(process.env.CODIGO_FONTE || 'https://github.com/bascowave/vale-dos-ecos').href;
 if (!/^https?:/.test(CODIGO_FONTE)) throw new Error('CODIGO_FONTE precisa ser um endereço http ou https.');
 const local = HOST === '127.0.0.1' || HOST === 'localhost' || HOST === '::1';
+// Endereço que os aplicativos usam para entrar por OAuth. Sem ele, num servidor público, o OAuth fica desligado e só a chave do painel Eco vale.
+const URL_PUBLICA = process.env.URL_PUBLICA ? lerUrlPublica(process.env.URL_PUBLICA) : local ? `http://localhost:${PORTA}` : null;
 
 if (ARQUIVO !== ':memory:') mkdirSync(dirname(ARQUIVO), { recursive: true });
 const banco = new Banco(ARQUIVO);
 const mundo = new Mundo(banco);
 const moradores = new Moradores(mundo, banco, QTD_MORADORES);
-const mcp = criarMcp(mundo, banco);
+const dispensar = (conta: number) => { const p = mundo.jogadores.get(conta); if (p) mundo.dispensarAgente(p); };
+const oauth = URL_PUBLICA ? new OAuth(banco, URL_PUBLICA, { hosts: (process.env.OAUTH_HOSTS ?? '').split(','), aoSair: dispensar, excedeu: (req, que, limite) => excedeu(req, que, limite) }) : null;
+const mcp = criarMcp(mundo, banco, oauth);
 const wiki = JSON.stringify(dadosDaWiki(mundo.mapa)); // não muda enquanto o servidor roda
 
 const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fontsource', familia, 'files', arq);
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
-  '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'aparencia.js', 'personagem.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'), '/autorizar': join(RAIZ, 'web/autorizar.html'),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'aparencia.js', 'personagem.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
@@ -56,9 +61,9 @@ async function corpo(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 const tentativas = new Map<string, { n: number; em: number }>();
 setInterval(() => { for (const [k, v] of tentativas) if (Date.now() - v.em > 600_000) tentativas.delete(k); }, 60_000).unref();
-function excedeu(req: IncomingMessage) {
-  const ip = (ATRAS_DE_PROXY && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim()) || req.socket.remoteAddress || '?';
-  const t = tentativas.get(ip) ?? { n: 0, em: Date.now() }; tentativas.set(ip, t); return ++t.n > LIMITE_CONTAS;
+function excedeu(req: IncomingMessage, que = '', limite = LIMITE_CONTAS) {
+  const ip = que + (ATRAS_DE_PROXY && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim()) || req.socket.remoteAddress || '?';
+  const t = tentativas.get(ip) ?? { n: 0, em: Date.now() }; tentativas.set(ip, t); return ++t.n > limite;
 }
 const sessao = (req: IncomingMessage) => { const t = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]; return t ? { token: t, conta: banco.contaDaSessao(t) } : null; };
 
@@ -108,7 +113,17 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
   }
   const s = sessao(req); if (!s?.conta) return responder(res, 401, { erro: 'Entre de novo.' });
   if (rota === '/api/chave') return responder(res, 200, { chave: banco.gerarChave(s.conta) });
-  if (rota === '/api/chave/revogar') { banco.revogarChave(s.conta); const p = mundo.jogadores.get(s.conta); if (p) mundo.dispensarAgente(p); return responder(res, 200, { ok: true }); }
+  if (rota === '/api/chave/revogar') { banco.revogarChave(s.conta); dispensar(s.conta); return responder(res, 200, { ok: true }); }
+  if (rota.startsWith('/api/oauth/')) {
+    if (!oauth) return responder(res, 404, { erro: 'Entrar por aplicativo não está ligado neste servidor.' });
+    // A sessão vem num cabeçalho, que outra página não consegue mandar; conferir a origem é uma segunda tranca.
+    const origem = req.headers.origin; if (origem && origem !== URL_PUBLICA && !(local && origem === `http://${req.headers.host}`)) return responder(res, 403, { erro: 'Pedido de outra página.' });
+    const j = await corpo(req), sumiu = { erro: 'Este pedido venceu ou já foi respondido. Volte ao aplicativo e conecte de novo.' };
+    if (rota === '/api/oauth/pedido') { const v = oauth.verPedido(j.pedido); return v ? responder(res, 200, { ...v, personagem: banco.nomeDaConta(s.conta) }) : responder(res, 410, sumiu); }
+    if (rota === '/api/oauth/consentir') { const ir = oauth.consentir(s.conta, j.pedido, j.sim === true, j.escopos); return ir ? responder(res, 200, { ir }) : responder(res, 410, sumiu); }
+    if (rota === '/api/oauth/conectados') return responder(res, 200, { aplicativos: oauth.conectados(s.conta) });
+    if (rota === '/api/oauth/desconectar') return oauth.desconectar(s.conta, Number(j.id)) ? responder(res, 200, { ok: true }) : responder(res, 404, { erro: 'Esse aplicativo não está conectado.' });
+  }
   if (rota === '/api/sair') { banco.encerrarSessao(s.token); return responder(res, 200, { ok: true }); }
   responder(res, 404, { erro: 'Não existe.' });
 }
@@ -116,10 +131,11 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
 const validarHost = localhostHostValidation();
 const servidor = createServer(async (req, res) => {
   try {
-    const rota = new URL(req.url ?? '/', 'http://x').pathname;
+    const url = new URL(req.url ?? '/', 'http://x'), rota = url.pathname;
     // Em modo local, recusa nomes de host estranhos (proteção contra DNS rebinding).
     if (local && !validarHost(req, res)) return;
     if (rota === '/mcp') return await mcp(req, res);
+    if (oauth && await oauth.atender(req, res, url)) return;
     if (rota.startsWith('/api/')) return await api(req, res, rota);
     if (rota === '/codigo') { res.writeHead(302, { location: CODIGO_FONTE, 'cache-control': 'no-store' }); return res.end(); }
     if (rota === '/wiki.json' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(wiki); }
