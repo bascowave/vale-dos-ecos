@@ -43,6 +43,10 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Contratos |
 | **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |
 
+## Rankings e patentes
+
+Em **Perícias → Ranking** há listas da soma dos níveis, de cada perícia e de abates de cada chefe. As de experiência podem ser filtradas por jogo manual, rotina ou agente de IA. A patente (de Forasteiro a Lenda do Vale) vem da soma dos níveis, aparece sobre o nome e não dá vantagem nenhuma. Moradores não participam.
+
 ## Três jeitos de jogar
 
 | | Quem decide | Quem executa | Como o personagem aparece |

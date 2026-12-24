@@ -28,6 +28,7 @@ export function criarPaineis(J) {
   // O formulário de rotina guarda a escolha entre redesenhos.
   const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, consertar: true, encomendar: false, precos: {} };
   const mk = { aba: 'itens', item: null, lado: 'compra', q: null, preco: null }; // o que está escolhido no mercado
+  const rk = { aba: 'pericias', lista: 'geral', modo: '', dados: null, falhou: false, pedido: 0 };
   let quadro = null; // quadro de contratos aberto; null mostra a lista de quadros
   const corpo = $('#painel-corpo'), nome = i => J.mundo.itens[i]?.nome ?? i;
   const plano = (passos, extra = {}) => J.enviar({ t: 'plano', plano: { passos, repetir: 1, ...extra } });
@@ -85,7 +86,7 @@ export function criarPaineis(J) {
   setInterval(() => { if (aberto === 'perfil') pedirPerfil(); }, 3000);
   function verPerfil(nome) { quem = nome === J.nome ? null : nome; if (perfil?.nome !== (quem ?? J.nome)) perfil = null; abrir('perfil'); }
   function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
-  function abrir(id, aba) { if (!id) return; aberto = id; if (id === 'perfil') pedirPerfil(); sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
+  function abrir(id, aba) { if (!id) return; aberto = id; if (id === 'perfil') pedirPerfil(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
   function fechar() { aberto = null; $('#painel').hidden = true; marcar(); }
   const alternar = id => (aberto === id && !(id === 'perfil' && quem) ? fechar() : id === 'perfil' ? verPerfil(null) : abrir(id));
 
@@ -117,7 +118,7 @@ export function criarPaineis(J) {
   // Redesenha só quando os dados do painel mudam, e nunca enquanto se digita nele.
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu;
-    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, e.ouro >= e.alforje], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, e.contratos.map(c => [c.id, c.feito, c.pronto, Math.ceil(c.espera / 60)]), e.dicas], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: [e.xp, e.ataque, e.defesa], mapa: [Math.floor(performance.now() / 1000)] }[aberto];
+    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, e.ouro >= e.alforje], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, e.contratos.map(c => [c.id, c.feito, c.pronto, Math.ceil(c.espera / 60)]), e.dicas], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [Math.floor(performance.now() / 1000)] }[aberto];
     const s = aberto + JSON.stringify(dados); if (s === assinatura) return;
     if (!forcar && corpo.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName)) return;
     assinatura = s; $('#painel h2').textContent = MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; corpo.replaceChildren(...PAINEIS[aberto]().flat().filter(Boolean)); corpo.scrollTop = rolo;
@@ -147,7 +148,7 @@ export function criarPaineis(J) {
     const retrato = pintarRetrato(el('canvas', { class: 'retrato', role: 'img', ariaLabel: `Retrato de ${p.nome}` }), p.aparencia, p.equipado);
     const frase = el('input', { value: p.frase, maxLength: 80, placeholder: 'Uma frase para quem visitar seu perfil', ariaLabel: 'Frase do perfil', onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }, onchange: ev => { p.frase = ev.target.value.trim(); J.enviar({ t: 'personalizar', frase: ev.target.value }); } });
     return [
-      el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
+      el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), p.patente !== null && el('p', { class: 'patente' }, m.patentes[p.patente].nome), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
       el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'))),
       eu ? frase : p.frase && el('p', { class: 'frase' }, `“${p.frase}”`),
       el('div', { class: 'acoes' }, eu ? el('button', { class: 'forte', onclick: () => J.mudarVisual() }, 'Mudar visual') : p.controle && p.controle !== 'm' && !membro && lidero && el('button', { class: 'forte', onclick: () => J.enviar({ t: 'grupo', op: 'convidar', nome: p.nome }) }, 'Convidar para o grupo')),
@@ -359,10 +360,41 @@ export function criarPaineis(J) {
     ];
   }
   function pericias() {
-    const e = J.eu, m = J.mundo, corpoRank = el('div', { class: 'cartao' }, el('h3', {}, 'Maiores do vale'), el('p', { class: 'fraco' }, 'Carregando…'));
-    fetch('/api/ranking').then(r => r.json()).then(l => corpoRank.replaceChildren(el('h3', {}, 'Maiores do vale'), ...l.slice(0, 10).map((r, i) => el('div', { class: 'linha' }, el('button', { class: 'nome', onclick: () => verPerfil(r.nome) }, `${i + 1}. ${r.nome}`), el('span', { class: 'fraco' }, `soma ${r.total}`))))).catch(() => {});
-    return [el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, `${e.xp[k]} / ${ate}`)); }), corpoRank, el('div', {}, el('button', { onclick: () => J.sair() }, 'Sair da conta')), creditos()];
+    const abasDaqui = abas([['pericias', 'Perícias'], ['ranking', 'Ranking']], rk.aba, id => { rk.aba = id; if (id === 'ranking') buscarRanking(); desenhar(true); });
+    if (rk.aba === 'ranking') return [abasDaqui, ...ranking()];
+    const e = J.eu, m = J.mundo;
+    return [abasDaqui, minhaPatente(), el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, `${e.xp[k]} / ${ate}`)); }), el('div', {}, el('button', { onclick: () => J.sair() }, 'Sair da conta')), creditos()];
   }
+  function minhaPatente() {
+    const ps = J.mundo.patentes, soma = Object.keys(J.mundo.pericias).reduce((s, k) => s + nv(k), 0), i = ps.findLastIndex(p => soma >= p.soma), prox = ps[i + 1];
+    return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', { class: 'patente' }, ps[i].nome), el('span', {}, `soma ${soma}`)),
+      prox && el('div', { class: 'medida' }, el('i', { style: `width:${(100 * (soma - ps[i].soma)) / (prox.soma - ps[i].soma)}%` })),
+      el('p', { class: 'fraco' }, prox ? `${prox.nome} com soma ${prox.soma} dos níveis` : 'A maior patente do vale'));
+  }
+
+  // ----- Ranking -----
+  async function buscarRanking() {
+    const pedido = ++rk.pedido, chefe = !!J.mundo.criaturas[rk.lista], q = new URLSearchParams({ lista: rk.lista, ...(rk.modo && !chefe ? { modo: rk.modo } : {}) });
+    let dados; try { const r = await fetch('/api/ranking?' + q, J.token ? { headers: { authorization: 'Bearer ' + J.token } } : {}); dados = r.ok ? await r.json() : null; } catch { dados = null; }
+    if (pedido !== rk.pedido) return; // chegou depois de trocar de lista
+    rk.dados = dados; rk.falhou = !dados; if (aberto === 'pericias') desenhar();
+  }
+  setInterval(() => { if (aberto === 'pericias' && rk.aba === 'ranking') buscarRanking(); }, 30_000);
+  function ranking() {
+    const m = J.mundo, d = rk.dados, chefe = !!m.criaturas[rk.lista], trocar = f => { f(); rk.dados = null; rk.falhou = false; buscarRanking(); desenhar(true); };
+    const listas = [['geral', 'Geral (soma dos níveis)'], ...Object.entries(m.pericias), ...Object.entries(m.criaturas).filter(([, c]) => c.chefe).map(([k, c]) => [k, `Chefe: ${c.nome}`])];
+    const pontos = p => chefe ? `${num(p.valor)} ${p.valor === 1 ? 'abate' : 'abates'}` : `${rk.lista === 'geral' ? 'soma' : 'nível'} ${p.valor} · ${num(p.xp)} xp`;
+    const linha = p => el('div', { class: 'linha posicao' + (p.nome === J.nome ? ' eu' : '') }, el('button', { class: 'nome', title: 'Ver perfil', onclick: () => verPerfil(p.nome) }, `${p.pos}. ${p.nome}`), el('span', { class: 'fraco' }, pontos(p)));
+    return [
+      el('label', { class: 'campo' }, 'Lista', selecao(listas, rk.lista, v => trocar(() => { rk.lista = v; }))),
+      !chefe && abas([['', 'Todos'], ...Object.entries(m.modos)], rk.modo, v => trocar(() => { rk.modo = v; })),
+      !chefe && rk.modo && el('p', { class: 'fraco' }, 'Só a experiência ganha neste modo, contada desde que esta lista existe.'),
+      !d ? el('p', { class: 'fraco' }, rk.falhou ? 'Não deu para carregar o ranking. Tentando de novo em instantes.' : 'Carregando…')
+        : !d.linhas.length ? el('p', { class: 'fraco' }, 'Ninguém pontuou aqui ainda. O primeiro lugar está vago.')
+        : el('div', { class: 'cartao' }, d.linhas.map(linha), d.voce && !d.linhas.some(p => p.nome === d.voce.nome) && [el('p', { class: 'fraco' }, `Você, entre ${num(d.total)}:`), linha(d.voce)]),
+    ];
+  }
+
   function mapa() {
     const c = el('canvas', { id: 'mapa-grande', width: 640, height: 640 }), g = c.getContext('2d'), eu = J.ent.get(J.id); g.imageSmoothingEnabled = false; g.drawImage(J.minimapa, 0, 0, 640, 640);
     for (const l of J.mundo.lugares) { if (l.vilarejo) { g.fillStyle = '#2a1b33'; g.fillRect(l.x * 4 - 6, l.y * 4 - 6, 13, 13); g.fillStyle = '#fff6e0'; g.fillRect(l.x * 4 - 3, l.y * 4 - 3, 7, 7); g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; g.font = '700 15px Texto'; g.strokeText(l.nome, l.x * 4, l.y * 4 + 21); g.fillStyle = '#fff6e0'; g.fillText(l.nome, l.x * 4, l.y * 4 + 21); continue; } g.textAlign = 'center'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; for (const [s, y, f] of [[l.nome, 0, '700 19px Texto'], [`nível ${l.nivel}`, 17, '700 15px Texto']]) { g.font = f; g.strokeText(s, l.x * 4, l.y * 4 + y); g.fillStyle = y ? '#fdf1d8' : '#ffd27a'; g.fillText(s, l.x * 4, l.y * 4 + y); } }

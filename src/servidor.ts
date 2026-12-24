@@ -11,7 +11,8 @@ import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
 import { Moradores } from './moradores.ts';
-import { ITENS, nivelDoXp } from './conteudo.ts';
+import { ITENS } from './conteudo.ts';
+import { LISTAS, MODOS, classificar, type Concorrente, type Modo } from './ranking.ts';
 import { dadosDaWiki } from './wiki.ts';
 
 const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
@@ -58,6 +59,16 @@ function excedeu(req: IncomingMessage) {
 }
 const sessao = (req: IncomingMessage) => { const t = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '')?.[1]; return t ? { token: t, conta: banco.contaDaSessao(t) } : null; };
 
+// Ler todos os personagens custa caro e roda junto com o jogo: a leitura vale por 30 s.
+let concorrentes: Concorrente[] = [], lidosEm = 0;
+function lerConcorrentes() {
+  if (Date.now() - lidosEm > 30_000) {
+    concorrentes = banco.ranking().filter(r => !mundo.moradores.has(r.dados.id)).map(({ dados: d }) => { const { id, nome, xp, xpModo, historia } = mundo.jogadores.get(d.id)?.d ?? d; return { id, nome, xp, xpModo, historia }; });
+    lidosEm = Date.now();
+  }
+  return concorrentes;
+}
+
 async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
   if (rota === '/api/estado') {
     const ativos = [...mundo.jogadores.values()], conta = { humanos: 0, rotinas: 0, agentes: 0, moradores: 0 };
@@ -65,8 +76,11 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
     return responder(res, 200, conta);
   }
   if (rota === '/api/ranking') {
-    const soma = (xp: Record<string, number>) => Object.values(xp).reduce((s, v) => s + nivelDoXp(v), 0);
-    return responder(res, 200, banco.ranking().filter(r => !mundo.moradores.has(r.dados.id)).map(r => ({ nome: r.nome, total: soma(r.dados.xp), combate: nivelDoXp(r.dados.xp.combate) })).sort((a, b) => b.total - a.total).slice(0, 20));
+    const q = new URL(req.url ?? '/', 'http://x').searchParams, lista = q.get('lista') ?? 'geral', modo = q.get('modo');
+    if (!LISTAS.includes(lista) || (modo && !Object.hasOwn(MODOS, modo))) return responder(res, 400, { erro: 'Esse ranking não existe.' });
+    const todos = classificar(lerConcorrentes(), lista, (modo || undefined) as Modo | undefined), conta = sessao(req)?.conta;
+    const publica = ({ id, ...p }: (typeof todos)[number]) => p, eu = todos.find(p => p.id === conta);
+    return responder(res, 200, { linhas: todos.slice(0, 20).map(publica), total: todos.length, voce: eu ? publica(eu) : null });
   }
   if (req.method !== 'POST') return responder(res, 405, { erro: 'Método não permitido.' });
   if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) return responder(res, 415, { erro: 'Envie JSON.' });

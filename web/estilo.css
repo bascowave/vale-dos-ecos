@@ -111,6 +111,7 @@ body:not(.fora) #portal { display: none; }
 .oferta { display: grid; grid-template-columns: 32px 1fr auto; gap: 10px; align-items: center; }
 .lista-mercado { display: grid; gap: 4px; } .lista-mercado .oferta { width: 100%; padding: 5px 9px; text-align: left; background: var(--alto); border-color: transparent; font-weight: 400; } .lista-mercado .oferta:hover { border-color: var(--linha); }
 .lista-mercado .oferta > span:nth-child(2) { display: grid; min-width: 0; line-height: 1.25; } .lista-mercado .fraco { font-size: 15px; }
+.patente { color: var(--humano); font-weight: 700; } .posicao { padding: 1px 6px; border-radius: 3px; font-variant-numeric: tabular-nums; } .posicao.eu { background: var(--tinta); box-shadow: inset 3px 0 0 var(--humano); }
 .medida { height: 8px; background: var(--tinta); border-radius: 2px; overflow: hidden; } .medida i { display: block; height: 100%; background: var(--xp); }
 pre { background: var(--tinta); padding: 9px; border-radius: 3px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, Consolas, monospace; user-select: all; }
 .chave { display: flex; gap: 8px; align-items: flex-start; } .chave input { margin-top: 4px; accent-color: var(--eco); width: 18px; height: 18px; flex: none; }

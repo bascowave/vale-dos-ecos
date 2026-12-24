@@ -1,8 +1,8 @@
 // Simulação autoritativa do vale. Ninguém fora deste arquivo altera o estado do jogo.
 // Todo o tempo vem de `this.agora`, então os testes podem acelerar o relógio.
 import {
-  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO, RENOVA_VILAREJO, VAGAS_VILA, VAGAS_VILAREJO,
-  nivelDoXp, type Pericia, type Slot,
+  CONSERTO, CRIATURAS, DURA_GOLPES, ESPACOS_COFRE, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, PERDA_MORTE, PATENTES, PERICIAS, PERICIA_DO_SLOT, PRECO_ALFORJES, RECEITAS, RECURSOS, RENOVA_CONTRATO, RENOVA_VILAREJO, VAGAS_VILA, VAGAS_VILAREJO,
+  nivelDoXp, patenteDaSoma, somaDosNiveis, type Pericia, type Slot,
 } from './conteudo.ts';
 import { LUGARES, Mapa, type Estrutura } from './mapa.ts';
 import { aparenciaDe, lerAparencia, type Aparencia } from './aparencia.ts';
@@ -10,6 +10,7 @@ import type { Banco } from './banco.ts';
 import { SUSSURROS } from './falas.ts';
 import { Grupos, type Grupo } from './grupos.ts';
 import { Mercado } from './mercado.ts';
+import type { XpPorModo } from './ranking.ts';
 import { VILAREJOS, type Pedido, type Vilarejo } from './vilarejos.ts';
 import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type EstadoPlano, type Instintos, type Plano } from './plano.ts';
 
@@ -29,7 +30,7 @@ export interface Balanco { desde: number; itens: Record<string, number>; xp: Par
 export interface Historia extends Balanco { contratos: number }
 /** O que qualquer jogador pode ver de outro: nada de ouro, mochila ou lugar. */
 export interface Perfil {
-  id: string; nome: string; frase: string; aparencia: Aparencia; equipado: Partial<Record<Slot, string>>; criado: number; niveis: Record<Pericia, number>; controle: string | null;
+  id: string; nome: string; frase: string; aparencia: Aparencia; equipado: Partial<Record<Slot, string>>; criado: number; niveis: Record<Pericia, number>; patente: number | null; controle: string | null;
   vidaMaxima: number; ataque: number; defesa: number; historia: { desde: number; abates: Record<string, number>; mortes: number; contratos: number; coletados: number };
 }
 
@@ -40,6 +41,7 @@ export interface DadosPersonagem {
   grimorio: Record<string, Plano>; plano: EstadoPlano | null; instintos: Instintos;
   agentePermitido: boolean; ausencia: Balanco | null; ultimaPresenca: number; alforjes?: number;
   frase?: string; historia?: Historia;
+  xpModo?: XpPorModo; // conta a partir de quando os rankings por modo surgiram
   desgaste?: Record<string, number>; // 0 a 100 por tipo de peça, para trocar de cópia não zerar
 }
 
@@ -172,7 +174,7 @@ export class Mundo {
     else if (e.classe === 'c') o = { i: e.id, k: 'c', t: e.tipo, x: e.x, y: e.y, d: e.dur, v: e.vida, m: CRIATURAS[e.tipo].vida };
     else {
       o = {
-        i: e.id, k: 'j', n: e.d.nome, x: e.x, y: e.y, d: e.dur, v: Math.ceil(e.d.vida), m: this.vidaMaxima(e), l: this.nivel(e, 'combate'),
+        i: e.id, k: 'j', n: e.d.nome, x: e.x, y: e.y, d: e.dur, v: Math.ceil(e.d.vida), m: this.vidaMaxima(e), l: this.nivel(e, 'combate'), r: this.patente(e.d),
         c: this.controle(e), a: e.d.aparencia, q: [e.d.equipado.arma ?? '', e.d.equipado.armadura ?? ''],
         z: e.progresso ? (e.progresso.tipo === 'fabricar' ? 'oficio' : RECURSOS[(this.entidades.get(e.foco?.id ?? '') as NoRecurso | undefined)?.tipo ?? '']?.pericia ?? 'coleta') : '',
       };
@@ -182,6 +184,8 @@ export class Mundo {
 
   // ===== atributos =========================================================
   nivel(p: Jogador, per: Pericia) { return nivelDoXp(p.d.xp[per]); }
+  /** Índice em PATENTES. Moradores não têm patente nem entram nos rankings. */
+  patente(d: DadosPersonagem) { return this.moradores.has(d.id) ? null : patenteDaSoma(somaDosNiveis(d.xp)); }
   vidaMaxima(p: Jogador) { return 40 + 8 * this.nivel(p, 'combate'); }
   ataque(p: Jogador) { return 4 + 1.1 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.arma ?? '']?.ataque ?? 0) * this.estado(p, 'arma'); }
   defesa(p: Jogador) { return 0.5 * this.nivel(p, 'combate') + (ITENS[p.d.equipado.armadura ?? '']?.defesa ?? 0) * this.estado(p, 'armadura'); }
@@ -247,7 +251,7 @@ export class Mundo {
     const j = p ?? { d } as Jogador, h = d.historia; // as contas de atributos só olham para os dados
     return {
       id: 'j' + conta, nome: d.nome, frase: d.frase ?? '', aparencia: lerAparencia(d.aparencia), equipado: d.equipado, criado: d.criado, controle: p ? this.controle(p) : null,
-      niveis: Object.fromEntries(Object.entries(d.xp).map(([k, xp]) => [k, nivelDoXp(xp)])) as Record<Pericia, number>,
+      niveis: Object.fromEntries(Object.entries(d.xp).map(([k, xp]) => [k, nivelDoXp(xp)])) as Record<Pericia, number>, patente: this.patente(d),
       vidaMaxima: this.vidaMaxima(j), ataque: Math.round(this.ataque(j)), defesa: Math.round(this.defesa(j)),
       historia: { desde: h?.desde ?? this.agora, abates: h?.abates ?? {}, mortes: h?.mortes ?? 0, contratos: h?.contratos ?? 0, coletados: contar(h?.itens ?? {}) },
     };
@@ -292,7 +296,8 @@ export class Mundo {
   tomarBalanco(p: Jogador) { const b = p.balanco; p.balanco = novoBalanco(this.agora); return b; }
 
   private ganharXp(p: Jogador, per: Pericia, xp: number) {
-    const antes = this.nivel(p, per); p.d.xp[per] += Math.round(xp);
+    const antes = this.nivel(p, per), patente = this.patente(p.d), modo = this.controle(p); p.d.xp[per] += Math.round(xp);
+    if (modo !== 'm') { const m = ((p.d.xpModo ??= {})[modo] ??= {}); m[per] = (m[per] ?? 0) + Math.round(xp); }
     this.anotar(p, b => { b.xp[per] = (b.xp[per] ?? 0) + Math.round(xp); });
     const depois = this.nivel(p, per);
     if (depois > antes) {
@@ -300,6 +305,7 @@ export class Mundo {
       this.completarContratos(p); // nível novo pode abrir pedidos que antes não cabiam
       this.efeito(p, { k: 'nivel', i: p.id, p: PERICIAS[per], n: depois });
       this.evento(p, 'nivel', `${PERICIAS[per]} subiu para o nível ${depois}.`);
+      const nova = this.patente(p.d); if (nova !== null && nova !== patente) this.evento(p, 'patente', `Nova patente: ${PATENTES[nova].nome}!`);
       this.mudou(p);
     }
     p.sujo = true;

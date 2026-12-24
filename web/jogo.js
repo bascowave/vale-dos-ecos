@@ -56,7 +56,7 @@ function receber(m) {
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
       break;
-    case 'evento': paineis.diario(m); if (['nivel', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+    case 'evento': paineis.diario(m); if (['nivel', 'patente', 'contrato', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;
@@ -169,6 +169,7 @@ function quadro(t) {
     const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (J.mundo.criaturas[e.t]?.chefe ? 10 : 2) * Z;
     if (e.k === 'j') {
       const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
+      if (e.r > 0 || (e.r === 0 && mirado === e)) contorno(J.mundo.patentes[e.r].nome, cx, topo - Z - 11 * Math.max(1, Z / 2.6), '#cbb5bd', 9); // quem está começando só mostra ao apontar
       contorno(e.n, cx, topo - Z, cor);
       if (e.i !== J.id && doGrupo.has(e.i)) { const q = cx - g.measureText(e.n).width / 2 - 4 * Z, w = topo - 3.5 * Z; for (const [r, c] of [[2.4, '#2a1b33'], [1.6, '#9cc9ff']]) { g.fillStyle = c; g.beginPath(); g.moveTo(q, w - r * Z); g.lineTo(q + r * Z, w); g.lineTo(q, w + r * Z); g.lineTo(q - r * Z, w); g.fill(); } } if (e.v < e.m && e.v > 0) vida(cx, topo + 0.5 * Z, e, 16);
     } else if (e.k === 'c' && (e.v < e.m || mirado === e || J.mundo.criaturas[e.t].chefe)) {

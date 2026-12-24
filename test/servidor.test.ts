@@ -51,6 +51,13 @@ test('aparência: vale desde o cadastro, muda no jogo e aparece no perfil', asyn
   ws.send(JSON.stringify({ t: 'perfil', nome: 'Ninguem' })); await ate(m => m.t === 'erro' && /Ninguém/.test(m.texto)); ws.close();
 });
 
+test('ranking: responde sem conta, mostra a própria posição a quem entrou e recusa listas inventadas', async () => {
+  const r = await (await fetch(BASE + '/api/ranking')).json() as Record<string, any>; assert.ok(Array.isArray(r.linhas)); assert.equal(r.voce, null);
+  for (const l of r.linhas) assert.deepEqual(Object.keys(l).sort(), ['nome', 'pos', 'valor', 'xp']);
+  for (const q of ['lista=guardiao', 'lista=pesca&modo=a']) assert.equal((await fetch(`${BASE}/api/ranking?${q}`)).status, 200, q);
+  for (const q of ['lista=ouro', 'lista=constructor', 'modo=m', 'modo=toString']) assert.equal((await fetch(`${BASE}/api/ranking?${q}`)).status, 400, q);
+});
+
 test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () => {
   for (const r of ['/../package.json', '/%2e%2e/dados/vale.db', '/src/servidor.ts', '/constructor']) assert.equal((await fetch(BASE + r)).status, 404, r);
   const estranho = await new Promise<number>((ok, nao) => request({ host: '127.0.0.1', port: PORTA, path: '/', headers: { host: 'malicioso.example' } }, r => { r.resume(); ok(r.statusCode!); }).on('error', nao).end());

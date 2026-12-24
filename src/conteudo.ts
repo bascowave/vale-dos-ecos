@@ -187,6 +187,15 @@ export function nivelDoXp(xp: number) {
   while (n < NIVEL_MAXIMO && xp >= xpDoNivel(n + 1)) n++;
   return n;
 }
+/** Perícia sem experiência conta como nível 1, então a soma começa em 6. */
+export const somaDosNiveis = (xp: Partial<Record<Pericia, number>>) => (Object.keys(PERICIAS) as Pericia[]).reduce((s, k) => s + nivelDoXp(xp[k] ?? 0), 0);
+
+/** Título de cada jogador, pela soma dos níveis. A experiência nunca diminui, então patente conquistada não se perde. */
+export const PATENTES = [
+  { nome: 'Forasteiro', soma: 6 }, { nome: 'Aprendiz', soma: 30 }, { nome: 'Andarilho', soma: 60 },
+  { nome: 'Veterano', soma: 110 }, { nome: 'Mestre', soma: 170 }, { nome: 'Lenda do Vale', soma: 240 },
+];
+export const patenteDaSoma = (soma: number) => PATENTES.findLastIndex(p => soma >= p.soma);
 
 export const ESPACOS_MOCHILA = 60;      // unidades carregadas, antes das ampliações
 export const ESPACOS_POR_ALFORJE = 20;
