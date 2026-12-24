@@ -12,7 +12,8 @@ import { Limitador, redeDoIp, senhaRuim } from '../src/acesso.ts';
 import { Banco } from '../src/banco.ts';
 import { Mundo } from '../src/mundo.ts';
 
-const PORTA = 43_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..'), SENHA = 'frase de teste';
+// Abaixo de 32768: dali para cima o Linux empresta portas às conexões de saída, e a do teste podia já estar em uso.
+const PORTA = 23_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..'), SENHA = 'frase de teste';
 let proc: ChildProcess;
 const subir = (porta: number, env: Record<string, string>) => { const p = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(porta), BANCO: ':memory:', MORADORES: '0', URL_PUBLICA: '', LIMITE_CONTAS: '20', ...env }, stdio: ['ignore', 'pipe', 'inherit'] }); return new Promise<ChildProcess>((ok, nao) => { p.stdout!.on('data', d => { if (String(d).includes('no ar')) ok(p); }); p.on('exit', c => nao(new Error('saiu ' + c))); }); };
 /** Como o navegador: Host, Origin e cookie sob controle. */
