@@ -47,7 +47,7 @@ test('tarefa curta: passa na frente da rotina, que continua de onde estava', () 
 
 test('tarefa curta: falha também devolve a rotina; Parar a deixa em pausa; uma rotina nova a substitui', () => {
   const { mundo, jogador, avancar } = novoMundo(), p = jogador('Fabi'); mundo.conectar(p); mundo.iniciarPlano(p, rotina(), 'humano');
-  mundo.iniciarPlano(p, plano([{ acao: 'fabricar', item: 'barra_cobre', quantidade: 1 }]), 'humano', true); avancar(60, () => !p.d.plano?.breve);
+  mundo.iniciarPlano(p, plano([{ acao: 'comprar', item: 'machado_tosco', quantidade: 1 }]), 'humano', true); avancar(60, () => !p.d.plano?.breve);
   assert.equal(p.d.plano!.situacao, 'rodando'); assert.ok(p.eventos.some(e => e.tipo === 'plano_falhou'));
   mundo.iniciarPlano(p, curta(), 'humano', true); mundo.parar(p); assert.equal(p.d.plano!.plano.repetir, 0); assert.equal(p.d.plano!.situacao, 'pausado');
   mundo.iniciarPlano(p, curta(), 'humano', true); avancar(60, () => !p.d.plano?.breve); assert.equal(p.d.plano!.situacao, 'pausado', 'estava em pausa, volta em pausa');

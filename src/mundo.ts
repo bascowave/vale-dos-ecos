@@ -12,7 +12,8 @@ import { Grupos, type Grupo } from './grupos.ts';
 import { Mercado } from './mercado.ts';
 import type { XpPorModo } from './ranking.ts';
 import { Contratos, type Contrato, type Quadro } from './contratos.ts';
-import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type EstadoPlano, type Instintos, type Plano } from './plano.ts';
+import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type Atividade, type EstadoPlano, type Guarda, type Instintos, type Plano } from './plano.ts';
+import { conferirSequencia, guardavel, type Conferido } from './conferencia.ts';
 
 export const TICK = 50;
 const PASSO = 200, PASSO_DIAGONAL = 300, GOLPE = 1200, GOLPE_CRIATURA = 1600;
@@ -76,6 +77,7 @@ export interface Jogador extends Corpo {
   veneno: { dano: number; restam: number; em: number; de: string } | null;
   conexoes: number; agenteEm: number; assumido: boolean; soltaEm: number; // soltaEm: quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
   eventos: Evento[]; ouvintes: Set<(e: Evento) => void>;
+  relogio: number; // última vez que o tempo do plano foi contado
   balanco: Balanco; sujo: boolean; falouEm: number; avisoChaoEm: number;
   recentes: Plano[]; // últimos planos iniciados, para salvar no grimório depois de ver que funcionaram
 }
@@ -85,11 +87,19 @@ export interface Efeito { x: number; y: number; f: Record<string, unknown> }
 export type Resultado<V = unknown> = { ok: true; valor?: V; avisos?: string[] } | { ok: false; erro: string };
 const falha = (erro: string): { ok: false; erro: string } => ({ ok: false, erro });
 
+/** Ganhos em uma frase, para o diário. */
+const rendeu = (b: Balanco) => {
+  const l = [...Object.entries(b.itens).map(([k, n]) => `${n}× ${ITENS[k].nome}`), ...Object.entries(b.xp).map(([k, n]) => `${n} de experiência em ${PERICIAS[k as Pericia]}`)]; if (b.ouro) l.push(`${b.ouro > 0 ? '+' : ''}${b.ouro} de ouro`);
+  return l.length ? `: ${l.join(', ')}` : '';
+};
 export const contar = (m: Record<string, number>) => { let n = 0; for (const k in m) n += m[k]; return n; };
 const novoBalanco = (desde: number): Balanco => ({ desde, itens: {}, xp: {}, ouro: 0, abates: {}, mortes: 0 });
 const FERRAMENTA_DA_PERICIA: Partial<Record<Pericia, Slot>> = { corte: 'machado', mineracao: 'picareta', pesca: 'vara', coleta: 'foice' };
 const chebyshev = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-const guardavel = (id: string) => ITENS[id].tipo === 'recurso' || ITENS[id].tipo === 'material';
+const VIGIA = 9;               // casas em volta da toca de uma criatura agressiva onde ela pode alcançar alguém: o passeio dela mais a visão
+const MAX_RECUOS = 3;          // recuos da guarda até o plano ser dado como inviável
+const SEM_ALVO = 5 * 60_000;   // tempo procurando um alvo seguro até desistir
+const tempoCurto = (ms: number) => (ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1).replace('.', ',')} h`);
 
 /** Conta salva com números impossíveis (NaN vira null no JSON): o que não é contagem válida de um item que existe sai. */
 function sanear(d: DadosPersonagem) {
@@ -262,7 +272,7 @@ export class Mundo {
       evitar: new Map(), veneno: null, conexoes: 0, agenteEm: 0, eventos: [], ouvintes: new Set(),
       // O servidor reiniciou com o humano no comando: vale a mesma espera de quem perdeu a conexão.
       assumido: d.plano?.situacao === 'pausado' && d.plano.origem === 'agente', soltaEm: d.plano?.situacao === 'pausado' ? this.agora + VOLTA_DO_HUMANO : 0,
-      balanco: novoBalanco(this.agora), sujo: true, falouEm: 0, avisoChaoEm: 0, recentes: d.plano ? [d.plano.plano] : [],
+      relogio: this.agora, balanco: novoBalanco(this.agora), sujo: true, falouEm: 0, avisoChaoEm: 0, recentes: d.plano ? [d.plano.plano] : [],
     };
     if (d.vida <= 0) d.vida = this.vidaMaxima(p);
     this.contratos.renovar(p);
@@ -340,7 +350,7 @@ export class Mundo {
     l.push(passo); p.sujo = true;
     if (l.length === PRIMEIROS.length) { p.d.primeiros = null; this.evento(p, 'primeiros', 'Primeiros passos completos. Daqui em diante, o vale é seu.'); }
   }
-  private anotar(p: Jogador, f: (b: Balanco) => void) { f(p.balanco); if (p.d.ausencia) f(p.d.ausencia); if (p.d.historia) f(p.d.historia); }
+  private anotar(p: Jogador, f: (b: Balanco) => void) { f(p.balanco); if (p.d.ausencia) f(p.d.ausencia); if (p.d.historia) f(p.d.historia); const e = p.d.plano; if (e?.situacao === 'rodando') f(e.ganhos ??= novoBalanco(this.agora)); }
   tomarBalanco(p: Jogador) { const b = p.balanco; p.balanco = novoBalanco(this.agora); return b; }
 
   ganharXp(p: Jogador, per: Pericia, xp: number) {
@@ -456,15 +466,58 @@ export class Mundo {
     return null;
   }
 
+  /** Valida o plano e simula os pré-requisitos passo a passo, sem começar nada. */
+  conferirPlano(p: Jogador, bruto: Plano): { plano: Plano; erros: string[]; avisos: string[]; conferencia: Conferido[] } {
+    const { plano, erros, avisos } = prepararPlano(bruto, per => this.nivel(p, per)), d = p.d; if (erros.length) return { plano, erros, avisos, conferencia: [] };
+    const abertas = this.banco.ofertasDe(d.id), chao: Record<string, number> = {}; for (const s of d.chao ?? []) chao[s.item] = (chao[s.item] ?? 0) + s.n;
+    const conferencia = conferirSequencia(plano, {
+      xp: d.xp, mochila: d.mochila, cofre: d.cofre, chao, equipado: d.equipado, ouro: d.ouro, capacidade: this.capacidade(p), instintos: d.instintos,
+      temTrabalho: d.contratos.some(c => c.aceito) || Object.values(d.quadros ?? {}).some(q => q.etapa), encomendas: new Set(abertas.filter(o => o.lado === 'compra').map(o => o.item)),
+      vendasAbertas: abertas.some(o => o.lado === 'venda'), emPerigo: !this.mapa.seguro(p.x, p.y),
+    });
+    this.conferirAlvos(p, plano, conferencia);
+    return { plano, conferencia, erros: conferencia.filter(c => c.tipo === 'impossivel').map(c => c.texto), avisos: [...avisos, ...conferencia.filter(c => c.tipo !== 'impossivel').map(c => c.texto)] };
+  }
+  /** Onde ficam os alvos: com guarda, recusa o que não existe dentro dela; sem guarda, avisa que há alvos ao lado de criaturas fortes demais. */
+  private conferirAlvos(p: Jogador, plano: Plano, r: Conferido[]) {
+    const g = plano.guarda, combate = this.nivel(p, 'combate'), vistos = new Set<string>();
+    plano.passos.forEach((s, n) => {
+      if ((s.acao !== 'coletar' && s.acao !== 'cacar') || (s.acao === 'cacar' && (CRIATURAS[s.alvo!].chefe || CRIATURAS[s.alvo!].nivel > combate + 3)) || vistos.has(s.alvo!)) return; vistos.add(s.alvo!);
+      const todos = this.pontos(s.acao, s.alvo!), nome = s.acao === 'coletar' ? RECURSOS[s.alvo!].nome : CRIATURAS[s.alvo!].nome, serve = this.dentroDa(g ?? { acima_do_nivel: 3 }, combate), bons = todos.filter(serve);
+      const lugares = (l: { x: number; y: number }[]) => [...new Set(l.map(q => this.mapa.lugarEm(q.x, q.y)).filter(q => q).map(q => q!.id))].join(', ') || 'campo aberto';
+      if (g && !bons.length) r.push({ passo: n + 1, tipo: 'impossivel', texto: `Passo ${n + 1} (${s.acao}): nenhum ponto de ${nome} cabe na guarda deste plano. Há em: ${lugares(todos)}.` });
+      else if (!g && bons.length < todos.length) r.push({ passo: n + 1, tipo: 'risco', texto: `Passo ${n + 1} (${s.acao}): ${todos.length - bons.length} de ${todos.length} pontos de ${nome} ficam perto de criaturas agressivas bem acima do seu nível (${lugares(todos.filter(q => !serve(q)))}). Para ficar longe delas, use a guarda do plano.` });
+    });
+  }
+  /** Todos os pontos onde o alvo existe, com o lugar de origem no caso das criaturas. */
+  private pontos(acao: 'coletar' | 'cacar', tipo: string) { return acao === 'coletar' ? this.porTipo.get(tipo) ?? [] : this.criaturas.filter(c => c.tipo === tipo).map(c => ({ x: c.origemX, y: c.origemY })); }
+  /** Teste de um ponto contra a guarda: região permitida e longe de criaturas acima do limite. */
+  private dentroDa(g: Pick<Guarda, 'regioes' | 'acima_do_nivel'>, combate: number) {
+    const m = this.mascara(combate + g.acima_do_nivel), l = g.regioes?.map(id => LUGARES.find(q => q.id === id)!);
+    return (q: { x: number; y: number }) => !m[this.mapa.i(q.x, q.y)] && (!l || l.some(a => Math.hypot(q.x - a.x, q.y - a.y) <= a.raio + 1));
+  }
+  private readonly mascaras = new Map<number, Uint8Array>();
+  /** Casas ao alcance de criaturas agressivas acima do nível dado. As tocas não mudam, então cada máscara é feita uma vez. */
+  private mascara(teto: number) {
+    let m = this.mascaras.get(teto); if (m) return m;
+    this.mascaras.set(teto, m = new Uint8Array(this.mapa.lado ** 2));
+    for (const c of this.criaturas) if (CRIATURAS[c.tipo].agressivo && CRIATURAS[c.tipo].nivel > teto) for (let y = c.origemY - VIGIA; y <= c.origemY + VIGIA; y++) for (let x = c.origemX - VIGIA; x <= c.origemX + VIGIA; x++) if (this.mapa.dentro(x, y) && !this.mapa.seguro(x, y)) m[this.mapa.i(x, y)] = 1;
+    return m;
+  }
+  private guarda(p: Jogador): Guarda | undefined { return p.d.plano?.situacao === 'rodando' ? p.d.plano.plano.guarda : undefined; }
+  private tetoDa(p: Jogador, g: Guarda) { return this.nivel(p, 'combate') + g.acima_do_nivel; }
+  /** Caminho do piloto: com guarda, contorna o perigo; `rigido` recusa a rota que só existe por dentro dele. */
+  private rota(p: Jogador, x: number, y: number, dist: number, rigido = false) { const g = this.guarda(p); return this.mapa.caminho(p.x, p.y, x, y, dist, g && this.mascara(this.tetoDa(p, g)), rigido); }
+
   /** `breve`: tarefa curta de um painel, que não substitui o plano em andamento, só passa na frente dele. */
   iniciarPlano(p: Jogador, bruto: Plano, origem: 'humano' | 'agente', breve = false): Resultado {
-    const { plano, erros, avisos } = prepararPlano(bruto, per => this.nivel(p, per));
+    const { plano, erros, avisos } = this.conferirPlano(p, bruto);
     if (erros.length) return falha(erros.join('\n'));
     const atual = p.d.plano, espera = breve ? (atual?.breve ? p.d.interrompido : atual) ?? null : null, situacao = espera?.situacao;
     if (origem === 'humano') { this.assumir(p); if (!breve) this.primeiro(p, 'rotina'); }
     p.d.interrompido = espera; if (espera) espera.situacao = situacao!; // tarefa curta não pausa: o plano volta como estava
     p.direcao = null; p.foco = null; p.rota = null; p.fuga = false; p.guardando = false; p.esperaAte = 0; p.evitar.clear(); this.largar(p);
-    p.d.plano = { plano, indice: 0, feito: 0, volta: 0, situacao: 'rodando', origem, inicio: this.agora, avancou: false, mortes: 0, ...(breve ? { breve } : {}) };
+    p.d.plano = { plano, indice: 0, feito: 0, volta: 0, situacao: 'rodando', origem, inicio: this.agora, avancou: false, mortes: 0, ativo: 0, ativoPasso: 0, tempos: {}, duracoes: [], ganhos: novoBalanco(this.agora), ...(breve ? { breve } : {}) }; p.relogio = this.agora;
     p.recentes = [...p.recentes.slice(-7), plano];
     if (plano.intencao) this.efeito(p, { k: 'pensar', i: p.id, s: plano.intencao });
     this.evento(p, 'plano', `Plano iniciado${plano.nome ? `: ${plano.nome}` : ''}. ${descreverPasso(plano.passos[0])}${plano.passos.length > 1 ? ` e mais ${plano.passos.length - 1} passo(s)` : ''}.`);
@@ -472,7 +525,8 @@ export class Mundo {
     return { ok: true, avisos };
   }
   encerrarPlano(p: Jogador, como: 'concluido' | 'falhou' | 'parado', texto: string) {
-    if (!p.d.plano) return;
+    const fim = p.d.plano; if (!fim) return;
+    if (como !== 'parado' && (fim.ativo ?? 0) >= 60_000 && fim.ganhos) this.evento(p, 'resumo', `${tempoCurto(fim.ativo!)} de trabalho${rendeu(fim.ganhos)}.`);
     p.d.plano = null; p.foco = null; p.rota = null; p.guardando = false; p.fuga = false; p.esperaAte = 0; this.largar(p);
     p.sujo = true; this.mudou(p); this.evento(p, 'plano_' + como, texto);
     const volta = p.d.interrompido; if (!volta) return;
@@ -643,8 +697,19 @@ export class Mundo {
     this.reposicionar(e);
   }
 
+  /** O que o personagem está fazendo agora, para separar trabalho de viagem, descanso e espera. */
+  atividade(p: Jogador): Atividade {
+    const e = p.d.plano, f = p.foco, c = f?.tipo === 'atacar' ? this.entidades.get(f.id) : undefined;
+    return p.renasceEm ? 'caido' : p.fuga || e?.recolher ? 'recuando' : p.progresso ? (p.progresso.tipo === 'fabricar' ? 'fabricando' : 'coletando') : c && chebyshev(p, c) <= 1 ? 'lutando'
+      : p.guardando ? 'guardando' : e?.abastecendo ? 'reabastecendo' : p.descansando && !p.agressor && !f ? 'descansando' : p.rota?.length || f ? 'andando' : 'esperando';
+  }
+  private cronometrar(p: Jogador) {
+    const e = p.d.plano, dt = Math.min(1000, Math.max(0, this.agora - p.relogio)); p.relogio = this.agora; if (e?.situacao !== 'rodando') return;
+    const a = this.atividade(p), m = (e.tempos ??= {}); m[a] = (m[a] ?? 0) + dt; e.ativo = (e.ativo ?? 0) + dt; e.ativoPasso = (e.ativoPasso ?? 0) + dt;
+  }
+
   private passoJogador(p: Jogador) {
-    const t = this.agora;
+    const t = this.agora; this.cronometrar(p);
     if (p.renasceEm) {
       if (t >= p.renasceEm) {
         p.renasceEm = 0; p.d.vida = this.vidaMaxima(p) * 0.6; p.x = p.d.x = this.mapa.nascimento.x; p.y = p.d.y = this.mapa.nascimento.y;
@@ -692,7 +757,7 @@ export class Mundo {
     if (Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) <= dist) { p.rota = null; return 'chegou'; }
     const chave = `${x},${y},${dist}`;
     if (!p.rota?.length || p.rotaPara !== chave) {
-      const r = this.mapa.caminho(p.x, p.y, x, y, dist);
+      const r = this.rota(p, x, y, dist);
       if (!r) return 'impossivel';
       p.rota = r; p.rotaPara = chave;
     }
@@ -755,7 +820,7 @@ export class Mundo {
     this.ganharXp(p, def.pericia, def.xp);
     const ep = p.d.plano, passo = ep?.plano.passos[ep.indice];
     if (ep?.situacao === 'rodando' && passo?.acao === 'coletar' && passo.alvo === r.tipo) {
-      ep.feito++; ep.avancou = true;
+      this.contarFeito(ep);
       if (ep.feito >= passo.quantidade!) { soltar(); this.proximoPasso(p); }
     }
     if (r.cargas <= 0) soltar();
@@ -817,7 +882,7 @@ export class Mundo {
     // Revidou a caminho da caçada: o abate já vale para o passo de caça que vem a seguir.
     if ((agora === 'ir' || agora === 'reunir_grupo') && seguinte?.acao === 'cacar' && seguinte.alvo === tipo) this.proximoPasso(j);
     const passo = passos[ep.indice];
-    if (passo?.acao === 'cacar' && passo.alvo === tipo) { ep.feito++; ep.avancou = true; if (ep.feito >= passo.quantidade!) this.proximoPasso(j); }
+    if (passo?.acao === 'cacar' && passo.alvo === tipo) { this.contarFeito(ep); if (ep.feito >= passo.quantidade!) this.proximoPasso(j); }
   }
 
   /** O alvo caiu ou fugiu: a criatura vira para outro agressor por perto; sem nenhum, volta e se recupera. */
@@ -953,6 +1018,13 @@ export class Mundo {
       if (comidas.length) this.comer(p, comidas[0]);
     }
     if (i.esquivar && this.avisos.size && this.esquivar(p)) return true;
+    const g = this.guarda(p), forte = p.agressor; // inimigo que a guarda não aceita: recua antes de apanhar
+    if (g && forte && !p.fuga && CRIATURAS[forte.tipo].nivel > this.tetoDa(p, g) && !this.mapa.seguro(p.x, p.y)) {
+      const e = p.d.plano!; if (p.foco) p.evitar.set(p.foco.id, this.agora + 10 * 60_000);
+      p.fuga = true; p.foco = null; p.rota = null; this.largar(p); e.recuos = (e.recuos ?? 0) + 1;
+      this.evento(p, 'fuga', `${CRIATURAS[forte.tipo].nome} (nível ${CRIATURAS[forte.tipo].nivel}) passa do limite da guarda: recuando para a vila.`);
+      if (e.recuos >= MAX_RECUOS) e.recolher = `${MAX_RECUOS} recuos por criaturas acima do limite da guarda.`;
+    }
     if (!p.fuga && p.d.vida / this.vidaMaxima(p) * 100 < i.fugir_abaixo) {
       p.fuga = true; p.foco = null; p.rota = null; this.largar(p); this.evento(p, 'fuga', 'Vida baixa: recuando para a vila.');
     }
@@ -960,6 +1032,7 @@ export class Mundo {
       if (this.mapa.seguro(p.x, p.y)) { p.rota = null; if (p.d.vida >= this.vidaMaxima(p) * 0.85) p.fuga = false; else return true; }
       else { this.aproximar(p, this.mapa.nascimento.x, this.mapa.nascimento.y, 3); return true; }
     }
+    if (p.d.plano?.recolher) return false;
     const a = p.agressor;
     if (a && i.revidar && p.foco?.tipo !== 'atacar' && chebyshev(p, a) <= 2 && CRIATURAS[a.tipo].nivel <= this.nivel(p, 'combate') + 6) {
       this.largar(p); p.rota = null; p.foco = { tipo: 'atacar', id: a.id };
@@ -986,7 +1059,12 @@ export class Mundo {
     return false;
   }
 
-  private proximoPasso(p: Jogador) { const e = p.d.plano!; e.indice++; e.feito = 0; delete e.prazo; p.guardando = false; p.esperaAte = 0; p.sujo = true; }
+  private contarFeito(e: EstadoPlano) { e.avancou = true; if (++e.feito === 1) e.primeiroEm = e.ativoPasso ?? 0; }
+  private proximoPasso(p: Jogador) {
+    const e = p.d.plano!, s = e.plano.passos[e.indice], ms = e.ativoPasso ?? 0; (e.duracoes ??= [])[e.indice] = { ms, feito: e.feito };
+    if (ms >= 60_000 && s.quantidade && e.feito >= s.quantidade) this.evento(p, 'etapa', `Passo ${e.indice + 1} de ${e.plano.passos.length} concluído em ${tempoCurto(ms)}: ${descreverPasso(s)}.`);
+    e.ativoPasso = 0; delete e.primeiroEm; delete e.semAlvoDesde; e.indice++; e.feito = 0; delete e.prazo; p.guardando = false; p.esperaAte = 0; p.sujo = true;
+  }
 
   /** Caminha até uma estrutura; falha o plano se não houver caminho. */
   private naEstrutura(p: Jogador, tipo: Estrutura['tipo'], quadro?: string) {
@@ -1014,6 +1092,10 @@ export class Mundo {
       else if (!e.avancou) this.encerrarPlano(p, 'falhou', 'A última volta não rendeu nada, então o plano parou.');
       e.avancou = false; p.sujo = true; return;
     }
+    if (e.recolher) { // a guarda deu o plano como inviável: primeiro a segurança, depois o motivo
+      if (this.mapa.seguro(p.x, p.y) || this.aproximar(p, this.mapa.nascimento.x, this.mapa.nascimento.y, 3) !== 'indo') this.encerrarPlano(p, 'falhou', `Plano encerrado pela guarda, em segurança: ${e.recolher}`);
+      return;
+    }
     if (p.guardando) { // mochila cheia no meio da coleta
       const vende = p.d.instintos.mochila_cheia === 'vender';
       if (!this.naEstrutura(p, vende ? 'mercadora' : 'cofre')) return;
@@ -1027,6 +1109,9 @@ export class Mundo {
 
     switch (passo.acao) {
       case 'coletar': case 'cacar': {
+        const g = e.plano.guarda;
+        if (passo.acao === 'coletar') { const r = RECURSOS[passo.alvo!]; if (this.nivel(p, r.pericia) < r.nivel) { falhar(`${r.nome} exige ${PERICIAS[r.pericia]} nível ${r.nivel}; o seu é ${this.nivel(p, r.pericia)}.`); return; } }
+        if (g && this.abastecer(p, e, g)) return;
         // Um passo longo gasta uma peça inteira: se a rotina prevê conserto e o ouro dá, não espera chegar a vez dele.
         if (!CRIATURAS[passo.alvo!]?.chefe && e.plano.passos.some(s => s.acao === 'consertar') && Object.values(p.d.equipado).some(k => (p.d.desgaste?.[k] ?? 0) >= DESGASTE_CRITICO && p.d.ouro >= this.precoConserto(p, k))) {
           if (this.naEstrutura(p, 'forja')) this.consertar(p, 30);
@@ -1044,12 +1129,14 @@ export class Mundo {
         const sobra = this.montePerto(p, false, 25); // o que não coube da outra vez vem antes do próximo alvo
         if (sobra) { p.foco = { tipo: 'pegar', id: 's' + sobra.id }; return; }
         const alvo = this.procurar(p, passo.acao, passo.alvo!);
-        if (alvo) p.foco = { tipo: passo.acao === 'coletar' ? 'coletar' : 'atacar', id: alvo.id };
+        if (alvo) { p.foco = { tipo: passo.acao === 'coletar' ? 'coletar' : 'atacar', id: alvo.id }; delete e.semAlvoDesde; }
         else {
           p.esperaAte = t + 1500; // tudo esgotado: aproxima-se da região e espera renascer
-          const lista = passo.acao === 'coletar' ? this.porTipo.get(passo.alvo!)! : this.criaturas.filter(c => c.tipo === passo.alvo);
+          const todos: (NoRecurso | Criatura)[] = passo.acao === 'coletar' ? this.porTipo.get(passo.alvo!)! : this.criaturas.filter(c => c.tipo === passo.alvo), lista = g ? todos.filter(this.permitido(p, g)) : todos;
+          e.semAlvoDesde ??= e.ativo ?? 0;
+          if (!lista.length || g && !CRIATURAS[passo.alvo!]?.chefe && (e.ativo ?? 0) - e.semAlvoDesde > SEM_ALVO) { e.recolher = 'nenhum alvo ao alcance por um caminho que a guarda aceite.'; p.esperaAte = 0; return; }
           const perto = lista.reduce((a, b) => (chebyshev(p, a) <= chebyshev(p, b) ? a : b));
-          if (chebyshev(p, perto) > 8) { const r = this.mapa.caminho(p.x, p.y, perto.x, perto.y, 6); if (r) { p.rota = r; p.rotaPara = 'espera'; } }
+          if (chebyshev(p, perto) > 8) { const r = this.rota(p, perto.x, perto.y, 6, true); if (r) { p.rota = r; p.rotaPara = 'espera'; } }
         }
         return;
       }
@@ -1159,6 +1246,43 @@ export class Mundo {
     }
   }
 
+  private permitido(p: Jogador, g: Guarda) { const f = this.dentroDa(g, this.nivel(p, 'combate')); return (e: NoRecurso | Criatura) => f(e.classe === 'c' ? { x: e.origemX, y: e.origemY } : e); }
+
+  /** Comida abaixo do mínimo da guarda: busca no cofre, depois compra pão dentro do orçamento. Devolve true se usou a vez. */
+  private abastecer(p: Jogador, e: EstadoPlano, g: Guarda): boolean {
+    const come = (m: Record<string, number>) => Object.keys(m).filter(k => ITENS[k].cura), tem = () => come(p.d.mochila).reduce((s, k) => s + p.d.mochila[k], 0);
+    if (!g.comida_minima) return false;
+    if (tem() >= g.comida_minima && (!e.abastecendo || tem() >= g.comida_alvo)) { e.abastecendo = false; e.semComida = false; return false; }
+    if (e.semComida) return false; // já decidiu seguir assim
+    e.abastecendo = true; const cheia = p.d.instintos.mochila_cheia, falta = g.comida_alvo - tem();
+    if (this.espaco(p) < 1 && cheia !== 'parar') { p.guardando = true; return true; } // esvazia do jeito que o instinto manda e volta aqui
+    if (come(p.d.cofre).length && this.espaco(p) >= 1) {
+      if (!this.naEstrutura(p, 'cofre')) return true;
+      if (cheia === 'depositar' && this.espaco(p) < falta) this.depositar(p);
+      const antes = tem();
+      for (const k of come(p.d.cofre).sort((a, b) => ITENS[a].preco - ITENS[b].preco)) { // a mais simples primeiro: poção fica para quando fizer falta
+        const n = Math.min(g.comida_alvo - tem(), p.d.cofre[k], this.espaco(p)); if (n < 1) break;
+        this.tirarDe(p.d.cofre, k, n); p.d.mochila[k] = (p.d.mochila[k] ?? 0) + n;
+      }
+      if (tem() > antes) { p.sujo = true; this.evento(p, 'reabastecer', `Reabasteceu no cofre: ${tem() - antes} comida(s).`); }
+      if (tem() >= g.comida_alvo) return true;
+    }
+    const preco = ITENS.pao.loja!, verba = Math.min(g.orcamento_comida - (e.gastoComida ?? 0), p.d.ouro);
+    if (Math.min(g.comida_alvo - tem(), Math.floor(verba / preco), this.espaco(p)) >= 1) {
+      if (!this.naEstrutura(p, 'mercadora')) return true;
+      if (cheia === 'vender' && this.espaco(p) < g.comida_alvo - tem()) { let o = 0; for (const k of Object.keys(p.d.mochila).filter(guardavel)) o += this.venderNpc(p, k, p.d.mochila[k]); if (o) this.evento(p, 'venda', `Abriu espaço para a comida: vendeu tudo por ${o} de ouro.`); }
+      const n = Math.min(g.comida_alvo - tem(), Math.floor(verba / preco), this.espaco(p)), custo = n * preco;
+      if (n >= 1) {
+        p.d.ouro -= custo; e.gastoComida = (e.gastoComida ?? 0) + custo; this.anotar(p, b => { b.ouro -= custo; }); this.receber(p, 'pao', n);
+        this.evento(p, 'reabastecer', `Comprou ${n}× ${ITENS.pao.nome} por ${custo} de ouro (${e.gastoComida} de ${g.orcamento_comida} do orçamento de comida).`);
+      }
+    }
+    e.abastecendo = false; if (tem() >= g.comida_minima) return true;
+    const porque = `só ${tem()} comida(s) na mochila, nada no cofre e o orçamento de comida (${e.gastoComida ?? 0} de ${g.orcamento_comida}) ou o ouro (${p.d.ouro}) não dá para mais.`;
+    if (g.sem_comida === 'continuar') { e.semComida = true; this.evento(p, 'aviso', `Seguindo sem reabastecer: ${porque}`); } else e.recolher = porque;
+    return true;
+  }
+
   private fabricar(p: Jogador, item: string, quantidade: number, falhar: (t: string) => void) {
     const e = p.d.plano!, r = RECEITAS[item], ing = Object.entries(r.ingredientes);
     if (this.nivel(p, 'oficio') < r.nivel) { falhar(`${ITENS[item].nome} exige Ofício nível ${r.nivel}; o seu é ${this.nivel(p, 'oficio')}.`); return; }
@@ -1170,8 +1294,8 @@ export class Mundo {
         for (const [k, n] of ing) this.tirarDe(p.d.mochila, k, n);
         if (r.ouro) { const taxa = r.ouro; p.d.ouro -= taxa; this.anotar(p, b => { b.ouro -= taxa; }); }
         this.receber(p, item, 1); this.ganharXp(p, 'oficio', r.xp); this.efeito(p, { k: 'item', i: p.id, t: item, q: 1 });
-        this.contratos.registrar(p, 'fabricar', item); e.avancou = true;
-        if (++e.feito >= quantidade) { this.evento(p, 'oficio', `Fabricou ${quantidade}× ${ITENS[item].nome}.`); this.proximoPasso(p); }
+        this.contratos.registrar(p, 'fabricar', item); this.contarFeito(e);
+        if (e.feito >= quantidade) { this.evento(p, 'oficio', `Fabricou ${quantidade}× ${ITENS[item].nome}.`); this.proximoPasso(p); }
       }
       return;
     }
@@ -1213,10 +1337,11 @@ export class Mundo {
     const lista: (NoRecurso | Criatura)[] = acao === 'coletar'
       ? this.porTipo.get(tipo)!.filter(r => r.cargas > 0)
       : this.criaturas.filter(c => c.tipo === tipo && !c.renasceEm && !c.voltando);
-    const ordenada = lista.filter(e => (p.evitar.get(e.id) ?? 0) < this.agora)
+    const g = this.guarda(p), serve = g && this.permitido(p, g);
+    const ordenada = lista.filter(e => (!serve || serve(e)) && (p.evitar.get(e.id) ?? 0) < this.agora)
       .map(e => ({ e, d: chebyshev(p, e) + (chefe ? 0 : (ocupados.get(e.id) ?? 0) * 10) })).sort((a, b) => a.d - b.d);
     for (const { e } of ordenada.slice(0, 4)) {
-      const rota = this.mapa.caminho(p.x, p.y, e.x, e.y, 1);
+      const rota = this.rota(p, e.x, e.y, 1, true);
       if (rota) { p.rota = rota; p.rotaPara = `${e.x},${e.y},1`; return e; }
       p.evitar.set(e.id, this.agora + 60_000);
     }

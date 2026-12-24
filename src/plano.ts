@@ -4,6 +4,7 @@ import * as z from 'zod';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
 import { VILAREJOS } from './vilarejos.ts';
+import type { Balanco } from './mundo.ts';
 
 export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'largar', 'pegar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
 
@@ -26,22 +27,43 @@ export const esquemaInstintos = z.object({
   esquivar: z.boolean().describe('Sair da área quando um inimigo anuncia um golpe forte no chão'),
 });
 
+/** Limites que o próprio plano se impõe. Sem ela, tudo segue como sempre foi. */
+export const esquemaGuarda = z.object({
+  regioes: z.array(z.string().max(40)).min(1).max(6).optional().describe('Só coleta e caça alvos destes lugares (ids de guia(tema "lugares")). Não limita idas à vila para guardar, vender ou consertar'),
+  acima_do_nivel: z.int().min(0).max(40).default(3).describe('Quantos níveis acima do seu combate ainda se aceita. Evita alvos e caminhos perto de criaturas agressivas acima disso e recua se uma delas atacar'),
+  comida_minima: z.int().min(0).max(50).default(0).describe('Com menos comidas que isto na mochila, para e reabastece antes do próximo alvo. 0 desliga'),
+  comida_alvo: z.int().min(1).max(100).default(10).describe('Até quantas comidas levar ao reabastecer'),
+  orcamento_comida: z.int().min(0).max(100_000).default(0).describe('Ouro do jogo que o plano inteiro pode gastar com pão. 0: só usa a comida do cofre'),
+  sem_comida: z.enum(['voltar', 'continuar']).default('voltar').describe('Se não der para reabastecer: voltar à vila e encerrar o plano, ou seguir sem comida'),
+});
+
 export const esquemaPlano = z.object({
   nome: z.string().trim().max(40).optional(),
   intencao: z.string().trim().max(200).optional(),
   passos: z.array(esquemaPasso).min(1).max(30),
   repetir: z.int().min(0).max(1000).default(1),
+  guarda: esquemaGuarda.optional(),
 });
 
 export type Passo = z.infer<typeof esquemaPasso>;
 export type Instintos = z.infer<typeof esquemaInstintos>;
 export type Plano = z.infer<typeof esquemaPlano>;
+export type Guarda = z.infer<typeof esquemaGuarda>;
+export type Atividade = 'andando' | 'coletando' | 'lutando' | 'fabricando' | 'descansando' | 'guardando' | 'reabastecendo' | 'esperando' | 'recuando' | 'caido';
 
 export interface EstadoPlano {
   plano: Plano; indice: number; feito: number; volta: number;
   situacao: 'rodando' | 'pausado'; origem: 'humano' | 'agente';
   inicio: number; avancou: boolean; mortes: number; ultimaQueda?: number;
   prazo?: number; // fim do passo atual, em seguir e reunir_grupo
+  // Medidas do andamento. Só contam com o plano rodando: pausa e servidor desligado ficam de fora. Tudo em ms.
+  ativo?: number; ativoPasso?: number; primeiroEm?: number; // primeiroEm: quando saiu a primeira unidade do passo, para a viagem até lá não entrar no ritmo
+  tempos?: Partial<Record<Atividade, number>>;
+  duracoes?: ({ ms: number; feito: number } | null)[]; // da última vez que cada passo terminou
+  ganhos?: Balanco;
+  // Situação da guarda.
+  gastoComida?: number; abastecendo?: boolean; semComida?: boolean; recuos?: number; semAlvoDesde?: number;
+  recolher?: string; // motivo para voltar à vila e encerrar
   breve?: boolean; // tarefa curta pedida num painel: ao terminar, volta o que estava em andamento
 }
 
@@ -77,8 +99,6 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
           id = Object.keys(RECURSOS).find(r => RECURSOS[r].item === item) ?? null;
         }
         if (!id) { erros.push(`${onde}: recurso "${texto}" não existe. Opções: ${Object.keys(RECURSOS).join(', ')}.`); break; }
-        const r = RECURSOS[id];
-        if (nivel(r.pericia) < r.nivel) erros.push(`${onde}: ${r.nome} exige ${r.pericia} nível ${r.nivel}; o seu é ${nivel(r.pericia)}.`);
         p.alvo = id; delete p.item; p.quantidade ??= 10; break;
       }
       case 'cacar': {
@@ -95,7 +115,6 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
       }
       case 'fabricar':
         precisaItem(RECEITAS, 'consulte guia(tema: "receitas")'); p.quantidade ??= 1;
-        if (p.item && RECEITAS[p.item] && nivel('oficio') < RECEITAS[p.item].nivel) avisos.push(`${onde}: exige ofício ${RECEITAS[p.item].nivel}; o seu é ${nivel('oficio')}. Suba ofício antes deste passo.`);
         break;
       case 'comprar':
         precisaItem(Object.fromEntries(Object.entries(ITENS).filter(([, i]) => i.loja)), 'a mercadora só vende pao, espada_treino, machado_tosco, picareta_tosca, vara_tosca e foice_tosca'); p.quantidade ??= 1; break;
@@ -117,7 +136,14 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
     }
     return p;
   });
-  return { plano: { ...plano, passos }, erros, avisos };
+  let guarda = plano.guarda;
+  if (guarda) {
+    const lugares = Object.fromEntries(LUGARES.map(l => [l.id, l])), teto = nivel('combate') + guarda.acima_do_nivel;
+    const regioes = guarda.regioes?.map(t => { const id = resolver(lugares, t); if (!id) erros.push(`Guarda: o lugar "${t}" não existe. Opções: ${Object.keys(lugares).join(', ')}.`); return id ?? t; });
+    guarda = { ...guarda, ...(regioes ? { regioes } : {}), comida_alvo: Math.max(guarda.comida_alvo, guarda.comida_minima) };
+    passos.forEach((p, n) => { const c = p.acao === 'cacar' ? CRIATURAS[p.alvo ?? ''] : undefined; if (c && c.nivel > teto) erros.push(`Passo ${n + 1} (cacar): ${c.nome} é nível ${c.nivel} e a guarda deste plano só aceita até ${teto}. Aumente acima_do_nivel ou troque o alvo.`); });
+  }
+  return { plano: { ...plano, passos, ...(guarda ? { guarda } : {}) }, erros, avisos };
 }
 
 export function descreverPasso(p: Passo): string {
