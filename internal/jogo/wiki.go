@@ -1,0 +1,288 @@
+// Dados da wiki. Os números vêm do próprio jogo; aqui só se escrevem os textos.
+// Ao criar um item, criatura, recurso ou estrutura, escreva a descrição abaixo (há um teste que cobra).
+
+package jogo
+
+import "encoding/base64"
+
+// Bicho é o que se conta de uma criatura. Classe separa os bichos do vale (fauna)
+// do que não nasceu bicho (monstro). Chefes têm seção própria.
+type Bicho struct {
+	Classe string `json:"classe"`
+	Texto  string `json:"texto"`
+}
+
+var BICHOS = map[string]Bicho{
+	"rato":        {Classe: "fauna", Texto: "Vive de restos nas beiradas da vila e só morde quando apanha. É a primeira caça de quase todo mundo, e o couro dele vira o primeiro gibão."},
+	"gosma":       {Classe: "monstro", Texto: "Um bocado de brejo que decorou o ritmo de uns passos e aprendeu a pular. Não procura briga, mas quem encosta pode sair com a pele ardendo."},
+	"lobo":        {Classe: "fauna", Texto: "Dono do Bosque Antigo, neto de uma matilha que já teve casa. Um lobo ferido uiva, e quem estiver por perto vem ajudar: conte quantos há em volta antes do primeiro golpe."},
+	"aranha":      {Classe: "fauna", Texto: "Tece no campo aberto, longe da vila, e corre mais do que parece. A picada é fraca; o que derruba é o veneno que fica."},
+	"goblin":      {Classe: "monstro", Texto: "Para a vila, saqueia as minas. Na versão dele, ninguém rouba a própria casa. Anda com minério e pão no bolso, e raramente está sozinho."},
+	"arqueiro":    {Classe: "monstro", Texto: "Goblin com paciência. Fica no lugar e atira, a menos que haja uma parede ou uma árvore no caminho."},
+	"esqueleto":   {Classe: "monstro", Texto: "Resto da guarda de Toada, ainda de plantão. Ergue a arma bem alto antes do golpe pesado, como quem derruba uma viga em chamas, e é nessa hora que se sai da frente."},
+	"golem":       {Classe: "monstro", Texto: "Pedra das Minas Altas em volta de um núcleo que ainda pulsa. Foi feito para cavar e nunca lhe disseram para parar. Ignora quem passa. Provocado, bate no chão com o corpo inteiro."},
+	"guardiao":    {Classe: "monstro", Texto: "Comandava a guarda da cidade e ainda cumpre a última ordem que recebeu. A coroa que carrega não é dele. Chama os esqueletos quando se vê em apuros e não perdoa luta demorada."},
+	"caranguejo":  {Classe: "fauna", Texto: "Come lírio-de-sal e carrega nas costas a melhor armadura da Costa Partida. Pacífico até alguém tentar levá-la."},
+	"lobo_branco": {Classe: "fauna", Texto: "Parente maior do lobo do bosque, da metade da matilha que subiu e ficou. Caça em grupo em volta do Soberano, e brigar com um é brigar com a matilha."},
+	"golem_gelo":  {Classe: "monstro", Texto: "Anda devagar pelos picos, como quem esqueceu o recado que levava, e deixa em paz quem o deixa em paz. O golpe no chão alcança o dobro da distância do golem de pedra."},
+	"soberano":    {Classe: "monstro", Texto: "O inverno dos picos tem dono, e o dono pede silêncio. Três vezes durante a luta ele chama os lobos-brancos, cada vez por um nome, e quem chega com o grupo incompleto não volta com a coroa."},
+}
+
+var NATUREZA = map[string]string{
+	"pinheiro":        "A madeira de todo dia. Enche o Pinheiral, a oeste da vila, e volta rápido depois do corte.",
+	"carvalho":        "Copa larga e madeira firme, boa para cabos e punhos. Muitos ficam onde os lobos caçam.",
+	"arvore_brasa":    "Folhas cor de fogo o ano todo. Os goblins dizem que brotou de brasas que o vento trouxe. A madeira queima devagar e aguenta a forja da prata-lua.",
+	"arvore_cedro":    "Só cresce na neve, e a neve não esteve sempre aqui. A madeira clara é leve, e as peças de estelita dependem dela.",
+	"cobre":           "O primeiro minério do vale, à mostra na Pedreira Velha.",
+	"ferro":           "Veios avermelhados nas Minas Altas. Duas pedras e um pouco de pinho dão uma barra.",
+	"prata_lua":       "Brilha no escuro das minas. Era o metal dos sinos. Dá trabalho para quebrar e se esgota depressa.",
+	"estelita":        "Pedra roxa que dizem ter caído do céu sobre os picos. Batida uma vez, vibra por muito tempo. É o minério mais duro que se conhece.",
+	"cardume_lambari": "Peixe miúdo e numeroso do Lago Espelho. Assado, é a comida mais barata que se faz em casa.",
+	"cardume_dourado": "Briga na linha e gosta da água parada do brejo.",
+	"cardume_lua":     "Pálido como a lua, só existe nas lagoas da Costa Partida, onde caiu a lasca da estrela.",
+	"erva_sol":        "Flor amarela do Prado das Ervas. Já foi erva daninha das lavouras. Entra na poção de vida.",
+	"flor_noturna":    "Nasce na lama do brejo, mais cerrada onde ele sussurra. É a base das poções.",
+	"lirio":           "Flor branca que bebe água salgada. Dela se faz o elixir mais forte do vale.",
+}
+
+var COISAS = map[string]string{
+	"madeira_pinho":    "Leve e fácil de achar. Serve de cabo e também de lenha para fundir ferro.",
+	"madeira_carvalho": "Madeira densa para armas e ferramentas de ferro, e lenha para fundir prata-lua.",
+	"madeira_brasa":    "Vermelha por dentro. Mantém o calor que a prata-lua e a estelita pedem.",
+	"madeira_cedro":    "Madeira branca dos picos, usada nas armas e ferramentas de estelita.",
+	"minerio_cobre":    "Pedra alaranjada. Duas viram uma barra.",
+	"minerio_ferro":    "Mais pesado que o cobre. Os goblins também andam atrás dele.",
+	"minerio_lua":      "Prata-lua ainda com pedra grudada. Golens de pedra às vezes carregam um pedaço.",
+	"minerio_estelar":  "Estelita como sai do veio. Também se acha dentro dos golens de gelo.",
+	"lambari":          "Peixe pequeno. Cru não cura nada: leve à fogueira.",
+	"dourado":          "Peixe de brejo, melhor assado.",
+	"peixe_lua":        "Peixe da Costa Partida. Assado, cura mais que uma poção de vida.",
+	"erva_sol":         "Ervas amarelas, ingrediente da poção de vida.",
+	"flor_noturna":     "Flor roxa do brejo, ingrediente da poção e do elixir.",
+	"lirio_sal":        "Flor da costa, ingrediente do elixir do sal.",
+	"couro":            "De rato ou de lobo, dá no mesmo na bancada.",
+	"gosma":            "Gruda em tudo. Nas poções, é o que dá liga.",
+	"presa":            "Presa de lobo, usada no punho da espada de ferro.",
+	"osso":             "Osso da guarda das ruínas. Reforça a cota de prata-lua: é o último plantão de alguém.",
+	"nucleo":           "O coração de um golem de pedra. Encostado no ouvido, tem ritmo de picareta. O Guardião guarda alguns.",
+	"seda":             "Fio de aranha, mais resistente que couro quando bem tecido.",
+	"carapaca":         "Placa de caranguejo-couraça. Forma o peito da cota de estelita.",
+	"pele_branca":      "Pele de lobo-branco, forro da cota de estelita.",
+	"nucleo_gelo":      "Um núcleo de golem que se calou. Frio que não derrete. Dá o fio da lâmina de estelita.",
+	"barra_cobre":      "O começo de toda ferraria.",
+	"barra_ferro":      "Base das espadas, cotas e ferramentas de ferro.",
+	"barra_lua":        "Metal claro e resistente, que soa quando se bate nele. Para quem já conhece as minas.",
+	"barra_estelar":    "A barra mais cara da forja.",
+	"pao":              "Iara vende na vila a qualquer hora. Goblins costumam roubar alguns, e ela nunca deu queixa.",
+	"lambari_assado":   "O prato do iniciante: um peixe, uma fogueira e pronto.",
+	"dourado_assado":   "Refeição de quem vai enfrentar as ruínas.",
+	"pocao_vida":       "Cura e corta o veneno na mesma hora.",
+	"peixe_lua_assado": "Prato farto da costa. Não corta veneno.",
+	"elixir":           "O remédio mais forte do vale, e também corta o veneno. Leve alguns para o Soberano.",
+	"espada_treino":    "De madeira. Já acompanha quem chega à vila.",
+	"espada_cobre":     "A primeira lâmina de verdade.",
+	"espada_ferro":     "Corta goblin e osso sem reclamar.",
+	"espada_lua":       "Lâmina clara, pronta para o Guardião de Cinzas.",
+	"espada_estelar":   "A melhor espada do vale. Quem usa jura que ela aprende o braço do dono.",
+	"gibao_couro":      "Cinco couros e já não se apanha tanto.",
+	"manto_seda":       "Leve e mais forte que o couro. Vista antes de visitar os goblins.",
+	"cota_ferro":       "Pesada, barulhenta e confiável.",
+	"cota_lua":         "Feita para as ruínas, com osso das próprias ruínas.",
+	"cota_estelar":     "Estelita, carapaça e pele branca: a melhor armadura do vale.",
+	"machado_tosco":    "Pedra amarrada num cabo. Já ajuda.",
+	"machado_ferro":    "Derruba carvalho com menos golpes.",
+	"machado_lua":      "Para quem vive de pau-brasa.",
+	"machado_estelar":  "O machado mais rápido do vale.",
+	"picareta_tosca":   "Pedra contra pedra. Já ajuda.",
+	"picareta_ferro":   "Abre os veios das Minas Altas mais depressa.",
+	"picareta_lua":     "Para quem vive de prata-lua.",
+	"picareta_estelar": "A picareta mais rápida do vale.",
+	"coroa":            "Troféu do Guardião de Cinzas, que a guardava para alguém. Não se veste, mas Iara paga bem e nunca disse por quê.",
+	"coroa_gelo":       "Troféu do Soberano do Inverno. Não foi feita por ourives: o gelo cresceu assim. É o objeto mais valioso do vale.",
+}
+
+var SERVICOS = map[string]string{
+	"cofre":       "Guarda o que não cabe na mochila. O que está aqui não se perde.",
+	"mercadora":   "Compra quase tudo e vende pão e ferramentas simples. Paga menos quando todo mundo vende a mesma coisa.",
+	"forja":       "Funde barras, faz espadas e cotas e conserta equipamento gasto. Nunca fica acesa sem alguém por perto.",
+	"bancada":     "Onde se fazem o gibão, o manto, os machados e as picaretas.",
+	"fogueira":    "Assa peixe e ferve poções.",
+	"quadro":      "Pedidos de caça e de entrega, pagos em ouro e experiência. Todo trabalho tem quem o pediu, e um fim.",
+	"encarregado": "Cuida do quadro do vilarejo e responde por cada pedido que está nele.",
+	"placa":       "As quatro regras que a vila segue desde a fundação, gravadas em pedra da Pedreira Velha.",
+	"mercado":     "Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.",
+}
+
+// O que se conta de cada lugar. O texto corrido da história está em docs/HISTORIA-PUBLICA.md.
+var LENDAS = map[string]string{
+	"vila":        "Fundada por quem saiu vivo de Toada. Os pedaços do velho Sino estão enterrados sob a praça, e nenhuma criatura chega perto do som que ainda fazem. Quem sai para trabalhar ouve sempre a mesma despedida: “Volta para ver.”",
+	"prado":       "Eram as lavouras de Toada. A erva-do-sol nascia entre as fileiras, como praga. As fileiras sumiram e ela ficou.",
+	"pinheiral":   "A primeira coisa que a vila plantou à mão, para reaprender como se faz.",
+	"pedreira":    "Daqui saíram os dois anéis de muralha de Toada. O cobre ficou à mostra no corte.",
+	"lago":        "Dizem que o reflexo se mexe um instante depois de você. Há moradores que preferem não olhar.",
+	"bosque":      "Mais velho que a queda da estrela. Os lobos daqui descendem da matilha do rei, dos que não quiseram segui-lo.",
+	"brejo":       "Sussurra de dia e de noite, sempre a mesma coisa, baixo demais para se entender. Há quem jure ter ouvido um nome.",
+	"acampamento": "Os goblins viviam nas minas antes de Toada pôr golens no lugar deles. Mudam as trilhas e as fogueiras de lugar e nunca fazem nada duas vezes do mesmo jeito. Têm um ditado: “Caminho repetido é coleira.”",
+	"minas":       "Casa dos goblins, depois mina da cidade, hoje de ninguém. Os golens continuam no expediente.",
+	"ruinas":      "O que resta de Toada, a cidade que queimou sete noites seguidas. Os dois anéis de muralha ainda se reconhecem, e a guarda ainda faz a ronda.",
+	"costa":       "Uma lasca da estrela rachou o litoral. As lagoas são as marcas que ela deixou.",
+	"picos":       "Aqui caiu a estrela, e para cá subiu o último rei de Toada. O inverno começou naquele ano e não acabou mais.",
+	"moinho":      "O moinho moía sozinho no tempo de Toada. Os primeiros que voltaram para cá travaram a roda, e ela continua travada.",
+	"porteira":    "Os lenhadores que plantaram o Pinheiral ficaram para cuidar dele. A porteira é mais velha que a cerca.",
+	"ladeira":     "Quem mora aqui cava à mão, a poucos passos de golens que cavam sem ninguém. Uns e outros já se acostumaram.",
+	"atalaia":     "Construída para vigiar as ruínas. Quem guarda a estrada diz que a guarda de lá também vigia a de cá.",
+	"pouso":       "Os tropeiros dormem aqui porque o chão é firme. Alguns acordam dizendo um nome que não conhecem.",
+	"salina":      "O mar entrou pela rachadura que a lasca abriu e deixou o sal. Foi a primeira coisa boa que veio dela.",
+	"abrigo":      "Começou com uma porta aberta para quem descia dos picos. Continua aberta, embora quase ninguém desça.",
+}
+
+// Capitulo é um capítulo da história da vila. Só o Trato tem regras.
+type Capitulo struct {
+	Titulo string   `json:"titulo"`
+	Texto  []string `json:"texto"`
+	Regras []string `json:"regras,omitempty"`
+}
+
+// HISTORIA é a versão que todos na vila conhecem.
+var HISTORIA = []Capitulo{
+	{Titulo: "O que se repete fica", Texto: []string{
+		"Há muito tempo, uma estrela se partiu no céu. O corpo caiu sobre os picos e uma lasca rachou o litoral. A pedra roxa que restou, a estelita, guarda movimento como um sino guarda a batida: continua vibrando depois que a mão se afasta.",
+		"Desde então, um gesto feito muitas vezes no mesmo lugar marca a terra, e a terra passa a fazê-lo sozinha. Isso é um eco. É por eco que o veio quebrado se fecha e que o pinheiro cortado volta.",
+	}},
+	{Titulo: "Toada, a cidade dos sineiros", Texto: []string{
+		"Durante trezentos anos, Toada viveu de ecos. No centro da cidade havia um Sino, e o que se fazia ali ficava gravado quando ele soava. O pão assava sem padeiro acordado. Nas minas, golens de pedra cavavam sem descanso, no lugar dos goblins que moravam lá.",
+		"Com o tempo, havia fornos que nunca paravam e quase ninguém que soubesse acender um.",
+	}},
+	{Titulo: "As Sete Noites", Texto: []string{
+		"Uma noite, um eco alimentou a fornalha da fundição, como sempre fazia. A chaminé estava entupida. Qualquer pessoa teria visto, e não havia pessoa nenhuma lá.",
+		"O rei mandou tocar o Sino para chamar ajuda. O Sino soou a noite toda, e gravou a noite toda. Na noite seguinte o incêndio voltou, nas mesmas ruas, na mesma hora. Foram sete noites, até a fundidora Quitéria subir à torre e partir o Sino a marretadas.",
+		"O rei subiu aos picos e nunca mais desceu. Naquele ano começou o inverno que ainda está lá.",
+	}},
+	{Titulo: "O Trato", Texto: []string{
+		"Quitéria levou os sobreviventes para o meio do vale e fundou a Vila do Eco. Muitos queriam proibir os ecos. Ela dizia que a culpa não era da fornalha que trabalhava sozinha, era de não haver ninguém que respondesse por ela. Escreveu quatro regras, que valem até hoje:",
+	}, Regras: Trato},
+	{Titulo: "Você e o seu Eco", Texto: []string{
+		"Você chega de fora, com uma espada de madeira e sem profecia nenhuma. Ao pisar na praça, o vale grava o seu primeiro passo, e você passa a ter um Eco. Se cair em luta, a terra lembra de você de pé e o devolve à praça. O ouro que rolou da bolsa fica onde caiu.",
+		"A maioria dos Ecos repete o que o dono ensinou. De uns tempos para cá, alguns começaram a responder: escolhem, explicam, mudam de ideia. Ninguém na vila sabe dizer por que acordaram agora.",
+	}},
+}
+
+// LugarWiki é o lugar como a wiki o publica. Corpo é ponteiro para o 0 do vilarejo não sumir no JSON.
+type LugarWiki struct {
+	ID        string   `json:"id"`
+	Nome      string   `json:"nome"`
+	X         int      `json:"x"`
+	Y         int      `json:"y"`
+	Raio      int      `json:"raio"`
+	Nivel     string   `json:"nivel"`
+	Descricao string   `json:"descricao"`
+	Vilarejo  bool     `json:"vilarejo,omitempty"`
+	Quem      string   `json:"quem,omitempty"`
+	Corpo     *int     `json:"corpo,omitempty"`
+	Saudacao  string   `json:"saudacao,omitempty"`
+	Pedidos   []Pedido `json:"pedidos,omitempty"`
+}
+
+// VilarejoWiki é o que a wiki mostra de cada vilarejo: quem cuida do quadro, o que diz e o que pede.
+type VilarejoWiki struct {
+	Quem     string   `json:"quem"`
+	Saudacao string   `json:"saudacao"`
+	Pedidos  []Pedido `json:"pedidos"`
+}
+
+// TextosWiki são os textos fixos da wiki.
+type TextosWiki struct {
+	Bichos   map[string]Bicho  `json:"bichos"`
+	Natureza map[string]string `json:"natureza"`
+	Coisas   map[string]string `json:"coisas"`
+	Servicos map[string]string `json:"servicos"`
+	Lugares  map[string]string `json:"lugares"`
+	Historia []Capitulo        `json:"historia"`
+}
+
+// DadosWiki é o JSON servido em /wiki.json.
+type DadosWiki struct {
+	Lado          int                     `json:"lado"`
+	Chao          string                  `json:"chao"`
+	Casas         []Casa                  `json:"casas"`
+	Estruturas    []Estrutura             `json:"estruturas"`
+	Lugares       []LugarWiki             `json:"lugares"`
+	Itens         map[string]Item         `json:"itens"`
+	Recursos      map[string]Recurso      `json:"recursos"`
+	Criaturas     map[string]Criatura     `json:"criaturas"`
+	Receitas      map[string]Receita      `json:"receitas"`
+	Pericias      map[string]string       `json:"pericias"`
+	OndeCriaturas map[string][][3]int     `json:"ondeCriaturas"`
+	OndeRecursos  map[string][][3]int     `json:"ondeRecursos"`
+	Vilarejos     map[string]VilarejoWiki `json:"vilarejos"`
+	Textos        TextosWiki              `json:"textos"`
+}
+
+// indiceDoLugar devolve o índice do lugar em LUGARES, ou -1 no campo aberto.
+func indiceDoLugar(l *Lugar) int {
+	if l == nil {
+		return -1
+	}
+	for i := range LUGARES {
+		if &LUGARES[i] == l {
+			return i
+		}
+	}
+	return -1
+}
+
+func ondeCriaturas(m *Mapa) map[string][][3]int {
+	r := map[string][][3]int{}
+	for _, p := range m.Criaturas {
+		r[p.Tipo] = append(r[p.Tipo], [3]int{p.X, p.Y, indiceDoLugar(m.LugarEm(p.X, p.Y))})
+	}
+	return r
+}
+
+func ondeRecursos(m *Mapa) map[string][][3]int {
+	r := map[string][][3]int{}
+	for _, p := range m.Recursos {
+		r[p.Tipo] = append(r[p.Tipo], [3]int{p.X, p.Y, indiceDoLugar(m.LugarEm(p.X, p.Y))})
+	}
+	return r
+}
+
+// DadosDaWiki monta o conteúdo da wiki a partir do mapa. Cada ponto leva o índice do lugar onde está, ou -1 no campo aberto.
+func DadosDaWiki(m *Mapa) DadosWiki {
+	lugares := make([]LugarWiki, len(LUGARES))
+	for i, l := range LUGARES {
+		lw := LugarWiki{ID: l.ID, Nome: l.Nome, X: l.X, Y: l.Y, Raio: l.Raio, Nivel: l.Nivel, Descricao: l.Descricao, Vilarejo: l.Vilarejo, Quem: l.Quem, Saudacao: l.Saudacao, Pedidos: l.Pedidos}
+		if l.Vilarejo {
+			corpo := l.Corpo
+			lw.Corpo = &corpo
+		}
+		lugares[i] = lw
+	}
+	vilarejos := make(map[string]VilarejoWiki, len(VILAREJOS))
+	for _, v := range VILAREJOS {
+		vilarejos[v.ID] = VilarejoWiki{Quem: v.Quem, Saudacao: v.Saudacao, Pedidos: v.Pedidos}
+	}
+	return DadosWiki{
+		Lado:          m.Lado,
+		Chao:          base64.StdEncoding.EncodeToString(m.Chao),
+		Casas:         m.Casas,
+		Estruturas:    m.Estruturas,
+		Lugares:       lugares,
+		Itens:         ITENS,
+		Recursos:      RECURSOS,
+		Criaturas:     CRIATURAS,
+		Receitas:      RECEITAS,
+		Pericias:      PERICIAS,
+		OndeCriaturas: ondeCriaturas(m),
+		OndeRecursos:  ondeRecursos(m),
+		Vilarejos:     vilarejos,
+		Textos: TextosWiki{
+			Bichos:   BICHOS,
+			Natureza: NATUREZA,
+			Coisas:   COISAS,
+			Servicos: SERVICOS,
+			Lugares:  LENDAS,
+			Historia: HISTORIA,
+		},
+	}
+}

@@ -28,9 +28,9 @@ A licença não concede direito de usar o nome "Vale dos Ecos" como marca do seu
 produto. Citar o nome no crédito acima é permitido e obrigatório.
 
 COMPONENTES DE TERCEIROS
-Cada um mantém a própria licença, incluída no respectivo pacote npm:
-- Fontes Pixelify Sans e Alegreya Sans (@fontsource): SIL Open Font License 1.1
-- Bibliotecas listadas em package-lock.json: MIT, Apache-2.0 e ISC
+Cada um mantém a própria licença:
+- Fontes Pixelify Sans e Alegreya Sans (em web/fontes, de @fontsource): SIL Open Font License 1.1
+- Bibliotecas Go listadas em go.mod/go.sum: modernc.org/sqlite (BSD-3-Clause), gorilla/websocket (BSD-2-Clause), golang.org/x/crypto e golang.org/x/sys (BSD-3-Clause)
 
 VERSÕES ANTERIORES
 As versões publicadas até o commit acbd182, inclusive, saíram sob a licença MIT

@@ -1,0 +1,3266 @@
+// Simulação autoritativa do vale. Ninguém fora deste arquivo altera o estado do jogo.
+// Todo o tempo vem de m.Agora, então os testes podem acelerar o relógio.
+//
+// Porte fiel de src/mundo.ts.
+package jogo
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// TICK é o intervalo do laço, em milissegundos.
+const TICK = 50
+
+const (
+	PASSO          = 200
+	PASSO_DIAGONAL = 300
+	GOLPE          = 1200
+	GOLPE_CRIATURA = 1600
+)
+
+const (
+	ALCANCE_X = 25
+	ALCANCE_Y = 17
+	BLOCO     = 16
+)
+
+// REACAO: quanto o piloto demora a perceber um golpe anunciado: não reage melhor que uma pessoa atenta.
+const REACAO = 350
+
+const DESCANSA_ABAIXO = 0.55
+
+const (
+	COLEIRA        = 14
+	VISAO_CRIATURA = 4
+)
+
+var limiteAusencia = envHoras("LIMITE_AUSENCIA_H", 12)
+
+const AGENTE_PRESENTE = 180_000
+
+// OpcoesMundo são os ajustes do construtor: relógio, sorte e semente do mapa.
+type OpcoesMundo struct {
+	Agora int64
+	Sorte func() float64
+	Seed  uint32
+}
+
+// Mundo é o estado autoritativo do vale.
+type Mundo struct {
+	Mapa      *Mapa
+	Banco     *Banco
+	Agora     int64
+	Jogadores map[int64]*Jogador
+	Criaturas []*CriaturaViva
+	Recursos  map[string]*NoRecurso
+	Entidades map[string]Entidade
+	Moradores map[int64]bool
+	Grupos    *Grupos
+	Mercado   *Mercado
+	Contratos *Contratos
+	Falas     []Fala
+	Efeitos   []Efeito
+
+	avisos     map[*CriaturaViva]bool
+	AoFalar    []func(Fala)
+	blocos     map[int][]Entidade
+	porTipo    map[string][]*NoRecurso
+	demanda    map[string]Demanda
+	estrutura  map[string]Estrutura
+	sorte      func() float64
+	seq        int
+	versoes    int
+	salvarEm   int64
+	sussurroEm int64
+
+	// mu serializa o Tick com as chamadas do transporte. Os métodos exportados
+	// que o transporte usa travam mu por conta própria; os auxiliares internos
+	// (e os métodos chamados por Grupos/Mercado/Contratos) assumem que quem
+	// chama já está sob a trava ou na goroutine do Tick — para esses, use
+	// Travar/Destravar.
+	mu sync.Mutex
+}
+
+// Travar/Destravar expõem o mutex do mundo para o transporte serializar
+// chamadas que não passam pelos métodos com trava (Grupos, Mercado, Contratos
+// e os getters). Nunca chame dentro de um método do próprio Mundo.
+func (m *Mundo) Travar()    { m.mu.Lock() }
+func (m *Mundo) Destravar() { m.mu.Unlock() }
+
+// Contar soma as quantidades de um mapa de itens.
+func Contar(m map[string]int) int {
+	var n int
+	for _, v := range m {
+		n += v
+	}
+	return n
+}
+
+func cheb(ax, ay, bx, by int) int {
+	dx := absInt(ax - bx)
+	dy := absInt(ay - by)
+	if dx > dy {
+		return dx
+	}
+	return dy
+}
+
+func guardavel(id string) bool {
+	t := ITENS[id].Tipo
+	return t == "recurso" || t == "material"
+}
+
+func timeNow() int64 { return time.Now().UnixMilli() }
+
+func jsonString(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// sortBy ordena estável, como o Array.prototype.sort do JS.
+func sortBy[T any](s []T, less func(a, b T) bool) {
+	sort.SliceStable(s, func(i, j int) bool { return less(s[i], s[j]) })
+}
+
+// envHoras lê uma duração em horas de uma variável de ambiente (ms).
+func envHoras(nome string, padrao float64) int64 {
+	v := os.Getenv(nome)
+	f, err := strconv.ParseFloat(v, 64)
+	if v == "" || err != nil {
+		f = padrao
+	}
+	return int64(f * 3_600_000)
+}
+
+// juntarInstintos replica `{...INSTINTOS_PADRAO, ...d.instintos}`: contas
+// antigas (sem a chave ou com ela zerada) ficam com o padrão. JSON sempre
+// grava o objeto inteiro, então um struct zerado só aparece quando a chave
+// faltava de verdade.
+func juntarInstintos(padrao, atual Instintos) Instintos {
+	if atual == (Instintos{}) {
+		return padrao
+	}
+	return atual
+}
+
+// NewMundo monta o mundo sobre um banco, opcionalmente com relógio, sorte e semente.
+func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
+	m := &Mundo{
+		Banco:     banco,
+		Agora:     timeNow(),
+		sorte:     rand.Float64,
+		Jogadores: map[int64]*Jogador{},
+		Criaturas: []*CriaturaViva{},
+		Recursos:  map[string]*NoRecurso{},
+		Entidades: map[string]Entidade{},
+		Moradores: map[int64]bool{},
+		Falas:     []Fala{},
+		Efeitos:   []Efeito{},
+		avisos:    map[*CriaturaViva]bool{},
+		blocos:    map[int][]Entidade{},
+		porTipo:   map[string][]*NoRecurso{},
+		demanda:   map[string]Demanda{},
+		estrutura: map[string]Estrutura{},
+		versoes:   1,
+	}
+	if o != nil {
+		if o.Agora != 0 {
+			m.Agora = o.Agora
+		}
+		if o.Sorte != nil {
+			m.sorte = o.Sorte
+		}
+		if o.Seed != 0 {
+			m.Mapa = NewMapa(o.Seed)
+		} else {
+			m.Mapa = NewMapa()
+		}
+	} else {
+		m.Mapa = NewMapa()
+	}
+	for _, e := range m.Mapa.Estruturas {
+		if e.Quadro == "" {
+			m.estrutura[e.Tipo] = e
+		}
+	}
+	_ = banco.Ler("demanda", &m.demanda)
+	if m.demanda == nil {
+		m.demanda = map[string]Demanda{}
+	}
+	m.Grupos = NewGrupos(m, banco)
+	m.Mercado = NewMercado(m, banco)
+	m.Contratos = NewContratos(m, m.sorte)
+	for n, p := range m.Mapa.Recursos {
+		r := &NoRecurso{
+			Corpo:  m.corpo("r"+strconv.Itoa(n), p.X, p.Y),
+			Tipo:   p.Tipo,
+			Cargas: RECURSOS[p.Tipo].Cargas,
+		}
+		r.Classe = "r"
+		m.Recursos[r.ID] = r
+		m.por(r)
+		m.porTipo[p.Tipo] = append(m.porTipo[p.Tipo], r)
+	}
+	for n, p := range m.Mapa.Criaturas {
+		c := &CriaturaViva{
+			Corpo:     m.corpo("c"+strconv.Itoa(n), p.X, p.Y),
+			Tipo:      p.Tipo,
+			Vida:      float64(CRIATURAS[p.Tipo].Vida),
+			OrigemX:   p.X,
+			OrigemY:   p.Y,
+			LivreEm:   m.Agora + int64(m.sorte()*4000),
+			GolpeEm:   0,
+			RenasceEm: 0,
+			Dur:       0,
+			Danos:     map[int64]float64{},
+			Voltando:  false,
+		}
+		c.Classe = "c"
+		m.Criaturas = append(m.Criaturas, c)
+		m.por(c)
+	}
+	if ativos, err := banco.ComPlanoAtivo(); err == nil {
+		for _, id := range ativos {
+			m.Entrar(id, nil)
+		}
+	}
+	return m
+}
+
+// ===== espaço ============================================================
+
+func (m *Mundo) corpo(id string, x, y int) Corpo {
+	return Corpo{ID: id, X: x, Y: y, Bloco: -1, Versao: 0, JSON: ""}
+}
+
+func (m *Mundo) blocoDe(x, y int) int {
+	return (y/BLOCO)*100 + (x / BLOCO)
+}
+
+func (m *Mundo) por(e Entidade) {
+	m.Entidades[e.GetCorpo().ID] = e
+	m.reposicionar(e)
+}
+
+func (m *Mundo) tirar(e Entidade) {
+	b := e.GetCorpo().Bloco
+	if lista, ok := m.blocos[b]; ok {
+		novo := make([]Entidade, 0, len(lista))
+		for _, x := range lista {
+			if x.GetCorpo().ID != e.GetCorpo().ID {
+				novo = append(novo, x)
+			}
+		}
+		m.blocos[b] = novo
+	}
+	delete(m.Entidades, e.GetCorpo().ID)
+}
+
+func (m *Mundo) reposicionar(e Entidade) {
+	c := e.GetCorpo()
+	b := m.blocoDe(c.X, c.Y)
+	if b != c.Bloco {
+		if lista, ok := m.blocos[c.Bloco]; ok {
+			novo := make([]Entidade, 0, len(lista))
+			for _, x := range lista {
+				if x.GetCorpo().ID != c.ID {
+					novo = append(novo, x)
+				}
+			}
+			m.blocos[c.Bloco] = novo
+		}
+		m.blocos[b] = append(m.blocos[b], e)
+		c.Bloco = b
+	}
+	m.mudou(e)
+}
+
+func (m *Mundo) mudou(e Entidade) {
+	c := e.GetCorpo()
+	m.versoes++
+	c.Versao = m.versoes
+	c.JSON = ""
+}
+
+// Vizinhos percorre as entidades perto de (x,y) dentro do alcance.
+func (m *Mundo) Vizinhos(x, y int, alc ...int) []Entidade {
+	ax, ay := ALCANCE_X, ALCANCE_Y
+	if len(alc) > 0 {
+		ax = alc[0]
+	}
+	if len(alc) > 1 {
+		ay = alc[1]
+	}
+	x0 := (x - ax) / BLOCO
+	if x0 < 0 {
+		x0 = 0
+	}
+	x1 := (x + ax) / BLOCO
+	y0 := (y - ay) / BLOCO
+	if y0 < 0 {
+		y0 = 0
+	}
+	y1 := (y + ay) / BLOCO
+	out := []Entidade{}
+	for by := y0; by <= y1; by++ {
+		for bx := x0; bx <= x1; bx++ {
+			for _, e := range m.blocos[by*100+bx] {
+				c := e.GetCorpo()
+				if absInt(c.X-x) <= ax && absInt(c.Y-y) <= ay {
+					out = append(out, e)
+				}
+			}
+		}
+	}
+	return out
+}
+
+type publicoR struct {
+	I string `json:"i"`
+	K string `json:"k"`
+	T string `json:"t"`
+	X int    `json:"x"`
+	Y int    `json:"y"`
+	G int    `json:"g"`
+}
+
+type publicoC struct {
+	I string  `json:"i"`
+	K string  `json:"k"`
+	T string  `json:"t"`
+	X int     `json:"x"`
+	Y int     `json:"y"`
+	D int     `json:"d"`
+	V float64 `json:"v"`
+	M float64 `json:"m"`
+}
+
+type publicoJ struct {
+	I string    `json:"i"`
+	K string    `json:"k"`
+	N string    `json:"n"`
+	X int       `json:"x"`
+	Y int       `json:"y"`
+	D int       `json:"d"`
+	V float64   `json:"v"`
+	M float64   `json:"m"`
+	L int       `json:"l"`
+	R *int      `json:"r"`
+	C string    `json:"c"`
+	A Aparencia `json:"a"`
+	Q [2]string `json:"q"`
+	Z string    `json:"z"`
+}
+
+// Publico é o estado público (o que qualquer cliente pode ver), serializado uma só vez por mudança.
+func (m *Mundo) Publico(e Entidade) string {
+	c := e.GetCorpo()
+	if c.JSON != "" {
+		return c.JSON
+	}
+	var texto string
+	switch c.Classe {
+	case "r":
+		r := e.(*NoRecurso)
+		g := 0
+		if r.Cargas > 0 {
+			g = 1
+		}
+		texto = jsonString(publicoR{I: c.ID, K: "r", T: r.Tipo, X: c.X, Y: c.Y, G: g})
+	case "c":
+		cr := e.(*CriaturaViva)
+		texto = jsonString(publicoC{I: c.ID, K: "c", T: cr.Tipo, X: c.X, Y: c.Y, D: cr.Dur, V: cr.Vida, M: float64(CRIATURAS[cr.Tipo].Vida)})
+	default:
+		p := e.(*Jogador)
+		z := ""
+		if p.Progresso != nil {
+			if p.Progresso.Tipo == "fabricar" {
+				z = "oficio"
+			} else {
+				tipo := ""
+				if p.Foco != nil {
+					if r, ok := m.Entidades[p.Foco.ID].(*NoRecurso); ok {
+						tipo = r.Tipo
+					}
+				}
+				if rec, ok := RECURSOS[tipo]; ok {
+					z = string(rec.Pericia)
+				} else {
+					z = "coleta"
+				}
+			}
+		}
+		texto = jsonString(publicoJ{
+			I: c.ID, K: "j", N: p.D.Nome, X: c.X, Y: c.Y, D: p.Dur,
+			V: math.Ceil(p.D.Vida), M: float64(m.VidaMaxima(p)), L: m.Nivel(p, PericiaCombate), R: m.patente(p.D),
+			C: m.Controle(p), A: p.D.Aparencia,
+			Q: [2]string{p.D.Equipado[SlotArma], p.D.Equipado[SlotArmadura]}, Z: z,
+		})
+	}
+	c.JSON = texto
+	return texto
+}
+
+// ===== atributos =========================================================
+
+// Nivel é o nível do personagem numa perícia.
+func (m *Mundo) Nivel(p *Jogador, per Pericia) int { return NivelDoXp(p.D.XP[per]) }
+
+// Patente é o índice em PATENTES. Moradores não têm patente nem entram nos rankings.
+func (m *Mundo) patente(d *DadosPersonagem) *int {
+	if m.Moradores[d.ID] {
+		return nil
+	}
+	n := PatenteDaSoma(SomaDosNiveis(d.XP))
+	return &n
+}
+
+// Patente é a versão pública do cálculo de patente de um personagem.
+func (m *Mundo) Patente(d *DadosPersonagem) *int { return m.patente(d) }
+
+// VidaMaxima é a vida cheia do personagem.
+func (m *Mundo) VidaMaxima(p *Jogador) int { return 40 + 8*m.Nivel(p, PericiaCombate) }
+
+// Ataque é o ataque efetivo, já com o desgaste da arma.
+func (m *Mundo) Ataque(p *Jogador) float64 {
+	return 4 + 1.1*float64(m.Nivel(p, PericiaCombate)) + float64(ITENS[p.D.Equipado[SlotArma]].Ataque)*m.estado(p, SlotArma)
+}
+
+// Defesa é a defesa efetiva, já com o desgaste da armadura.
+func (m *Mundo) Defesa(p *Jogador) float64 {
+	return 0.5*float64(m.Nivel(p, PericiaCombate)) + float64(ITENS[p.D.Equipado[SlotArmadura]].Defesa)*m.estado(p, SlotArmadura)
+}
+
+// estado: quanto a peça ainda rende: inteira até DESGASTE_PESA, depois cai aos poucos até metade, quando quebra.
+func (m *Mundo) estado(p *Jogador, s Slot) float64 {
+	g := p.D.Desgaste[p.D.Equipado[s]]
+	if g > DESGASTE_PESA {
+		return 1 - 0.5*(g-DESGASTE_PESA)/(100-DESGASTE_PESA)
+	}
+	return 1
+}
+
+// gastar: só peças fabricadas (com nível exigido) se gastam: o equipamento de quem começa não dá trabalho.
+func (m *Mundo) gastar(p *Jogador, s Slot) {
+	k := p.D.Equipado[s]
+	if k == "" || ITENS[k].Nivel == 0 {
+		return
+	}
+	if p.D.Desgaste == nil {
+		p.D.Desgaste = map[string]float64{}
+	}
+	antes := p.D.Desgaste[k]
+	depois := antes + 100.0/DURA_GOLPES
+	if depois > 100-1e-6 {
+		m.quebrar(p, s, k)
+		return
+	}
+	p.D.Desgaste[k] = depois
+	if antes < DESGASTE_PESA && depois >= DESGASTE_PESA {
+		m.Evento(p, "aviso", fmt.Sprintf("Desgaste: %s já rende menos. Conserte na forja antes que quebre.", ITENS[k].Nome))
+	} else if antes < DESGASTE_CRITICO && depois >= DESGASTE_CRITICO {
+		m.Evento(p, "aviso", fmt.Sprintf("%s está para quebrar! Conserte na forja.", ITENS[k].Nome))
+	}
+}
+
+// quebrar: a peça se perde. Se houver outra que sirva na mochila, a melhor entra no lugar:
+// ninguém fica de mãos vazias no meio da luta.
+func (m *Mundo) quebrar(p *Jogador, s Slot, k string) {
+	delete(p.D.Equipado, s)
+	delete(p.D.Desgaste, k)
+	forca := func(i string) float64 {
+		return float64(ITENS[i].Ataque) + float64(ITENS[i].Defesa) + ITENS[i].Rapidez
+	}
+	cands := []string{}
+	for i := range p.D.Mochila {
+		if ITENS[i].Slot == s {
+			cands = append(cands, i)
+		}
+	}
+	sortBy(cands, func(a, b string) bool { return forca(b) < forca(a) })
+	reserva := ""
+	for _, i := range cands {
+		if m.Equipar(p, i).Ok {
+			reserva = i
+			break
+		}
+	}
+	texto := ITENS[k].Nome + " quebrou por falta de conserto."
+	if reserva != "" {
+		texto += " No lugar, da mochila: " + ITENS[reserva].Nome + "."
+	}
+	m.Evento(p, "aviso", texto)
+	if p.D.Ausencia != nil {
+		avisos := append(append([]string{}, p.D.Ausencia.Avisos...), texto)
+		if len(avisos) > 10 {
+			avisos = avisos[len(avisos)-10:]
+		}
+		p.D.Ausencia.Avisos = avisos
+	}
+	p.Sujo = true
+	m.mudou(p)
+}
+
+// consertar: conserta as peças equipadas com ao menos `minimo`% de desgaste,
+// da mais gasta para a menos, até onde o ouro der.
+func (m *Mundo) consertar(p *Jogador, minimo float64) {
+	total := int64(0)
+	gasto := func(k string) float64 { return p.D.Desgaste[k] }
+	cands := []string{}
+	for _, k := range p.D.Equipado {
+		if gasto(k) >= minimo {
+			cands = append(cands, k)
+		}
+	}
+	sortBy(cands, func(a, b string) bool { return gasto(b) < gasto(a) })
+	for _, k := range cands {
+		custo := m.precoConserto(p, k)
+		if p.D.Ouro < custo {
+			continue
+		}
+		p.D.Ouro -= custo
+		total += custo
+		delete(p.D.Desgaste, k)
+	}
+	if total > 0 {
+		m.anotar(p, func(b *Balanco) { b.Ouro -= total })
+		m.Evento(p, "oficio", fmt.Sprintf("Equipamento consertado por %d de ouro.", total))
+		m.mudou(p)
+	} else {
+		m.Evento(p, "aviso", fmt.Sprintf("Faltou ouro para o conserto (%d).", m.CustoConserto(p)))
+	}
+	p.Sujo = true
+}
+
+func (m *Mundo) precoConserto(p *Jogador, k string) int64 {
+	return int64(math.Ceil(float64(ITENS[k].Preco) * CONSERTO * p.D.Desgaste[k] / 100))
+}
+
+// CustoConserto é quanto custaria consertar tudo o que está equipado.
+func (m *Mundo) CustoConserto(p *Jogador) int64 {
+	var s int64
+	for _, k := range p.D.Equipado {
+		s += m.precoConserto(p, k)
+	}
+	return s
+}
+
+func (m *Mundo) golpeCalc(ataque, defesa float64) int {
+	return int(math.Max(1, math.Round(ataque*(0.75+m.sorte()*0.5)*100/(100+defesa*4))))
+}
+
+// Controle: quem está no comando, visível para todos: 'h' humano, 'r' rotina do
+// próprio humano, 'a' agente de IA, 'm' morador do servidor.
+func (m *Mundo) Controle(p *Jogador) string {
+	if m.Moradores[p.D.ID] {
+		return "m"
+	}
+	if e := p.D.Plano; e != nil && e.Situacao == "rodando" {
+		if e.Origem == "agente" {
+			return "a"
+		}
+		return "r"
+	}
+	if !p.Assumido && p.AgenteEm > 0 && m.Agora-p.AgenteEm < 60_000 {
+		return "a"
+	}
+	return "h"
+}
+
+// ===== entrada e saída ===================================================
+
+// Entrar põe o personagem no mundo, carregando do banco ou criando a ficha.
+func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
+	var apArg *Aparencia
+	if len(aparencia) > 0 {
+		apArg = aparencia[0]
+	}
+	if ja, ok := m.Jogadores[conta]; ok {
+		return ja
+	}
+	var d *DadosPersonagem
+	if m.Banco.Carregar(conta, &d) && d != nil {
+		// carregado
+	} else {
+		d = nil
+	}
+	if d == nil {
+		nome, ok := m.Banco.NomeDaConta(conta)
+		if !ok {
+			return nil
+		}
+		xp := map[Pericia]int{}
+		for k := range PERICIAS {
+			xp[Pericia(k)] = 0
+		}
+		ap := AparenciaDe(uint32(conta))
+		if apArg != nil {
+			ap = *apArg
+		}
+		d = &DadosPersonagem{
+			ID:              conta,
+			Nome:            nome,
+			X:               m.Mapa.Nascimento.X,
+			Y:               m.Mapa.Nascimento.Y,
+			Vida:            48,
+			Ouro:            15,
+			Aparencia:       ap,
+			Criado:          m.Agora,
+			XP:              xp,
+			Mochila:         map[string]int{"pao": 3},
+			Cofre:           map[string]int{},
+			Equipado:        map[Slot]string{SlotArma: "espada_treino"},
+			Contratos:       []Contrato{},
+			ProximoContrato: 1,
+			Grimorio:        map[string]Plano{},
+			Instintos:       InstintosPadrao,
+			AgentePermitido: true,
+			UltimaPresenca:  m.Agora,
+		}
+	}
+	var ap Aparencia
+	ap = LerAparencia(d.Aparencia)
+	d.Aparencia = ap
+	if d.Historia == nil {
+		d.Historia = &HistoriaDeVida{Balanco: *novoBalanco(m.Agora)}
+	}
+	// contas antigas ganham os instintos novos
+	d.Instintos = juntarInstintos(InstintosPadrao, d.Instintos)
+	// de quando peça gasta não quebrava: dá tempo de chegar à forja
+	for k, v := range d.Desgaste {
+		if v >= 100 {
+			d.Desgaste[k] = DESGASTE_CRITICO
+		}
+	}
+	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
+		d.X = m.Mapa.Nascimento.X
+		d.Y = m.Mapa.Nascimento.Y
+	}
+	p := &Jogador{
+		Corpo:    m.corpo("j"+strconv.FormatInt(conta, 10), d.X, d.Y),
+		D:        d,
+		RegenEm:  m.Agora + 1000,
+		Evitar:   map[string]int64{},
+		Eventos:  []Evento{},
+		Balanco:  novoBalanco(m.Agora),
+		Sujo:     true,
+		Recentes: []Plano{},
+	}
+	p.Classe = "j"
+	if d.Plano != nil {
+		p.Recentes = []Plano{d.Plano.Plano}
+	}
+	if d.Vida <= 0 {
+		d.Vida = float64(m.VidaMaxima(p))
+	}
+	m.Contratos.Renovar(p)
+	m.Jogadores[conta] = p
+	m.por(p)
+	return p
+}
+
+// Personalizar troca o visual ou a frase do perfil. Não interrompe o que o personagem está fazendo.
+func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
+	if z.Aparencia != nil {
+		p.D.Aparencia = *z.Aparencia
+	}
+	if z.Frase != nil {
+		f := strings.TrimSpace(controleChars.ReplaceAllString(*z.Frase, " "))
+		if len([]rune(f)) > 80 {
+			f = string([]rune(f)[:80])
+		}
+		p.D.Frase = f
+	}
+	p.Sujo = true
+	m.mudou(p)
+	_ = m.Banco.Salvar(p.D.ID, p.D)
+}
+
+// Perfil é o resumo público de um personagem pelo nome da conta.
+func (m *Mundo) Perfil(nome string) *Perfil {
+	conta, ok := m.Banco.ContaPorNome(nome)
+	if !ok {
+		return nil
+	}
+	p := m.Jogadores[conta]
+	var d *DadosPersonagem
+	if p != nil {
+		d = p.D
+	} else {
+		m.Banco.Carregar(conta, &d)
+	}
+	if d == nil {
+		return nil
+	}
+	j := p
+	if j == nil {
+		j = &Jogador{Corpo: Corpo{ID: "j" + strconv.FormatInt(conta, 10)}, D: d}
+	}
+	h := d.Historia
+	niveis := map[Pericia]int{}
+	for k, xp := range d.XP {
+		niveis[k] = NivelDoXp(xp)
+	}
+	hist := PerfilHistoria{Desde: m.Agora, Abates: map[string]int{}}
+	if h != nil {
+		hist.Desde = h.Desde
+		hist.Abates = h.Abates
+		hist.Mortes = h.Mortes
+		hist.Contratos = h.Contratos
+		hist.Missoes = h.Missoes
+		hist.Coletados = Contar(h.Itens)
+	}
+	var controle *string
+	if p != nil {
+		c := m.Controle(p)
+		controle = &c
+	}
+	frase := ""
+	if d.Frase != "" {
+		frase = d.Frase
+	}
+	return &Perfil{
+		ID:         "j" + strconv.FormatInt(conta, 10),
+		Nome:       d.Nome,
+		Frase:      frase,
+		Aparencia:  LerAparencia(d.Aparencia),
+		Equipado:   d.Equipado,
+		Criado:     d.Criado,
+		Controle:   controle,
+		Niveis:     niveis,
+		Patente:    m.patente(d),
+		VidaMaxima: m.VidaMaxima(j),
+		Ataque:     jsRound(m.Ataque(j)),
+		Defesa:     jsRound(m.Defesa(j)),
+		Historia:   hist,
+	}
+}
+
+// Conectar avisa que um cliente chegou; devolve o balanço da ausência, se havia.
+func (m *Mundo) Conectar(p *Jogador) *Balanco {
+	p.Conexoes++
+	p.D.UltimaPresenca = m.Agora
+	p.Sujo = true
+	if p.Conexoes > 1 {
+		return nil
+	}
+	a := p.D.Ausencia
+	p.D.Ausencia = nil
+	return a
+}
+
+// Desconectar avisa que um cliente saiu.
+func (m *Mundo) Desconectar(p *Jogador) {
+	p.Conexoes = maxInt(0, p.Conexoes-1)
+	if p.Conexoes > 0 {
+		return
+	}
+	p.Direcao = nil
+	p.Assumido = false
+	p.D.UltimaPresenca = m.Agora
+	p.D.Ausencia = novoBalanco(m.Agora)
+	if p.D.Plano != nil && p.D.Plano.Situacao == "pausado" {
+		m.Retomar(p) // sem o humano por perto, o Eco segue o plano
+	}
+	_ = m.Banco.Salvar(p.D.ID, p.D)
+}
+
+func (m *Mundo) podeSair(p *Jogador) bool {
+	if p.Conexoes > 0 || len(p.Ouvintes) > 0 || p.RenasceEm != 0 || m.Agora-p.AgenteEm < AGENTE_PRESENTE || m.Agora-p.CombateEm < 10_000 {
+		return false
+	}
+	if p.D.Plano == nil {
+		return true
+	}
+	if m.Agora-max64i(p.D.UltimaPresenca, p.AgenteEm) < limiteAusencia {
+		return false
+	}
+	m.EncerrarPlano(p, "parado", "O Eco descansou: limite de tempo sem ninguém por perto.")
+	return true
+}
+
+// SalvarTudo grava todos os jogadores e a demanda numa transação.
+func (m *Mundo) SalvarTudo() {
+	_ = m.Banco.Transacao(func() error {
+		for _, p := range m.Jogadores {
+			_ = m.Banco.Salvar(p.D.ID, p.D)
+		}
+		_ = m.Banco.Gravar("demanda", m.demanda)
+		return nil
+	})
+}
+
+// ===== eventos ===========================================================
+
+// Evento põe uma linha no diário do personagem e avisa quem estiver ouvindo.
+func (m *Mundo) Evento(p *Jogador, tipo, texto string) {
+	m.seq++
+	e := Evento{Seq: m.seq, T: m.Agora, Tipo: tipo, Texto: texto}
+	p.Eventos = append(p.Eventos, e)
+	if len(p.Eventos) > 80 {
+		p.Eventos = p.Eventos[1:]
+	}
+	for _, o := range append([]*Ouvinte{}, p.Ouvintes...) {
+		o.F(e)
+	}
+}
+
+func (m *Mundo) efeito(x, y int, f map[string]any) {
+	m.Efeitos = append(m.Efeitos, Efeito{X: x, Y: y, F: f})
+}
+
+func (m *Mundo) anotar(p *Jogador, f func(b *Balanco)) {
+	f(p.Balanco)
+	if p.D.Ausencia != nil {
+		f(p.D.Ausencia)
+	}
+	if p.D.Historia != nil {
+		f(&p.D.Historia.Balanco)
+	}
+}
+
+// TomarBalanco entrega o balanço acumulado e começa outro.
+func (m *Mundo) TomarBalanco(p *Jogador) *Balanco {
+	b := p.Balanco
+	p.Balanco = novoBalanco(m.Agora)
+	return b
+}
+
+// GanharXp soma experiência numa perícia, sobe de nível e reabre os quadros.
+func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int) {
+	antes := m.Nivel(p, per)
+	patente := m.patente(p.D)
+	modo := m.Controle(p)
+	p.D.XP[per] += xp
+	if modo != "m" {
+		if p.D.XpModo == nil {
+			p.D.XpModo = XpPorModo{}
+		}
+		if p.D.XpModo[Modo(modo)] == nil {
+			p.D.XpModo[Modo(modo)] = map[Pericia]int{}
+		}
+		p.D.XpModo[Modo(modo)][per] += xp
+	}
+	m.anotar(p, func(b *Balanco) { b.XP[per] += xp })
+	depois := m.Nivel(p, per)
+	if depois > antes {
+		if per == PericiaCombate {
+			p.D.Vida = float64(m.VidaMaxima(p))
+		}
+		m.Contratos.Renovar(p) // nível novo pode preencher quadros que estavam sem pedido ao alcance
+		m.efeito(p.X, p.Y, map[string]any{"k": "nivel", "i": p.ID, "p": PERICIAS[string(per)], "n": depois})
+		m.Evento(p, "nivel", fmt.Sprintf("%s subiu para o nível %d.", PERICIAS[string(per)], depois))
+		nova := m.patente(p.D)
+		if nova != nil && (patente == nil || *nova != *patente) {
+			m.Evento(p, "patente", fmt.Sprintf("Nova patente: %s!", PATENTES[*nova].Nome))
+		}
+		m.mudou(p)
+	}
+	p.Sujo = true
+}
+
+// GanharOuro soma ouro ao personagem.
+func (m *Mundo) GanharOuro(p *Jogador, n int64) {
+	if n != 0 {
+		p.D.Ouro += n
+		m.anotar(p, func(b *Balanco) { b.Ouro += n })
+		p.Sujo = true
+	}
+}
+
+// Capacidade é quanto a mochila aguenta com os alforjes que ele tem.
+func (m *Mundo) Capacidade(p *Jogador) int {
+	return ESPACOS_MOCHILA + ESPACOS_POR_ALFORJE*p.D.Alforjes
+}
+
+// PrecoAlforje é o preço da próxima ampliação, ou nil se já está no máximo.
+func (m *Mundo) PrecoAlforje(p *Jogador) *int {
+	if p.D.Alforjes >= len(PRECO_ALFORJES) {
+		return nil
+	}
+	v := PRECO_ALFORJES[p.D.Alforjes]
+	return &v
+}
+
+// Espaco é quanto ainda cabe na mochila.
+func (m *Mundo) Espaco(p *Jogador) int { return m.Capacidade(p) - Contar(p.D.Mochila) }
+
+// receber: guarda na mochila o que couber e devolve quanto coube.
+func (m *Mundo) receber(p *Jogador, item string, n int) int {
+	cabe := minInt(n, m.Espaco(p))
+	if cabe > 0 {
+		p.D.Mochila[item] += cabe
+		p.Sujo = true
+		m.anotar(p, func(b *Balanco) { b.Itens[item] += cabe })
+	}
+	return cabe
+}
+
+// TirarDe tira n unidades de um mapa de itens, apagando a chave se zerar.
+func (m *Mundo) TirarDe(mapa map[string]int, item string, n int) {
+	mapa[item] -= n
+	if mapa[item] <= 0 {
+		delete(mapa, item)
+	}
+}
+
+// ===== comandos ==========================================================
+
+// assumir: o humano mexeu no personagem: pausa o plano e, se havia agente, tranca o agente até ser devolvido.
+func (m *Mundo) assumir(p *Jogador) {
+	e := p.D.Plano
+	if !p.Assumido && ((e != nil && e.Origem == "agente" && e.Situacao == "rodando") || (m.Agora-p.AgenteEm < 120_000 && p.AgenteEm > 0)) {
+		p.Assumido = true
+		m.Evento(p, "humano", "Você assumiu o controle. O agente espera até você devolver.")
+	}
+	if e != nil && e.Situacao == "rodando" {
+		e.Situacao = "pausado"
+	}
+	p.Foco = nil
+	p.Rota = nil
+	p.Fuga = false
+	p.Guardando = false
+	p.EsperaAte = 0
+	m.largar(p)
+	p.Sujo = true
+	m.mudou(p)
+}
+
+func (m *Mundo) largar(p *Jogador) {
+	if p.Progresso != nil {
+		p.Progresso = nil
+		p.Sujo = true
+		m.mudou(p)
+	}
+}
+
+// Mover segura a direção (o humano andando).
+func (m *Mundo) Mover(p *Jogador, x, y int) {
+	dx, dy := sinal(x), sinal(y)
+	if dx == 0 && dy == 0 {
+		p.Direcao = nil
+		return
+	}
+	if p.Direcao == nil {
+		m.assumir(p)
+	}
+	p.Direcao = &Direcao{X: dx, Y: dy}
+}
+
+// IrPara manda o personagem caminhar até um ponto.
+func (m *Mundo) IrPara(p *Jogador, x, y int) {
+	if !m.Mapa.Dentro(x, y) {
+		return
+	}
+	m.assumir(p)
+	p.Direcao = nil
+	extra := 1
+	if m.Mapa.Livre(x, y) {
+		extra = 0
+	}
+	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); rota != nil {
+		p.Rota = rota
+		p.RotaPara = "manual"
+	}
+}
+
+// Mirar aponta o foco para uma criatura ou um recurso.
+func (m *Mundo) Mirar(p *Jogador, id string) {
+	e, ok := m.Entidades[id]
+	if !ok {
+		return
+	}
+	c := e.GetCorpo()
+	if c.Classe == "j" {
+		return
+	}
+	m.assumir(p)
+	p.Direcao = nil
+	if c.Classe == "r" {
+		r := RECURSOS[e.(*NoRecurso).Tipo]
+		if m.Nivel(p, r.Pericia) < r.Nivel {
+			m.Evento(p, "aviso", fmt.Sprintf("%s exige %s nível %d.", r.Nome, PERICIAS[string(r.Pericia)], r.Nivel))
+			return
+		}
+		p.Foco = &Foco{Tipo: "coletar", ID: id}
+		return
+	}
+	p.Foco = &Foco{Tipo: "atacar", ID: id}
+}
+
+// AgentePode diz por que um agente não pode controlar o personagem, ou "" se pode.
+func (m *Mundo) AgentePode(p *Jogador) string {
+	if !p.D.AgentePermitido {
+		return "O dono do personagem desligou o controle por agente. Peça para religar no painel \"Eco\" do jogo."
+	}
+	if p.Assumido {
+		return "O humano assumiu o controle do personagem. Espere ele devolver (use aguardar) e não insista."
+	}
+	return ""
+}
+
+// IniciarPlano valida e começa um plano, do humano ou de um agente.
+func (m *Mundo) IniciarPlano(p *Jogador, bruto Plano, origem string) Resultado {
+	plano, erros, avisos := PrepararPlano(bruto, func(per Pericia) int { return m.Nivel(p, per) })
+	if len(erros) > 0 {
+		return Falha(strings.Join(erros, "\n"))
+	}
+	if origem == "humano" {
+		m.assumir(p)
+	}
+	p.Direcao = nil
+	p.Foco = nil
+	p.Rota = nil
+	p.Fuga = false
+	p.Guardando = false
+	p.EsperaAte = 0
+	p.Evitar = map[string]int64{}
+	m.largar(p)
+	p.D.Plano = &EstadoPlano{Plano: plano, Indice: 0, Feito: 0, Volta: 0, Situacao: "rodando", Origem: origem, Inicio: m.Agora}
+	rec := p.Recentes
+	if len(rec) > 7 {
+		rec = rec[len(rec)-7:]
+	}
+	p.Recentes = append(append([]Plano{}, rec...), plano)
+	if plano.Intencao != nil && *plano.Intencao != "" {
+		m.efeito(p.X, p.Y, map[string]any{"k": "pensar", "i": p.ID, "s": *plano.Intencao})
+	}
+	texto := "Plano iniciado"
+	if plano.Nome != nil && *plano.Nome != "" {
+		texto += ": " + *plano.Nome
+	}
+	texto += ". " + DescreverPasso(plano.Passos[0])
+	if len(plano.Passos) > 1 {
+		texto += fmt.Sprintf(" e mais %d passo(s)", len(plano.Passos)-1)
+	}
+	m.Evento(p, "plano", texto+".")
+	p.Sujo = true
+	m.mudou(p)
+	res := Resultado{Ok: true}
+	if len(avisos) > 0 {
+		res.Avisos = avisos
+	}
+	return res
+}
+
+// EncerrarPlano termina o plano e registra o motivo no diário.
+func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
+	if p.D.Plano == nil {
+		return
+	}
+	p.D.Plano = nil
+	p.Foco = nil
+	p.Rota = nil
+	p.Guardando = false
+	p.Fuga = false
+	p.EsperaAte = 0
+	m.largar(p)
+	p.Sujo = true
+	m.mudou(p)
+	m.Evento(p, "plano_"+como, texto)
+}
+
+// Parar interrompe o que estiver em curso.
+func (m *Mundo) Parar(p *Jogador) {
+	p.Foco = nil
+	p.Rota = nil
+	p.Direcao = nil
+	m.largar(p)
+	m.EncerrarPlano(p, "parado", "Plano interrompido.")
+}
+
+// Retomar devolve o controle ao Eco.
+func (m *Mundo) Retomar(p *Jogador) {
+	p.Assumido = false
+	p.Direcao = nil
+	p.Rota = nil
+	p.Foco = nil
+	if p.D.Plano != nil {
+		p.D.Plano.Situacao = "rodando"
+	}
+	m.Evento(p, "devolvido", "Controle devolvido ao Eco.")
+	p.Sujo = true
+	m.mudou(p)
+}
+
+// PermitirAgente liga ou desliga o controle por agente.
+func (m *Mundo) PermitirAgente(p *Jogador, sim bool) {
+	p.D.AgentePermitido = sim
+	if !sim && p.D.Plano != nil && p.D.Plano.Origem == "agente" {
+		m.EncerrarPlano(p, "parado", "Controle por agente desligado pelo dono.")
+	}
+	p.Sujo = true
+}
+
+// SalvarNoGrimorio guarda um plano: sem plano explícito, o recente com esse nome ou o último iniciado.
+func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultado {
+	n := strings.TrimSpace(nome)
+	if len([]rune(n)) > 40 {
+		n = string([]rune(n)[:40])
+	}
+	if plano == nil {
+		for i := len(p.Recentes) - 1; i >= 0; i-- {
+			if p.Recentes[i].Nome != nil && *p.Recentes[i].Nome == n {
+				copia := p.Recentes[i]
+				plano = &copia
+				break
+			}
+		}
+		if plano == nil && len(p.Recentes) > 0 {
+			copia := p.Recentes[len(p.Recentes)-1]
+			plano = &copia
+		}
+	}
+	if n == "" || n == "__proto__" {
+		return Falha("Dê um nome ao plano.")
+	}
+	if plano == nil {
+		return Falha("Você ainda não executou nenhum plano para salvar.")
+	}
+	if _, existe := p.D.Grimorio[n]; !existe && len(p.D.Grimorio) >= 20 {
+		return Falha("O grimório está cheio (20 planos). Apague um antes.")
+	}
+	novo := *plano
+	novo.Nome = &n
+	p.D.Grimorio[n] = novo
+	p.Sujo = true
+	return Resultado{Ok: true}
+}
+
+// Equipar põe na mão a peça da mochila, devolvendo a anterior.
+func (m *Mundo) Equipar(p *Jogador, item string) Resultado {
+	i, ok := ITENS[item]
+	if !ok || i.Slot == "" {
+		nome := item
+		if ok {
+			nome = i.Nome
+		}
+		return Falha(nome + " não é equipamento.")
+	}
+	if p.D.Mochila[item] <= 0 {
+		return Falha(i.Nome + " não está na mochila.")
+	}
+	per := PERICIA_DO_SLOT[i.Slot]
+	nivel := i.Nivel
+	if nivel == 0 {
+		nivel = 1
+	}
+	if m.Nivel(p, per) < nivel {
+		return Falha(fmt.Sprintf("%s exige %s nível %d.", i.Nome, PERICIAS[string(per)], i.Nivel))
+	}
+	antes := p.D.Equipado[i.Slot]
+	m.TirarDe(p.D.Mochila, item, 1)
+	if antes != "" {
+		p.D.Mochila[antes]++
+	}
+	p.D.Equipado[i.Slot] = item
+	p.Sujo = true
+	m.mudou(p)
+	return Resultado{Ok: true}
+}
+
+// Comer come um item que cura, com recarga entre mordidas.
+func (m *Mundo) Comer(p *Jogador, item string) Resultado {
+	i, ok := ITENS[item]
+	if !ok || i.Cura <= 0 {
+		nome := item
+		if ok {
+			nome = i.Nome
+		}
+		return Falha(nome + " não se come.")
+	}
+	if p.D.Mochila[item] <= 0 {
+		return Falha("Você não tem " + i.Nome + ".")
+	}
+	if m.Agora < p.ComerEm {
+		return Falha("Ainda mastigando.")
+	}
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
+	m.TirarDe(p.D.Mochila, item, 1)
+	p.ComerEm = m.Agora + 3000
+	p.D.Vida = math.Min(float64(m.VidaMaxima(p)), p.D.Vida+float64(i.Cura))
+	if i.Antidoto {
+		p.Veneno = nil
+	}
+	m.efeito(p.X, p.Y, map[string]any{"k": "cura", "i": p.ID, "v": i.Cura})
+	p.Sujo = true
+	m.mudou(p)
+	return Resultado{Ok: true}
+}
+
+// Falar põe uma mensagem no chat (ou só no grupo).
+func (m *Mundo) Falar(p *Jogador, texto string, agente bool, paraGrupo bool) Resultado {
+	limpo := []rune(strings.TrimSpace(controleChars.ReplaceAllString(texto, " ")))
+	if len(limpo) > 200 {
+		limpo = limpo[:200]
+	}
+	lim := string(limpo)
+	if lim == "" {
+		return Falha("Mensagem vazia.")
+	}
+	if m.Agora-p.FalouEm < 1500 {
+		return Falha("Espere um instante antes de falar de novo.")
+	}
+	var grupo *Grupo
+	if g := m.Grupos.De(p); g != nil {
+		grupo = g
+	}
+	if paraGrupo && grupo == nil {
+		return Falha("Você não está em um grupo.")
+	}
+	p.FalouEm = m.Agora
+	f := Fala{T: m.Agora, De: p.D.Nome, ID: p.D.ID, Agente: agente, Texto: lim}
+	if paraGrupo && grupo != nil {
+		gid := grupo.ID
+		f.Grupo = &gid
+		m.Grupos.RegistrarFala(grupo, f)
+		for _, g := range m.AoFalar {
+			g(f)
+		}
+		for _, q := range m.Grupos.Presentes(grupo) {
+			if q != p && q.AgenteEm > 0 && m.Agora-q.AgenteEm < AGENTE_PRESENTE {
+				m.Evento(q, "fala_grupo", fmt.Sprintf("%s falou no chat do grupo.", p.D.Nome))
+			}
+		}
+		return Resultado{Ok: true}
+	}
+	m.Falas = append(m.Falas, f)
+	if len(m.Falas) > 60 {
+		m.Falas = m.Falas[1:]
+	}
+	m.efeito(p.X, p.Y, map[string]any{"k": "fala", "i": p.ID, "s": lim})
+	for _, g := range m.AoFalar {
+		g(f)
+	}
+	minusculo := strings.ToLower(lim)
+	for _, q := range m.Jogadores {
+		if q != p && strings.Contains(minusculo, strings.ToLower(q.D.Nome)) {
+			m.Evento(q, "mencao", fmt.Sprintf("%s mencionou você no chat.", p.D.Nome))
+		}
+	}
+	return Resultado{Ok: true}
+}
+
+// ===== economia ==========================================================
+
+func (m *Mundo) fator(item string) float64 {
+	d, ok := m.demanda[item]
+	if !ok {
+		return 1
+	}
+	return 1 - (1-d.Fator)*math.Pow(0.5, math.Max(0, float64(m.Agora-d.Em))/600_000)
+}
+
+// PrecoDeVenda é quanto a mercadora paga pelo item agora.
+func (m *Mundo) PrecoDeVenda(item string) int64 {
+	return int64(math.Max(1, math.Round(float64(ITENS[item].Preco)*m.fator(item))))
+}
+
+// venderNpc: a mercadora paga menos a cada unidade: farm em massa derruba o próprio preço.
+func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
+	f := m.fator(item)
+	total := 0.0
+	for k := 0; k < n; k++ {
+		total += float64(ITENS[item].Preco) * f
+		f = math.Max(0.25, f*0.99)
+	}
+	m.demanda[item] = Demanda{Fator: f, Em: m.Agora}
+	ouro := int64(math.Max(1, math.Floor(total)))
+	m.TirarDe(p.D.Mochila, item, n)
+	m.GanharOuro(p, ouro)
+	return ouro
+}
+
+// Lancar acerta ouro e cofre de um personagem, esteja ele no vale ou não.
+// Quem está fora lê o aviso ao voltar. Só dentro de uma transação.
+func (m *Mundo) Lancar(conta int64, l Lancamento) {
+	p := m.Jogadores[conta]
+	var d *DadosPersonagem
+	if p != nil {
+		d = p.D
+	} else {
+		m.Banco.Carregar(conta, &d)
+	}
+	if d == nil {
+		panic(fmt.Sprintf("Personagem %d não encontrado.", conta))
+	}
+	contas := func(b *Balanco) {
+		b.Ouro += l.Ouro
+		if l.Item != "" && !l.Devolucao {
+			b.Itens[l.Item] += l.N
+		}
+	}
+	d.Ouro += l.Ouro
+	if l.Item != "" {
+		d.Cofre[l.Item] += l.N
+	}
+	if p != nil {
+		m.anotar(p, contas)
+		p.Sujo = true
+		if l.Aviso != "" {
+			m.Evento(p, "mercado", l.Aviso)
+		}
+	} else {
+		if d.Ausencia == nil {
+			d.Ausencia = novoBalanco(m.Agora)
+		}
+		contas(d.Ausencia)
+		if l.Aviso != "" {
+			avs := append(append([]string{}, d.Ausencia.Avisos...), l.Aviso)
+			if len(avs) > 10 {
+				avs = avs[len(avs)-10:]
+			}
+			d.Ausencia.Avisos = avs
+		}
+	}
+	_ = m.Banco.Salvar(conta, d)
+}
+
+// ===== simulação =========================================================
+
+// Tick avança a simulação até o instante dado.
+func (m *Mundo) Tick(agora int64) {
+	m.Agora = agora
+	idS := make([]int64, 0, len(m.Jogadores))
+	for id := range m.Jogadores {
+		idS = append(idS, id)
+	}
+	sortIDs(idS)
+	for _, id := range idS {
+		p := m.Jogadores[id]
+		if p == nil {
+			continue
+		}
+		m.passoJogador(p)
+		if m.podeSair(p) {
+			_ = m.Banco.Salvar(p.D.ID, p.D)
+			m.tirar(p)
+			delete(m.Jogadores, p.D.ID)
+			m.esquecer(p)
+		}
+	}
+	for _, c := range m.Criaturas {
+		m.passoCriatura(c)
+	}
+	for _, r := range m.Recursos {
+		if r.RenasceEm != 0 && agora >= r.RenasceEm {
+			r.RenasceEm = 0
+			r.Cargas = RECURSOS[r.Tipo].Cargas
+			m.mudou(r)
+		}
+	}
+	m.Mercado.Tick()
+	if agora >= m.sussurroEm {
+		m.sussurrar()
+	}
+	if agora >= m.salvarEm {
+		m.salvarEm = agora + 15_000
+		m.SalvarTudo()
+	}
+}
+
+// sussurrar: o brejo sussurra de vez em quando, por perto de quem está passando por lá.
+func (m *Mundo) sussurrar() {
+	m.sussurroEm = m.Agora + 3000
+	la := []*Jogador{}
+	for _, p := range m.Jogadores {
+		if p.Conexoes > 0 && p.RenasceEm == 0 {
+			if l := m.Mapa.LugarEm(p.X, p.Y); l != nil && l.ID == "brejo" {
+				la = append(la, p)
+			}
+		}
+	}
+	if len(la) == 0 {
+		return
+	}
+	p := la[int(m.sorte()*float64(len(la)))]
+	x := p.X + jsRound(m.sorte()*10-5)
+	y := p.Y - 3
+	if m.sorte() >= 0.5 {
+		y = p.Y + 3
+	}
+	m.efeito(x, y, map[string]any{"k": "sussurro", "s": SUSSURROS[int(m.sorte()*float64(len(SUSSURROS)))]})
+	m.sussurroEm = m.Agora + 15_000 + int64(m.sorte()*20_000)
+}
+
+// Comentar fala só em balão, para quem está perto: não entra no chat.
+func (m *Mundo) Comentar(p *Jogador, s string) {
+	m.efeito(p.X, p.Y, map[string]any{"k": "fala", "i": p.ID, "s": s})
+}
+
+func (m *Mundo) esquecer(p *Jogador) {
+	for _, c := range m.Criaturas {
+		if c.Alvo == p {
+			c.Alvo = nil
+		}
+	}
+}
+
+func (m *Mundo) andar(e Entidade, dx, dy, passo, diagonal int) {
+	c := e.GetCorpo()
+	c.X += dx
+	c.Y += dy
+	dur := passo
+	if dx != 0 && dy != 0 {
+		dur = diagonal
+	}
+	switch v := e.(type) {
+	case *Jogador:
+		v.Dur = dur
+		v.LivreEm = max64i(v.LivreEm, m.Agora-TICK) + int64(dur)
+		v.D.X = c.X
+		v.D.Y = c.Y
+	case *CriaturaViva:
+		v.Dur = dur
+		v.LivreEm = max64i(v.LivreEm, m.Agora-TICK) + int64(dur)
+	}
+	m.reposicionar(e)
+}
+
+// SUSSURROS são as frases que o brejo solta de vez em quando.
+var SUSSURROS = []string{
+	"...mino, pode...",
+	"...descansar, ele disse...",
+	"...não esquecer, não esquecer...",
+	"...a estrada ainda arde, vou pelo sul...",
+	"...diga a ele que pode...",
+	"...foi o rei quem mandou...",
+}
+
+var controleChars = regexp.MustCompile(`[\p{C}]`)
+
+func (m *Mundo) passoJogador(p *Jogador) {
+	t := m.Agora
+	if p.RenasceEm != 0 {
+		if t >= p.RenasceEm {
+			p.RenasceEm = 0
+			p.D.Vida = float64(m.VidaMaxima(p)) * 0.6
+			p.X, p.Y = m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y
+			p.D.X, p.D.Y = p.X, p.Y
+			p.Dur = 0
+			p.Sujo = true
+			m.reposicionar(p)
+		}
+		return
+	}
+	if p.Veneno != nil && t >= p.Veneno.Em {
+		v := p.Veneno
+		v.Em = t + 1000
+		v.Restam--
+		if v.Restam <= 0 || m.Mapa.Seguro(p.X, p.Y) {
+			p.Veneno = nil
+		}
+		m.ferir(p, float64(v.Dano), v.De, "veneno", "")
+		if p.RenasceEm != 0 {
+			return
+		}
+	}
+	if t >= p.RegenEm {
+		p.RegenEm = t + 1000
+		max := m.VidaMaxima(p)
+		lugar := m.Mapa.LugarEm(p.X, p.Y)
+		if p.D.Quadros == nil {
+			p.D.Quadros = map[string]*Quadro{}
+		}
+		if q := p.D.Quadros["vila"]; q == nil || q.Ciclo != m.Contratos.Ciclo() {
+			m.Contratos.Renovar(p)
+		}
+		if lugar != nil {
+			m.Contratos.Registrar(p, "visitar", lugar.ID)
+		}
+		if p.D.Vida < float64(max) && p.Veneno == nil && t-p.CombateEm > 6000 {
+			reg := 0.02
+			if m.Mapa.Seguro(p.X, p.Y) {
+				reg = 0.07
+			}
+			p.D.Vida = math.Min(float64(max), p.D.Vida+float64(max)*reg)
+			p.Sujo = true
+			m.mudou(p)
+		}
+	}
+	if p.Agressor != nil && (p.Agressor.RenasceEm != 0 || p.Agressor.Alvo != p) {
+		p.Agressor = nil
+	}
+	if t < p.LivreEm {
+		return
+	}
+	if p.Direcao != nil {
+		x, y := p.Direcao.X, p.Direcao.Y
+		mp := m.Mapa
+		if mp.PodePasso(p.X, p.Y, x, y) {
+			m.andar(p, x, y, PASSO, PASSO_DIAGONAL)
+		} else if x != 0 && mp.PodePasso(p.X, p.Y, x, 0) {
+			m.andar(p, x, 0, PASSO, PASSO_DIAGONAL)
+		} else if y != 0 && mp.PodePasso(p.X, p.Y, 0, y) {
+			m.andar(p, 0, y, PASSO, PASSO_DIAGONAL)
+		}
+		return
+	}
+	rodando := p.D.Plano != nil && p.D.Plano.Situacao == "rodando"
+	if rodando && m.instintos(p) {
+		return
+	}
+	if p.Foco != nil {
+		m.seguirFoco(p)
+		return
+	}
+	if len(p.Rota) > 0 {
+		m.seguirRota(p)
+		return
+	}
+	if rodando {
+		m.conduzir(p)
+		return
+	}
+	if p.Agressor != nil && p.D.Instintos.Revidar && cheb(p.X, p.Y, p.Agressor.X, p.Agressor.Y) <= 2 {
+		p.Foco = &Foco{Tipo: "atacar", ID: p.Agressor.ID}
+	}
+}
+
+func (m *Mundo) seguirRota(p *Jogador) {
+	k := p.Rota[0]
+	p.Rota = p.Rota[1:]
+	x := k % m.Mapa.Lado
+	y := k / m.Mapa.Lado
+	m.andar(p, x-p.X, y-p.Y, PASSO, PASSO_DIAGONAL)
+}
+
+// aproximar: anda rumo ao alvo. Devolve "chegou", "indo" ou "impossivel".
+func (m *Mundo) aproximar(p *Jogador, x, y, dist int) string {
+	if cheb(p.X, p.Y, x, y) <= dist {
+		p.Rota = nil
+		return "chegou"
+	}
+	chave := fmt.Sprintf("%d,%d,%d", x, y, dist)
+	if len(p.Rota) == 0 || p.RotaPara != chave {
+		r := m.Mapa.Caminho(p.X, p.Y, x, y, dist)
+		if r == nil {
+			return "impossivel"
+		}
+		p.Rota = r
+		p.RotaPara = chave
+	}
+	if len(p.Rota) > 0 {
+		m.seguirRota(p)
+	}
+	return "indo"
+}
+
+func (m *Mundo) seguirFoco(p *Jogador) {
+	f := p.Foco
+	e := m.Entidades[f.ID]
+	t := m.Agora
+	soltar := func() {
+		p.Foco = nil
+		p.Rota = nil
+		m.largar(p)
+	}
+	if f.Tipo == "atacar" {
+		c, ok := e.(*CriaturaViva)
+		if !ok || c.RenasceEm != 0 {
+			soltar()
+			return
+		}
+		if cheb(p.X, p.Y, c.X, c.Y) > 1 {
+			// A criatura se mexe: só recalcula a rota quando ela muda de casa.
+			if m.aproximar(p, c.X, c.Y, 1) == "impossivel" {
+				p.Evitar[c.ID] = t + 20_000
+				soltar()
+			}
+			return
+		}
+		p.Rota = nil
+		if t < p.GolpeEm {
+			return
+		}
+		p.GolpeEm = t + GOLPE
+		p.CombateEm = t
+		dano := math.Min(c.Vida, float64(m.golpeCalc(m.Ataque(p), float64(CRIATURAS[c.Tipo].Defesa))))
+		c.Vida -= dano
+		if c.Danos == nil {
+			c.Danos = map[int64]float64{}
+		}
+		c.Danos[p.D.ID] += dano
+		if c.Alvo == nil {
+			c.Alvo = p
+		}
+		m.abrirLuta(c)
+		if bando := CRIATURAS[c.Tipo].Bando; bando != 0 {
+			for _, o := range m.Vizinhos(c.X, c.Y, bando, bando) {
+				if cc, ok := o.(*CriaturaViva); ok && cc.Tipo == c.Tipo && cc.Alvo == nil && cc.RenasceEm == 0 && !cc.Voltando {
+					cc.Alvo = p
+				}
+			}
+		}
+		m.gastar(p, SlotArma)
+		m.efeito(c.X, c.Y, map[string]any{"k": "dano", "i": c.ID, "v": dano, "de": p.ID})
+		m.mudou(c)
+		if c.Vida <= 0 {
+			m.abater(c)
+			soltar()
+		}
+		return
+	}
+	r, ok := e.(*NoRecurso)
+	if !ok || r.Cargas <= 0 {
+		soltar()
+		return
+	}
+	if cheb(p.X, p.Y, r.X, r.Y) > 1 {
+		if m.aproximar(p, r.X, r.Y, 1) == "impossivel" {
+			p.Evitar[r.ID] = t + 60_000
+			soltar()
+		}
+		return
+	}
+	def := RECURSOS[r.Tipo]
+	if p.Progresso == nil {
+		if m.Espaco(p) < 1 {
+			if p.D.Plano == nil || p.D.Plano.Situacao != "rodando" {
+				m.Evento(p, "aviso", "A mochila está cheia.")
+			}
+			soltar()
+			return
+		}
+		ferramenta := ""
+		est := 1.0
+		if def.Pericia == PericiaCorte {
+			ferramenta = p.D.Equipado[SlotMachado]
+			est = m.estado(p, SlotMachado)
+		} else if def.Pericia == PericiaMineracao {
+			ferramenta = p.D.Equipado[SlotPicareta]
+			est = m.estado(p, SlotPicareta)
+		}
+		bonus := ITENS[ferramenta].Rapidez*est + math.Min(0.25, float64(m.Nivel(p, def.Pericia)-def.Nivel)*0.012)
+		dur := jsRound(float64(def.Tempo) * (1 - bonus))
+		p.Progresso = &Progresso{Tipo: "coletar", Item: def.Item, Fim: t + int64(dur), Dur: dur}
+		p.Sujo = true
+		m.mudou(p)
+		return
+	}
+	if t < p.Progresso.Fim {
+		return
+	}
+	p.Progresso = nil
+	r.Cargas--
+	if r.Cargas <= 0 {
+		r.RenasceEm = t + int64(float64(def.Renasce)*(0.8+m.sorte()*0.4))
+		m.mudou(r)
+	}
+	if def.Pericia == PericiaCorte {
+		m.gastar(p, SlotMachado)
+	} else if def.Pericia == PericiaMineracao {
+		m.gastar(p, SlotPicareta)
+	}
+	m.receber(p, def.Item, 1)
+	m.GanharXp(p, def.Pericia, def.XP)
+	m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": def.Item, "q": 1})
+	if ep := p.D.Plano; ep != nil && ep.Situacao == "rodando" && ep.Indice < len(ep.Plano.Passos) {
+		passo := ep.Plano.Passos[ep.Indice]
+		if passo.Acao == "coletar" && passo.Alvo != nil && *passo.Alvo == r.Tipo {
+			ep.Feito++
+			ep.Avancou = true
+			if ep.Feito >= *passo.Quantidade {
+				soltar()
+				m.proximoPasso(p)
+			}
+		}
+	}
+	if r.Cargas <= 0 {
+		soltar()
+	}
+}
+
+func (m *Mundo) abater(c *CriaturaViva) {
+	def := CRIATURAS[c.Tipo]
+	c.Vida = 0
+	c.RenasceEm = m.Agora + int64(float64(def.Renasce)*(0.85+m.sorte()*0.3))
+	c.Alvo = nil
+	m.acalmar(c)
+	m.efeito(c.X, c.Y, map[string]any{"k": "morte", "i": c.ID, "t": c.Tipo})
+	if def.Falas != nil {
+		m.dizer(c, def.Falas.Queda)
+	}
+	// Cada grupo conta como um time só; quem está sozinho é um time de um.
+	type timeInfo struct {
+		g       *Grupo
+		membros []*Jogador
+		dano    float64
+	}
+	times := []*timeInfo{}
+	porChave := map[any]*timeInfo{}
+	ids := make([]int64, 0, len(c.Danos))
+	for id := range c.Danos {
+		ids = append(ids, id)
+	}
+	sortIDs(ids)
+	for _, id := range ids {
+		dano := c.Danos[id]
+		j := m.Jogadores[id]
+		if j == nil {
+			continue
+		}
+		g := m.Grupos.De(j)
+		var chave any = j.D.ID
+		if g != nil {
+			chave = g.ID
+		}
+		ti := porChave[chave]
+		if ti == nil {
+			ti = &timeInfo{g: g}
+			if g != nil {
+				ti.membros = m.Grupos.Perto(g, Ponto{X: c.X, Y: c.Y})
+			}
+			porChave[chave] = ti
+			times = append(times, ti)
+		}
+		achou := false
+		for _, x := range ti.membros {
+			if x == j {
+				achou = true
+				break
+			}
+		}
+		if !achou {
+			ti.membros = append(ti.membros, j)
+		}
+		ti.dano += dano
+	}
+	sort.SliceStable(times, func(a, b int) bool { return times[a].dano > times[b].dano })
+	for n, ti := range times {
+		parte := ti.dano / float64(def.Vida)
+		k := len(ti.membros)
+		// O total cresce com o grupo: juntos, ninguém ganha menos do que ganharia lutando lado a lado sem grupo.
+		xp := (float64(def.XP) * math.Min(1, parte*1.4) * (1 + 0.4*float64(k-1))) / float64(k)
+		// Em grupo, quem está mais de 8 níveis abaixo da criatura aprende menos: contas fracas não sobem de carona.
+		for _, j := range ti.membros {
+			q := xp
+			if k > 1 {
+				q = xp * math.Min(1, float64(m.Nivel(j, PericiaCombate)+8)/float64(def.Nivel))
+			}
+			m.GanharXp(j, PericiaCombate, jsRound(q))
+		}
+		if parte < 0.15 && n > 0 && !def.Chefe {
+			continue
+		}
+		for _, j := range ti.membros {
+			m.creditarAbate(j, c.Tipo)
+		}
+		ouro := func() float64 { return float64(def.Ouro[0]) + m.sorte()*float64(def.Ouro[1]-def.Ouro[0]) }
+		dar := func(j *Jogador, item string, q int) int {
+			r := m.receber(j, item, q)
+			if r > 0 {
+				m.efeito(j.X, j.Y, map[string]any{"k": "item", "i": j.ID, "t": item, "q": r})
+			}
+			return r
+		}
+		partilha := []string{}
+		if def.Chefe {
+			// chefe: cada um que causou ao menos 4% do dano sorteia o próprio saque
+			for _, j := range ti.membros {
+				if c.Danos[j.D.ID]/float64(def.Vida) >= 0.04 {
+					moedas := int64(jsRound(ouro() * math.Max(0.35, parte/float64(k))))
+					veio := []string{fmt.Sprintf("%d de ouro", moedas)}
+					m.GanharOuro(j, moedas)
+					for _, s := range def.Saque {
+						if m.sorte() < s.Chance {
+							r := dar(j, s.Item, s.Min+int(m.sorte()*float64(s.Max-s.Min+1)))
+							if r > 0 {
+								veio = append(veio, fmt.Sprintf("%d× %s", r, ITENS[s.Item].Nome))
+							}
+						}
+					}
+					partilha = append(partilha, fmt.Sprintf("%s: %s", j.D.Nome, strings.Join(veio, ", ")))
+				}
+			}
+		} else if n == 0 {
+			// criatura comum: ouro dividido e itens em rodízio
+			total := jsRound(ouro())
+			vez := 0
+			if ti.g != nil {
+				vez = ti.g.Vez
+				ti.g.Vez++
+			}
+			for z, j := range ti.membros {
+				extra := 0
+				if (z+vez)%k < total%k {
+					extra = 1
+				}
+				m.GanharOuro(j, int64(total/k+extra))
+			}
+			for _, s := range def.Saque {
+				if m.sorte() < s.Chance {
+					q := s.Min + int(m.sorte()*float64(s.Max-s.Min+1))
+					quem := ti.membros[vez%k]
+					for z := 0; z < k && m.Espaco(quem) < q; z++ {
+						quem = ti.membros[(vez+z)%k]
+					}
+					dar(quem, s.Item, q)
+				}
+			}
+		}
+		if def.Chefe {
+			for _, j := range ti.membros {
+				txt := def.Nome + " caiu!"
+				if len(partilha) > 0 {
+					txt += " " + strings.Join(partilha, ". ") + "."
+				}
+				m.Evento(j, "chefe", txt)
+			}
+		}
+	}
+	for k := range c.Danos {
+		delete(c.Danos, k)
+	}
+	m.mudou(c)
+}
+
+func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
+	m.anotar(j, func(b *Balanco) { b.Abates[tipo]++ })
+	m.Contratos.Registrar(j, "cacar", tipo)
+	j.Sujo = true
+	ep := j.D.Plano
+	if ep == nil || ep.Situacao != "rodando" {
+		return
+	}
+	passos := ep.Plano.Passos
+	agora := ""
+	if ep.Indice < len(passos) {
+		agora = passos[ep.Indice].Acao
+	}
+	var seguinte *Passo
+	if ep.Indice+1 < len(passos) {
+		seguinte = &passos[ep.Indice+1]
+	}
+	if agora == "seguir" {
+		ep.Avancou = true
+	}
+	// Revidou a caminho da caçada: o abate já vale para o passo de caça que vem a seguir.
+	if (agora == "ir" || agora == "reunir_grupo") && seguinte != nil && seguinte.Acao == "cacar" && seguinte.Alvo != nil && *seguinte.Alvo == tipo {
+		m.proximoPasso(j)
+	}
+	if ep.Indice < len(passos) {
+		passo := passos[ep.Indice]
+		if passo.Acao == "cacar" && passo.Alvo != nil && *passo.Alvo == tipo {
+			ep.Feito++
+			ep.Avancou = true
+			if passo.Quantidade != nil && ep.Feito >= *passo.Quantidade {
+				m.proximoPasso(j)
+			}
+		}
+	}
+}
+
+// trocarAlvo: o alvo caiu ou fugiu: a criatura vira para outro agressor por perto; sem nenhum, volta e se recupera.
+func (m *Mundo) trocarAlvo(c *CriaturaViva) {
+	var melhor *Jogador
+	dano := 0.0
+	ids := make([]int64, 0, len(c.Danos))
+	for id := range c.Danos {
+		ids = append(ids, id)
+	}
+	sortIDs(ids)
+	for _, id := range ids {
+		d := c.Danos[id]
+		j := m.Jogadores[id]
+		if j != nil && j != c.Alvo && j.D.Vida > 0 && j.RenasceEm == 0 && d > dano && cheb(c.X, c.Y, j.X, j.Y) <= 10 && !m.Mapa.Seguro(j.X, j.Y) {
+			melhor = j
+			dano = d
+		}
+	}
+	c.Alvo = melhor
+	c.Voltando = melhor == nil
+}
+
+func (m *Mundo) acalmar(c *CriaturaViva) {
+	c.Aviso = nil
+	delete(m.avisos, c)
+	c.LutaDesde = 0
+	c.TrocaEm = 0
+	c.Invocou = 0
+	c.Furioso = false
+}
+
+func (m *Mundo) ferir(p *Jogador, dano float64, tipo, k, de string) {
+	p.D.Vida -= dano
+	f := map[string]any{"k": k, "i": p.ID, "v": dano}
+	if de != "" {
+		f["de"] = de
+	}
+	m.efeito(p.X, p.Y, f)
+	p.Sujo = true
+	m.mudou(p)
+	if p.D.Vida <= 0 {
+		m.derrubar(p, tipo)
+	}
+}
+
+// atingir: golpe de uma criatura já com a fúria aplicada.
+func (m *Mundo) atingir(c *CriaturaViva, p *Jogador, forca float64) {
+	def := CRIATURAS[c.Tipo]
+	f := 1.0
+	if c.Furioso && def.Furia != nil {
+		f = def.Furia.Forca
+	}
+	p.CombateEm = m.Agora
+	m.gastar(p, SlotArmadura)
+	if def.Veneno != nil && m.sorte() < def.Veneno.Chance {
+		p.Veneno = &VenenoAtivo{Dano: def.Veneno.Dano, Restam: def.Veneno.Vezes, Em: m.Agora + 1000, De: c.Tipo}
+	}
+	m.ferir(p, float64(m.golpeCalc(float64(def.Ataque)*forca*f, m.Defesa(p))), c.Tipo, "dano", c.ID)
+}
+
+func (m *Mundo) envolvidos(c *CriaturaViva) []*Jogador {
+	out := []*Jogador{}
+	ids := make([]int64, 0, len(c.Danos))
+	for id := range c.Danos {
+		ids = append(ids, id)
+	}
+	sortIDs(ids)
+	for _, id := range ids {
+		j := m.Jogadores[id]
+		if j != nil && j.RenasceEm == 0 && cheb(c.X, c.Y, j.X, j.Y) <= 12 {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+func (m *Mundo) abrirLuta(c *CriaturaViva) {
+	if c.LutaDesde != 0 {
+		return
+	}
+	c.LutaDesde = m.Agora
+	c.PancadaEm = m.Agora + 3000
+	if def := CRIATURAS[c.Tipo]; def.Falas != nil {
+		m.dizer(c, def.Falas.Inicio)
+	}
+}
+
+func (m *Mundo) dizer(c *CriaturaViva, s string) {
+	if s != "" {
+		m.efeito(c.X, c.Y, map[string]any{"k": "fala", "i": c.ID, "s": s})
+	}
+}
+
+// manhas: o que só um chefe faz: chamar ajuda, trocar de alvo e se enfurecer.
+func (m *Mundo) manhas(c *CriaturaViva) {
+	def := CRIATURAS[c.Tipo]
+	t := m.Agora
+	gente := m.envolvidos(c)
+	if len(gente) == 0 {
+		return
+	}
+	if def.Invoca != nil && c.Invocou < len(def.Invoca.Em) && c.Vida/float64(def.Vida) <= def.Invoca.Em[c.Invocou] {
+		if def.Falas != nil && c.Invocou < len(def.Falas.Ajuda) {
+			m.dizer(c, def.Falas.Ajuda[c.Invocou])
+		}
+		c.Invocou++
+		perto := []*CriaturaViva{}
+		for _, o := range m.Criaturas {
+			if o.Tipo == def.Invoca.Tipo && o.Alvo == nil && cheb(o.OrigemX, o.OrigemY, c.X, c.Y) < COLEIRA-1 {
+				perto = append(perto, o)
+			}
+		}
+		if len(perto) > def.Invoca.Quantos {
+			perto = perto[:def.Invoca.Quantos]
+		}
+		vagas := [][2]int{{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}}
+		for _, o := range perto {
+			var vaga *[2]int
+			for i := range vagas {
+				if m.Mapa.Livre(c.X+vagas[i][0], c.Y+vagas[i][1]) {
+					vaga = &vagas[i]
+					break
+				}
+			}
+			if vaga == nil {
+				continue
+			}
+			o.RenasceEm = 0
+			o.Vida = float64(CRIATURAS[o.Tipo].Vida)
+			for k := range o.Danos {
+				delete(o.Danos, k)
+			}
+			o.Voltando = false
+			o.X = c.X + vaga[0]
+			o.Y = c.Y + vaga[1]
+			o.Dur = 0
+			o.Alvo = gente[int(m.sorte()*float64(len(gente)))]
+			m.reposicionar(o)
+		}
+		if len(perto) > 0 {
+			for _, p := range gente {
+				m.Evento(p, "luta", def.Nome+" chamou ajuda!")
+			}
+		}
+	}
+	if def.Troca != 0 && t >= c.TrocaEm {
+		c.TrocaEm = t + int64(def.Troca)
+		outros := []*Jogador{}
+		for _, p := range gente {
+			if p != c.Alvo {
+				outros = append(outros, p)
+			}
+		}
+		if len(outros) > 0 {
+			c.Alvo = outros[int(m.sorte()*float64(len(outros)))]
+		}
+	}
+	if def.Furia != nil && !c.Furioso && t-c.LutaDesde > int64(def.Furia.Apos) {
+		c.Furioso = true
+		if def.Falas != nil {
+			m.dizer(c, def.Falas.Furia)
+		}
+		for _, p := range gente {
+			m.Evento(p, "luta", def.Nome+" se enfureceu!")
+		}
+	}
+}
+
+func (m *Mundo) derrubar(p *Jogador, tipo string) {
+	perda := int64(math.Floor(float64(p.D.Ouro) * PERDA_MORTE))
+	p.D.Ouro -= perda
+	p.D.Vida = 0
+	p.RenasceEm = m.Agora + 4000
+	p.CombateEm = 0
+	p.Foco = nil
+	p.Rota = nil
+	p.Direcao = nil
+	p.Fuga = false
+	p.Agressor = nil
+	p.Guardando = false
+	p.Progresso = nil
+	p.Dur = 0
+	p.Veneno = nil
+	m.anotar(p, func(b *Balanco) {
+		b.Mortes++
+		b.Ouro -= perda
+	})
+	m.efeito(p.X, p.Y, map[string]any{"k": "queda", "i": p.ID})
+	m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Perdeu %d de ouro e volta à vila.", CRIATURAS[tipo].Nome, perda))
+	for _, o := range m.Criaturas {
+		if o.Alvo == p {
+			m.trocarAlvo(o)
+		}
+	}
+	e := p.D.Plano
+	if e != nil && m.Agora-deref64(e.UltimaQueda) > 1_800_000 {
+		e.Mortes = 0 // rotinas longas: só quedas seguidas contam
+	}
+	if e != nil {
+		t := m.Agora
+		e.UltimaQueda = &t
+		e.Mortes++
+		if e.Mortes >= 2 {
+			m.EncerrarPlano(p, "falhou", "Plano abandonado: caiu 2 vezes em menos de meia hora. Tente um alvo mais fraco, comida na mochila ou equipamento melhor.")
+		}
+	}
+	p.Sujo = true
+	m.mudou(p)
+}
+
+// ===== criaturas =========================================================
+
+func (m *Mundo) passoCriatura(c *CriaturaViva) {
+	t := m.Agora
+	def := CRIATURAS[c.Tipo]
+	if c.RenasceEm != 0 {
+		if t < c.RenasceEm {
+			return
+		}
+		c.RenasceEm = 0
+		c.Vida = float64(def.Vida)
+		c.X = c.OrigemX
+		c.Y = c.OrigemY
+		c.Dur = 0
+		c.Voltando = false
+		for k := range c.Danos {
+			delete(c.Danos, k)
+		}
+		m.reposicionar(c)
+		return
+	}
+	if t < c.LivreEm {
+		return
+	}
+	if c.Aviso != nil {
+		// o golpe anunciado cai agora, em quem ainda estiver na área
+		a := c.Aviso
+		c.Aviso = nil
+		delete(m.avisos, c)
+		c.PancadaEm = t + int64(def.Pancada.Cada)
+		c.GolpeEm = t + GOLPE_CRIATURA
+		for _, e := range m.Vizinhos(a.X, a.Y, a.Raio, a.Raio) {
+			if p, ok := e.(*Jogador); ok && p.RenasceEm == 0 && !m.Mapa.Seguro(p.X, p.Y) {
+				m.atingir(c, p, def.Pancada.Forca)
+			}
+		}
+		return
+	}
+	longe := cheb(c.X, c.Y, c.OrigemX, c.OrigemY)
+	if c.Alvo != nil && (c.Alvo.RenasceEm != 0 || m.Jogadores[c.Alvo.D.ID] == nil || longe > COLEIRA || m.Mapa.Seguro(c.Alvo.X, c.Alvo.Y) || cheb(c.X, c.Y, c.Alvo.X, c.Alvo.Y) > 12) {
+		if longe > COLEIRA {
+			c.Alvo = nil
+			c.Voltando = true
+		} else {
+			m.trocarAlvo(c)
+		}
+	}
+	if c.Voltando {
+		m.acalmar(c)
+		if longe <= 1 {
+			c.Voltando = false
+			c.Vida = float64(def.Vida)
+			for k := range c.Danos {
+				delete(c.Danos, k)
+			}
+			m.mudou(c)
+			return
+		}
+		if !m.rumo(c, c.OrigemX, c.OrigemY, float64(def.Passo)*0.7) {
+			c.X = c.OrigemX
+			c.Y = c.OrigemY
+			c.Dur = 0
+			m.reposicionar(c)
+		}
+		return
+	}
+	if c.Alvo == nil && def.Agressivo {
+		d := VISAO_CRIATURA + 1
+		for _, e := range m.Vizinhos(c.X, c.Y, VISAO_CRIATURA, VISAO_CRIATURA) {
+			p, ok := e.(*Jogador)
+			if !ok || p.RenasceEm != 0 || m.Mapa.Seguro(p.X, p.Y) {
+				continue
+			}
+			if !def.Chefe && m.Nivel(p, PericiaCombate) >= def.Nivel+4 {
+				continue
+			}
+			if dd := cheb(c.X, c.Y, p.X, p.Y); dd < d {
+				d = dd
+				c.Alvo = p
+			}
+		}
+	}
+	if c.Alvo != nil {
+		p := c.Alvo
+		if p.Agressor == nil {
+			p.Agressor = c
+		}
+		m.abrirLuta(c)
+		if def.Chefe {
+			m.manhas(c)
+			if c.Alvo != p {
+				return
+			}
+		}
+		dist := cheb(c.X, c.Y, p.X, p.Y)
+		g := def.Pancada
+		if g != nil && t >= c.PancadaEm && dist <= mapaRaio(g, c) {
+			o := p
+			if g.Onde == "si" {
+				o = p
+				alvoX, alvoY := c.X, c.Y
+				_ = alvoX
+				_ = alvoY
+			}
+			ox, oy := p.X, p.Y
+			if g.Onde == "si" {
+				ox, oy = c.X, c.Y
+			}
+			c.Aviso = &AvisoCriatura{X: ox, Y: oy, Raio: g.Raio, Desde: t, Fim: t + int64(g.Aviso)}
+			c.LivreEm = t + int64(g.Aviso)
+			m.avisos[c] = true
+			_ = o
+			m.efeito(ox, oy, map[string]any{"k": "aviso", "i": c.ID, "r": g.Raio, "ms": g.Aviso})
+			return
+		}
+		if def.Alcance != 0 && dist > 1 && dist <= def.Alcance && m.Mapa.LinhaLivre(c.X, c.Y, p.X, p.Y) {
+			if t < c.GolpeEm {
+				return
+			}
+			c.GolpeEm = t + GOLPE_CRIATURA
+			m.efeito(p.X, p.Y, map[string]any{"k": "tiro", "de": []int{c.X, c.Y}})
+			m.atingir(c, p, 1)
+			return
+		}
+		if dist > 1 {
+			if !m.rumo(c, p.X, p.Y, float64(def.Passo)) {
+				c.LivreEm = t + 400
+			}
+			return
+		}
+		if t < c.GolpeEm {
+			return
+		}
+		c.GolpeEm = t + GOLPE_CRIATURA
+		m.atingir(c, p, 1)
+		return
+	}
+	if m.sorte() < 0.3 {
+		dx := int(m.sorte()*3) - 1
+		dy := int(m.sorte()*3) - 1
+		if (dx != 0 || dy != 0) && absInt(c.X+dx-c.OrigemX) <= 4 && absInt(c.Y+dy-c.OrigemY) <= 4 && m.Mapa.PodePasso(c.X, c.Y, dx, dy) {
+			m.andar(c, dx, dy, jsRound(float64(def.Passo)*1.6), jsRound(float64(def.Passo)*2.2))
+		}
+	}
+	c.LivreEm = max64i(c.LivreEm, t+700+int64(m.sorte()*1800))
+}
+
+func mapaRaio(g *Pancada, c *CriaturaViva) int {
+	if g.Onde == "si" {
+		return g.Raio
+	}
+	return g.Raio + 1
+}
+
+func (m *Mundo) rumo(c *CriaturaViva, x, y int, passo float64) bool {
+	dx := sinalInt(x - c.X)
+	dy := sinalInt(y - c.Y)
+	ali := [5][2]int{{dx, dy}, {dx, 0}, {0, dy}, {dx, -dy}, {-dx, dy}}
+	ali[3][1] = 0
+	if dy != 0 {
+		ali[3][1] = -dy
+	} else {
+		ali[3][1] = 1
+	}
+	ali[4][0] = 1
+	if dx != 0 {
+		ali[4][0] = -dx
+	}
+	ali[4][1] = dy
+	for _, a := range ali {
+		if (a[0] != 0 || a[1] != 0) && m.Mapa.PodePasso(c.X, c.Y, a[0], a[1]) {
+			m.andar(c, a[0], a[1], jsRound(passo), jsRound(passo*1.4))
+			return true
+		}
+	}
+	return false
+}
+
+func sinalInt(n int) int {
+	if n > 0 {
+		return 1
+	}
+	if n < 0 {
+		return -1
+	}
+	return 0
+}
+
+// ===== piloto (executor de planos) =======================================
+
+// instintos: reações de sobrevivência. Devolve true se já usou a vez do personagem.
+func (m *Mundo) instintos(p *Jogador) bool {
+	i := p.D.Instintos
+	max := m.VidaMaxima(p)
+	pct := (p.D.Vida / float64(max)) * 100
+	if pct < float64(i.CurarAbaixo) && m.Agora >= p.ComerEm {
+		falta := float64(max) - p.D.Vida
+		comidas := []string{}
+		for k := range p.D.Mochila {
+			if ITENS[k].Cura > 0 {
+				comidas = append(comidas, k)
+			}
+		}
+		dif := func(k string) float64 { return math.Abs(float64(ITENS[k].Cura) - falta) }
+		for a := 1; a < len(comidas); a++ {
+			for b := a; b > 0 && dif(comidas[b]) < dif(comidas[b-1]); b-- {
+				comidas[b], comidas[b-1] = comidas[b-1], comidas[b]
+			}
+		}
+		if len(comidas) > 0 {
+			m.Comer(p, comidas[0])
+		}
+	}
+	if i.Esquivar && len(m.avisos) > 0 && m.esquivar(p) {
+		return true
+	}
+	if !p.Fuga && p.D.Vida/float64(max)*100 < float64(i.FugirAbaixo) {
+		p.Fuga = true
+		p.Foco = nil
+		p.Rota = nil
+		m.largar(p)
+		m.Evento(p, "fuga", "Vida baixa: recuando para a vila.")
+	}
+	if p.Fuga {
+		if m.Mapa.Seguro(p.X, p.Y) {
+			p.Rota = nil
+			if p.D.Vida >= float64(max)*0.85 {
+				p.Fuga = false
+			} else {
+				return true
+			}
+		} else {
+			m.aproximar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, 3)
+			return true
+		}
+	}
+	a := p.Agressor
+	if a != nil && i.Revidar && (p.Foco == nil || p.Foco.Tipo != "atacar") && cheb(p.X, p.Y, a.X, a.Y) <= 2 && CRIATURAS[a.Tipo].Nivel <= m.Nivel(p, PericiaCombate)+6 {
+		m.largar(p)
+		p.Rota = nil
+		p.Foco = &Foco{Tipo: "atacar", ID: a.ID}
+	}
+	return false
+}
+
+// esquivar: sai de um golpe anunciado, depois de um tempo de reação. Devolve true se usou a vez.
+func (m *Mundo) esquivar(p *Jogador) bool {
+	for _, c := range m.Criaturas {
+		if c.Aviso == nil || !m.avisos[c] {
+			continue
+		}
+		a := c.Aviso
+		d := cheb(p.X, p.Y, a.X, a.Y)
+		if d > a.Raio+1 {
+			continue
+		}
+		if d > a.Raio {
+			// já fora: não volta para dentro
+			if p.Foco == nil || p.Foco.Tipo != "atacar" {
+				return false
+			}
+			e := m.Entidades[p.Foco.ID]
+			if e == nil {
+				return true
+			}
+			ec := e.GetCorpo()
+			return cheb(p.X, p.Y, ec.X, ec.Y) > 1
+		}
+		if m.Agora < a.Desde+REACAO {
+			return false
+		}
+		var melhor [2]int
+		tem := false
+		nota := math.Inf(-1)
+		for _, dxy := range [8][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}} {
+			x, y := dxy[0], dxy[1]
+			longe := cheb(p.X+x, p.Y+y, a.X, a.Y)
+			if longe <= d {
+				continue
+			}
+			// Entre saídas iguais, a que fica perto da toca da criatura: levá-la para longe faria a luta recomeçar.
+			n := -math.Hypot(float64(p.X+x-c.OrigemX), float64(p.Y+y-c.OrigemY))
+			if x != 0 && y != 0 {
+				n -= 0.5
+			}
+			if n > nota && m.Mapa.PodePasso(p.X, p.Y, x, y) {
+				nota = n
+				melhor = [2]int{x, y}
+				tem = true
+			}
+		}
+		if !tem {
+			return false
+		}
+		m.largar(p)
+		p.Rota = nil
+		m.andar(p, melhor[0], melhor[1], PASSO, PASSO_DIAGONAL)
+		return true
+	}
+	return false
+}
+
+func (m *Mundo) proximoPasso(p *Jogador) {
+	e := p.D.Plano
+	if e == nil {
+		return
+	}
+	e.Indice++
+	e.Feito = 0
+	e.Prazo = nil
+	p.Guardando = false
+	p.EsperaAte = 0
+	p.Sujo = true
+}
+
+// naEstrutura: caminha até uma estrutura; falha o plano se não houver caminho.
+func (m *Mundo) naEstrutura(p *Jogador, tipo, quadro string) bool {
+	var e Estrutura
+	if quadro != "" {
+		for _, q := range m.Mapa.Estruturas {
+			if q.Tipo == tipo && q.Quadro == quadro {
+				e = q
+				break
+			}
+		}
+	} else {
+		e = m.estrutura[tipo]
+	}
+	r := m.aproximar(p, e.X, e.Y, 1)
+	if r == "impossivel" {
+		m.EncerrarPlano(p, "falhou", "Sem caminho até "+e.Nome+".")
+	}
+	return r == "chegou"
+}
+
+func (m *Mundo) depositar(p *Jogador, item string, n int) int {
+	total := 0
+	itens := []string{}
+	if item != "" {
+		itens = []string{item}
+	} else {
+		for k := range p.D.Mochila {
+			if guardavel(k) {
+				itens = append(itens, k)
+			}
+		}
+		sortStrings(itens)
+	}
+	for _, k := range itens {
+		livre := ESPACOS_COFRE - Contar(p.D.Cofre)
+		q := minInt(minInt(n, p.D.Mochila[k]), livre)
+		if q <= 0 {
+			continue
+		}
+		m.TirarDe(p.D.Mochila, k, q)
+		p.D.Cofre[k] += q
+		total += q
+	}
+	if total > 0 {
+		p.Sujo = true
+	}
+	return total
+}
+
+func (m *Mundo) conduzir(p *Jogador) {
+	e := p.D.Plano
+	t := m.Agora
+	if e == nil || e.Indice >= len(e.Plano.Passos) {
+		if e == nil {
+			return
+		}
+		e.Volta++
+		e.Indice = 0
+		if e.Plano.Repetir != 0 && e.Volta >= e.Plano.Repetir {
+			txt := "Plano concluído"
+			if e.Plano.Nome != nil && *e.Plano.Nome != "" {
+				txt += ": " + *e.Plano.Nome
+			}
+			m.EncerrarPlano(p, "concluido", txt+".")
+		} else if !e.Avancou {
+			m.EncerrarPlano(p, "falhou", "A última volta não rendeu nada, então o plano parou.")
+		}
+		e.Avancou = false
+		p.Sujo = true
+		return
+	}
+	passo := e.Plano.Passos[e.Indice]
+	falhar := func(texto string) {
+		m.EncerrarPlano(p, "falhou", fmt.Sprintf("Passo %d falhou: %s", e.Indice+1, texto))
+	}
+	if p.Guardando { // mochila cheia no meio da coleta
+		vende := p.D.Instintos.MochilaCheia == "vender"
+		tipo := "cofre"
+		if vende {
+			tipo = "mercadora"
+		}
+		if !m.naEstrutura(p, tipo, "") {
+			return
+		}
+		if vende {
+			var o int64
+			itens := []string{}
+			for k := range p.D.Mochila {
+				if guardavel(k) {
+					itens = append(itens, k)
+				}
+			}
+			sortStrings(itens)
+			for _, k := range itens {
+				o += m.venderNpc(p, k, p.D.Mochila[k])
+			}
+			if o != 0 {
+				m.Evento(p, "venda", fmt.Sprintf("Mochila cheia: vendeu tudo por %d de ouro.", o))
+			}
+		} else {
+			m.depositar(p, "", math.MaxInt32)
+		}
+		p.Guardando = false
+		if m.Espaco(p) < 1 {
+			falhar("a mochila está cheia de comida ou equipamento, ou o cofre lotou.")
+		}
+		return
+	}
+	if t < p.EsperaAte {
+		return
+	}
+	alvo := ""
+	if passo.Alvo != nil {
+		alvo = *passo.Alvo
+	}
+	switch passo.Acao {
+	case "coletar", "cacar":
+		// Um passo longo gasta uma peça inteira: se a rotina prevê conserto e o ouro dá, não espera chegar a vez dele.
+		def, temCriatura := CRIATURAS[alvo]
+		if !(temCriatura && def.Chefe) && temAcao(e.Plano.Passos, "consertar") {
+			for _, k := range p.D.Equipado {
+				if p.D.Desgaste[k] >= DESGASTE_CRITICO && p.D.Ouro >= m.precoConserto(p, k) {
+					if m.naEstrutura(p, "forja", "") {
+						m.consertar(p, 30)
+					}
+					return
+				}
+			}
+		}
+		if m.Espaco(p) < 1 {
+			if p.D.Instintos.MochilaCheia == "parar" {
+				falhar(`mochila cheia (o instinto está em "parar").`)
+				return
+			}
+			p.Guardando = true
+			return
+		}
+		if !(temCriatura && def.Chefe) { // recupera o fôlego entre uma luta e outra; na próxima pancada, volta a lutar
+			v := p.D.Vida / float64(m.VidaMaxima(p))
+			if v < DESCANSA_ABAIXO {
+				p.Descansando = true
+			} else if v > 0.9 {
+				p.Descansando = false
+			}
+			if p.Descansando && p.Agressor == nil {
+				p.EsperaAte = t + 500
+				return
+			}
+		}
+		alvoE := m.procurar(p, passo.Acao, alvo)
+		if alvoE != nil {
+			tipoFoco := "atacar"
+			if passo.Acao == "coletar" {
+				tipoFoco = "coletar"
+			}
+			p.Foco = &Foco{Tipo: tipoFoco, ID: alvoE.GetCorpo().ID}
+		} else {
+			p.EsperaAte = t + 1500 // tudo esgotado: aproxima-se da região e espera renascer
+			lista := []Entidade{}
+			if passo.Acao == "coletar" {
+				for _, r := range m.porTipo[alvo] {
+					lista = append(lista, r)
+				}
+			} else {
+				for _, c := range m.Criaturas {
+					if c.Tipo == alvo {
+						lista = append(lista, c)
+					}
+				}
+			}
+			if len(lista) > 0 {
+				perto := lista[0]
+				pc := perto.GetCorpo()
+				for _, b := range lista[1:] {
+					bc := b.GetCorpo()
+					if cheb(p.X, p.Y, bc.X, bc.Y) < cheb(p.X, p.Y, pc.X, pc.Y) {
+						perto = b
+						pc = bc
+					}
+				}
+				if cheb(p.X, p.Y, pc.X, pc.Y) > 8 {
+					if r := m.Mapa.Caminho(p.X, p.Y, pc.X, pc.Y, 6); r != nil {
+						p.Rota = r
+						p.RotaPara = "espera"
+					}
+				}
+			}
+		}
+		return
+	case "ir":
+		var l *Lugar
+		for i := range LUGARES {
+			if LUGARES[i].ID == alvo {
+				l = &LUGARES[i]
+				break
+			}
+		}
+		x, y := 0, 0
+		if l != nil {
+			x, y = l.X, l.Y
+		} else if passo.X != nil && passo.Y != nil {
+			x, y = *passo.X, *passo.Y
+		}
+		dist := 1
+		if l != nil {
+			dist = 3
+		} else if m.Mapa.Livre(x, y) {
+			dist = 0
+		}
+		r := m.aproximar(p, x, y, dist)
+		if r == "impossivel" {
+			falhar("não há caminho até lá.")
+		} else if r == "chegou" {
+			m.proximoPasso(p)
+		}
+		return
+	case "fabricar":
+		item := ""
+		if passo.Item != nil {
+			item = *passo.Item
+		}
+		q := 1
+		if passo.Quantidade != nil {
+			q = *passo.Quantidade
+		}
+		m.fabricar(p, item, q, falhar)
+		return
+	case "vender":
+		if !m.naEstrutura(p, "mercadora", "") {
+			return
+		}
+		itens := []string{}
+		if passo.Item != nil {
+			itens = []string{*passo.Item}
+		} else {
+			for k := range p.D.Mochila {
+				if guardavel(k) {
+					itens = append(itens, k)
+				}
+			}
+			sortStrings(itens)
+		}
+		var ouro int64
+		for _, k := range itens {
+			n := p.D.Mochila[k]
+			if passo.Quantidade != nil && *passo.Quantidade < n {
+				n = *passo.Quantidade
+			}
+			if n > 0 {
+				ouro += m.venderNpc(p, k, n)
+			}
+		}
+		if ouro != 0 {
+			e.Avancou = true
+			m.Evento(p, "venda", fmt.Sprintf("Vendeu por %d de ouro.", ouro))
+		} else {
+			m.Evento(p, "venda", "Nada para vender na mochila.")
+		}
+		m.proximoPasso(p)
+		return
+	case "comprar":
+		if !m.naEstrutura(p, "mercadora", "") {
+			return
+		}
+		item := ""
+		if passo.Item != nil {
+			item = *passo.Item
+		}
+		q := 1
+		if passo.Quantidade != nil {
+			q = *passo.Quantidade
+		}
+		n := minInt(q, m.Espaco(p))
+		custo := int64(n) * int64(ITENS[item].Loja)
+		if n < 1 {
+			falhar("a mochila está cheia.")
+			return
+		}
+		if p.D.Ouro < custo {
+			falhar(fmt.Sprintf("custa %d de ouro e você tem %d.", custo, p.D.Ouro))
+			return
+		}
+		p.D.Ouro -= custo
+		m.anotar(p, func(b *Balanco) { b.Ouro -= custo })
+		m.receber(p, item, n)
+		m.proximoPasso(p)
+		return
+	case "ampliar_mochila":
+		custo := m.PrecoAlforje(p)
+		if custo == nil {
+			falhar("a mochila já está no tamanho máximo.")
+			return
+		}
+		if p.D.Ouro < int64(*custo) {
+			falhar(fmt.Sprintf("a próxima ampliação custa %d de ouro e você tem %d.", *custo, p.D.Ouro))
+			return
+		}
+		if !m.naEstrutura(p, "mercadora", "") {
+			return
+		}
+		c := int64(*custo)
+		p.D.Ouro -= c
+		m.anotar(p, func(b *Balanco) { b.Ouro -= c })
+		p.D.Alforjes++
+		e.Avancou = true
+		m.Evento(p, "melhoria", fmt.Sprintf("Mochila ampliada: agora leva %d unidades.", m.Capacidade(p)))
+		m.proximoPasso(p)
+		return
+	case "consertar":
+		// no meio de uma rotina, só vale a viagem se algo estiver bem gasto
+		minimo := 30.0
+		if e.Plano.Repetir == 1 {
+			minimo = 1.0
+		}
+		gasto := false
+		for _, k := range p.D.Equipado {
+			if p.D.Desgaste[k] >= minimo {
+				gasto = true
+				break
+			}
+		}
+		if !gasto {
+			m.proximoPasso(p)
+			return
+		}
+		if !m.naEstrutura(p, "forja", "") {
+			return
+		}
+		m.consertar(p, minimo)
+		m.proximoPasso(p)
+		return
+	case "anunciar":
+		// "até N à venda": repetir a rotina não empilha anúncios
+		if !m.naEstrutura(p, "mercado", "") {
+			return
+		}
+		k := ""
+		if passo.Item != nil {
+			k = *passo.Item
+		}
+		q := 1
+		if passo.Quantidade != nil {
+			q = *passo.Quantidade
+		}
+		falta := q - int(m.Mercado.Aberto(p, LadoVenda, k))
+		n := minInt(falta, p.D.Mochila[k]+p.D.Cofre[k])
+		if n > 0 {
+			r := m.Mercado.Anunciar(p, k, n, *passo.Preco)
+			if r.Ok {
+				m.Evento(p, "mercado", r.Valor.(Fechado).Texto)
+				e.Avancou = true
+			} else {
+				m.Evento(p, "aviso", r.Erro)
+			}
+		} else if falta > 0 {
+			m.Evento(p, "aviso", fmt.Sprintf("Não há %s para anunciar.", ITENS[k].Nome))
+		}
+		m.proximoPasso(p)
+		return
+	case "encomendar":
+		if !m.naEstrutura(p, "mercado", "") {
+			return
+		}
+		k := ""
+		if passo.Item != nil {
+			k = *passo.Item
+		}
+		preco := 1
+		if passo.Preco != nil {
+			preco = *passo.Preco
+		}
+		aberto := m.Mercado.Aberto(p, LadoCompra, k)
+		if e.Feito == 0 { // na chegada: completa a encomenda até N, com o ouro que houver
+			e.Feito = 1
+			falta := 0
+			if passo.Quantidade != nil {
+				falta = *passo.Quantidade - int(aberto)
+			}
+			n := minInt(minInt(falta, int(p.D.Ouro/int64(preco))), minInt(m.Mercado.PodeComprar(p, k), int(m.Mercado.EspacoNoCofre(p))))
+			if n > 0 {
+				r := m.Mercado.Encomendar(p, k, n, preco)
+				if !r.Ok {
+					falhar(r.Erro)
+					return
+				}
+				txt := r.Valor.(Fechado).Texto
+				if n < falta {
+					txt += fmt.Sprintf(" Pediu %d de %d: o ouro, o cofre ou o limite de compra não deu para mais.", n, falta)
+				}
+				m.Evento(p, "mercado", txt)
+				e.Avancou = true
+			} else if falta > 0 && aberto == 0 {
+				if p.D.Ouro < int64(preco) {
+					falhar(fmt.Sprintf("uma unidade de %s a %d não cabe nos seus %d de ouro.", ITENS[k].Nome, preco, p.D.Ouro))
+				} else {
+					falhar(fmt.Sprintf("o cofre ou o limite de compra a cada 4 horas não permite encomendar mais %s.", ITENS[k].Nome))
+				}
+				return
+			}
+			if passo.Segundos != nil {
+				pz := t + int64(*passo.Segundos)*1000
+				e.Prazo = &pz
+				return
+			}
+		} else if aberto != 0 && (e.Prazo == nil || t < *e.Prazo) {
+			p.EsperaAte = t + 1000
+			return
+		}
+		m.proximoPasso(p)
+		return
+	case "depositar":
+		if m.naEstrutura(p, "cofre", "") {
+			item := ""
+			if passo.Item != nil {
+				item = *passo.Item
+			}
+			n := math.MaxInt32
+			if passo.Quantidade != nil {
+				n = *passo.Quantidade
+			}
+			m.depositar(p, item, n)
+			m.proximoPasso(p)
+		}
+		return
+	case "retirar":
+		if !m.naEstrutura(p, "cofre", "") {
+			return
+		}
+		item := ""
+		if passo.Item != nil {
+			item = *passo.Item
+		}
+		q := 1
+		if passo.Quantidade != nil {
+			q = *passo.Quantidade
+		}
+		n := minInt(minInt(q, p.D.Cofre[item]), m.Espaco(p))
+		if n < 1 {
+			if p.D.Cofre[item] > 0 {
+				falhar("a mochila está cheia.")
+			} else {
+				falhar(fmt.Sprintf("não há %s no cofre.", ITENS[item].Nome))
+			}
+			return
+		}
+		m.TirarDe(p.D.Cofre, item, n)
+		p.D.Mochila[item] += n
+		m.proximoPasso(p)
+		return
+	case "equipar", "comer":
+		item := ""
+		if passo.Item != nil {
+			item = *passo.Item
+		}
+		if passo.Acao == "comer" && t < p.ComerEm {
+			return
+		}
+		if passo.Acao == "equipar" && p.D.Equipado[ITENS[item].Slot] == item {
+			m.proximoPasso(p)
+			return
+		}
+		var r Resultado
+		if passo.Acao == "equipar" {
+			r = m.Equipar(p, item)
+		} else {
+			r = m.Comer(p, item)
+		}
+		if r.Ok {
+			m.proximoPasso(p)
+		} else {
+			falhar(r.Erro)
+		}
+		return
+	case "entregar_contratos":
+		if !m.naEstrutura(p, "quadro", alvo) {
+			return
+		}
+		if m.Contratos.Entregar(p, alvo) > 0 || alvo == "vila" {
+			/* nada */
+		}
+		alvoQ := alvo
+		if alvoQ == "" {
+			alvoQ = "vila"
+		}
+		if m.Contratos.Entregar(p, alvoQ) > 0 {
+			e.Avancou = true
+		} else {
+			m.Evento(p, "aviso", "Nada pronto para entregar neste quadro.")
+		}
+		m.proximoPasso(p)
+		return
+	case "seguir":
+		g := m.Grupos.De(p)
+		if g == nil {
+			falhar("você não está em um grupo.")
+			return
+		}
+		var mbr *Membro
+		if passo.Alvo != nil {
+			for i := range g.Membros {
+				if strings.ToLower(g.Membros[i].Nome) == strings.ToLower(strings.TrimSpace(*passo.Alvo)) {
+					mbr = &g.Membros[i]
+					break
+				}
+			}
+		} else {
+			for i := range g.Membros {
+				if g.Membros[i].ID == g.Lider {
+					mbr = &g.Membros[i]
+					break
+				}
+			}
+		}
+		if mbr == nil {
+			nomes := make([]string, 0, len(g.Membros))
+			for _, q := range g.Membros {
+				nomes = append(nomes, q.Nome)
+			}
+			quem := ""
+			if passo.Alvo != nil {
+				quem = *passo.Alvo
+			}
+			falhar(fmt.Sprintf("%s não está no seu grupo (%s).", quem, strings.Join(nomes, ", ")))
+			return
+		}
+		if mbr.ID == p.D.ID {
+			falhar(`quem lidera é você; diga em "alvo" quem seguir.`)
+			return
+		}
+		l := m.Jogadores[mbr.ID]
+		if l == nil {
+			falhar(mbr.Nome + " saiu do vale.")
+			return
+		}
+		if passo.Segundos != nil {
+			if e.Prazo == nil {
+				pz := t + int64(*passo.Segundos)*1000
+				e.Prazo = &pz
+			}
+			if t >= *e.Prazo {
+				m.proximoPasso(p)
+				return
+			}
+		}
+		if luta := m.lutaDoGrupo(p, l, g); luta != nil {
+			p.Foco = &Foco{Tipo: "atacar", ID: luta.ID}
+			return
+		}
+		if l.RenasceEm != 0 || cheb(p.X, p.Y, l.X, l.Y) <= 2 {
+			p.EsperaAte = t + 150
+			return
+		}
+		r := m.Mapa.Caminho(p.X, p.Y, l.X, l.Y, 2)
+		if r == nil {
+			p.EsperaAte = t + 1000
+			return
+		}
+		// Quem é seguido se mexe: anda um trecho curto e recalcula.
+		corte := 3
+		if len(r) > 14 {
+			corte = 8
+		}
+		if len(r) < corte {
+			corte = len(r)
+		}
+		p.Rota = r[:corte]
+		p.RotaPara = "seguir"
+		if len(p.Rota) > 0 {
+			m.seguirRota(p)
+		}
+		return
+	case "reunir_grupo":
+		g := m.Grupos.De(p)
+		if g == nil {
+			falhar("você não está em um grupo.")
+			return
+		}
+		outros := []*Jogador{}
+		for _, q := range m.Grupos.Presentes(g) {
+			if q != p {
+				outros = append(outros, q)
+			}
+		}
+		if len(outros) == 0 {
+			falhar("ninguém mais do grupo está no vale.")
+			return
+		}
+		faltam := []*Jogador{}
+		for _, q := range outros {
+			if q.RenasceEm != 0 || cheb(p.X, p.Y, q.X, q.Y) > 6 {
+				faltam = append(faltam, q)
+			}
+		}
+		if e.Prazo == nil {
+			seg := 0
+			if passo.Segundos != nil {
+				seg = *passo.Segundos
+			}
+			pz := t + int64(seg)*1000
+			e.Prazo = &pz
+		}
+		if len(faltam) == 0 {
+			m.Evento(p, "grupo", "Grupo reunido.")
+			m.proximoPasso(p)
+		} else if t >= *e.Prazo {
+			nomes := make([]string, 0, len(faltam))
+			for _, q := range faltam {
+				nomes = append(nomes, q.D.Nome)
+			}
+			falhar(fmt.Sprintf("o grupo não se reuniu a tempo; faltou %s.", strings.Join(nomes, ", ")))
+		} else {
+			p.EsperaAte = t + 400
+		}
+		return
+	case "esperar":
+		if e.Feito != 0 {
+			m.proximoPasso(p)
+		} else {
+			e.Feito = 1
+			seg := 0
+			if passo.Segundos != nil {
+				seg = *passo.Segundos
+			}
+			p.EsperaAte = t + int64(seg)*1000
+		}
+		return
+	}
+}
+
+func temAcao(passos []Passo, acao string) bool {
+	for _, p := range passos {
+		if p.Acao == acao {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(string)) {
+	e := p.D.Plano
+	r := RECEITAS[item]
+	ing := r.Ingredientes
+	if m.Nivel(p, PericiaOficio) < r.Nivel {
+		falhar(fmt.Sprintf("%s exige Ofício nível %d; o seu é %d.", ITENS[item].Nome, r.Nivel, m.Nivel(p, PericiaOficio)))
+		return
+	}
+	if p.D.Ouro < int64(r.Ouro) {
+		falhar(fmt.Sprintf("a oficina cobra %d de ouro por %s e você tem %d.", r.Ouro, ITENS[item].Nome, p.D.Ouro))
+		return
+	}
+	temIng := func() bool {
+		for k, n := range ing {
+			if p.D.Mochila[k] < n {
+				return false
+			}
+		}
+		return true
+	}
+	if p.Progresso != nil {
+		if m.Agora < p.Progresso.Fim {
+			return
+		}
+		p.Progresso = nil
+		m.mudou(p)
+		if temIng() {
+			for k, n := range ing {
+				m.TirarDe(p.D.Mochila, k, n)
+			}
+			if r.Ouro != 0 {
+				taxa := int64(r.Ouro)
+				p.D.Ouro -= taxa
+				m.anotar(p, func(b *Balanco) { b.Ouro -= taxa })
+			}
+			m.receber(p, item, 1)
+			m.GanharXp(p, PericiaOficio, r.XP)
+			m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": item, "q": 1})
+			m.Contratos.Registrar(p, "fabricar", item)
+			if e != nil {
+				e.Avancou = true
+				e.Feito++
+				if e.Feito >= quantidade {
+					m.Evento(p, "oficio", fmt.Sprintf("Fabricou %d× %s.", quantidade, ITENS[item].Nome))
+					m.proximoPasso(p)
+				}
+			}
+		}
+		return
+	}
+	if temIng() {
+		if !m.naEstrutura(p, string(r.Estacao), "") {
+			return
+		}
+		p.Progresso = &Progresso{Tipo: "fabricar", Item: item, Fim: m.Agora + int64(r.Tempo), Dur: r.Tempo}
+		p.Sujo = true
+		m.mudou(p)
+		return
+	}
+	// Faltou material na mochila: busca no cofre, tantos conjuntos quanto couberem.
+	chaves := make([]string, 0, len(ing))
+	for k := range ing {
+		chaves = append(chaves, k)
+	}
+	sortStrings(chaves)
+	falta := []string{}
+	for _, k := range chaves {
+		if p.D.Mochila[k]+p.D.Cofre[k] < ing[k] {
+			falta = append(falta, fmt.Sprintf("%s %d/%d", ITENS[k].Nome, p.D.Mochila[k]+p.D.Cofre[k], ing[k]))
+		}
+	}
+	if len(falta) > 0 {
+		extra := ""
+		if e != nil && e.Feito != 0 {
+			extra = fmt.Sprintf(" Fez %d de %d.", e.Feito, quantidade)
+		}
+		falhar(fmt.Sprintf("faltam materiais para %s (%s).%s", ITENS[item].Nome, strings.Join(falta, ", "), extra))
+		return
+	}
+	if !m.naEstrutura(p, "cofre", "") {
+		return
+	}
+	mochila := make([]string, 0, len(p.D.Mochila))
+	for k := range p.D.Mochila {
+		mochila = append(mochila, k)
+	}
+	sortStrings(mochila)
+	for _, k := range mochila {
+		if guardavel(k) {
+			if _, ok := ing[k]; !ok {
+				m.depositar(p, k, math.MaxInt32)
+			}
+		}
+	}
+	porConjunto := 0
+	for _, n := range ing {
+		porConjunto += n
+	}
+	naMochila := 0
+	for k := range ing {
+		naMochila += p.D.Mochila[k]
+	}
+	feito := 0
+	if e != nil {
+		feito = e.Feito
+	}
+	conjuntos := minInt(quantidade-feito, (m.Espaco(p)+naMochila)/porConjunto)
+	if conjuntos < 1 {
+		falhar("não há espaço na mochila para os materiais.")
+		return
+	}
+	for _, k := range chaves {
+		quer := ing[k]*conjuntos - p.D.Mochila[k]
+		if quer < 0 {
+			m.depositar(p, k, -quer)
+		}
+	}
+	for _, k := range chaves {
+		q := minInt(ing[k]*conjuntos-p.D.Mochila[k], p.D.Cofre[k])
+		if q > 0 {
+			m.TirarDe(p.D.Cofre, k, q)
+			p.D.Mochila[k] += q
+		}
+	}
+	p.Sujo = true
+}
+
+// lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto.
+func (m *Mundo) lutaDoGrupo(p *Jogador, l *Jogador, g *Grupo) *CriaturaViva {
+	vale := func(c *CriaturaViva) *CriaturaViva {
+		if c == nil || c.RenasceEm != 0 || c.Voltando || cheb(p.X, p.Y, c.X, c.Y) > 12 || p.Evitar[c.ID] >= m.Agora {
+			return nil
+		}
+		return c
+	}
+	var doFoco *CriaturaViva
+	if l.Foco != nil && l.Foco.Tipo == "atacar" {
+		if c, ok := m.Entidades[l.Foco.ID].(*CriaturaViva); ok {
+			doFoco = vale(c)
+		}
+	}
+	if doFoco != nil && cheb(l.X, l.Y, doFoco.X, doFoco.Y) <= 6 {
+		return doFoco
+	}
+	candidatos := append([]*Jogador{l}, m.Grupos.Perto(g, Ponto{X: p.X, Y: p.Y}, 10)...)
+	for _, q := range candidatos {
+		if c := vale(q.Agressor); c != nil && cheb(q.X, q.Y, c.X, c.Y) <= 3 {
+			return c
+		}
+	}
+	return nil
+}
+
+// procurar: alvo mais próximo que ninguém está usando, com caminho até ele.
+func (m *Mundo) procurar(p *Jogador, acao, tipo string) Entidade {
+	ocupados := map[string]int{}
+	for _, q := range m.Jogadores {
+		if q != p && q.Foco != nil {
+			ocupados[q.Foco.ID]++
+		}
+	}
+	chefe := acao == "cacar" && CRIATURAS[tipo].Chefe
+	lista := []Entidade{}
+	if acao == "coletar" {
+		for _, r := range m.porTipo[tipo] {
+			if r.Cargas > 0 {
+				lista = append(lista, r)
+			}
+		}
+	} else {
+		for _, c := range m.Criaturas {
+			if c.Tipo == tipo && c.RenasceEm == 0 && !c.Voltando {
+				lista = append(lista, c)
+			}
+		}
+	}
+	type cand struct {
+		e  Entidade
+		d  int
+		or int
+	}
+	ord := []cand{}
+	for i, e := range lista {
+		ec := e.GetCorpo()
+		if p.Evitar[ec.ID] >= m.Agora {
+			continue
+		}
+		d := cheb(p.X, p.Y, ec.X, ec.Y)
+		if !chefe {
+			d += ocupados[ec.ID] * 10
+		}
+		ord = append(ord, cand{e: e, d: d, or: i})
+	}
+	sort.SliceStable(ord, func(a, b int) bool { return ord[a].d < ord[b].d })
+	if len(ord) > 4 {
+		ord = ord[:4]
+	}
+	for _, c := range ord {
+		ec := c.e.GetCorpo()
+		rota := m.Mapa.Caminho(p.X, p.Y, ec.X, ec.Y, 1)
+		if rota != nil {
+			p.Rota = rota
+			p.RotaPara = fmt.Sprintf("%d,%d,1", ec.X, ec.Y)
+			return c.e
+		}
+		p.Evitar[ec.ID] = m.Agora + 60_000
+	}
+	return nil
+}
+
+// ===== utilidades ========================================================
+
+func deref64(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
+func sortIDs(a []int64) {
+	sort.Slice(a, func(i, j int) bool { return a[i] < a[j] })
+}
+
+func sortStrings(a []string) {
+	sort.Strings(a)
+}
+
+func sinal(n int) int {
+	if n > 0 {
+		return 1
+	}
+	if n < 0 {
+		return -1
+	}
+	return 0
+}
