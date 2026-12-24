@@ -18,7 +18,7 @@ const maiuscula = s => s[0].toUpperCase() + s.slice(1);
 let D, chao, casas, mini;
 const SECOES = [
   ['historia', 'História'], ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
-  ['equipamentos', 'Equipamentos'], ['materiais', 'Materiais'], ['lugares', 'Lugares'],
+  ['equipamentos', 'Equipamentos'], ['materiais', 'Materiais'], ['lugares', 'Lugares'], ['agente', 'Agente de IA'],
 ];
 const secaoDoItem = i => ({ comida: 'comidas', equipamento: 'equipamentos' })[D.itens[i].tipo] ?? 'materiais';
 const ESTACAO = { forja: 'na forja', bancada: 'na bancada', fogueira: 'na fogueira' };
@@ -238,6 +238,110 @@ function origem(id) {
   for (const [k, r] of Object.entries(D.recursos)) if (r.item === id) l.push(link('recurso', k)); for (const [k, c] of Object.entries(D.criaturas)) if (c.saque.some(s => s.item === id)) l.push(link('bicho', k));
   return l.length > 2 ? [...comVirgulas(l.slice(0, 2)).map(x => (x === ' e ' ? ', ' : x)), ` e mais ${l.length - 2}`] : comVirgulas(l);
 }
+function blocoCodigo(texto) {
+  const copiar = async ev => {
+    try { await navigator.clipboard.writeText(texto); ev.target.textContent = 'Copiado'; }
+    catch { ev.target.textContent = 'Selecione e copie'; }
+  };
+  return el('div', { class: 'codigo' }, el('pre', {}, texto), el('button', { class: 'copiar', type: 'button', onclick: copiar }, 'Copiar'));
+}
+function guiaAgente() {
+  const url = `${location.origin}/mcp`;
+  const cmdClaudeCode = `claude mcp add --transport http vale-dos-ecos ${url} --header "Authorization: Bearer SUA_CHAVE"`;
+  const cfgMcpRemote = JSON.stringify({
+    mcpServers: {
+      'vale-dos-ecos': {
+        command: 'npx',
+        args: ['-y', 'mcp-remote', url, '--header', 'Authorization:${AUTH_HEADER}'], // sem espaço: o Claude Desktop no Windows corrompe argumentos com espaços
+        env: { AUTH_HEADER: 'Bearer SUA_CHAVE' },
+      },
+    },
+  }, null, 2);
+  const cfgPonteLocal = JSON.stringify({
+    mcpServers: {
+      'vale-dos-ecos': {
+        command: 'node',
+        args: ['CAMINHO/DO/PROJETO/scripts/ponte-stdio.ts'],
+        env: { VALE_CHAVE: 'SUA_CHAVE', VALE_URL: url },
+      },
+    },
+  }, null, 2);
+  const cfgHttpCliente = JSON.stringify({
+    mcpServers: {
+      'vale-dos-ecos': {
+        url,
+        headers: { Authorization: 'Bearer SUA_CHAVE' },
+      },
+    },
+  }, null, 2);
+  const cfgVsCode = JSON.stringify({
+    servers: {
+      'vale-dos-ecos': {
+        type: 'http',
+        url,
+        headers: { Authorization: 'Bearer SUA_CHAVE' },
+      },
+    },
+  }, null, 2);
+  return [
+    abertura('Conectar um Agente de IA', 'Conecte seu assistente por MCP para jogar com o seu personagem no mesmo mundo e com as mesmas regras. O modelo planeja e o servidor executa sem gastar tokens, inclusive com o navegador fechado (por até 12 h).'),
+    el('section', { class: 'guia' },
+      el('h2', {}, '1. Gerar a chave no jogo'),
+      el('ol', {},
+        el('li', {}, 'Entre no jogo pelo navegador e abra o painel ', el('strong', {}, 'Eco'), ' (tecla ', el('code', {}, 'E'), ').'),
+        el('li', {}, 'Vá na aba ', el('strong', {}, 'Agente de IA'), ' e confirme que a opção ', el('strong', {}, 'Permitir que o agente controle o personagem'), ' está marcada.'),
+        el('li', {}, 'Clique em ', el('strong', {}, 'Gerar chave'), ' e copie a chave ', el('code', {}, 'eco_...'), ' na hora — ela aparece uma única vez. Gerar outra revoga a anterior automaticamente.'),
+      ),
+    ),
+    el('section', { class: 'guia' },
+      el('h2', {}, '2. Configurar o cliente MCP'),
+      el('p', {}, 'Substitua ', el('code', {}, 'SUA_CHAVE'), ' pela chave gerada no passo anterior. O endereço MCP deste servidor é ', el('code', {}, url), '.'),
+      el('h3', {}, 'Claude Code (Streamable HTTP)'),
+      el('p', {}, 'Rode no terminal:'),
+      blocoCodigo(cmdClaudeCode),
+      el('h3', {}, 'Claude Desktop (sem clonar o repositório)'),
+      el('p', {}, 'O Claude Desktop fala MCP por stdio. A forma mais simples, inclusive para servidores online, é usar ', el('code', {}, 'mcp-remote'), ' no ', el('code', {}, 'claude_desktop_config.json'), ' (requer Node.js instalado):'),
+      blocoCodigo(cfgMcpRemote),
+      el('p', {}, 'Troque a chave só em ', el('code', {}, 'env'), ' e deixe o cabeçalho em ', el('code', {}, 'args'), ' sem espaço: no Windows, o Claude Desktop corrompe argumentos com espaços.'),
+      el('h3', {}, 'Claude Desktop (com a ponte local do repositório)'),
+      el('p', {}, 'Se você já tem o repositório local e Node.js 24+, pode usar ', el('code', {}, 'scripts/ponte-stdio.ts'), '. Informe ', el('code', {}, 'VALE_URL'), ' se o servidor não estiver em ', el('code', {}, 'http://localhost:3737/mcp'), ':'),
+      blocoCodigo(cfgPonteLocal),
+      el('h3', {}, 'Cursor e Windsurf (Streamable HTTP)'),
+      el('p', {}, 'Adicione no arquivo de configuração MCP (', el('code', {}, '.cursor/mcp.json'), ' ou configuração do Windsurf):'),
+      blocoCodigo(cfgHttpCliente),
+      el('h3', {}, 'VS Code / GitHub Copilot (Streamable HTTP)'),
+      el('p', {}, 'Adicione em ', el('code', {}, '.vscode/mcp.json'), ':'),
+      blocoCodigo(cfgVsCode),
+    ),
+    el('section', { class: 'guia' },
+      el('h2', {}, '3. Dar o primeiro comando'),
+      el('p', {}, 'Depois de reiniciar ou recarregar o cliente MCP, basta pedir ao agente em linguagem natural. O próprio servidor já envia as instruções iniciais no handshake.'),
+      el('ul', {},
+        el('li', {}, '“Jogue no Vale dos Ecos: observe minha situação, junte cobre, faça uma espada melhor e cumpra meus contratos.”'),
+        el('li', {}, '“Confira o mercado da vila, venda o que estiver em excesso na mochila e amplie o espaço quando tiver ouro.”'),
+      ),
+    ),
+    el('section', { class: 'guia' },
+      el('h2', {}, 'Controle humano e segurança'),
+      el('ul', {},
+        el('li', {}, 'A intenção e cada passo do plano do agente aparecem na barra lateral do jogo.'),
+        el('li', {}, 'Andar ou clicar no mapa pausa o plano e bloqueia ações do agente até você clicar em ', el('strong', {}, 'Devolver'), '.'),
+        el('li', {}, 'Você pode desmarcar ', el('strong', {}, 'Permitir que o agente controle o personagem'), ' ou clicar em ', el('strong', {}, 'Revogar'), ' a qualquer momento em ', el('strong', {}, 'Eco → Agente de IA'), '.'),
+      ),
+    ),
+    el('section', { class: 'guia' },
+      el('h2', {}, 'Solução de problemas'),
+      el('ul', {},
+        el('li', {}, el('strong', {}, 'Erro 401 (não autorizado): '), 'a chave está incorreta, foi revogada ou você gerou uma nova (só a última chave gerada fica ativa). Confirme também o prefixo ', el('code', {}, 'Bearer '), ' no cabeçalho ', el('code', {}, 'Authorization'), '.'),
+        el('li', {}, el('strong', {}, 'Erro 429 (muitas requisições): '), 'o limite é de 240 chamadas por minuto por conta. Peça ao agente para usar ', el('code', {}, 'executar_plano'), ' e ', el('code', {}, 'aguardar'), ' em vez de consultar ', el('code', {}, 'observar'), ' em loop.'),
+        el('li', {}, el('strong', {}, 'Agente conectado mas não age: '), 'verifique se ', el('strong', {}, 'Permitir que o agente controle o personagem'), ' está marcado e se o topo da tela não mostra “Você, no lugar do agente” (clique em ', el('strong', {}, 'Devolver'), ').'),
+        el('li', {}, el('strong', {}, 'Claude Desktop não conecta a servidor online: '), 'ao usar ', el('code', {}, 'scripts/ponte-stdio.ts'), ', defina ', el('code', {}, 'VALE_URL'), ' com o endereço ', el('code', {}, '/mcp'), ' do servidor (sem ela, a ponte tenta ', el('code', {}, 'http://localhost:3737/mcp'), '). Ou prefira ', el('code', {}, 'npx -y mcp-remote'), '.'),
+        el('li', {}, el('strong', {}, 'Erro de sintaxe ao rodar scripts/ponte-stdio.ts: '), 'a ponte em TypeScript exige ', el('strong', {}, 'Node.js 24 ou mais novo'), '.'),
+        el('li', {}, el('strong', {}, 'Servidor público sem HTTPS: '), 'clientes MCP e a própria segurança da chave exigem HTTPS fora de ', el('code', {}, 'localhost'), '.'),
+      ),
+    ),
+  ];
+}
 const PAGINAS = {
   historia: () => [abertura('A história do vale', 'O que se conta na praça. O resto, cada um descobre andando.'),
     ...(D.textos.historia ?? []).map(c => el('section', { class: 'capitulo' }, el('h2', {}, c.titulo), c.texto.map(p => el('p', {}, p)), c.regras && el('ol', { class: 'trato' }, c.regras.map(r => el('li', {}, r)))))],
@@ -250,13 +354,14 @@ const PAGINAS = {
   equipamentos: () => [abertura('Equipamentos', 'Peças fabricadas se gastam com o uso: depois de 60% rendem cada vez menos e, em 100%, quebram e se perdem. A forja da vila conserta.'), ...[['arma', 'Espadas'], ['armadura', 'Armaduras'], ['machado', 'Machados'], ['picareta', 'Picaretas']].map(([s, t]) => secao(t, tabela(['Peça', D.pericias[PERICIA_DO_SLOT[s]], 'Efeito', 'Como conseguir'], doTipo('equipamento').filter(k => D.itens[k].slot === s).map(k => [celulaItem(k), num(D.itens[k].nivel ?? 1), efeito(D.itens[k]), origem(k)]))))],
   materiais: () => [abertura('Materiais', 'O que se colhe, se tira das criaturas e se funde na forja. O preço cai quando muita gente vende a mesma coisa.'), ...[['recurso', 'Da natureza'], ['material', 'De criaturas e da forja'], ['trofeu', 'Troféus']].map(([t, n]) => secao(n, tabela(['Material', 'Iara paga até', 'De onde vem'], doTipo(t).map(k => [celulaItem(k), num(D.itens[k].preco), origem(k)]))))],
   lugares: () => [abertura('Lugares', 'Da vila aos picos. Quanto mais longe da praça, mais perigoso.'), ...D.lugares.map(l => el('a', { class: 'faixa', href: HREF.lugar(l.id) }, cena(l, `Vista de ${l.nome}`, { zoom: 2 }), el('div', { class: 'legenda' }, el('h2', {}, l.nome), el('span', { class: 'fraco' }, `nível ${l.nivel.replace('-', ' a ')}`)), el('p', {}, l.descricao)))],
+  agente: guiaAgente,
 };
 function inicio() {
   const [c] = desenharMini(4); c.setAttribute('aria-hidden', 'true');
   const tiras = { bestiario: Object.keys(D.criaturas).filter(k => !D.criaturas[k].chefe).map(k => ['bicho', k]), natureza: Object.keys(D.recursos).filter(k => RECURSO[k]).map(k => ['recurso', k]), comidas: doTipo('comida').map(k => ['item', k]), equipamentos: ['espada_ferro', 'cota_ferro', 'machado_ferro', 'picareta_ferro', 'espada_lua', 'cota_lua', 'espada_estelar', 'cota_estelar'].map(k => ['item', k]), materiais: ['madeira_pinho', 'minerio_ferro', 'barra_lua', 'couro', 'presa', 'nucleo', 'osso', 'coroa'].map(k => ['item', k]) };
   const total = { bestiario: plural(Object.keys(D.criaturas).length, 'criatura', 'criaturas'), natureza: plural(Object.keys(D.recursos).length, 'recurso', 'recursos'), comidas: plural(doTipo('comida').length, 'receita e compra', 'comidas e poções'), equipamentos: plural(doTipo('equipamento').length, 'peça', 'peças'), materiais: plural(doTipo('recurso', 'material', 'trofeu').length, 'material', 'materiais') };
   return [abertura('Wiki do Vale', 'Tudo o que vive, cresce e se fabrica no Vale dos Ecos. Os números são os mesmos que o jogo usa.'),
-    el('p', {}, 'Chegou agora? ', el('a', { href: '#/historia' }, 'Leia a história do vale'), '.'),
+    el('p', {}, 'Chegou agora? ', el('a', { href: '#/historia' }, 'Leia a história do vale'), ' · ', el('a', { href: '#/agente' }, 'Conectar um agente de IA'), '.'),
     el('div', { class: 'indice' }, el('div', { class: 'mundo' }, c, D.lugares.map(l => el('a', { class: l.vilarejo ? 'vilarejo' : '', href: HREF.lugar(l.id), style: `left:${l.x / D.lado * 100}%;top:${l.y / D.lado * 100}%` }, l.nome, !l.vilarejo && el('span', {}, `nível ${l.nivel.replace('-', ' a ')}`)))),
       el('nav', { class: 'portas', ariaLabel: 'Seções' }, Object.keys(tiras).map(s => el('a', { href: `#/${s}` }, el('div', { class: 'legenda' }, el('h2', {}, SECOES.find(q => q[0] === s)[1]), el('span', { class: 'fraco' }, total[s])), el('div', { class: 'tira' }, tiras[s].map(([t, k]) => img(t, k, ''))))))) ];
 }

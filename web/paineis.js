@@ -20,7 +20,7 @@ const creditos = () => el('p', { class: 'creditos' }, 'Baseado em ', fora('https
 
 // Seção da wiki que cada painel abre.
 const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, texto);
-const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares', placa: 'historia' };
+const WIKI = { eco: 'agente', mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares', placa: 'historia' };
 
 export function criarPaineis(J) {
   let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
@@ -283,7 +283,7 @@ export function criarPaineis(J) {
       el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: J.eu.agente, onchange: ev => { J.enviar({ t: 'agente', sim: ev.target.checked }); } }), el('span', {}, 'Permitir que o agente controle o personagem')),
       el('div', { class: 'cartao' }, el('h3', {}, '1. Chave do agente'), J.chaveNova ? [el('pre', {}, J.chaveNova), el('p', { class: 'fraco' }, 'Copie agora: ela não será mostrada de novo. Quem tem a chave joga com o seu personagem.'), el('div', {}, copiar(J.chaveNova))] : el('p', {}, J.temChave ? 'Você já tem uma chave ativa. Gerar outra desliga a anterior.' : 'Ainda não há chave.'),
         el('div', { class: 'acoes' }, J.temChave ? confirma('outra chave', 'Gerar outra', gerarChave, { class: 'eco', title: 'A chave atual para de funcionar' }) : el('button', { class: 'eco', onclick: gerarChave }, 'Gerar chave'), J.temChave && confirma('revogar', 'Revogar', async () => { try { await J.api('/api/chave/revogar'); J.temChave = false; J.chaveNova = ''; desenhar(true); } catch (x) { J.avisar(x.message, 'ruim'); } }))),
-      el('div', { class: 'cartao' }, el('h3', {}, '2. Conecte'), el('p', {}, 'No Claude Code, rode no terminal:'), el('pre', {}, cmd), el('div', {}, copiar(cmd)), el('p', { class: 'fraco' }, `Em outro cliente MCP, use o endereço ${url} (Streamable HTTP) com o cabeçalho Authorization: Bearer e a chave. Para o Claude Desktop, veja o README.`)),
+      el('div', { class: 'cartao' }, el('h3', {}, '2. Conecte'), el('p', {}, 'No Claude Code, rode no terminal:'), el('pre', {}, cmd), el('div', {}, copiar(cmd)), el('p', { class: 'fraco' }, `Em outro cliente MCP, use ${url} (Streamable HTTP) com Authorization: Bearer e a chave. `, fora('/wiki#/agente', 'Veja o passo a passo completo na wiki'), ' (Claude Desktop, Cursor, VS Code e solução de problemas).')),
       el('div', { class: 'cartao' }, el('h3', {}, '3. Peça'), el('p', {}, '“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”')),
     ];
   }
