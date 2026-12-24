@@ -11,7 +11,8 @@ export function el(tag, props = {}, ...filhos) {
 const img = id => el('img', { class: 'ic', src: iconeUrl(id), alt: '' });
 const num = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const MENU = [['perfil', 'Perfil', 'f'], ['eco', 'Eco', 'e'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['pericias', 'Perícias', 'p'], ['mapa', 'Mapa', 'm']];
+// O Eco fica no centro da barra, com o personagem à esquerda e o mundo à direita.
+const MENU = [['perfil', 'Perfil', 'f'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['pericias', 'Perícias', 'p'], ['eco', 'Eco', 'e'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['mapa', 'Mapa', 'm']];
 
 // Crédito exigido pela licença (veja NOTICE): precisa continuar visível em versões modificadas.
 const fora = (href, texto) => el('a', { href, target: '_blank', rel: 'noopener' }, texto);
@@ -33,7 +34,17 @@ export function criarPaineis(J) {
   const nivel = xp => { let n = 1; while (n < J.mundo.niveis.length - 1 && xp >= J.mundo.niveis[n]) n++; return n; };
   const nv = p => nivel(J.eu.xp[p]);
 
-  for (const [id, rotulo, tecla] of MENU) $('#menu').append(el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', title: `Tecla ${tecla.toUpperCase()}` }, rotulo, el('kbd', {}, tecla.toUpperCase())));
+  const botoes = {};
+  for (const [id, rotulo, tecla] of MENU) {
+    const T = tecla.toUpperCase(), b = botoes[id] = el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', ariaLabel: rotulo, ariaKeyshortcuts: T }, img('ui_' + id), el('kbd', { ariaHidden: 'true' }, T), el('span', { class: 'selo', hidden: true }));
+    b.dataset.nome = rotulo; $('#menu').append(b);
+  }
+  /** Selo no canto do botão; `motivo` entra na dica e no nome lido em voz alta. */
+  function selo(id, texto, motivo) {
+    const b = botoes[id], s = b.lastElementChild, nome = MENU.find(m => m[0] === id)[1] + (texto ? `: ${motivo}` : '');
+    if (b.dataset.nome === nome) return; b.dataset.nome = nome; b.setAttribute('aria-label', nome); s.hidden = !texto; s.textContent = texto || '';
+  }
+  $('#f-ouro').append(img('moeda'), el('span'));
   $('#fechar').addEventListener('click', fechar); $('#f-rosto').addEventListener('click', () => verPerfil(null));
   // Ao entrar, o servidor reenvia as últimas falas: `entrouEm` evita contá-las como não lidas.
   // A conversa fica recolhida até ser chamada. `rapida`: aberta pelo Enter, recolhe sozinha depois do envio ou do Esc.
@@ -61,7 +72,7 @@ export function criarPaineis(J) {
     const { membros, lider, convites } = J.grupo, outros = membros.filter(m => m.i !== J.id), q = $('#equipe'); q.hidden = !outros.length;
     q.replaceChildren(...outros.map(m => el('div', { class: m.v === undefined ? 'ausente' : '' }, el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + (m.i === lider ? ' · lidera' : '')), el('span', { class: 'fraco peq' }, m.v === undefined ? 'fora do vale' : m.v <= 0 ? 'caiu' : J.mundo && Math.max(Math.abs(m.x - (J.ent.get(J.id)?.x ?? m.x)), Math.abs(m.y - (J.ent.get(J.id)?.y ?? m.y))) > 20 ? 'longe' : `combate ${m.l}`)), el('div', { class: 'barra vida', role: 'img', ariaLabel: `Vida ${m.v ?? 0} de ${m.m ?? 0}` }, el('i', { style: `width:${m.m ? (100 * Math.max(0, m.v)) / m.m : 0}%` })))));
     $('#canal').hidden = !membros.length; if (!membros.length && noGrupo) { noGrupo = false; pintarCanal(); }
-    $('#menu').children[MENU.findIndex(m => m[0] === 'grupo')].classList.toggle('novo', convites.length > 0 && aberto !== 'grupo');
+    selo('grupo', convites.length, convites.length === 1 ? '1 convite' : `${convites.length} convites`);
     if (aberto === 'grupo') desenhar();
   }
 
@@ -69,7 +80,7 @@ export function criarPaineis(J) {
   setInterval(() => { if (aberto === 'grupo') desenhar(); }, 1000);
   setInterval(() => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, 5000); // as ofertas dos outros mudam sozinhas
 
-  function marcar() { [...$('#menu').children].forEach((b, i) => b.setAttribute('aria-pressed', MENU[i][0] === aberto && !(aberto === 'perfil' && quem))); }
+  function marcar() { for (const id in botoes) botoes[id].setAttribute('aria-pressed', id === aberto && !(aberto === 'perfil' && quem)); }
   const pedirPerfil = () => J.enviar({ t: 'perfil', nome: quem ?? J.nome });
   setInterval(() => { if (aberto === 'perfil') pedirPerfil(); }, 3000);
   function verPerfil(nome) { quem = nome === J.nome ? null : nome; if (perfil?.nome !== (quem ?? J.nome)) perfil = null; abrir('perfil'); }
@@ -82,7 +93,9 @@ export function criarPaineis(J) {
     const e = J.eu; if (!e || !J.mundo) return;
     const [bv, bx] = document.querySelectorAll('#ficha .barra'), n = nv('combate'), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
     bv.firstElementChild.style.width = (100 * e.vida) / e.vidaMax + '%'; bv.lastElementChild.textContent = `${e.vida} / ${e.vidaMax}`; bv.setAttribute('aria-label', `Vida ${e.vida} de ${e.vidaMax}`);
-    bx.firstElementChild.style.width = Math.min(100, (100 * (e.xp.combate - de)) / (ate - de)) + '%'; bx.setAttribute('aria-label', 'Experiência de combate'); $('#f-nivel').textContent = `Combate ${n}`; $('#f-ouro').textContent = `${e.ouro} de ouro`;
+    bx.firstElementChild.style.width = Math.min(100, (100 * (e.xp.combate - de)) / (ate - de)) + '%'; bx.setAttribute('aria-label', 'Experiência de combate'); $('#f-nivel').textContent = `Combate ${n}`; $('#f-ouro').lastElementChild.textContent = num(e.ouro); $('#f-ouro').title = `${num(e.ouro)} de ouro`;
+    $('#f-xp').textContent = ate > de ? `${Math.min(100, Math.floor((100 * (e.xp.combate - de)) / (ate - de)))}% para o ${n + 1}` : 'nível máximo';
+    const prontos = e.contratos.filter(c => c.pronto).length; selo('contratos', prontos, prontos === 1 ? '1 pronto para entregar' : `${prontos} prontos para entregar`);
     const r = e.aparencia + '|' + (e.equipado.armadura ?? ''); if (r !== rosto) { rosto = r; $('#f-rosto').replaceChildren(busto(e.aparencia, e.equipado.armadura)); if (aberto === 'perfil' && !quem) pedirPerfil(); }
     comando(e); if (aberto) desenhar();
   }
@@ -90,6 +103,8 @@ export function criarPaineis(J) {
   function comando(e) {
     const p = e.plano, ag = !e.assumido && (p?.origem === 'agente' || (e.agenteVivo && !p)), botao = $('#c-botao');
     $('#comando').classList.toggle('eco', ag); const pausado = p?.situacao === 'pausado';
+    $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga; // jogando à mão, não há o que mostrar
+    botoes.eco.classList.toggle('ativo', ag || (!!p && !pausado && !e.assumido));
     $('#c-quem').textContent = e.assumido ? 'Você, no lugar do agente' : ag ? 'Seu agente de IA' : p ? (pausado ? 'Você (rotina em pausa)' : 'Sua rotina') : 'Você';
     botao.hidden = !p && !e.assumido; botao.textContent = e.assumido ? 'Devolver' : pausado ? 'Retomar' : 'Parar'; botao.className = 'fino ' + (e.assumido || pausado ? 'eco' : '');
     $('#c-intencao').textContent = e.fuga ? 'Vida baixa: recuando para a vila.' : ag && e.pensamento ? `“${e.pensamento}”` : '';

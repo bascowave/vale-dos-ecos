@@ -645,6 +645,177 @@ oCcccccw
 ........
 ........
 ........`, true],
+  // interface: barra de atalhos e ouro
+  ui_mochila: [`
+........
+.....ooo
+....obbb
+....obo.
+...ooooo
+..obbbbb
+.obbbbbb
+.obBBBBB
+.obbbbyy
+.obbbbyY
+.obooooo
+.obobbbb
+.obobbbb
+.obobBBB
+.oBBBBBB
+..oooooo`, true, { b: '#c07a45', B: '#87502f' }],
+  ui_perfil: [`
+........
+.....ooo
+...oohhh
+..ohhhhh
+..ohhhhh
+..ohhsss
+..ohssss
+..ohsoss
+..ohsoss
+...ossss
+...oosss
+..oaaoss
+.oaaaaoo
+.oaaaaaa
+.oAaaaaa
+..oooooo`, true, { h: '#d98a2b', s: '#f6cfa0', a: '#3f9f96', A: '#2c7472' }],
+  ui_oficio: [`
+................
+......oo........
+.....occoo......
+....occcccoo....
+...owccccccco...
+..owccccccCo....
+..occccccCo.....
+...ooccCCobo....
+.....oCCobbbo...
+......oo.obbbo..
+..........obbbo.
+...........obbbo
+............oBBo
+.............oo.
+................
+................`, false, { c: '#b7c0ca', C: '#808b9a', b: '#c07a45' }],
+  ui_pericias: [`
+........
+.......o
+......oy
+......oy
+.....oyw
+.....oyw
+oooooyww
+oyyyyyyw
+.oyyyyyy
+..oyyyyy
+...oyyyy
+...oyyyy
+..oyyyyY
+..oyyYYo
+..oYYoo.
+...oo...`, true, {}],
+  ui_eco: [`
+.......o
+......ow
+.....owc
+.....occ
+....owcc
+....occc
+...owccc
+...occcc
+...occcC
+...occcC
+....ocCC
+....ocCC
+.....oCC
+.....oCC
+......oC
+.......o`, true, { w: '#eafff7', c: '#7fe3c4', C: '#3f9f85' }],
+  ui_contratos: [`
+................
+..oooooooooo....
+.oppppppppppo...
+.oPopppppppppo..
+.ooopkkkkkkppo..
+...opppppppppo..
+...opkkkkkkppo..
+...opppppppppo..
+...opkkkkppppo..
+...opppppporroo.
+...oppppporrrro.
+.oooooooporrrro.
+.oPPPPPPPoRrrRo.
+.oPPPPPPPPoRRo..
+..oooooooooooo..
+................`, false, { p: '#f7e3b5', P: '#cda86c', k: '#8d6a52' }],
+  ui_grupo: [`
+................
+................
+...oooo...oooo..
+..ohhhho.oggggo.
+..ohssso.ogssso.
+..osssso.osssso.
+..osssso.osssso.
+...osso...osso..
+..oooooo.oooooo.
+.oaaaaaaoeeeeeeo
+.oaaaaaaoeeeeeeo
+.oaaaaaaoeeeeeeo
+.oaaaaaaoeeeeeeo
+.ooooooooooooooo
+................
+................`, false, { h: '#d98a2b', g: '#a33a35', s: '#f6cfa0', a: '#5c9fd6', e: '#f2b63d' }],
+  ui_mercado: [`
+........
+...ooo.o
+...obbob
+....obbb
+....oooo
+....oRRR
+...obbbb
+..obbbbb
+.obbbbyy
+.obbbyyw
+.obbbyyY
+.obbbbyy
+.oBbbbbb
+.oBBBBBB
+..oooooo
+........`, true, { b: '#d9a566', B: '#a8713f' }],
+  ui_mapa: [`
+................
+.oooo......oooo.
+.oggpoo..oopppo.
+.ogggPPooPPprpo.
+.ogggPPPPPPrrro.
+.oggpPPPPPPprpo.
+.oggpPPPPkPpppo.
+.oppppPPkPPpppo.
+.opppPPkPPPpppo.
+.oppkPkPPPPppao.
+.oppPkPPPPPpaao.
+.opppPPPPPPaaao.
+.opppPPooPPaaao.
+.oppooo..oooaao.
+.ooo........ooo.
+................`, false, { g: '#7cc46a', p: '#f7e3b5', P: '#dcbc84', k: '#8d6a52', a: '#5cb0d0' }],
+  moeda: [`
+........
+........
+.....ooo
+...ooyyy
+..oyywww
+..oywyyy
+.oywyyYY
+.oywyyYy
+.oywyyYy
+.oywyyYY
+..oyyyyy
+..oYyyyy
+...ooYYY
+.....ooo
+........
+........`, true, {}],
 };
 const COBRE = { c: '#dd8450', C: '#aa5a3a' }, FERRO = { c: '#b7c0ca', C: '#808b9a' }, LUA = { c: '#cdeaf6', C: '#86b6d6' }, ESTELAR = { c: '#a998f5', C: '#6a56c4' };
 const ICONES = {
@@ -664,6 +835,7 @@ const ICONES = {
   gibao_couro: ['armadura', { c: '#a8713f', C: '#7d4f2c' }], cota_ferro: ['armadura', FERRO], cota_lua: ['armadura', LUA],
   machado_tosco: ['machado', { c: '#9a93a3', C: '#6d667a' }], machado_ferro: ['machado', FERRO], machado_lua: ['machado', LUA],
   picareta_tosca: ['picareta', { c: '#9a93a3', C: '#6d667a' }], picareta_ferro: ['picareta', FERRO], picareta_lua: ['picareta', LUA], coroa: ['coroa'],
+  ui_mochila: ['ui_mochila'], ui_perfil: ['ui_perfil'], ui_oficio: ['ui_oficio'], ui_pericias: ['ui_pericias'], ui_eco: ['ui_eco'], ui_contratos: ['ui_contratos'], ui_grupo: ['ui_grupo'], ui_mercado: ['ui_mercado'], ui_mapa: ['ui_mapa'], moeda: ['moeda'],
 };
 const cacheIcone = new Map();
 export function icone(id) {
