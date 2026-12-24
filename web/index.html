@@ -21,6 +21,7 @@
     <div class="linha"><button class="forte" name="acao" value="entrar">Entrar</button><button name="acao" value="registrar">Criar personagem</button></div>
   </form>
   <p id="vivos" aria-live="off"></p>
+  <p><a href="/wiki">Ver a wiki do vale</a>: criaturas, comidas, equipamentos e lugares.</p>
 </main>
 
 <div id="jogo" hidden>
@@ -51,7 +52,7 @@
   </section>
 
   <nav id="menu" aria-label="Painéis"></nav>
-  <aside id="painel" hidden><header><h2></h2><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
+  <aside id="painel" hidden><header><h2></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
 </div>
 <div id="queda" hidden><strong>Você caiu.</strong><span>Voltando para a vila…</span></div>
 <script type="module" src="/jogo.js"></script>

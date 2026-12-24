@@ -2,7 +2,7 @@
 import { iconeUrl } from './pintura.js';
 
 const $ = s => document.querySelector(s);
-function el(tag, props = {}, ...filhos) {
+export function el(tag, props = {}, ...filhos) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k.startsWith('aria')) e.setAttribute('aria-' + k.slice(4).toLowerCase(), v); else e[k] = v;
   e.append(...filhos.flat().filter(f => f !== null && f !== undefined && f !== false)); return e;
@@ -10,6 +10,10 @@ function el(tag, props = {}, ...filhos) {
 const img = id => el('img', { class: 'ic', src: iconeUrl(id), alt: '' });
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 const MENU = [['eco', 'Eco', 'e'], ['mochila', 'Mochila', 'i'], ['oficio', 'Ofício', 'o'], ['contratos', 'Contratos', 'c'], ['grupo', 'Grupo', 'g'], ['mercado', 'Mercado', 'k'], ['pericias', 'Perícias', 'p'], ['mapa', 'Mapa', 'm']];
+
+// Seção da wiki que cada painel abre.
+const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, texto);
+const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares' };
 
 export function criarPaineis(J) {
   let aberto = null, sel = null, abaEco = 'rotina', assinatura = '', ultimoPlano = '';
@@ -41,7 +45,7 @@ export function criarPaineis(J) {
   setInterval(() => { if (aberto === 'grupo') desenhar(); }, 1000);
 
   function marcar() { [...$('#menu').children].forEach((b, i) => b.setAttribute('aria-pressed', MENU[i][0] === aberto)); }
-  function abrir(id) { if (!id) return; aberto = id; sel = null; assinatura = ''; if (id === 'mercado') J.enviar({ t: 'mercado' }); $('#painel').hidden = false; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
+  function abrir(id) { if (!id) return; aberto = id; sel = null; assinatura = ''; if (id === 'mercado') J.enviar({ t: 'mercado' }); $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
   function fechar() { aberto = null; $('#painel').hidden = true; marcar(); }
   const alternar = id => (aberto === id ? fechar() : abrir(id));
 
@@ -137,7 +141,7 @@ export function criarPaineis(J) {
       if (!sel) return null; const { k, onde } = sel, i = m.itens[k], n = (onde === 'cofre' ? e.cofre : onde === 'eq' ? (Object.values(e.equipado).includes(k) ? { [k]: 1 } : {}) : e.mochila)[k]; if (!n) return null;
       const info = [i.cura && `Cura ${i.cura}`, i.antidoto && 'Corta veneno', i.ataque && `Ataque ${i.ataque}`, i.defesa && `Defesa ${i.defesa}`, i.rapidez && `Coleta ${Math.round(i.rapidez * 100)}% mais rápida`, i.nivel && `Exige nível ${i.nivel}`, e.desgaste[k] >= 1 && `${Math.floor(e.desgaste[k])}% gasto${e.desgaste[k] >= 100 ? ': rende metade' : ''}`].filter(Boolean).join(' · ');
       const b = (r, f, c = '') => el('button', { class: 'fino ' + c, onclick: f }, r);
-      return el('div', { class: 'cartao' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, `${nome(k)}${n > 1 ? ` × ${n}` : ''}`)), info && el('p', { class: 'fraco' }, info),
+      return el('div', { class: 'cartao' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, `${nome(k)}${n > 1 ? ` × ${n}` : ''}`), naWiki(k, 'Ver na wiki')), info && el('p', { class: 'fraco' }, info),
         el('div', { class: 'acoes' }, onde === 'mochila' ? [i.cura && b('Comer', () => J.enviar({ t: 'comer', item: k }), 'forte'), i.slot && b('Equipar', () => J.enviar({ t: 'equipar', item: k }), 'forte'), b('Guardar', () => plano([{ acao: 'depositar', item: k }])), b('Vender', () => plano([{ acao: 'vender', item: k }]))] : onde === 'cofre' ? [b('Retirar 1', () => plano([{ acao: 'retirar', item: k, quantidade: 1 }])), n > 1 && b(`Retirar ${Math.min(n, 60)}`, () => plano([{ acao: 'retirar', item: k, quantidade: Math.min(n, 60) }]))] : null));
     };
     const eq = Object.values(e.equipado), cofre = Object.entries(e.cofre);
@@ -149,7 +153,7 @@ export function criarPaineis(J) {
     const max = r => Math.min(...Object.entries(r.ingredientes).map(([k, q]) => Math.floor(tem(k) / q)));
     return [el('p', { class: 'fraco' }, `Ofício nível ${n}. Os materiais podem estar na mochila ou no cofre; o personagem busca sozinho.`), Object.entries(m.receitas).sort((a, b) => a[1].nivel - b[1].nivel).map(([k, r]) => {
       const pode = n >= r.nivel, q = Math.min(max(r), r.ouro ? Math.floor(e.ouro / r.ouro) : Infinity);
-      return el('div', { class: 'cartao' + (pode && q ? ' pronto' : ''), style: pode ? '' : 'opacity:.6' }, el('div', { class: 'linha' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, nome(k))), pode ? el('div', { class: 'acoes' }, el('button', { class: 'fino', disabled: !q, onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: 1 }]) }, 'Fazer 1'), q > 1 && el('button', { class: 'fino', onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: Math.min(q, 50) }]) }, `Fazer ${Math.min(q, 50)}`)) : el('span', {}, `Nível ${r.nivel}`)), el('p', { class: 'fraco' }, Object.entries(r.ingredientes).map(([i, x]) => `${nome(i)} ${tem(i)}/${x}`).concat(r.ouro ? `Taxa: ${r.ouro} de ouro` : []).join(' · ')));
+      return el('div', { class: 'cartao' + (pode && q ? ' pronto' : ''), style: pode ? '' : 'opacity:.6' }, el('div', { class: 'linha' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, naWiki(k, nome(k)))), pode ? el('div', { class: 'acoes' }, el('button', { class: 'fino', disabled: !q, onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: 1 }]) }, 'Fazer 1'), q > 1 && el('button', { class: 'fino', onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: Math.min(q, 50) }]) }, `Fazer ${Math.min(q, 50)}`)) : el('span', {}, `Nível ${r.nivel}`)), el('p', { class: 'fraco' }, Object.entries(r.ingredientes).map(([i, x]) => `${nome(i)} ${tem(i)}/${x}`).concat(r.ouro ? `Taxa: ${r.ouro} de ouro` : []).join(' · ')));
     })];
   }
   function contratos() {

@@ -71,6 +71,12 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
 
+## Wiki
+
+Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca. Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
+
+Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. Os textos ficam em `src/wiki.ts`, e um teste avisa se faltar a descrição de algo novo.
+
 ## Perigos do vale
 
 - **Golpe anunciado:** uma área vermelha enche no chão antes de o golpe cair. Saia dela, ou deixe ligado o instinto que sai sozinho.
@@ -122,6 +128,7 @@ src/plano.ts      linguagem de planos e validação
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/grupos.ts     convites, membros e liderança
+src/wiki.ts       textos e dados da wiki
 src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
 web/              cliente em Canvas; a arte é toda desenhada por código em pintura.js
 ```

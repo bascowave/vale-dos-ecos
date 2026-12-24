@@ -30,6 +30,7 @@ input, select { background: var(--tinta); border: 2px solid var(--linha); paddin
 
 /* entrada */
 #portal { position: fixed; inset: 0 auto 0 0; width: min(430px, 100%); padding: 32px clamp(20px, 4vw, 44px); display: flex; flex-direction: column; justify-content: center; gap: 18px; background: linear-gradient(90deg, #2a1b33f5 70%, #2a1b3300); overflow: auto; }
+#portal a, #ajuda { color: var(--humano); text-underline-offset: 3px; } #ajuda { margin-left: auto; margin-right: 6px; } a.wiki { color: var(--humano); text-underline-offset: 3px; margin-left: auto; } strong a.wiki { color: inherit; text-decoration-color: var(--linha); }
 #portal h1 { font-size: clamp(46px, 8vw, 68px); color: var(--humano); text-shadow: 0 4px 0 #8a4a35; }
 .chamada { font-size: 20px; text-wrap: pretty; }
 #acesso { display: grid; gap: 12px; }

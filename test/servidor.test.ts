@@ -44,6 +44,11 @@ test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () 
   assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
 });
 
+test('wiki: página e dados abrem sem conta', async () => {
+  for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
+  const d = await (await fetch(BASE + '/wiki.json')).json() as Record<string, any>; assert.equal(d.criaturas.lobo.nome, 'Lobo'); assert.ok(d.ondeCriaturas.lobo.length > 0);
+});
+
 test('MCP: o agente se orienta, planeja, espera, erra com clareza e guarda o plano', async () => {
   const c = await conectar(chave);
   const nomes = (await c.listTools()).tools.map(t => t.name).sort();

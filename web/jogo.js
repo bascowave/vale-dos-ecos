@@ -1,5 +1,5 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
-import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, icone, pessoa, pintarBloco, tela as novaTela } from './pintura.js';
+import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pessoa, pintarBloco, tela as novaTela } from './pintura.js';
 import { criarPaineis } from './paineis.js';
 
 const $ = s => document.querySelector(s);
@@ -187,10 +187,7 @@ const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.f
 function desenharEstrutura(s, x, y, t) {
   sombra(x + 8 * Z, y + 14 * Z, 8);
   if (s.tipo === 'fogueira') {
-    const r = (a, b, l, h, c) => { g.fillStyle = c; g.fillRect(x + a * Z, y + b * Z, l * Z, h * Z); };
-    r(1, 11, 14, 4, '#2a1b33'); r(2, 12, 12, 2, '#6e4128'); r(3, 9, 10, 3, '#2a1b33'); r(4, 10, 8, 1, '#9a6238');
-    for (const [l, h, c] of [[8, 11, '#d9553f'], [6, 8, '#f08a3c'], [3, 5, '#ffe08a']]) for (let k = 0; k < l; k++) { const a = Math.max(1, Math.round((h - Math.abs(k - l / 2 + 0.5) * 2.2) * (0.75 + 0.25 * Math.sin(t / 90 + k * 2.1 + l)))); r(8 - l / 2 + k, 11 - a, 1, a, c); }
-    return;
+    desenharFogueira(g, x, y, Z, t); return;
   }
   const img = ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
@@ -198,9 +195,7 @@ function desenharEstrutura(s, x, y, t) {
 function desenharEntidade(e, x, y, t) {
   if (e.k === 'r') {
     if (e.t.startsWith('cardume')) {
-      if (!e.g) return; const c = e.t === 'cardume_dourado' ? '#f2c14d' : e.t === 'cardume_lua' ? '#b9adf5' : '#dff2f4';
-      for (let k = 0; k < 3; k++) { const a = t / 900 + k * 2.1 + e.x, px = Math.round(8 + Math.cos(a) * 4 - 2), py = Math.round(8 + Math.sin(a) * 3); g.fillStyle = '#2b607d90'; g.fillRect(x + (px - 1) * Z, y + (py + 1) * Z, 6 * Z, 2 * Z); g.fillStyle = c; g.fillRect(x + px * Z, y + py * Z, 4 * Z, Z); }
-      const f = (t / 1500 + e.y) % 1; g.strokeStyle = `rgba(230,248,246,${0.7 * (1 - f)})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 9 * Z, f * 9 * Z, f * 6 * Z, 0, 0, 7); g.stroke(); return;
+      if (e.g) desenharCardume(g, e.t, x, y, Z, t, e.x, e.y); return;
     }
     const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
     sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;

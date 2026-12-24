@@ -10,6 +10,7 @@ import { Rede } from './rede.ts';
 import { criarMcp } from './mcp.ts';
 import { Moradores } from './moradores.ts';
 import { nivelDoXp } from './conteudo.ts';
+import { dadosDaWiki } from './wiki.ts';
 
 const PORTA = Number(process.env.PORT ?? 3737), HOST = process.env.HOST ?? '127.0.0.1';
 const RAIZ = resolve(import.meta.dirname, '..');
@@ -24,13 +25,14 @@ const banco = new Banco(ARQUIVO);
 const mundo = new Mundo(banco);
 const moradores = new Moradores(mundo, banco, QTD_MORADORES);
 const mcp = criarMcp(mundo, banco);
+const wiki = JSON.stringify(dadosDaWiki(mundo.mapa)); // não muda enquanto o servidor roda
 
 const TIPOS: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fontsource', familia, 'files', arq);
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
-  '/': join(RAIZ, 'web/index.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'paineis.js', 'icone.svg'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css'].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
@@ -94,6 +96,7 @@ const servidor = createServer(async (req, res) => {
     if (local && !validarHost(req, res)) return;
     if (rota === '/mcp') return await mcp(req, res);
     if (rota.startsWith('/api/')) return await api(req, res, rota);
+    if (rota === '/wiki.json' && req.method === 'GET') { res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(wiki); }
     const arq = Object.hasOwn(PUBLICOS, rota) ? PUBLICOS[rota] : null;
     if (!arq || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
     const dado = await readFile(arq);
