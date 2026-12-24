@@ -292,8 +292,10 @@ try {
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
   mini = tela(D.lado, D.lado); const k = mini.getContext('2d'), im = k.createImageData(D.lado, D.lado);
   chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); }); k.putImageData(im, 0, 0);
-  addEventListener('hashchange', () => rota()); $('#busca').addEventListener('input', buscar);
-  $('#busca').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('#pagina .lista a'); if (a) location.hash = a.hash; } else if (e.key === 'Escape') { e.target.value = ''; buscar(); } });
+  addEventListener('hashchange', () => rota());
+  addEventListener('click', e => { const a = e.target.closest?.('a[href^="#/"]'); if (a && a.hash === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); rota(); } }); // o endereço não muda, então não há hashchange: sem isto a busca não sai da tela
+  $('#busca').addEventListener('input', buscar);
+  $('#busca').addEventListener('keydown', e => { if (e.key === 'Enter') { const a = $('#pagina .lista a'); if (a) a.click(); } else if (e.key === 'Escape') { e.target.value = ''; buscar(); } });
   rota(true); requestAnimationFrame(quadro);
 } catch (e) {
   console.error(e); $('#pagina').replaceChildren(abertura('A wiki não abriu', 'Não foi possível carregar os dados do vale. Confira se o servidor está ligado e recarregue a página.'));
