@@ -139,6 +139,8 @@ Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em
 }
 ```
 
+**ChatGPT e outros clientes com OAuth:** use só o endereço `<URL>/mcp`, sem chave. O servidor abre uma página de consentimento e você escolhe entre só ver ou ver e jogar. Precisa de `URL_PUBLICA` (veja [Configuração](#configuração)).
+
 **Outro cliente MCP:** Streamable HTTP em `<URL>/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
 
 Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”*
@@ -165,11 +167,15 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 |---|---|
 | `observar` | estado do personagem, arredores, oportunidades e chat |
 | `guia` | regras e tabelas: recursos, receitas, criaturas, preços, lugares |
-| `executar_plano` | envia até 30 passos que o servidor executa sozinho |
+| `objetivos` | contratos e missões com requisitos e próximo passo, e a rota que aproveita caçadas em comum (só recomenda) |
+| `conferir_plano` | simula os pré-requisitos de um plano sem começar nada |
+| `executar_plano` | envia até 30 passos que o servidor executa sozinho; `guarda` liga o farm defensivo |
 | `aguardar` | espera algo importante acontecer (até 50 s) e resume os ganhos |
 | `grupo` | convidar, aceitar, sair e ver a situação de cada membro |
 | `contratos` | ver os quadros, aceitar contratos e missões, desistir |
 | `parar`, `falar`, `mercado`, `grimorio` | interromper, conversar, negociar e guardar planos |
+
+`observar`, `aguardar`, `objetivos`, `conferir_plano` e `executar_plano` devolvem também `structuredContent`, com `outputSchema`: estado, andamento, previsões, objetivos e eventos com id. O texto continua igual para quem já usava.
 
 O modelo cuida da estratégia e o servidor cuida dos cliques. Um plano roda por horas **sem gastar tokens**:
 
@@ -235,7 +241,11 @@ src/plano.ts      linguagem de planos e validação
 src/contratos.ts  contratos diários, progresso das missões e confiança
 src/missoes.ts    textos, etapas e prêmios das missões
 src/npcs.ts       quem atende em cada serviço da vila
+src/conferencia.ts  pré-requisitos do plano, passo a passo
+src/progresso.ts  andamento, tempo que falta, ganho previsto e real
+src/objetivos.ts  contratos e missões reunidos em uma rota
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
+src/estado.ts     os mesmos dados, estruturados  src/oauth.ts  entrada de aplicativos por OAuth 2.1
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
 src/grupos.ts     convites, membros e liderança
@@ -265,6 +275,8 @@ npm test
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
+| `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth; sem ele, num servidor público, só a chave do painel Eco vale |
+| `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 
 **Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP. Há um `Dockerfile`; monte um volume em `/app/dados`.

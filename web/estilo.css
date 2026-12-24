@@ -79,6 +79,10 @@ body:not(.fora) #portal { display: none; }
 #c-passos li { padding: 2px 7px; border-left: 3px solid var(--linha); color: var(--fraco); }
 #c-passos li.feito { text-decoration: line-through; opacity: .8; } #c-passos li.agora { color: var(--texto); border-color: var(--humano); background: var(--alto); font-weight: 700; }
 #comando.eco #c-passos li.agora { border-color: var(--eco); }
+#c-progresso { font-size: 14px; color: var(--fraco); font-variant-numeric: tabular-nums; } #c-progresso:empty { display: none; }
+.andamento table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; } .andamento :is(th, td) { padding: 2px 0; text-align: right; font-weight: 400; } .andamento :is(th, td):first-child { text-align: left; } .andamento thead th { color: var(--fraco); font-size: 14px; }
+.passos-rota { margin: 0; padding-left: 22px; font-size: 15px; } .guarda { display: grid; gap: 7px; padding-left: 12px; border-left: 3px solid var(--linha); }
+.autorizar fieldset { border: 2px solid var(--linha); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; } #consentimento { display: grid; gap: 14px; } #consentimento[hidden], #acesso[hidden] { display: none; } #consentimento .linha { justify-content: flex-start; } #consentimento button { min-height: 44px; padding: 6px 18px; }
 #mini { position: fixed; top: 12px; right: 12px; width: 168px; height: 168px; border: 2px solid var(--tinta); box-shadow: 0 0 0 2px var(--linha); border-radius: 5px; cursor: pointer; image-rendering: pixelated; background: var(--tinta); }
 #f-lugar { position: fixed; top: 186px; right: 12px; width: 168px; padding: 2px 8px; text-align: center; font-weight: 700; font-size: 15px; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; } #f-lugar:empty { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }

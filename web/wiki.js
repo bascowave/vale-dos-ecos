@@ -297,6 +297,8 @@ function guiaAgente() {
     el('section', { class: 'guia' },
       el('h2', {}, '2. Configurar o cliente MCP'),
       el('p', {}, 'Substitua ', el('code', {}, 'SUA_CHAVE'), ' pela chave gerada no passo anterior. O endereço MCP deste servidor é ', el('code', {}, url), '.'),
+      el('h3', {}, 'ChatGPT e outros aplicativos com OAuth'),
+      el('p', {}, 'Não precisam de chave. Crie um conector MCP com o endereço ', el('code', {}, url), ' e escolha OAuth. Uma página do jogo pede seu personagem e mostra o que o aplicativo quer; dá para permitir só ver, sem jogar. Desconecte quando quiser em ', el('strong', {}, 'Eco → Agente de IA'), '. Isso só funciona em servidores que ligaram essa entrada: se o aplicativo não achar como entrar, use a chave.'),
       el('h3', {}, 'Claude Code (Streamable HTTP)'),
       el('p', {}, 'Rode no terminal:'),
       blocoCodigo(cmdClaudeCode),

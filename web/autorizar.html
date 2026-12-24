@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Conectar aplicativo · Vale dos Ecos</title>
+<link rel="icon" href="/icone.svg">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body class="fora autorizar">
+<main id="portal">
+  <h1>Vale dos Ecos</h1>
+  <p id="aviso" role="status">Carregando o pedido…</p>
+  <form id="acesso" hidden>
+    <p>Entre com o personagem que o aplicativo vai usar.</p>
+    <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
+    <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
+    <p id="acesso-erro" role="alert"></p>
+    <div class="linha"><button class="forte">Entrar</button></div>
+  </form>
+  <section id="consentimento" hidden aria-live="polite">
+    <p><strong id="aplicativo"></strong> quer se conectar ao personagem <strong id="personagem"></strong>.</p>
+    <p>A resposta vai para <strong id="destino"></strong>. O nome acima foi escrito pelo próprio aplicativo.</p>
+    <fieldset id="escopos"><legend>Ele vai poder</legend></fieldset>
+    <p>Ele não vê sua senha e você pode desconectar quando quiser, no painel Eco. Só permita se foi você que começou esta conexão.</p>
+    <div class="linha"><button id="permitir" class="forte" type="button">Permitir</button><button id="recusar" type="button">Recusar</button></div>
+    <p><button id="trocar" type="button">Usar outro personagem</button></p>
+  </section>
+</main>
+<script type="module" src="/autorizar.js"></script>
+</body>
+</html>

@@ -15,6 +15,8 @@ import { TRATO } from './falas.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
 import { descreverPasso, esquemaInstintos, esquemaPlano, prepararPlano, resolver } from './plano.ts';
 import { oportunidades } from './resumo.ts';
+import { planejar } from './objetivos.ts';
+import { dizerPrevisao, progresso } from './progresso.ts';
 
 const nomeCurto = z.string().min(1).max(40);
 const mensagem = z.discriminatedUnion('t', [
@@ -37,6 +39,7 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('mercado') }),
   z.object({ t: z.literal('contrato'), op: z.enum(['aceitar', 'desistir']), id: z.int() }),
   z.object({ t: z.literal('missao'), quadro: nomeCurto }),
+  z.object({ t: z.literal('rota') }),
   z.object({ t: z.literal('anunciar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('encomendar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('fechar_oferta'), id: z.int(), quantidade: z.int().min(1).max(2000) }),
@@ -46,7 +49,7 @@ const mensagem = z.discriminatedUnion('t', [
 type Mensagem = z.infer<typeof mensagem>;
 
 interface Conexao {
-  ws: WebSocket; p: Jogador | null; assiste: boolean; visto: Map<string, number>; fichas: number; em: number; vivo: boolean; grupo: string;
+  ws: WebSocket; p: Jogador | null; assiste: boolean; visto: Map<string, number>; fichas: number; em: number; vivo: boolean; grupo: string; andamento: string;
   aoEvento: ((e: Evento) => void) | null;
 }
 
@@ -84,7 +87,7 @@ export class Rede {
 
   private aceitar(ws: WebSocket) {
     if (this.conexoes.size >= 1000) { ws.close(1013, 'cheio'); return; }
-    const c: Conexao = { ws, p: null, assiste: false, visto: new Map(), fichas: 60, em: Date.now(), vivo: true, grupo: '', aoEvento: null };
+    const c: Conexao = { ws, p: null, assiste: false, visto: new Map(), fichas: 60, em: Date.now(), vivo: true, grupo: '', andamento: '', aoEvento: null };
     this.conexoes.add(c); this.enviar(c, this.boasVindas);
     ws.on('pong', () => { c.vivo = true; });
     ws.on('error', () => ws.terminate());
@@ -93,7 +96,7 @@ export class Rede {
       const t = Date.now(); c.fichas = Math.min(60, c.fichas + (t - c.em) * 0.03); c.em = t;
       if (c.fichas < 1) return; c.fichas--;
       let bruto: unknown; try { bruto = JSON.parse(String(dado)); } catch { return; }
-      const m = mensagem.safeParse(bruto); if (m.success && m.data.t === 'ir') c.fichas -= 2; // procurar caminho custa mais que as outras mensagens
+      const m = mensagem.safeParse(bruto); if (m.success && ['ir', 'rota'].includes(m.data.t)) c.fichas -= 2; // procurar caminho e planejar custam mais que as outras mensagens
       if (!m.success) { this.enviar(c, { t: 'erro', texto: 'Pedido inválido.' }); return; }
       try { this.tratar(c, m.data); } catch (e) { console.error('Erro ao tratar mensagem', m.data.t, e); this.enviar(c, { t: 'erro', texto: 'Algo deu errado no servidor.' }); }
     });
@@ -115,7 +118,7 @@ export class Rede {
       const ausencia = w.conectar(p);
       c.aoEvento = e => this.enviar(c, { t: 'evento', tipo: e.tipo, texto: e.texto, em: e.t }); p.ouvintes.add(c.aoEvento);
       this.enviar(c, { t: 'entrou', id: p.id, nome: p.d.nome, ausencia, chave: this.banco.temChave(p.d.id), eventos: p.eventos.slice(-30).map(e => ({ tipo: e.tipo, texto: e.texto, em: e.t })) });
-      c.grupo = '';
+      c.grupo = ''; c.andamento = '';
       for (const f of [...w.falas.slice(-20), ...w.grupos.falasDe(p)].sort((a, b) => a.t - b.t)) this.enviar(c, this.fala(f));
       this.enviar(c, this.eu(p)); return;
     }
@@ -149,6 +152,10 @@ export class Rede {
       case 'contrato': case 'missao': {
         const r = m.t === 'missao' ? w.contratos.aceitarMissao(p, m.quadro) : m.op === 'aceitar' ? w.contratos.aceitar(p, m.id) : w.contratos.desistir(p, m.id);
         if (erro(r) && r.ok) w.evento(p, 'pedido', r.valor!); break;
+      }
+      case 'rota': {
+        const j = planejar(w, p), textos = (r: typeof j.rota) => ({ ...r, textos: r.passos.map(descreverPasso) });
+        this.enviar(c, { t: 'rota', objetivos: j.objetivos, rota: textos(j.rota), aceitar: j.aceitar, rotaSeAceitar: j.rota_se_aceitar && textos(j.rota_se_aceitar) }); break;
       }
       case 'anunciar': case 'encomendar': { const r = w.mercado[m.t](p, resolver(conteudo.ITENS, m.item) ?? m.item, m.quantidade, m.preco); if (erro(r) && r.ok) feito(r.valor!.texto); break; }
       case 'fechar_oferta': { const r = w.mercado.fechar(p, m.id, m.quantidade); if (erro(r) && r.ok) feito(r.valor!); break; }
@@ -185,6 +192,13 @@ export class Rede {
       plano: e ? { breve: !!e.breve, depois: d.interrompido ? d.interrompido.origem : null, nome: e.plano.nome, situacao: e.situacao, origem: e.origem, indice: e.indice, feito: e.feito, volta: e.volta, repetir: e.plano.repetir, passos: e.plano.passos.map(s => ({ texto: descreverPasso(s), q: ['coletar', 'cacar', 'fabricar'].includes(s.acao) ? s.quantidade : 0 })) } : null,
       dicas: oportunidades(this.mundo, p, true), primeiros: d.primeiros ?? null,
     });
+  }
+
+  /** Andamento do plano: na hora quando muda de passo, volta ou situação; no resto, a cada 2 s. */
+  private andamento(c: Conexao, p: Jogador) {
+    const e = p.d.plano, chave = e ? [e.inicio, e.indice, e.volta, e.situacao].join() : 'nada'; if (chave === c.andamento && (!e || this.quadros % 40)) return;
+    c.andamento = chave; const g = progresso(this.mundo, p);
+    this.enviar(c, { t: 'progresso', p: g && { ...g, falta_passo: g.passo ? dizerPrevisao(g.passo.previsao) : null, falta_volta: dizerPrevisao(g.previsao_volta), falta_plano: dizerPrevisao(g.previsao_plano) } });
   }
 
   private grupo(p: Jogador) {
@@ -225,6 +239,7 @@ export class Rede {
         this.enviar(c, `{"t":"q","e":[${novos.join(',')}],"s":${JSON.stringify(foram)},"f":${JSON.stringify(fx)}${p ? '' : `,"cam":[${x},${y}]`}}`);
       }
       if (p?.sujo) this.enviar(c, this.eu(p));
+      if (p) this.andamento(c, p);
       if (p && this.quadros % 8 === 0) { const j = this.grupo(p); if (j !== c.grupo) { c.grupo = j; this.enviar(c, j); } }
     }
     for (const p of w.jogadores.values()) p.sujo = false;

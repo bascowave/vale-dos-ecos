@@ -379,8 +379,8 @@ export class Mapa {
     return true;
   }
 
-  /** A* em 8 direções. Para quando chega a `dist` casas do alvo. Devolve índices, ou null. */
-  caminho(ax: number, ay: number, bx: number, by: number, dist = 0): number[] | null {
+  /** A* em 8 direções. Para quando chega a `dist` casas do alvo. Devolve índices, ou null. `perigo` marca casas a evitar: com `rigido`, não se entra nelas; sem ele, só se não houver volta razoável. */
+  caminho(ax: number, ay: number, bx: number, by: number, dist = 0, perigo?: Uint8Array | null, rigido = false): number[] | null {
     const perto = (x: number, y: number) => Math.max(Math.abs(x - bx), Math.abs(y - by)) <= dist;
     if (perto(ax, ay)) return [];
     if (this.semSaida(ax, ay, bx, by, dist)) return null;
@@ -413,7 +413,7 @@ export class Mapa {
       }
       return topo;
     };
-    const ini = this.i(ax, ay);
+    const ini = this.i(ax, ay), proibe = rigido && !perigo?.[ini]; // quem já está no perigo precisa poder sair
     custo[ini] = 0; visto[ini] = r; veio[ini] = -1; por(ini, h(ax, ay));
     while (nos.length) {
       const k = tirar(), x = k % lado, y = (k / lado) | 0;
@@ -424,7 +424,8 @@ export class Mapa {
       }
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if ((!dx && !dy) || !this.podePasso(x, y, dx, dy)) continue;
-        const q = this.i(x + dx, y + dy), g = custo[k] + (dx && dy ? 1.414 : 1);
+        const q = this.i(x + dx, y + dy), ruim = perigo?.[q]; if (ruim && proibe) continue;
+        const g = custo[k] + (dx && dy ? 1.414 : 1) + (ruim ? 8 : 0);
         if (visto[q] === r && custo[q] <= g + 1e-4) continue;
         visto[q] = r; custo[q] = g; veio[q] = k; por(q, g + h(x + dx, y + dy));
       }
