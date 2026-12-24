@@ -14,11 +14,16 @@ const DIAS_SESSAO = 30;
 
 export class Banco {
   private readonly db: DatabaseSync;
+  /** Tempo total gasto gravando, em ms: o laço do jogo usa para explicar os ticks lentos. */
+  msGravando = 0;
+  private medindo = false;
 
   constructor(arquivo: string) {
     this.db = new DatabaseSync(arquivo);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      -- Não espera o disco a cada gravação: numa queda de energia perde os últimos instantes, sem corromper o banco.
+      PRAGMA synchronous = NORMAL;
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS contas (
         id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -49,9 +54,17 @@ export class Banco {
 
   fechar() { this.db.close(); }
 
+  /** Soma o tempo de uma gravação; as que acontecem dentro de outra não contam duas vezes. */
+  private medir<R>(f: () => R): R {
+    if (this.medindo) return f();
+    const t0 = performance.now(); this.medindo = true;
+    try { return f(); } finally { this.medindo = false; this.msGravando += performance.now() - t0; }
+  }
   transacao<R>(f: () => R): R {
-    this.db.exec('BEGIN');
-    try { const r = f(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    return this.medir(() => {
+      this.db.exec('BEGIN');
+      try { const r = f(); this.db.exec('COMMIT'); return r; } catch (e) { this.db.exec('ROLLBACK'); throw e; }
+    });
   }
 
   // --- contas -------------------------------------------------------------
@@ -103,7 +116,7 @@ export class Banco {
     return r ? JSON.parse(r.dados) : null;
   }
   salvar(d: DadosPersonagem) {
-    this.db.prepare('INSERT OR REPLACE INTO personagens VALUES (?, ?, ?)').run(d.id, JSON.stringify(d), Date.now());
+    this.medir(() => this.db.prepare('INSERT OR REPLACE INTO personagens VALUES (?, ?, ?)').run(d.id, JSON.stringify(d), Date.now()));
   }
   comPlanoAtivo(): number[] {
     return (this.db.prepare("SELECT id FROM personagens WHERE json_extract(dados, '$.plano') IS NOT NULL").all() as { id: number }[]).map(r => r.id);
@@ -149,5 +162,5 @@ export class Banco {
     const r = this.db.prepare('SELECT valor FROM mundo WHERE chave = ?').get(chave) as { valor: string } | undefined;
     return r ? JSON.parse(r.valor) : null;
   }
-  gravar(chave: string, valor: unknown) { this.db.prepare('INSERT OR REPLACE INTO mundo VALUES (?, ?)').run(chave, JSON.stringify(valor)); }
+  gravar(chave: string, valor: unknown) { this.medir(() => this.db.prepare('INSERT OR REPLACE INTO mundo VALUES (?, ?)').run(chave, JSON.stringify(valor))); }
 }
