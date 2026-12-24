@@ -95,7 +95,7 @@ export const SERVICOS: Record<Estrutura['tipo'], string> = {
   mercado: 'Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.',
 };
 
-/** O que se conta de cada lugar. A história completa, com os segredos que a wiki não revela, está em docs/HISTORIA.md. */
+/** O que se conta de cada lugar. O texto corrido da história está em docs/HISTORIA-PUBLICA.md. */
 export const LENDAS: Record<string, string> = {
   vila: 'Fundada por quem saiu vivo de Toada. Os pedaços do velho Sino estão enterrados sob a praça, e nenhuma criatura chega perto do som que ainda fazem. Quem sai para trabalhar ouve sempre a mesma despedida: “Volta para ver.”',
   prado: 'Eram as lavouras de Toada. A erva-do-sol nascia entre as fileiras, como praga. As fileiras sumiram e ela ficou.',

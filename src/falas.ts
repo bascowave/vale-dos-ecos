@@ -1,4 +1,4 @@
-// O que se ouve pelo vale. A história por trás de cada pista está em docs/HISTORIA.md.
+// O que se ouve pelo vale. O que todo mundo sabe da história está em docs/HISTORIA-PUBLICA.md.
 
 /** Pedaços de um recado antigo. O brejo os repete fora de ordem, e o recado inteiro nunca aparece. */
 export const SUSSURROS = [

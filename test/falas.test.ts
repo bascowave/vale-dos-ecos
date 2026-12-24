@@ -19,7 +19,7 @@ test('brejo: sussurra só para quem está lá, sem entregar o recado inteiro', (
   const x = 80, y = 122; const aqui = () => { p.d.vida = 100; por(mundo, p, x, y); }; aqui(); assert.equal(mundo.mapa.lugarEm(x, y)?.id, 'brejo');
   const l = ouvir(mundo, 'sussurro', 300, aqui); assert.ok(l.length >= 8 && l.length <= 21, String(l.length));
   for (const s of l) { assert.ok(SUSSURROS.includes(s.f.s as string)); assert.ok(Math.abs(s.x - x) <= 5 && Math.abs(s.y - y) <= 3); }
-  for (const s of SUSSURROS) assert.doesNotMatch(s, /Firmino/);
+  for (const s of SUSSURROS) assert.match(s, /^\.\.\.\P{Lu}+\.\.\.$/u, 'só pedaços soltos, sem nome próprio');
 });
 
 test('moradores: comentam perto de gente, um de cada vez, sem encher o chat', () => {
