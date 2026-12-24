@@ -59,7 +59,7 @@ export class Mercado {
     const outros = this.banco.contrapartes(lado, item, preco, p.d.id), nome = ITENS[item].nome;
     if (outros.reduce((s, o) => s + o.quantidade, 0) < quantidade && this.banco.ofertasDe(p.d.id).length >= MAX_ANUNCIOS) return falha(`Limite de ${MAX_ANUNCIOS} anúncios e encomendas abertos por personagem.`);
     const f: Fechado = { id: null, aberto: quantidade, feito: 0, ouro: 0, texto: '' };
-    this.banco.transacao(() => {
+    this.atomico([p.d.id, ...outros.map(o => o.dono)], () => {
       for (const o of outros) {
         const n = Math.min(f.aberto, o.quantidade); if (!n) break;
         f.ouro += this.negociar(p, o, n); f.feito += n; f.aberto -= n;
@@ -89,14 +89,14 @@ export class Mercado {
       const e = this.barrarCompra(p, o.item, n); if (e) return falha(e);
       if (p.d.ouro < n * o.preco) return falha(`Custa ${n * o.preco} de ouro e você tem ${p.d.ouro}.`);
     }
-    const ouro = this.banco.transacao(() => this.negociar(p, o, n)); this.guardado = null;
+    const ouro = this.atomico([p.d.id, o.dono], () => this.negociar(p, o, n)); this.guardado = null;
     return { ok: true, valor: o.lado === 'compra' ? `Vendeu ${n}× ${nome}: +${ouro} de ouro.` : `Comprou ${n}× ${nome} por ${ouro} de ouro; está no seu cofre.` };
   }
 
   cancelar(p: Jogador, id: number): Resultado<string> {
     const o = this.banco.oferta(id);
     if (!o || o.dono !== p.d.id) return falha('Essa oferta não é sua ou não existe mais.');
-    this.banco.transacao(() => this.devolver(o)); this.guardado = null;
+    this.atomico([o.dono], () => this.devolver(o)); this.guardado = null;
     return { ok: true, valor: o.lado === 'venda' ? 'Anúncio cancelado; os itens voltaram para o cofre.' : `Encomenda cancelada; ${o.quantidade * o.preco} de ouro voltaram para você.` };
   }
 
@@ -106,7 +106,7 @@ export class Mercado {
     const vencidas = this.banco.vencidas(this.mundo.agora);
     for (const o of vencidas) {
       const oQue = `${o.quantidade}× ${ITENS[o.item].nome}`;
-      this.banco.transacao(() => this.devolver(o, o.lado === 'venda' ? `Seu anúncio de ${oQue} venceu; os itens voltaram para o cofre.` : `Sua encomenda de ${oQue} venceu; ${o.quantidade * o.preco} de ouro voltaram para você.`));
+      this.atomico([o.dono], () => this.devolver(o, o.lado === 'venda' ? `Seu anúncio de ${oQue} venceu; os itens voltaram para o cofre.` : `Sua encomenda de ${oQue} venceu; ${o.quantidade * o.preco} de ouro voltaram para você.`));
     }
     if (vencidas.length) this.guardado = null;
     this.banco.esquecerNegocios(this.mundo.agora - PRAZO_ANUNCIO);
@@ -122,6 +122,12 @@ export class Mercado {
   }
 
   // --- por dentro ----------------------------------------------------------
+  /** Se a gravação falhar, o que mudou na memória de quem está no vale também volta: banco e jogo não podem discordar. */
+  private atomico<R>(contas: number[], f: () => R): R {
+    const antes = [...new Set(contas)].flatMap(id => { const p = this.mundo.jogadores.get(id); if (!p) return [];
+      const { ouro, mochila, cofre, ausencia, historia } = p.d; return [{ p, d: structuredClone({ ouro, mochila, cofre, ausencia, historia }), balanco: structuredClone(p.balanco) }]; });
+    try { return this.banco.transacao(f); } catch (e) { for (const { p, d, balanco } of antes) { Object.assign(p.d, d); p.balanco = balanco; p.sujo = true; } throw e; }
+  }
   private posse(p: Jogador, item: string) { return (p.d.mochila[item] ?? 0) + (p.d.cofre[item] ?? 0); }
   /** Tira da mochila primeiro e do cofre depois. */
   private entregarDe(p: Jogador, item: string, n: number) {
