@@ -61,6 +61,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 3: retorno do que acontece
 
+> **Feita em 24/12/2026.** Diferença do plano: no celular, com um painel aberto, os avisos ficam acima dele (ou à esquerda, com o aparelho deitado), e não sobre a barra, porque ali cobriam os botões do item.
+
 | # | Problema | Correção | Grav. | Esf. | Prova |
 |---|---|---|---|---|---|
 | 3.1 | Sem conexão, a tela parece normal e os comandos somem | Faixa fixa "Sem conexão. Tentando voltar…"; `enviar` avisa quando nada foi feito | P1 | P | ✔ |

@@ -551,11 +551,15 @@ export class Mundo {
   }
   precoDeVenda(item: string) { return Math.max(1, Math.round(ITENS[item].preco * this.fator(item))); }
   /** A mercadora paga menos a cada unidade: farm em massa derruba o próprio preço. */
-  private venderNpc(p: Jogador, item: string, n: number) {
+  /** Quanto a mercadora paga agora por `n` unidades: o preço cai a cada uma. */
+  orcar(item: string, n: number) {
     let f = this.fator(item), total = 0;
     for (let k = 0; k < n; k++) { total += ITENS[item].preco * f; f = Math.max(0.25, f * 0.99); }
-    this.demanda[item] = { fator: f, em: this.agora };
-    const ouro = Math.max(1, Math.floor(total));
+    return { ouro: Math.max(1, Math.floor(total)), fator: f };
+  }
+  private venderNpc(p: Jogador, item: string, n: number) {
+    const { ouro, fator } = this.orcar(item, n);
+    this.demanda[item] = { fator, em: this.agora };
     this.tirarDe(p.d.mochila, item, n); this.ganharOuro(p, ouro);
     return ouro;
   }
@@ -1022,10 +1026,10 @@ export class Mundo {
       case 'fabricar': this.fabricar(p, passo.item!, passo.quantidade!, falhar); return;
       case 'vender': {
         if (!this.naEstrutura(p, 'mercadora')) return;
-        const itens = passo.item ? [passo.item] : Object.keys(p.d.mochila).filter(guardavel); let ouro = 0;
-        for (const k of itens) { const n = Math.min(passo.quantidade ?? Infinity, p.d.mochila[k] ?? 0); if (n > 0) ouro += this.venderNpc(p, k, n); }
+        const itens = passo.item ? [passo.item] : Object.keys(p.d.mochila).filter(guardavel); let ouro = 0, total = 0;
+        for (const k of itens) { const n = Math.min(passo.quantidade ?? Infinity, p.d.mochila[k] ?? 0); if (n > 0) { ouro += this.venderNpc(p, k, n); total += n; } }
         if (ouro) e.avancou = true;
-        this.evento(p, 'venda', ouro ? `Vendeu por ${ouro} de ouro.` : 'Nada para vender na mochila.'); this.proximoPasso(p); return;
+        this.evento(p, 'venda', ouro ? `Vendeu ${total}× ${passo.item ? ITENS[passo.item].nome : 'itens'} por ${ouro} de ouro.` : 'Nada para vender na mochila.'); this.proximoPasso(p); return;
       }
       case 'comprar': {
         if (!this.naEstrutura(p, 'mercadora')) return;

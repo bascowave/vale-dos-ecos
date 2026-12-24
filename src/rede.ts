@@ -173,7 +173,7 @@ export class Rede {
   private eu(p: Jogador) {
     const d = p.d, e = d.plano;
     return JSON.stringify({
-      t: 'eu', aparencia: d.aparencia, desgaste: d.desgaste ?? {}, conserto: this.mundo.custoConserto(p), veneno: !!p.veneno, espacos: this.mundo.capacidade(p), alforje: this.mundo.precoAlforje(p), vida: Math.ceil(d.vida), vidaMax: this.mundo.vidaMaxima(p), ouro: d.ouro, xp: d.xp, mochila: d.mochila, cofre: d.cofre, equipado: d.equipado,
+      t: 'eu', aparencia: d.aparencia, desgaste: d.desgaste ?? {}, conserto: this.mundo.custoConserto(p), veneno: !!p.veneno, venda: Object.fromEntries(Object.entries(d.mochila).map(([k, n]) => [k, this.mundo.orcar(k, n).ouro])), espacos: this.mundo.capacidade(p), alforje: this.mundo.precoAlforje(p), vida: Math.ceil(d.vida), vidaMax: this.mundo.vidaMaxima(p), ouro: d.ouro, xp: d.xp, mochila: d.mochila, cofre: d.cofre, equipado: d.equipado,
       ataque: Math.round(this.mundo.ataque(p)), defesa: Math.round(this.mundo.defesa(p)), instintos: d.instintos, grimorio: d.grimorio,
       agente: d.agentePermitido, agenteVivo: p.agenteEm > 0 && this.mundo.agora - p.agenteEm < 60_000, assumido: p.assumido, pensamento: e?.plano.intencao ?? '', caido: p.renasceEm > 0, fuga: p.fuga,
       chao: (d.chao ?? []).map(s => ({ i: 's' + s.id, item: s.item, n: s.n, x: s.x, y: s.y, resta: s.ate - this.mundo.agora })),

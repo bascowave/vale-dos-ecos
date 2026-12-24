@@ -97,6 +97,14 @@ test('economia: vender em massa derruba o preço, que se recupera com o tempo', 
   assert.ok(depois < antes * 0.65); avancar(3600); assert.ok(mundo.precoDeVenda('minerio_ferro') >= antes * 0.95);
 });
 
+test('venda: o orçamento mostrado é o que a mercadora paga, e o recibo diz o que saiu', () => {
+  const { mundo, jogador, avancar } = novoMundo(); const p = jogador('Hebe'); mundo.conectar(p); p.d.mochila = { minerio_ferro: 40 };
+  const vender = (extra: object) => { const antes = p.d.ouro; mundo.iniciarPlano(p, plano([{ acao: 'vender', item: 'minerio_ferro', ...extra }]), 'humano'); avancar(30, () => !p.d.plano); return p.d.ouro - antes; };
+  const um = mundo.orcar('minerio_ferro', 1).ouro; assert.equal(vender({ quantidade: 1 }), um); assert.equal(p.d.mochila.minerio_ferro, 39);
+  const tudo = mundo.orcar('minerio_ferro', 39).ouro, ouro = vender({}); assert.ok(Math.abs(ouro - tudo) <= tudo * 0.03, `estimou ${tudo}, pagou ${ouro}`);
+  assert.ok(ultimo(p, 'venda')!.startsWith('Vendeu 39×')); assert.ok(ultimo(p, 'venda')!.includes(`por ${ouro} de ouro`));
+});
+
 test('chefe: um grupo vence e todos os participantes são recompensados', () => {
   const { mundo, jogador, avancar } = novoMundo();
   const time = ['Kai', 'Lia', 'Max', 'Nina'].map(jogador);

@@ -22,15 +22,28 @@ async function api(rota, corpo = {}) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(J.token ? { authorization: 'Bearer ' + J.token } : {}) }, body: JSON.stringify(corpo) }).catch(() => { throw new Error('Sem conexão com o vale. Confira a internet e tente de novo.'); });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.erro ?? 'O servidor não respondeu.'); return j;
 }
-function enviar(m) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
+/** Devolve se a mensagem saiu. Sem conexão, avisa que nada foi feito. */
+function enviar(m) {
+  if (ws?.readyState === 1 && !caiu) { ws.send(JSON.stringify(m)); return true; }
+  if (J.id && !(m.t === 'dir' && !m.x && !m.y) && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
+  return false;
+}
+let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, voltar;
+/** Faixa que fica na tela enquanto o vale não responde ou o personagem ainda não entrou. */
+function faixa(c = caiu) {
+  caiu = c; const f = $('#rede'), texto = !J.token || (J.id && !caiu) ? '' : caiu ? 'Sem conexão. Tentando voltar…' : 'Entrando no vale…';
+  if (f.textContent !== texto) f.textContent = texto; f.className = (caiu ? 'ruim' : '') + (J.id ? '' : ' centro');
+}
+addEventListener('offline', () => faixa(true));
+addEventListener('online', () => { if (ws.readyState === 3) { clearTimeout(voltar); conectar(); } else if (caiu) ws.close(); });
 function conectar() {
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { tentativas = 0; J.ent.clear(); enviar(J.token ? { t: 'entrar', token: J.token } : { t: 'assistir' }); };
+  ws.onopen = () => { tentativas = 0; faixa(false); J.ent.clear(); enviar(J.token ? { t: 'entrar', token: J.token } : { t: 'assistir' }); };
   ws.onmessage = e => receber(JSON.parse(e.data));
-  ws.onclose = () => { if (tentativas === 1) avisar('Conexão perdida. Tentando voltar…', 'ruim'); setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
+  ws.onclose = () => { faixa(true); voltar = setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
 }
 function receber(m) {
-  const t = performance.now();
+  const t = performance.now(); if (caiu) faixa(false);
   switch (m.t) {
     case 'mundo': {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
@@ -38,10 +51,10 @@ function receber(m) {
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); fazerMinimapa(); break;
     }
     case 'entrou':
-      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
+      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
     case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); $('#acesso-erro').textContent = 'Sua sessão terminou. Entre de novo.'; enviar({ t: 'assistir' }); break;
-    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; break;
+    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
     case 'q':
       for (const id of m.s) J.ent.delete(id);
       for (const n of m.e) {
@@ -57,7 +70,9 @@ function receber(m) {
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
       break;
-    case 'evento': paineis.diario(m); if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'morte', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
+    case 'evento': paineis.diario(m); if (m.tipo === 'morte') { const comida = Object.keys(J.eu?.mochila ?? {}).some(k => J.mundo.itens[k].cura); $('#q-causa').textContent = m.texto; $('#q-dica').textContent = comida ? 'Tente um alvo mais fraco ou um equipamento melhor.' : 'Leve comida na mochila: seu personagem come sozinho quando a vida baixa.'; }
+      if (m.tipo === 'plano_concluido' && performance.now() - reciboEm < 1000) break; // o recibo já disse que terminou
+      if (m.tipo === 'venda') { reciboEm = performance.now(); avisar(m.texto, m.texto.startsWith('Nada') ? '' : 'bom'); paineis.vendeu(); } else if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite'].includes(m.tipo)) avisar(m.texto); break;
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;
@@ -318,12 +333,12 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });
 addEventListener('blur', () => { teclas.clear(); direcao(); });
 mini.addEventListener('click', () => paineis.abrir('mapa'));
-$('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s) enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() }); f.value = ''; paineis.falou(); });
+$('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; }
+function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
-function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); enviar({ t: 'entrar', token: r.token }); }
+function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); faixa(); enviar({ t: 'entrar', token: r.token }); }
 $('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => entrou(await api('/api/registrar', m)) }));
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (ws?.readyState !== 1) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 $('#acesso').addEventListener('submit', async e => {
@@ -337,5 +352,5 @@ async function vivos() {
   if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
 if (J.token) document.body.classList.remove('fora');
-setInterval(vivos, 5000); vivos(); conectar(); requestAnimationFrame(quadro);
+faixa(); setInterval(vivos, 5000); vivos(); conectar(); requestAnimationFrame(quadro);
 window.J = J; // facilita depurar pelo console
