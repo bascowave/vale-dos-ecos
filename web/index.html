@@ -46,8 +46,8 @@
   <canvas id="mini" width="160" height="160" title="Abrir mapa"></canvas>
   <div id="avisos" role="status"></div>
 
-  <section id="conversa" aria-label="Chat e diário">
-    <div class="abas"><button data-aba="chat" aria-pressed="true">Chat</button><button data-aba="diario" aria-pressed="false">Diário</button></div>
+  <section id="conversa" class="min" aria-label="Chat e diário">
+    <div class="abas"><button data-aba="chat" aria-pressed="false">Chat<span id="nao-lidas" hidden></span></button><button data-aba="diario" aria-pressed="false">Diário</button><button id="minimizar" aria-label="Minimizar conversa" title="Minimizar">–</button></div>
     <div id="chat" class="rolo"></div><div id="diario" class="rolo" hidden></div>
     <form id="falar"><button type="button" id="canal" class="fino" hidden aria-label="Trocar canal do chat">Vale</button><input id="fala" maxlength="200" placeholder="Enter para falar com o vale" autocomplete="off" aria-label="Mensagem"></form>
   </section>

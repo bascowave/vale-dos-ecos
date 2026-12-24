@@ -30,7 +30,22 @@ export function criarPaineis(J) {
 
   for (const [id, rotulo, tecla] of MENU) $('#menu').append(el('button', { class: id === 'eco' ? 'eco' : '', onclick: () => alternar(id), ariaPressed: 'false', title: `Tecla ${tecla.toUpperCase()}` }, rotulo, el('kbd', {}, tecla.toUpperCase())));
   $('#fechar').addEventListener('click', fechar);
-  for (const b of document.querySelectorAll('[data-aba]')) b.addEventListener('click', () => { for (const q of document.querySelectorAll('[data-aba]')) { const s = q === b; q.setAttribute('aria-pressed', s); $('#' + q.dataset.aba).hidden = !s; } });
+  // Ao entrar, o servidor reenvia as últimas falas: `entrouEm` evita contá-las como não lidas.
+  // A conversa fica recolhida até ser chamada. `rapida`: aberta pelo Enter, recolhe sozinha depois do envio ou do Esc.
+  const abasConversa = [...document.querySelectorAll('[data-aba]')];
+  let abaConversa = 'chat', conversaAberta = localStorage.getItem('vale.conversa') === 'aberta', rapida = false, naoLidas = 0, entrouEm = 0;
+  function pintarConversa() {
+    $('#conversa').classList.toggle('min', !conversaAberta);
+    for (const b of abasConversa) { const id = b.dataset.aba, s = conversaAberta && id === abaConversa, r = $('#' + id); b.setAttribute('aria-pressed', s); if (s && r.hidden) { r.hidden = false; r.scrollTop = r.scrollHeight; } else r.hidden = !s; }
+    if (conversaAberta && abaConversa === 'chat') naoLidas = 0;
+    const n = $('#nao-lidas'); n.hidden = !naoLidas; n.textContent = naoLidas > 99 ? '99+' : naoLidas; n.setAttribute('aria-label', `${naoLidas} não lidas`);
+  }
+  function mostrarConversa(abrir, aba = abaConversa) { conversaAberta = abrir; abaConversa = aba; rapida = false; localStorage.setItem('vale.conversa', abrir ? 'aberta' : 'recolhida'); pintarConversa(); }
+  for (const b of abasConversa) b.addEventListener('click', () => mostrarConversa(!(conversaAberta && abaConversa === b.dataset.aba), b.dataset.aba));
+  $('#minimizar').addEventListener('click', () => mostrarConversa(false));
+  function falar() { if (!conversaAberta) { conversaAberta = rapida = true; } abaConversa = 'chat'; pintarConversa(); $('#fala').focus(); }
+  function falou() { $('#fala').blur(); if (rapida) { conversaAberta = rapida = false; pintarConversa(); } }
+  pintarConversa();
   $('#c-botao').addEventListener('click', () => { const e = J.eu; if (e.assumido || e.plano?.situacao === 'pausado') J.enviar({ t: 'devolver' }); else J.enviar({ t: 'parar' }); });
 
   let noGrupo = false;
@@ -206,12 +221,12 @@ export function criarPaineis(J) {
 
   // ----- conversa -----
   function linha(onde, ...f) { const r = $(onde), fim = r.scrollHeight - r.scrollTop - r.clientHeight < 30; r.append(el('p', {}, ...f)); while (r.children.length > 120) r.firstChild.remove(); if (fim || r.hidden) r.scrollTop = r.scrollHeight; }
-  const chat = m => linha('#chat', m.grupo ? el('b', { class: 'gr' }, '[Grupo] ') : '', el('b', { class: m.agente ? 'ag' : '', title: m.agente ? 'Escrito por um agente de IA' : '' }, m.de + (m.agente ? ' (IA)' : '')), ': ' + m.texto);
+  const chat = m => { linha('#chat', m.grupo ? el('b', { class: 'gr' }, '[Grupo] ') : '', el('b', { class: m.agente ? 'ag' : '', title: m.agente ? 'Escrito por um agente de IA' : '' }, m.de + (m.agente ? ' (IA)' : '')), ': ' + m.texto); if (m.de !== J.nome && $('#chat').hidden && performance.now() - entrouEm > 1500) { naoLidas++; pintarConversa(); } };
   const diario = m => linha('#diario', el('time', {}, hora(m.em)), m.texto);
   function boasVindas(a) {
     if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp); if (!itens.length && !xp.length && !a.ouro && !a.mortes) return;
     const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro) p.push(`${a.ouro} de ouro`); if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), seu Eco trouxe: ${p.join(', ')}.`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }
-  return { grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
+  return { falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
 }

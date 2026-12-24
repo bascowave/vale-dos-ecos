@@ -36,7 +36,7 @@ function receber(m) {
     }
     case 'entrou':
       J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; $('#f-nome').textContent = m.nome;
-      $('#diario').replaceChildren(); $('#chat').replaceChildren(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
+      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
     case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; break;
     case 'q':
@@ -271,16 +271,16 @@ function direcao() { let x = 0, y = 0; for (const k of teclas) { x += RUMO[k][0]
 const digitando = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '');
 addEventListener('keydown', e => {
   if (!J.id || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === 'Escape') { if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
+  if (e.code === 'Escape') { if (document.activeElement === $('#fala')) paineis.falou(); else if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
   if (digitando()) return;
   if (RUMO[e.code]) { e.preventDefault(); teclas.add(e.code); direcao(); return; }
-  if (e.code === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); $('#fala').focus(); return; }
+  if (e.code === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); paineis.falar(); return; }
   if (!e.repeat) paineis.atalho(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });
 addEventListener('blur', () => { teclas.clear(); direcao(); });
 mini.addEventListener('click', () => paineis.abrir('mapa'));
-$('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s) enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() }); f.value = ''; f.blur(); });
+$('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s) enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() }); f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
 function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; }
