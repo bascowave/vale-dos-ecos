@@ -3,9 +3,9 @@ import { Mundo, TICK, type Jogador } from '../src/mundo.ts';
 import { criarSorteio } from '../src/mapa.ts';
 import { esquemaPlano, type Plano } from '../src/plano.ts';
 
-export function novoMundo(semente = 7) {
-  const banco = new Banco(':memory:');
-  const mundo = new Mundo(banco, { agora: 1_800_000_000_000, sorte: criarSorteio(semente) });
+export function novoMundo(semente = 7, opcoes: { eventos?: boolean; arquivo?: string; agora?: number } = {}) {
+  const banco = new Banco(opcoes.arquivo ?? ':memory:');
+  const mundo = new Mundo(banco, { agora: opcoes.agora ?? 1_800_000_000_000, sorte: criarSorteio(semente), eventos: opcoes.eventos });
   const jogador = (nome: string) => mundo.entrar(banco.criarConta(nome, 'senha-de-teste')!)!;
   /** Avança o relógio do jogo até a condição valer ou o tempo acabar. Devolve os segundos passados. */
   const avancar = (segundos: number, ate?: () => boolean) => {

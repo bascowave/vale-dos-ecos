@@ -37,6 +37,7 @@ function futuro(m: Mundo, p: Jogador, e: EstadoPlano, i: number): Previsao {
   const s = e.plano.passos[i], antes = e.duracoes?.[i]; if (antes && e.volta > 0) return { segundos: seg(antes.ms), base: 'volta_anterior', piso: false };
   if (CONTA.has(s.acao)) { const t = tabela(m, p, s); return t === null ? nada(CRIATURAS[s.alvo!]?.chefe ? 'luta com chefe não tem tempo previsível' : 'alvo bem acima do seu nível') : { segundos: Math.round(t * s.quantidade!), base: 'tabela', piso: true }; }
   if (s.acao === 'esperar') return { segundos: s.segundos!, base: 'prazo', piso: false };
+  if (s.acao === 'evento') return nada('depende do horário e da luta do evento');
   if (s.acao === 'seguir' && !s.segundos) return nada('seguir sem prazo não termina sozinho');
   return { segundos: 0, base: 'tabela', piso: true }; // ação de balcão: rápida, mas a caminhada até ela não está na conta
 }
@@ -49,6 +50,7 @@ function atual(m: Mundo, p: Jogador, e: EstadoPlano): Previsao {
     const t = tabela(m, p, s); return t === null ? nada(CRIATURAS[s.alvo!]?.chefe ? 'luta com chefe não tem tempo previsível' : 'alvo bem acima do seu nível; a previsão aparece depois dos primeiros abates') : { segundos: Math.round(t * resta), base: 'tabela', piso: true };
   }
   if (s.acao === 'esperar') return { segundos: seg(e.feito ? p.esperaAte - m.agora : s.segundos! * 1000), base: 'prazo', piso: false };
+  if (s.acao === 'evento') return nada(e.ocorrencia ? 'luta de evento não tem tempo previsível' : 'esperando o evento abrir');
   if (e.prazo) return { segundos: seg(e.prazo - m.agora), base: 'prazo', piso: false, motivo: 'no máximo; pode terminar antes' };
   if (s.acao === 'seguir') return nada('seguir sem prazo não termina sozinho');
   if (p.rota?.length) return { segundos: Math.round(p.rota.length * 0.23), base: 'rota', piso: false };

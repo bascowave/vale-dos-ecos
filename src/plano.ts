@@ -3,10 +3,13 @@
 import * as z from 'zod';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
+import { IDS_MODELOS, MODELOS, TROCAS, type ModeloId } from './ocorrencias.ts';
 import { VILAREJOS } from './vilarejos.ts';
 import type { Balanco } from './mundo.ts';
 
 export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'largar', 'pegar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
+/** Só existem com os eventos ligados; com eles desligados, o esquema que os agentes recebem é o de sempre. */
+export const ACOES_EVENTO = ['evento', 'trocar'] as const;
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
@@ -17,6 +20,12 @@ export const esquemaPasso = z.object({
   x: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada x, no lugar de alvo'),
   y: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada y'),
   segundos: z.int().min(1).max(43_200).optional().describe('Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600'),
+});
+
+export const esquemaPassoEventos = esquemaPasso.extend({
+  acao: z.enum([...ACOES, ...ACOES_EVENTO]).describe('O que fazer neste passo'),
+  alvo: z.string().max(40).optional().describe(`${esquemaPasso.shape.alvo.description}. evento: ${IDS_MODELOS.join(' ou ')}; o passo é a inscrição, espera abrir, vai até lá e luta até o fim. trocar: o que levar por fragmentos de eco (${Object.keys(TROCAS).join(', ')})`),
+  segundos: z.int().min(1).max(43_200).optional().describe(`${esquemaPasso.shape.segundos.description}. Em evento, quanto esperar a abertura (padrão 1200; até 43200)`),
 });
 
 export const esquemaInstintos = z.object({
@@ -40,12 +49,12 @@ export const esquemaGuarda = z.object({
 export const esquemaPlano = z.object({
   nome: z.string().trim().max(40).optional(),
   intencao: z.string().trim().max(200).optional(),
-  passos: z.array(esquemaPasso).min(1).max(30),
+  passos: z.array(esquemaPassoEventos).min(1).max(30),
   repetir: z.int().min(0).max(1000).default(1),
   guarda: esquemaGuarda.optional(),
 });
 
-export type Passo = z.infer<typeof esquemaPasso>;
+export type Passo = z.infer<typeof esquemaPassoEventos>;
 export type Instintos = z.infer<typeof esquemaInstintos>;
 export type Plano = z.infer<typeof esquemaPlano>;
 export type Guarda = z.infer<typeof esquemaGuarda>;
@@ -55,6 +64,7 @@ export interface EstadoPlano {
   plano: Plano; indice: number; feito: number; volta: number;
   situacao: 'rodando' | 'pausado'; origem: 'humano' | 'agente';
   inicio: number; avancou: boolean; mortes: number; ultimaQueda?: number;
+  ocorrencia?: string; // evento em que o passo atual se inscreveu
   prazo?: number; // fim do passo atual, em seguir e reunir_grupo
   // Medidas do andamento. Só contam com o plano rodando: pausa e servidor desligado ficam de fora. Tudo em ms.
   ativo?: number; ativoPasso?: number; primeiroEm?: number; // primeiroEm: quando saiu a primeira unidade do passo, para a viagem até lá não entrar no ritmo
@@ -89,7 +99,7 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
       const id = resolver(ITENS, p.item);
       if (!id || !Object.hasOwn(tabela, id)) erros.push(`${onde}: item "${p.item}" não serve aqui; ${dica}.`); else p.item = id;
     };
-    if (p.acao !== 'encomendar' && (p.segundos ?? 0) > 600) erros.push(`${onde}: "segundos" vai até 600.`);
+    if (p.acao !== 'encomendar' && p.acao !== 'evento' && (p.segundos ?? 0) > 600) erros.push(`${onde}: "segundos" vai até 600.`);
     switch (p.acao) {
       case 'coletar': {
         const texto = p.alvo ?? p.item ?? '';
@@ -131,6 +141,11 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
         else erros.push(`${onde}: não há quadro em "${p.alvo}". Opções: vila, ${VILAREJOS.map(v => v.id).join(', ')}.`);
         break;
       }
+      case 'evento': case 'trocar': {
+        const tabela: Record<string, { nome: string }> = p.acao === 'evento' ? MODELOS : TROCAS, id = resolver(tabela, p.alvo ?? p.item ?? '');
+        if (!id) { erros.push(`${onde}: "${p.alvo ?? ''}" não existe. Opções: ${Object.keys(tabela).join(', ')}.`); break; }
+        p.alvo = id; delete p.item; if (p.acao === 'evento') p.segundos ??= 1200; break;
+      }
       case 'esperar': p.segundos ??= 10; break;
       case 'reunir_grupo': p.segundos ??= 60; break;
     }
@@ -168,6 +183,8 @@ export function descreverPasso(p: Passo): string {
     case 'consertar': return 'Consertar o equipamento';
     case 'seguir': return `Seguir ${p.alvo ?? 'quem lidera o grupo'}${p.segundos ? ` por ${p.segundos}s` : ''}`;
     case 'reunir_grupo': return 'Reunir o grupo';
+    case 'evento': return `Participar: ${MODELOS[p.alvo as ModeloId]?.nome ?? p.alvo}`;
+    case 'trocar': return `Trocar fragmentos: ${TROCAS[p.alvo!]?.nome ?? p.alvo}`;
     case 'esperar': return `Esperar ${p.segundos}s`;
   }
 }

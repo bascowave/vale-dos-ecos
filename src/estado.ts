@@ -71,5 +71,5 @@ export function dadosAguardar(m: Mundo, p: Jogador, b: Balanco, desde: number, n
   return { desde_segundos: desde, ganho: { xp: { ...b.xp } as Record<string, number>, itens: { ...b.itens }, ouro: b.ouro, abates: { ...b.abates }, mortes: b.mortes }, eventos: dadosEventos(novos, 0), vida: Math.ceil(p.d.vida), vida_maxima: m.vidaMaxima(p), ouro: p.d.ouro, posicao: posicao(m, p), espacos_livres: m.espaco(p), plano: dadosPlano(m, p) };
 }
 export const dadosConferir = (r: { erros: string[]; avisos: string[]; conferencia: Conferido[] }): z.infer<typeof saidaConferir> => ({ pode_comecar: !r.erros.length, erros: r.erros, avisos: r.avisos, conferencia: r.conferencia.map(({ passo, tipo, texto }) => ({ passo, tipo, texto })) });
-const dadosRota = (r: Rota): z.infer<typeof rota> => ({ ...r });
+const dadosRota = (r: Rota) => ({ ...r }) as z.infer<typeof rota>; // a rota só sugere trabalho comum: passos de evento nunca aparecem aqui
 export const dadosObjetivos = (j: Planejamento): z.infer<typeof saidaObjetivos> => ({ ...j, rota: dadosRota(j.rota), rota_se_aceitar: j.rota_se_aceitar && dadosRota(j.rota_se_aceitar) });

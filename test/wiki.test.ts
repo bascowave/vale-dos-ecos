@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CRIATURAS, ITENS, RECEITAS, RECURSOS } from '../src/conteudo.ts';
+import { CRIATURAS_EVENTO } from '../src/ocorrencias.ts';
 import { LUGARES, Mapa } from '../src/mapa.ts';
 import { BICHOS, COISAS, LENDAS, NATUREZA, SERVICOS, dadosDaWiki } from '../src/wiki.ts';
 
@@ -36,7 +37,7 @@ test('wiki: todo item, criatura e recurso tem desenho próprio', () => {
 
 test('criaturas: cada uma tem sua folha animada, no tamanho que o jogo espera', () => {
   const s = readFileSync(new URL('../web/animacao.js', import.meta.url), 'utf8');
-  for (const k in CRIATURAS) {
+  for (const k in { ...CRIATURAS, ...CRIATURAS_EVENTO }) {
     const linha = s.match(new RegExp(`^  ${k}: \\{.*lado: (\\d+)`, 'm')); assert.ok(linha, k);
     const png = readFileSync(new URL(`../web/arte/${k}.png`, import.meta.url)), lado = Number(linha[1]);
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [lado * (linha[0].includes('PADRAO') ? 17 : 16), lado], k);

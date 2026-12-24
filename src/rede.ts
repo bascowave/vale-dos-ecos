@@ -12,6 +12,9 @@ import { HISTORIAS } from './missoes.ts';
 import { QUADROS, minutosDaMissao, minutosPara, premioDaMissao } from './contratos.ts';
 import { MODOS } from './ranking.ts';
 import { TRATO } from './falas.ts';
+import { FAIXAS, MODOS_ECO, catalogo } from './eventos.ts';
+import { CRIATURAS_EVENTO } from './ocorrencias.ts';
+import { descreverPremio } from './premios.ts';
 import type { Evento, Fala, Jogador, Mundo } from './mundo.ts';
 import { descreverPasso, esquemaInstintos, esquemaPlano, prepararPlano, resolver } from './plano.ts';
 import { oportunidades } from './resumo.ts';
@@ -44,12 +47,14 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('encomendar'), item: nomeCurto, quantidade: z.int().min(1).max(2000), preco: z.int().min(1).max(1_000_000) }),
   z.object({ t: z.literal('fechar_oferta'), id: z.int(), quantidade: z.int().min(1).max(2000) }),
   z.object({ t: z.literal('cancelar_oferta'), id: z.int() }),
+  z.object({ t: z.literal('eventos') }),
+  z.object({ t: z.literal('evento'), op: z.enum(['participar', 'sair']), id: nomeCurto }),
   z.object({ t: z.literal('grimorio'), op: z.enum(['salvar', 'apagar']), nome: nomeCurto, plano: esquemaPlano.optional() }),
 ]);
 type Mensagem = z.infer<typeof mensagem>;
 
 interface Conexao {
-  ws: WebSocket; cookie: string | null; sessao: string | null; p: Jogador | null; assiste: boolean; visto: Map<string, number>; fichas: number; em: number; vivo: boolean; grupo: string; andamento: string;
+  ws: WebSocket; cookie: string | null; sessao: string | null; p: Jogador | null; assiste: boolean; visto: Map<string, number>; fichas: number; em: number; vivo: boolean; grupo: string; andamento: string; eventos: number;
   aoEvento: ((e: Evento) => void) | null;
 }
 
@@ -59,6 +64,7 @@ export class Rede {
   private readonly banco: Banco;
   private readonly boasVindas: string;
   private quadros = 0;
+  private eventosEm = 0; // até a próxima vez em que a tela pode receber os eventos
   private camera = { x: 80, y: 80, id: '' as string, ate: 0 };
 
   constructor(servidor: Server, mundo: Mundo, banco: Banco, versao: string, lerCookie: (req: IncomingMessage) => string | null) {
@@ -69,6 +75,7 @@ export class Rede {
       historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m), minutos: minutosDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, mochila: { base: conteudo.ESPACOS_MOCHILA, alforje: conteudo.ESPACOS_POR_ALFORJE, precos: conteudo.PRECO_ALFORJES }, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
+      ...(mundo.eventos ? { eventos: { modelos: catalogo(), criaturas: CRIATURAS_EVENTO, faixas: FAIXAS, modos: MODOS_ECO } } : {}), // sem a chave ligada, a mensagem é a de sempre
     });
     const wss = new WebSocketServer({
       server: servidor, path: '/ws', maxPayload: 16 * 1024,
@@ -79,6 +86,7 @@ export class Rede {
     });
     wss.on('connection', (ws, req) => this.aceitar(ws, lerCookie(req)));
     mundo.aoFalar.add(f => { const j = this.fala(f); for (const c of this.conexoes) if (!f.grupo || (c.p && mundo.grupos.de(c.p)?.id === f.grupo)) this.enviar(c, j); });
+    mundo.eventos?.aoTerminar.add((conta, r) => { for (const c of this.conexoes) if (c.p?.d.id === conta) this.enviar(c, { t: 'resultado', id: r.id, modelo: r.modelo, nome: r.nome, estado: r.estado, elegivel: r.elegivel, contribuicao: Math.round(r.parte * 100), pontos: r.pontos, modo: MODOS_ECO[r.modo], mortes: r.mortes, motivo: r.motivo, premio: r.premio ? descreverPremio(r.premio) : '' }); });
     setInterval(() => { for (const c of this.conexoes) { if (!c.vivo) { c.ws.terminate(); continue; } c.vivo = false; c.ws.ping(); if (c.p && !this.banco.contaDaSessao(c.sessao!)) this.expulsar(c); } }, 30_000).unref();
   }
 
@@ -91,7 +99,7 @@ export class Rede {
 
   private aceitar(ws: WebSocket, cookie: string | null) {
     if (this.conexoes.size >= 1000) { ws.close(1013, 'cheio'); return; }
-    const c: Conexao = { ws, cookie, sessao: null, p: null, assiste: false, visto: new Map(), fichas: 60, em: Date.now(), vivo: true, grupo: '', andamento: '', aoEvento: null };
+    const c: Conexao = { ws, cookie, sessao: null, p: null, assiste: false, visto: new Map(), fichas: 60, em: Date.now(), vivo: true, grupo: '', andamento: '', eventos: 0, aoEvento: null };
     this.conexoes.add(c); this.enviar(c, this.boasVindas);
     ws.on('pong', () => { c.vivo = true; });
     ws.on('error', () => ws.terminate());
@@ -100,7 +108,7 @@ export class Rede {
       const t = Date.now(); c.fichas = Math.min(60, c.fichas + (t - c.em) * 0.03); c.em = t;
       if (c.fichas < 1) return; c.fichas--;
       let bruto: unknown; try { bruto = JSON.parse(String(dado)); } catch { return; }
-      const m = mensagem.safeParse(bruto); if (m.success && ['ir', 'rota'].includes(m.data.t)) c.fichas -= 2; // procurar caminho e planejar custam mais que as outras mensagens
+      const m = mensagem.safeParse(bruto); if (m.success && ['ir', 'rota', 'eventos'].includes(m.data.t)) c.fichas -= 2; // procurar caminho e planejar custam mais que as outras mensagens
       if (!m.success) { this.enviar(c, { t: 'erro', texto: 'Pedido inválido.' }); return; }
       try { this.tratar(c, m.data); } catch (e) { console.error('Erro ao tratar mensagem', m.data.t, e); this.enviar(c, { t: 'erro', texto: 'Algo deu errado no servidor.' }); }
     });
@@ -114,7 +122,7 @@ export class Rede {
 
   private tratar(c: Conexao, m: Mensagem) {
     const w = this.mundo;
-    if (m.t === 'assistir') { this.sair(c); c.assiste = true; c.visto.clear(); return; }
+    if (m.t === 'assistir') { this.sair(c); c.assiste = true; c.visto.clear(); c.eventos = 0; return; }
     if (m.t === 'entrar') {
       const token = m.token ?? c.cookie, conta = token && this.banco.contaDaSessao(token), p = conta && w.entrar(conta);
       if (!p) { this.enviar(c, { t: 'sessao_invalida' }); return; }
@@ -122,7 +130,7 @@ export class Rede {
       const ausencia = w.conectar(p);
       c.aoEvento = e => this.enviar(c, { t: 'evento', tipo: e.tipo, texto: e.texto, em: e.t }); p.ouvintes.add(c.aoEvento);
       this.enviar(c, { t: 'entrou', id: p.id, nome: p.d.nome, ausencia, chave: this.banco.temChave(p.d.id), eventos: p.eventos.slice(-30).map(e => ({ tipo: e.tipo, texto: e.texto, em: e.t })) });
-      c.grupo = ''; c.andamento = '';
+      c.grupo = ''; c.andamento = ''; c.eventos = 0;
       for (const f of [...w.falas.slice(-20), ...w.grupos.falasDe(p)].sort((a, b) => a.t - b.t)) this.enviar(c, this.fala(f));
       this.enviar(c, this.eu(p)); return;
     }
@@ -153,6 +161,11 @@ export class Rede {
       case 'personalizar': w.personalizar(p, m); break;
       case 'perfil': { const f = w.perfil(m.nome); if (f) this.enviar(c, { t: 'perfil', ...f }); else this.enviar(c, { t: 'erro', texto: 'Ninguém com esse nome.' }); break; }
       case 'mercado': this.mercado(c, p); break;
+      case 'eventos': if (w.eventos) this.enviar(c, { t: 'eventos', ...w.eventos.pessoal(p) }); break;
+      case 'evento': {
+        if (!w.eventos) { erro({ ok: false, erro: 'Os eventos estão desligados neste servidor.' }); break; }
+        const r = m.op === 'participar' ? w.eventos.inscrever(p, m.id) : w.eventos.sair(p, m.id); if (erro(r) && r.ok) w.evento(p, 'ocorrencia', r.valor!); break;
+      }
       case 'contrato': case 'missao': {
         const r = m.t === 'missao' ? w.contratos.aceitarMissao(p, m.quadro) : m.op === 'aceitar' ? w.contratos.aceitar(p, m.id) : w.contratos.desistir(p, m.id);
         if (erro(r) && r.ok) w.evento(p, 'pedido', r.valor!); break;
@@ -205,6 +218,17 @@ export class Rede {
     this.enviar(c, { t: 'progresso', p: g && { ...g, falta_passo: g.passo ? dizerPrevisao(g.passo.previsao) : null, falta_volta: dizerPrevisao(g.previsao_volta), falta_plano: dizerPrevisao(g.previsao_plano) } });
   }
 
+  /** Os eventos do vale para quem ainda não viu esta versão; no máximo uma vez por segundo. */
+  private ocorrencias() {
+    const e = this.mundo.eventos; if (!e || this.quadros < this.eventosEm) return;
+    let lista = '';
+    for (const c of this.conexoes) {
+      if (c.eventos === e.versao || (!c.p && !c.assiste)) continue; c.eventos = e.versao; lista ||= JSON.stringify(e.vista());
+      this.enviar(c, `{"t":"ocorrencias","agora":${this.mundo.agora},"lista":${lista},"seus":${JSON.stringify(c.p ? e.marcados(c.p.d.id) : [])}}`);
+    }
+    if (lista) this.eventosEm = this.quadros + 20;
+  }
+
   private grupo(p: Jogador) {
     const w = this.mundo, g = w.grupos.de(p);
     return JSON.stringify({
@@ -246,6 +270,7 @@ export class Rede {
       if (p) this.andamento(c, p);
       if (p && this.quadros % 8 === 0) { const j = this.grupo(p); if (j !== c.grupo) { c.grupo = j; this.enviar(c, j); } }
     }
+    this.ocorrencias();
     for (const p of w.jogadores.values()) p.sujo = false;
   }
 
