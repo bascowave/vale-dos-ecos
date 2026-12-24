@@ -156,7 +156,7 @@ export const COMO_JOGAR: { id: string; titulo: string; texto: string[] }[] = [
     `Cada quadro da vila e dos vilarejos oferece até ${conteudo.CONTRATOS_POR_QUADRO} contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter ${conteudo.CONTRATOS_ACEITOS} aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.`,
     'Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.'] },
   { id: 'luta', titulo: 'Luta, veneno e quedas', texto: [
-    'O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.',
+    'O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Para comer na hora, aperte Q ou toque no alimento ao lado da vida. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.',
     `Quem cai volta à vila e perde ${Math.round(conteudo.PERDA_MORTE * 100)}% do ouro que carrega, mas nenhum item. O número ao lado do nome da criatura é o nível dela: compare com o seu combate antes de atacar.`] },
   { id: 'mochila', titulo: 'Mochila, cofre e conserto', texto: [
     `A mochila começa com ${conteudo.ESPACOS_MOCHILA} espaços e pode ser ampliada com Iara. O cofre guarda o resto, na vila. O que não couber fica no chão por alguns minutos, e só você pode pegar.`,

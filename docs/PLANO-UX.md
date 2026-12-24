@@ -121,6 +121,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 7: visual e uso contínuo
 
+> **Feita em 24/12/2026.** Diferenças do plano: em 7.4 o filtro de mercado é "Só o que eu tenho", e a busca do cofre aparece com mais de cinco itens; em 7.6 o nome dos companheiros só aparece no mapa grande, porque no celular cobria os lugares; em 7.7 `Q` come o que cura mais perto do que falta, como o personagem já faz sozinho.
+
 | # | Melhoria | Grav. | Esf. | Prova |
 |---|---|---|---|---|
 | 7.1 | Abas com sublinhado dourado, em vez de parecerem botões; um só visual de "selecionado" | P2 | P | ✔ CSS testado |

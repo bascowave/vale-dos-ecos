@@ -40,6 +40,7 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | **WASD**, setas ou clique | anda |
 | **Espaço** | coleta ou ataca o que estiver mais perto; de novo, passa ao próximo |
 | **Clique** em árvores, pedras e criaturas | coleta ou ataca |
+| **Q** | come o alimento da mochila que melhor cobre a vida que falta |
 | **Enter** | abre o chat |
 | **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Missões |
 | **G** · **K** · **P** · **M** | Grupo · Mercado · Perícias · Mapa |

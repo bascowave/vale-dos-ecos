@@ -201,6 +201,8 @@ function quadro(t) {
   for (const e of J.ent.values()) cena.push({ z: e.py + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f();
   luz(t, X, Y);
+  for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0) ondas(X(e.px), Y(e.py), t);
+  const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
   tiros = tiros.filter(p => t - p.t < 220);
   for (const p of tiros) { const f = (t - p.t) / 220, ax = X(p.de[0]) + 8 * Z, ay = Y(p.de[1]) + 6 * Z, bx = X(p.x) + 8 * Z, by = Y(p.y) + 6 * Z, a = Math.atan2(by - ay, bx - ax), x = ax + (bx - ax) * f, y = ay + (by - ay) * f; g.strokeStyle = '#2a1b33'; g.lineWidth = 2.4 * Z; for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(x - Math.cos(a) * 5 * Z, y - Math.sin(a) * 5 * Z); g.lineTo(x + Math.cos(a) * 3 * Z, y + Math.sin(a) * 3 * Z); g.stroke(); g.strokeStyle = '#ffe2a8'; g.lineWidth = Z; } }
 
@@ -241,7 +243,7 @@ function quadro(t) {
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
-  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); desenharMini(eu); paineis.pintarMapa(); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -263,6 +265,20 @@ function desenharMonte(s, x, y, t) {
   sombra(x + 8 * Z + dx, y + 13 * Z, 4); g.drawImage(icone(s.item), x + 2 * Z + dx, y + 2 * Z - pulo, 12 * Z, 12 * Z);
 }
 
+/** A assinatura do jogo: ondas de eco sob quem é jogado por IA. Vêm depois da luz, para brilhar à noite; a parte de trás não passa sobre o corpo. */
+function ondas(x, y, t) {
+  for (const [de, ate, atras] of [[0, Math.PI, false], [Math.PI, 2 * Math.PI, true]]) {
+    g.save(); if (atras) { g.beginPath(); g.rect(x - 9 * Z, y, 12 * Z, 16 * Z); g.rect(x + 13 * Z, y, 12 * Z, 16 * Z); g.clip(); }
+    for (let k = 0; k < 2; k++) { const f = calmo ? 0.5 + k * 0.4 : (t / 2000 + k / 2) % 1; g.strokeStyle = `rgba(127,227,196,${(1 - f) * 0.95})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 14.5 * Z, (4 + f * 11) * Z, (2 + f * 5.5) * Z, 0, de, ate); g.stroke(); }
+    g.restore();
+  }
+}
+/** Cantos em volta do alvo escolhido, na cor de quem está jogando. */
+function moldura(e, x, y, t) {
+  const c = J.mundo.criaturas[e.t], img = e.k === 'c' ? CRIATURA[e.t] : RECURSO[e.t]?.[e.g ? 0 : 1], l = Math.max(16, img?.width ?? 16), h = Math.max(16, img?.height ?? 16), p = calmo ? 1 : 1 + Math.round((Math.sin(t / 220) + 1) / 2), b = (c?.chefe ? 6 : 4) * Z;
+  const x0 = x + ((16 - l) / 2 - p) * Z, y0 = y + (16 - h - p - (e.k === 'c' ? 4 : 0)) * Z, x1 = x + ((16 + l) / 2 + p) * Z, y1 = y + (16 + p) * Z;
+  for (const [cor, o] of [['#2a1b33', Z], [paineis.agenteJoga() ? ECO : HUMANO, 0]]) { g.fillStyle = cor; for (const [cx, sx] of [[x0, 1], [x1, -1]]) for (const [cy, sy] of [[y0, 1], [y1, -1]]) { g.fillRect(Math.min(cx, cx + sx * b) - o, Math.min(cy, cy + sy * Z) - o, b + 2 * o, Z + 2 * o); g.fillRect(Math.min(cx, cx + sx * Z) - o, Math.min(cy, cy + sy * b) - o, Z + 2 * o, b + 2 * o); } }
+}
 function desenharEntidade(e, x, y, t) {
   if (e.k === 'r') {
     if (e.t.startsWith('cardume')) {
@@ -272,9 +288,6 @@ function desenharEntidade(e, x, y, t) {
     sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
   }
   const morto = e.k === 'j' && e.v <= 0, anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
-  if (e.k === 'j' && e.c === 'a' && !morto) { // a assinatura do jogo: ondas de eco sob quem é jogado por IA
-    for (let k = 0; k < 2; k++) { const f = calmo ? 0.5 + k * 0.4 : (t / 2000 + k / 2) % 1; g.strokeStyle = `rgba(127,227,196,${(1 - f) * 0.95})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 14.5 * Z, (4 + f * 11) * Z, (2 + f * 5.5) * Z, 0, 0, 7); g.stroke(); }
-  }
   let img = e.k === 'c' ? CRIATURA[e.t] : pessoa(e.a, e.q[1], anda ? 1 + (Math.floor(t / 110) % 2) : 0), pulo = 0;
   sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36);
   if (e.k === 'c') pulo = e.t === 'gosma' ? Math.round(Math.abs(Math.sin(t / (anda ? 120 : 420) + e.x)) * (anda ? 4 : 1)) : anda ? Math.floor(t / 100) % 2 : 0; else if (anda) pulo = Math.floor(t / 110) % 2;
@@ -329,9 +342,16 @@ function achar(sx, sy) { // entidade sob o cursor (coordenadas de tela em px fí
   if (!m) for (const e of J.ent.values()) if (e.k === 'j' && e.i !== J.id && Math.abs(wx - e.px - 0.5) < 0.5 && Math.abs(wy - e.py - 0.4) < 0.6) m = e; // outro jogador: abre o perfil
   return m;
 }
+/** Para onde se está indo, mostrado no mapa. Some ao chegar, ou depois de alguns segundos sem andar. */
+let rumo = null;
+J.irPara = (x, y) => { rumo = { x, y }; J.destino = { x, y }; };
+function rumar(eu, t) {
+  if (!J.destino) return; if (!eu || Math.max(Math.abs(eu.x - J.destino.x), Math.abs(eu.y - J.destino.y)) <= 1) { J.destino = null; return; }
+  if (rumo.de !== eu.x + ',' + eu.y) { rumo.de = eu.x + ',' + eu.y; rumo.t = t; } else if (t - rumo.t > 4000) J.destino = null;
+}
 /** Anda até a pessoa e só então abre a conversa. Qualquer outro comando no meio do caminho desiste dela. */
 let aoEncontro = null;
-J.falarCom = s => { enviar({ t: 'ir', x: s.x, y: s.y }); marca = { x: s.x, y: s.y, t: performance.now() }; aoEncontro = s; };
+J.falarCom = s => { J.irPara(s.x, s.y); enviar({ t: 'ir', x: s.x, y: s.y }); marca = { x: s.x, y: s.y, t: performance.now() }; aoEncontro = s; };
 function encontrar(eu) { if (aoEncontro && eu && Math.max(Math.abs(eu.x - aoEncontro.x), Math.abs(eu.y - aoEncontro.y)) <= 1) { const s = aoEncontro; aoEncontro = null; paineis.conversar(s); } }
 // No toque não existe "apontar": o que foi tocado mostra o nome por 4 s e, se for criatura, enquanto durar a luta.
 let tocado = null;
@@ -340,7 +360,7 @@ function alvoTocado(t) {
   if (!a || (t > tocado.ate && !(a.k === 'c' && J.eu?.alvo === a.i))) { tocado = null; return null; } return a;
 }
 const casaEm = p => { const [ox, oy] = origem(), x = Math.floor((p.x - ox) / Z / 16), y = Math.floor((p.y - oy) / Z / 16); return x >= 0 && y >= 0 && x < J.mundo.lado && y < J.mundo.lado ? { x, y } : null; };
-const irAte = c => { enviar({ t: 'ir', x: c.x, y: c.y }); marca = { ...c, t: performance.now() }; };
+const irAte = c => { J.irPara(c.x, c.y); enviar({ t: 'ir', x: c.x, y: c.y }); marca = { ...c, t: performance.now() }; };
 /** Segurar o chão continua a caminhada: a casa sob o dedo muda quando ele arrasta ou quando a câmera anda. */
 let arrasto = null;
 function arrastar(t) {
@@ -371,9 +391,10 @@ addEventListener('keydown', e => {
   const seta = e.code.startsWith('Arrow'), foco = document.activeElement;
   if (seta && foco?.matches('#painel :not(h2)')) return; // dentro do painel as setas são do controle ou da rolagem
   if (!seta && RUMO[e.code] && !paineis.atalhos()) return;
-  if (RUMO[e.code]) { e.preventDefault(); aoEncontro = null; teclas.add(e.code); direcao(); return; }
+  if (RUMO[e.code]) { e.preventDefault(); aoEncontro = J.destino = null; teclas.add(e.code); direcao(); return; }
   if (e.code === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); paineis.falar(); return; }
   if (e.code === 'Space' && !foco?.closest('a, button, input, summary')) { e.preventDefault(); if (!e.repeat) agir(); return; }
+  if (!e.repeat && paineis.atalhos() && e.key.toLowerCase() === 'q') { paineis.comer(); return; }
   if (!e.repeat && paineis.atalhos()) paineis.atalho(e.key.toLowerCase());
 });
 /** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
