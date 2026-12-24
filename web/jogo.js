@@ -287,7 +287,7 @@ function desenharEntidade(e, x, y, t) {
   g.restore();
   if (e.k !== 'j') return;
   const acao = e.z, luta = golpe < 1400; if (!acao && !luta) return;
-  const ferramenta = luta ? e.q[0] : { corte: 'machado_ferro', mineracao: 'picareta_ferro' }[acao];
+  const ferramenta = luta ? e.q[0] : { corte: 'machado_ferro', mineracao: 'picareta_ferro', coleta: 'foice_ferro' }[acao];
   const bate = luta ? golpe < 170 : Math.floor(t / 260) % 2;
   if (ferramenta) { g.save(); g.translate(x + (8 + e.dir * 9) * Z, y + 9 * Z); g.scale(e.dir, 1); if (bate) g.rotate(0.9); g.drawImage(icone(ferramenta), -6 * Z, -9 * Z, 12 * Z, 12 * Z); g.restore(); }
   else if (acao === 'pesca') { const s = Math.round(Math.sin(t / 500)); g.strokeStyle = '#8a5a3a'; g.lineWidth = Z; g.beginPath(); g.moveTo(x + (8 + e.dir * 5) * Z, y + 11 * Z); g.lineTo(x + (8 + e.dir * 14) * Z, y + 2 * Z); g.stroke(); g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.lineTo(x + (8 + e.dir * 16) * Z, y + (13 + s) * Z); g.stroke(); }

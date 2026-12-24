@@ -18,6 +18,13 @@ test('mapa: é determinístico e todo lugar, recurso e criatura é alcançável'
   for (const l of LUGARES) assert.ok(m.caminho(80, 82, l.x, l.y, 3), l.id);
   for (const r of m.recursos) assert.ok(m.caminho(80, 82, r.x, r.y, 1), `${r.tipo} ${r.x},${r.y}`);
   for (const c of m.criaturas) assert.ok(m.caminho(80, 82, c.x, c.y, 0), c.tipo);
+  // Grota da Bruma povoada com os recursos e criaturas especificados
+  const naGrota = (p: { x: number; y: number }) => m.lugarEm(p.x, p.y)?.id === 'grota';
+  assert.equal(m.criaturas.filter(c => c.tipo === 'urso' && naGrota(c)).length, 8);
+  assert.equal(m.criaturas.filter(c => c.tipo === 'rondante' && naGrota(c)).length, 7);
+  assert.equal(m.recursos.filter(r => r.tipo === 'arvore_brasa' && naGrota(r)).length, 8);
+  assert.equal(m.recursos.filter(r => r.tipo === 'ferro' && naGrota(r)).length, 8);
+  assert.equal(m.recursos.filter(r => r.tipo === 'prata_lua' && naGrota(r)).length, 5);
 });
 
 test('plano completo: coleta, deposita, funde no ofício buscando no cofre e vende', () => {

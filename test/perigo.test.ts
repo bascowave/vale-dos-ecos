@@ -106,6 +106,53 @@ test('desgaste: peça de conta antiga, já toda gasta, ganha uma folga antes de 
   assert.deepEqual(mundo.entrar(d.id)!.d.desgaste, { espada_ferro: 90, cota_ferro: 40 });
 });
 
+test('ferramentas: vara e foice aceleram pesca e coleta, desgastam, consertam e toscas vêm da Iara', () => {
+  const { mundo, jogador, avancar } = novoMundo(), p = jogador('Bia'); mundo.conectar(p);
+  p.d.ouro = 60;
+  mundo.iniciarPlano(p, plano([{ acao: 'comprar', item: 'vara_tosca' }, { acao: 'comprar', item: 'foice_tosca' }]), 'humano');
+  avancar(30, () => !p.d.plano);
+  assert.equal(p.d.mochila.vara_tosca, 1); assert.equal(p.d.mochila.foice_tosca, 1); assert.equal(p.d.ouro, 10);
+  assert.ok(mundo.equipar(p, 'vara_tosca').ok); assert.ok(mundo.equipar(p, 'foice_tosca').ok);
+  (mundo as any).gastar(p, 'vara'); (mundo as any).gastar(p, 'foice');
+  assert.equal(mundo.custoConserto(p), 0, 'ferramentas toscas não se gastam');
+
+  // Nível exigido para ferro (9)
+  p.d.mochila.vara_ferro = 1; p.d.mochila.foice_ferro = 1;
+  assert.ok(!mundo.equipar(p, 'vara_ferro').ok); assert.ok(!mundo.equipar(p, 'foice_ferro').ok);
+  p.d.xp.pesca = xpDoNivel(9); p.d.xp.coleta = xpDoNivel(9);
+  assert.ok(mundo.equipar(p, 'vara_ferro').ok); assert.ok(mundo.equipar(p, 'foice_ferro').ok);
+
+  // Aceleração real e desgaste ao pescar/coletar
+  const cardume = [...mundo.recursos.values()].find(r => r.tipo === 'cardume_lambari')!;
+  por(mundo, p, cardume.x, cardume.y);
+  p.foco = { tipo: 'coletar', id: cardume.id }; avancar(1);
+  assert.ok(p.progresso && p.progresso.dur < 2500 * 0.75, `duração com vara_ferro: ${p.progresso?.dur}`);
+  avancar(3); assert.ok((p.d.desgaste?.vara_ferro ?? 0) > 0, 'vara desgastou ao pescar');
+
+  const erva = [...mundo.recursos.values()].find(r => r.tipo === 'erva_sol')!;
+  por(mundo, p, erva.x, erva.y);
+  p.foco = { tipo: 'coletar', id: erva.id }; avancar(1);
+  assert.ok(p.progresso && p.progresso.dur < 1700 * 0.75, `duração com foice_ferro: ${p.progresso?.dur}`);
+  avancar(3); assert.ok((p.d.desgaste?.foice_ferro ?? 0) > 0, 'foice desgastou ao coletar');
+
+  // Quase quebrada rende menos, o conserto devolve a rapidez e, em 100%, quebra e a reserva entra no lugar
+  p.d.desgaste = { vara_ferro: 99, foice_ferro: 99 };
+  por(mundo, p, cardume.x, cardume.y); p.foco = { tipo: 'coletar', id: cardume.id }; avancar(1);
+  const durGasta = p.progresso!.dur;
+  p.foco = null; p.progresso = null;
+  p.d.ouro = mundo.custoConserto(p) + 10;
+  mundo.iniciarPlano(p, plano([{ acao: 'consertar' }]), 'humano'); avancar(60, () => !p.d.plano);
+  assert.equal(mundo.custoConserto(p), 0);
+  assert.equal(p.d.desgaste?.vara_ferro ?? 0, 0);
+  assert.equal(p.d.desgaste?.foice_ferro ?? 0, 0);
+  por(mundo, p, cardume.x, cardume.y); p.foco = { tipo: 'coletar', id: cardume.id }; avancar(1);
+  assert.ok(p.progresso!.dur < durGasta, `consertada (${p.progresso!.dur}) deve ser mais rápida que gasta (${durGasta})`);
+  p.foco = null; p.progresso = null; p.d.desgaste = { vara_ferro: 99.99, foice_ferro: 99.99 };
+  (mundo as any).gastar(p, 'vara'); (mundo as any).gastar(p, 'foice');
+  assert.equal(p.d.equipado.vara, 'vara_tosca'); assert.equal(p.d.equipado.foice, 'foice_tosca');
+  assert.ok(!p.d.mochila.vara_ferro && !p.d.mochila.foice_ferro, 'as peças quebradas se perdem');
+});
+
 test('oficina: cobra a taxa ao terminar e recusa quem não tem ouro', () => {
   const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.oficio = xpDoNivel(15); p.d.cofre = { barra_ferro: 6, madeira_carvalho: 4, presa: 2 }; const taxa = RECEITAS.espada_ferro.ouro!;
   p.d.ouro = taxa - 1; mundo.iniciarPlano(p, plano([{ acao: 'fabricar', item: 'espada_ferro' }]), 'humano'); avancar(60, () => !p.d.plano); assert.match(ultimo(p, 'plano')!, /cobra/); assert.equal(p.d.cofre.barra_ferro, 6);

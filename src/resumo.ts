@@ -155,7 +155,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até ${ALCANCE_CONVERSA} casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
 - Na vila, cada serviço tem quem o atenda: ${NPCS.map(n => `${n.nome} (${n.servico})`).join(', ')} e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
-- Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
+- Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso: a partir de 60% rendem cada vez menos e, em 100%, quebram e se perdem. Ponha o passo consertar em toda rotina longa: na vez dele, vai à forja se algo passou de 30%; e, se algo chegar a 90% no meio de um passo coletar ou cacar, vai na hora, desde que haja ouro. Se uma peça quebrar, a melhor reserva na mochila é equipada sozinha. Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
 - O instinto esquivar sai dos golpes anunciados; entre lutas, o personagem descansa sozinho se a vida estiver baixa.

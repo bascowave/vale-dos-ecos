@@ -98,7 +98,7 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
         if (p.item && RECEITAS[p.item] && nivel('oficio') < RECEITAS[p.item].nivel) avisos.push(`${onde}: exige ofício ${RECEITAS[p.item].nivel}; o seu é ${nivel('oficio')}. Suba ofício antes deste passo.`);
         break;
       case 'comprar':
-        precisaItem(Object.fromEntries(Object.entries(ITENS).filter(([, i]) => i.loja)), 'a mercadora só vende pao, espada_treino, machado_tosco e picareta_tosca'); p.quantidade ??= 1; break;
+        precisaItem(Object.fromEntries(Object.entries(ITENS).filter(([, i]) => i.loja)), 'a mercadora só vende pao, espada_treino, machado_tosco, picareta_tosca, vara_tosca e foice_tosca'); p.quantidade ??= 1; break;
       case 'anunciar': case 'encomendar':
         precisaItem(); p.quantidade ??= 10;
         if (!p.preco) erros.push(`${onde}: faltou "preco", o ouro por unidade; consulte mercado(operacao: "listar").`);
