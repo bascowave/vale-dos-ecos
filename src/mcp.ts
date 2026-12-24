@@ -10,7 +10,7 @@ import { ITENS } from './conteudo.ts';
 import { dadosAguardar, dadosConferir, dadosObjetivos, dadosObservar, dadosPlano, saidaAguardar, saidaConferir, saidaExecutar, saidaObjetivos, saidaObservar } from './estado.ts';
 import type { OAuth } from './oauth.ts';
 import { planejar, resumirPlanejamento } from './objetivos.ts';
-import { esquemaGuarda, esquemaInstintos, esquemaPasso, esquemaPlano, resolver } from './plano.ts';
+import { esquemaGuarda, esquemaInstintos, esquemaPasso, esquemaPassoEventos, esquemaPlano, resolver } from './plano.ts';
 import { progresso, resumirProgresso } from './progresso.ts';
 import { TEMAS, guia, observar, resumirBalanco, resumirGrupo, resumirPlano, minhasOfertas, resumirMercado, verMercado, verQuadros } from './resumo.ts';
 
@@ -58,6 +58,7 @@ export function criarMcp(mundo: Mundo, banco: Banco, oauth: OAuth | null = null)
     p.ouvintes.add(ouvir); sinal?.addEventListener('abort', acabar);
   });
 
+  const umPasso = mundo.eventos ? esquemaPassoEventos : esquemaPasso as unknown as typeof esquemaPassoEventos;
   const servidorPara = (conta: number, escopos: Set<string> | null) => {
     const s = new McpServer({ name: 'vale-dos-ecos', version: '0.1.0' }, { instructions: INSTRUCOES });
     /** Garante o personagem no mundo e marca o agente como presente. */
@@ -87,7 +88,7 @@ export function criarMcp(mundo: Mundo, banco: Banco, oauth: OAuth | null = null)
 
     s.registerTool('conferir_plano', {
       title: 'Conferir plano', description: 'Simula os pré-requisitos de um plano na ordem dos passos (materiais, ouro, níveis, ferramentas, espaço, região) sem começar nada. Cada passo já conta com o que os anteriores rendem. impossivel impede o plano; interrompe, condicional e risco são avisos.',
-      inputSchema: z.object({ passos: z.array(esquemaPasso).min(1).max(30), repetir: z.int().min(0).max(1000).default(1), guarda: esquemaGuarda.optional() }), outputSchema: saidaConferir, _meta: META_LER, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+      inputSchema: z.object({ passos: z.array(umPasso).min(1).max(30), repetir: z.int().min(0).max(1000).default(1), guarda: esquemaGuarda.optional() }), outputSchema: saidaConferir, _meta: META_LER, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
     }, async plano => {
       const r = mundo.conferirPlano(eu(), esquemaPlano.parse(plano));
       return comDados([r.erros.length ? `O plano não começaria:\n${r.erros.join('\n')}` : 'O plano pode começar.', ...(r.avisos.length ? ['Avisos:', ...r.avisos.map(a => '- ' + a)] : [])].join('\n'), dadosConferir(r));
@@ -97,7 +98,7 @@ export function criarMcp(mundo: Mundo, banco: Banco, oauth: OAuth | null = null)
       title: 'Executar plano', description: 'Envia uma sequência de passos que o personagem executa sozinho, inclusive caminhar, comer, revidar e guardar itens. Substitui o plano atual. Prefira planos com vários passos a chamadas curtas. Depois acompanhe com aguardar.',
       inputSchema: z.object({
         intencao: z.string().max(200).describe('Uma frase, visível para o dono do personagem: o que você pretende e por quê'),
-        passos: z.array(esquemaPasso).min(1).max(30),
+        passos: z.array(umPasso).min(1).max(30),
         repetir: z.int().min(0).max(1000).default(1).describe('Quantas voltas dar. 0 = sem fim, até você trocar o plano'),
         nome: z.string().max(40).optional().describe('Nome curto do plano'),
         instintos: esquemaInstintos.partial().optional().describe('Ajusta as reações automáticas; o que omitir continua como está'),

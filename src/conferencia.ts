@@ -18,7 +18,7 @@ export interface Partida {
 }
 type Faixa = { min: number; max: number };
 export const guardavel = (id: string) => ITENS[id].tipo === 'recurso' || ITENS[id].tipo === 'material';
-const VIAGEM = new Set(['coletar', 'cacar', 'ir', 'seguir', 'entregar_contratos']);
+const VIAGEM = new Set(['coletar', 'cacar', 'ir', 'seguir', 'entregar_contratos', 'evento']);
 const DE_CRIATURA = new Set(Object.values(CRIATURAS).flatMap(c => c.saque.map(s => s.item)));
 
 export function conferirSequencia(plano: Plano, d: Partida): Conferido[] {

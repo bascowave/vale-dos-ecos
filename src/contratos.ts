@@ -196,7 +196,7 @@ export class Contratos {
       if (c.quadro !== id || !this.pronto(p, c)) continue;
       if (c.tipo === 'entregar') this.tomar(p, c.alvo, c.quantidade);
       p.d.contratos.splice(p.d.contratos.indexOf(c), 1); n++;
-      w.ganharOuro(p, c.ouro); w.ganharXp(p, c.pericia, c.xp); if (p.d.historia) p.d.historia.contratos++;
+      w.ganharOuro(p, c.ouro, 'contratos'); w.ganharXp(p, c.pericia, c.xp); if (p.d.historia) p.d.historia.contratos++;
       w.evento(p, 'contrato', `Contrato cumprido: +${c.ouro} de ouro e +${c.xp} de experiência em ${PERICIAS[c.pericia]}.`);
       this.confiar(p, id, confiancaDoContrato(c.tamanho));
     }
@@ -205,7 +205,7 @@ export class Contratos {
       if (e) { this.tomar(p, e.alvo, e.quantidade); this.avancar(p, id); continue; }
       const q = this.quadro(p, id), h = HISTORIAS[id], m = h.missoes[q.missao], g = premioDaMissao(m);
       q.etapa = null; q.missao++; if (p.d.historia) p.d.historia.missoes = (p.d.historia.missoes ?? 0) + 1;
-      w.ganharOuro(p, g.ouro); for (const [k, xp] of Object.entries(g.xp)) w.ganharXp(p, k as Pericia, xp);
+      w.ganharOuro(p, g.ouro, 'missoes'); for (const [k, xp] of Object.entries(g.xp)) w.ganharXp(p, k as Pericia, xp);
       for (const [k, x] of Object.entries(m.itens)) p.d.cofre[k] = (p.d.cofre[k] ?? 0) + x; // prêmio vai direto ao cofre, mesmo cheio: não pode se perder
       w.evento(p, 'missao', `${h.quem}: “${m.fim}”`);
       w.evento(p, 'missao', `Missão concluída: ${m.nome}. +${g.ouro} de ouro e, no cofre, ${Object.entries(m.itens).map(([k, x]) => `${x}× ${ITENS[k].nome}`).join(', ')}.`);

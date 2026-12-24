@@ -123,11 +123,7 @@ export class Mercado {
 
   // --- por dentro ----------------------------------------------------------
   /** Se a gravação falhar, o que mudou na memória de quem está no vale também volta: banco e jogo não podem discordar. */
-  private atomico<R>(contas: number[], f: () => R): R {
-    const antes = [...new Set(contas)].flatMap(id => { const p = this.mundo.jogadores.get(id); if (!p) return [];
-      const { ouro, mochila, cofre, ausencia, historia } = p.d; return [{ p, d: structuredClone({ ouro, mochila, cofre, ausencia, historia }), balanco: structuredClone(p.balanco) }]; });
-    try { return this.banco.transacao(f); } catch (e) { for (const { p, d, balanco } of antes) { Object.assign(p.d, d); p.balanco = balanco; p.sujo = true; } throw e; }
-  }
+  private atomico<R>(contas: number[], f: () => R): R { return this.mundo.atomico(contas, f); }
   private posse(p: Jogador, item: string) { return (p.d.mochila[item] ?? 0) + (p.d.cofre[item] ?? 0); }
   /** Tira da mochila primeiro e do cofre depois. */
   private entregarDe(p: Jogador, item: string, n: number) {
@@ -143,6 +139,7 @@ export class Mercado {
   /** Um negócio de n unidades entre p e a oferta o. Devolve o ouro que p pagou ou recebeu. Só dentro de uma transação. */
   private negociar(p: Jogador, o: Oferta, n: number): number {
     const total = n * o.preco, recebe = total - Math.ceil(total * TAXA_MERCADO), oQue = `${n}× ${ITENS[o.item].nome}`, vendi = o.lado === 'compra';
+    this.mundo.medirOuro(null, 'taxa_mercado', recebe - total);
     this.banco.baixarOferta(o.id, n);
     this.banco.registrarNegocio(o.item, n, o.preco, vendi ? o.dono : p.d.id, this.mundo.agora);
     if (vendi) {
