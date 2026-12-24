@@ -98,7 +98,8 @@ export const SERVICOS: Record<Estrutura['tipo'], string> = {
   bancada: 'Onde se fazem o gibão, o manto, machados, picaretas, varas e foices.',
   fogueira: 'Assa peixe e ferve poções.',
   quadro: 'Pedidos de caça e de entrega, pagos em ouro e experiência. Todo trabalho tem quem o pediu, e um fim.',
-  encarregado: 'Cuida do quadro do vilarejo e responde por cada pedido que está nele.',
+  npc: 'Atende em um dos serviços da vila.',
+  encarregado: 'Cuida do quadro do lugar, entrega as missões e responde por cada pedido que está nele.',
   placa: 'As quatro regras que a vila segue desde a fundação, gravadas em pedra da Pedreira Velha.',
   mercado: 'Compra e venda entre jogadores. Anuncie o que sobra ou encomende o que falta: ofertas compatíveis se cruzam sozinhas, e o que ninguém quiser volta em 7 dias.',
 };

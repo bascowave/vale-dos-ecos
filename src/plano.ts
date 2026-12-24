@@ -5,13 +5,13 @@ import { CRIATURAS, ITENS, RECEITAS, RECURSOS, type Pericia } from './conteudo.t
 import { LUGARES } from './mapa.ts';
 import { VILAREJOS } from './vilarejos.ts';
 
-export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
+export const ACOES = ['coletar', 'cacar', 'ir', 'fabricar', 'vender', 'comprar', 'anunciar', 'encomendar', 'depositar', 'retirar', 'largar', 'pegar', 'equipar', 'comer', 'entregar_contratos', 'ampliar_mochila', 'consertar', 'seguir', 'reunir_grupo', 'esperar'] as const;
 
 export const esquemaPasso = z.object({
   acao: z.enum(ACOES).describe('O que fazer neste passo'),
   alvo: z.string().max(40).optional().describe('coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão)'),
-  item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
-  quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)'),
+  item: z.string().max(40).optional().describe('Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, largar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais'),
+  quantidade: z.int().min(1).max(5000).optional().describe('Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar, tudo em vender/depositar/largar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta)'),
   preco: z.int().min(1).max(1_000_000).optional().describe('Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)'),
   x: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada x, no lugar de alvo'),
   y: z.int().min(0).max(159).optional().describe('Somente em ir: coordenada y'),
@@ -102,7 +102,7 @@ export function prepararPlano(plano: Plano, nivel: (p: Pericia) => number): { pl
         precisaItem(); p.quantidade ??= 10;
         if (!p.preco) erros.push(`${onde}: faltou "preco", o ouro por unidade; consulte mercado(operacao: "listar").`);
         break;
-      case 'retirar': case 'equipar': case 'comer': precisaItem(); if (p.acao === 'retirar') p.quantidade ??= 1; break;
+      case 'retirar': case 'largar': case 'equipar': case 'comer': precisaItem(); if (p.acao === 'retirar') p.quantidade ??= 1; break;
       case 'vender': case 'depositar': if (p.item) precisaItem(); break;
       case 'entregar_contratos': { // sem alvo é o quadro da vila, como nas rotinas de sempre
         if (!p.alvo) break;
@@ -132,6 +132,8 @@ export function descreverPasso(p: Passo): string {
     case 'retirar': return `Retirar ${q}× ${item}`;
     case 'vender': return `Vender ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;
     case 'depositar': return `Depositar ${q ? q + '× ' : ''}${item || 'recursos e materiais'}`;
+    case 'largar': return `Largar ${q ? q + '× ' : ''}${item}`;
+    case 'pegar': return 'Pegar o que está no chão';
     case 'equipar': return `Equipar ${item}`;
     case 'comer': return `Consumir ${item}`;
     case 'entregar_contratos': return `Entregar no quadro ${p.alvo ? `em ${LUGARES.find(l => l.id === p.alvo)?.nome}` : 'na vila'}`;

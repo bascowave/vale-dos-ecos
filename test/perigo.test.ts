@@ -73,15 +73,37 @@ test('chefes: falam ao começar, a cada chamado, na fúria e ao cair, uma vez ca
   }
 });
 
-test('desgaste: a peça gasta rende metade, trocar de cópia não engana e o conserto cobra', () => {
+test('desgaste: a peça gasta rende menos, trocar de cópia não engana e o conserto cobra', () => {
   const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.combate = xpDoNivel(12); p.d.equipado = { arma: 'espada_ferro' }; p.d.mochila = { espada_ferro: 1 };
-  const cheio = mundo.ataque(p); for (let k = 0; k <= DURA_GOLPES; k++) (mundo as any).gastar(p, 'arma');
-  assert.equal(cheio - mundo.ataque(p), ITENS.espada_ferro.ataque! / 2); assert.match(ultimo(p, 'aviso')!, /rende metade/);
+  const cheio = mundo.ataque(p); const usar = (n: number) => { for (let k = 0; k < n; k++) (mundo as any).gastar(p, 'arma'); };
+  usar(DURA_GOLPES * 0.6); assert.ok(Math.abs(cheio - mundo.ataque(p)) < 0.01); usar(1); assert.match(ultimo(p, 'aviso')!, /rende menos/);
+  usar(DURA_GOLPES * 0.2 - 1); assert.ok(Math.abs(cheio - mundo.ataque(p) - ITENS.espada_ferro.ataque! / 4) < 0.01, 'em 80% perdeu um quarto'); usar(DURA_GOLPES * 0.1 + 1); assert.match(ultimo(p, 'aviso')!, /para quebrar/);
   assert.ok(mundo.equipar(p, 'espada_ferro').ok); assert.ok(mundo.ataque(p) < cheio);
-  const custo = mundo.custoConserto(p); assert.equal(custo, ITENS.espada_ferro.preco);
+  const custo = mundo.custoConserto(p); assert.equal(custo, Math.ceil(ITENS.espada_ferro.preco * p.d.desgaste!.espada_ferro / 100));
   p.d.ouro = custo - 1; mundo.iniciarPlano(p, plano([{ acao: 'consertar' }]), 'humano'); avancar(30, () => !p.d.plano); assert.match(ultimo(p, 'aviso')!, /Faltou ouro/); assert.equal(p.d.ouro, custo - 1);
   p.d.ouro = custo + 5; mundo.iniciarPlano(p, plano([{ acao: 'consertar' }]), 'humano'); avancar(30, () => !p.d.plano); assert.equal(p.d.ouro, 5); assert.equal(mundo.ataque(p), cheio);
   p.d.equipado = { arma: 'espada_treino' }; (mundo as any).gastar(p, 'arma'); assert.equal(mundo.custoConserto(p), 0, 'equipamento inicial não se gasta');
+});
+
+test('desgaste: sem conserto a peça quebra, a melhor reserva entra no lugar e nova vem inteira', () => {
+  const { mundo, jogador } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.combate = xpDoNivel(12); p.d.xp.corte = xpDoNivel(10);
+  p.d.equipado = { arma: 'espada_ferro', machado: 'machado_ferro' }; p.d.mochila = { espada_treino: 1, espada_cobre: 1, espada_lua: 1 }; p.d.desgaste = { espada_ferro: 99.99, machado_ferro: 99.99 };
+  (mundo as any).gastar(p, 'arma'); assert.equal(p.d.equipado.arma, 'espada_cobre', 'a melhor que o nível permite'); assert.deepEqual(p.d.mochila, { espada_treino: 1, espada_lua: 1 }); assert.match(ultimo(p, 'aviso')!, /Espada de ferro quebrou.*Espada de cobre/);
+  mundo.desconectar(p); (mundo as any).gastar(p, 'machado'); assert.equal(p.d.equipado.machado, undefined); assert.match(p.d.ausencia!.avisos!.join(), /Machado de ferro quebrou/, 'quem estava fora fica sabendo');
+  p.d.mochila = { machado_ferro: 1 }; assert.ok(mundo.equipar(p, 'machado_ferro').ok); assert.equal(mundo.custoConserto(p), 0, 'a nova não herda o desgaste da que quebrou');
+});
+
+test('desgaste: rotina com conserto larga o passo para ir à forja; sem ouro, segue trabalhando', () => {
+  for (const ouro of [500, 0]) {
+    const { mundo, jogador, avancar } = novoMundo(), p = jogador('Ana'); mundo.conectar(p); p.d.xp.corte = xpDoNivel(10); p.d.ouro = ouro; p.d.equipado = { machado: 'machado_ferro' }; p.d.desgaste = { machado_ferro: 89.99 };
+    mundo.iniciarPlano(p, plano([{ acao: 'coletar', alvo: 'pinheiro', quantidade: 15 }, { acao: 'consertar' }], { repetir: 0 }), 'humano'); avancar(600, () => p.d.plano?.indice === 1);
+    assert.equal(p.d.plano!.feito, 0); assert.equal(p.d.plano!.indice, 1, 'terminou a coleta'); assert.ok(ouro ? p.d.desgaste.machado_ferro < 1 && p.d.ouro < ouro : p.d.desgaste.machado_ferro > 90);
+  }
+});
+
+test('desgaste: peça de conta antiga, já toda gasta, ganha uma folga antes de quebrar', () => {
+  const { banco, mundo, jogador } = novoMundo(), d = structuredClone(jogador('Ana').d); d.desgaste = { espada_ferro: 100, cota_ferro: 40 }; mundo.jogadores.clear(); banco.salvar(d);
+  assert.deepEqual(mundo.entrar(d.id)!.d.desgaste, { espada_ferro: 90, cota_ferro: 40 });
 });
 
 test('ferramentas: vara e foice aceleram pesca e coleta, desgastam, consertam e toscas vêm da Iara', () => {
@@ -113,9 +135,8 @@ test('ferramentas: vara e foice aceleram pesca e coleta, desgastam, consertam e 
   assert.ok(p.progresso && p.progresso.dur < 1700 * 0.75, `duração com foice_ferro: ${p.progresso?.dur}`);
   avancar(3); assert.ok((p.d.desgaste?.foice_ferro ?? 0) > 0, 'foice desgastou ao coletar');
 
-  // Em 100% de desgaste rende metade e o conserto zera
-  for (let k = 0; k <= DURA_GOLPES; k++) (mundo as any).gastar(p, 'vara');
-  for (let k = 0; k < 40; k++) (mundo as any).gastar(p, 'foice');
+  // Quase quebrada rende menos, o conserto devolve a rapidez e, em 100%, quebra e a reserva entra no lugar
+  p.d.desgaste = { vara_ferro: 99, foice_ferro: 99 };
   por(mundo, p, cardume.x, cardume.y); p.foco = { tipo: 'coletar', id: cardume.id }; avancar(1);
   const durGasta = p.progresso!.dur;
   p.foco = null; p.progresso = null;
@@ -126,6 +147,10 @@ test('ferramentas: vara e foice aceleram pesca e coleta, desgastam, consertam e 
   assert.equal(p.d.desgaste?.foice_ferro ?? 0, 0);
   por(mundo, p, cardume.x, cardume.y); p.foco = { tipo: 'coletar', id: cardume.id }; avancar(1);
   assert.ok(p.progresso!.dur < durGasta, `consertada (${p.progresso!.dur}) deve ser mais rápida que gasta (${durGasta})`);
+  p.foco = null; p.progresso = null; p.d.desgaste = { vara_ferro: 99.99, foice_ferro: 99.99 };
+  (mundo as any).gastar(p, 'vara'); (mundo as any).gastar(p, 'foice');
+  assert.equal(p.d.equipado.vara, 'vara_tosca'); assert.equal(p.d.equipado.foice, 'foice_tosca');
+  assert.ok(!p.d.mochila.vara_ferro && !p.d.mochila.foice_ferro, 'as peças quebradas se perdem');
 });
 
 test('oficina: cobra a taxa ao terminar e recusa quem não tem ouro', () => {

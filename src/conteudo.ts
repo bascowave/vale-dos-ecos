@@ -229,6 +229,8 @@ export const CONFIANCA = [
   { nome: 'Desconhecido', pontos: 0, bonus: 0 }, { nome: 'Conhecido', pontos: 4, bonus: 0.05 },
   { nome: 'De confiança', pontos: 14, bonus: 0.1 }, { nome: 'Da casa', pontos: 32, bonus: 0.15 },
 ];
+export const DURA_NO_CHAO = 10 * 60_000; // o que não coube na mochila, ou foi largado, espera o dono este tempo
+export const MAX_NO_CHAO = 20;          // montes no chão por personagem
 export const ESPACOS_COFRE = 2000;
 export const TAXA_MERCADO = 0.05;       // destruída a cada venda entre jogadores
 export const PRAZO_ANUNCIO = 7 * 86_400_000; // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período
@@ -237,5 +239,7 @@ export const JANELA_COMPRA = 4 * 3_600_000;
 /** Quanto cada um pode comprar de um item a cada 4 h: ninguém esvazia o mercado sozinho. */
 export const limiteDeCompra = (item: string) => (['equipamento', 'trofeu'].includes(ITENS[item].tipo) ? 10 : 400);
 export const CONSERTO = 1;              // consertar uma peça toda gasta custa esta fração do preço dela
-export const DURA_GOLPES = 3000;        // golpes dados, recebidos ou coletas até a peça se gastar por inteiro
+export const DURA_GOLPES = 3000;        // golpes dados, recebidos ou coletas até a peça quebrar
+export const DESGASTE_PESA = 60;        // % de desgaste a partir da qual a peça rende cada vez menos (metade, perto de quebrar)
+export const DESGASTE_CRITICO = 90;     // % em que a peça está para quebrar: rotinas com o passo consertar largam tudo e vão à forja
 export const PERDA_MORTE = 0.08;        // fração do ouro perdida ao cair

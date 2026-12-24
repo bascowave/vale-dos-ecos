@@ -1,5 +1,6 @@
 // Geração determinística do vale: mesmo seed, mesmo mapa.
 import { VILAREJOS } from './vilarejos.ts';
+import { NPCS } from './npcs.ts';
 import { aparenciaDe, type Aparencia } from './aparencia.ts';
 
 export const T = {
@@ -9,7 +10,9 @@ export const T = {
 const BLOQUEIA = new Set<number>([T.agua, T.penhasco, T.muro, T.casa]);
 
 export interface Lugar { id: string; nome: string; x: number; y: number; raio: number; nivel: string; descricao: string; vilarejo?: true }
-export interface Estrutura { id: string; tipo: 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado' | 'encarregado' | 'placa'; nome: string; x: number; y: number; quadro?: string; aparencia?: Aparencia } // `quadro`: id do vilarejo a que pertence
+export type Servico = 'cofre' | 'mercadora' | 'forja' | 'bancada' | 'fogueira' | 'quadro' | 'mercado';
+/** `quadro`: id do lugar a que o quadro ou o encarregado pertence (a vila só marca o encarregado). `servico`: o que a pessoa atende. */
+export interface Estrutura { id: string; tipo: Servico | 'npc' | 'encarregado' | 'placa'; nome: string; x: number; y: number; quadro?: string; aparencia?: Aparencia; servico?: Servico; papel?: string; saudacao?: string }
 export interface PontoRecurso { tipo: string; x: number; y: number }
 export interface PontoCriatura { tipo: string; x: number; y: number }
 export interface Casa { x: number; y: number; l: number; a: number; cor: number }
@@ -195,13 +198,18 @@ export class Mapa {
       this.estruturas.push({ id, tipo, nome, x, y }); this.bloqueado[this.i(x, y)] = 1;
     };
     estrutura('e_cofre', 'cofre', 'Cofre', 76, 76);
-    estrutura('e_mercadora', 'mercadora', 'Iara, a mercadora', 84, 76);
+    estrutura('e_mercadora', 'mercadora', 'Iara', 84, 76);
+    Object.assign(this.estruturas.at(-1)!, { servico: 'mercadora', papel: 'Mercadora', saudacao: 'Hoje pago isto. Amanhã, talvez outra coisa. Leva um pão?' });
     estrutura('e_forja', 'forja', 'Forja', 74, 80);
     estrutura('e_bancada', 'bancada', 'Bancada', 75, 84);
     estrutura('e_fogueira', 'fogueira', 'Fogueira', 80, 79);
     estrutura('e_quadro', 'quadro', 'Quadro de contratos', 80, 75);
     estrutura('e_mercado', 'mercado', 'Banca do mercado', 86, 80);
     estrutura('e_placa', 'placa', 'A placa do Trato', 77, 82);
+    for (const n of NPCS) {
+      estrutura(`e_npc_${n.id}`, n.servico === 'quadro' ? 'encarregado' : 'npc', n.nome, n.x, n.y);
+      Object.assign(this.estruturas.at(-1)!, { servico: n.servico, papel: n.papel, saudacao: n.saudacao, aparencia: n.aparencia, ...(n.servico === 'quadro' ? { quadro: 'vila' } : {}) });
+    }
 
     // Só se espalha conteúdo onde se chega a pé.
     let alcance = this.alcancaveis();
@@ -304,14 +312,14 @@ export class Mapa {
       povoar('grota', 'rondante', 7);
     }
 
-    VILAREJOS.forEach((v, n) => this.erguer(v.id, v.nome, v.quem, aparenciaDe(900 + n, v.corpo), v.x, v.y, n));
+    VILAREJOS.forEach((v, n) => this.erguer(v.id, v.nome, v.quem, v.saudacao, aparenciaDe(900 + n, v.corpo), v.x, v.y, n));
 
     // Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
     const fim = this.alcancaveis(); this.criaturas = this.criaturas.filter(c => fim[this.i(c.x, c.y)] === 1);
   }
 
   /** Abre uma clareira para o vilarejo, com casas, quadro e uma trilha até a estrada mais próxima no rumo da vila. Não usa sorteio: o resto do vale fica como está. */
-  private erguer(id: string, nome: string, quem: string, aparencia: Aparencia, cx: number, cy: number, n: number) {
+  private erguer(id: string, nome: string, quem: string, saudacao: string, aparencia: Aparencia, cx: number, cy: number, n: number) {
     const { chao, bloqueado } = this, longe = (p: { x: number; y: number }) => Math.hypot(p.x - cx, p.y - cy);
     this.recursos = this.recursos.filter(r => { if (longe(r) > 8) return true; bloqueado[this.i(r.x, r.y)] = BLOQUEIA.has(chao[this.i(r.x, r.y)]) ? 1 : 0; return false; });
     this.criaturas = this.criaturas.filter(c => longe(c) > 11);
@@ -331,7 +339,7 @@ export class Mapa {
     }
     const por = (e: Estrutura) => { this.estruturas.push(e); bloqueado[this.i(e.x, e.y)] = 1; };
     por({ id: `e_quadro_${id}`, tipo: 'quadro', nome: `Contratos: ${nome}`, x: cx, y: cy - 2, quadro: id });
-    por({ id: `e_encarregado_${id}`, tipo: 'encarregado', nome: quem, x: cx + 1, y: cy - 2, quadro: id, aparencia });
+    por({ id: `e_encarregado_${id}`, tipo: 'encarregado', nome: quem, x: cx + 1, y: cy - 2, quadro: id, aparencia, servico: 'quadro', papel: 'Cuida do quadro', saudacao });
   }
 
   private alcancaveis() {

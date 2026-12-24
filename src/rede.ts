@@ -6,6 +6,7 @@ import * as conteudo from './conteudo.ts';
 import type { Banco } from './banco.ts';
 import { esquemaAparencia } from './aparencia.ts';
 import { LUGARES } from './mapa.ts';
+import { ALCANCE_CONVERSA } from './npcs.ts';
 import { VILAREJOS } from './vilarejos.ts';
 import { HISTORIAS } from './missoes.ts';
 import { QUADROS, premioDaMissao } from './contratos.ts';
@@ -27,6 +28,7 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('agente'), sim: z.boolean() }),
   z.object({ t: z.literal('instintos'), instintos: esquemaInstintos }),
   z.object({ t: z.literal('equipar'), item: nomeCurto }), z.object({ t: z.literal('comer'), item: nomeCurto }),
+  z.object({ t: z.literal('largar'), item: nomeCurto, quantidade: z.int().min(1).max(5000).optional() }),
   z.object({ t: z.literal('chat'), texto: z.string().min(1).max(200), grupo: z.boolean().optional() }),
   z.object({ t: z.literal('grupo'), op: z.enum(['convidar', 'aceitar', 'recusar', 'sair', 'expulsar']), nome: nomeCurto.optional() }),
   z.object({ t: z.literal('personalizar'), aparencia: esquemaAparencia.optional(), frase: z.string().max(80).optional() }),
@@ -55,13 +57,13 @@ export class Rede {
   private quadros = 0;
   private camera = { x: 80, y: 80, id: '' as string, ate: 0 };
 
-  constructor(servidor: Server, mundo: Mundo, banco: Banco) {
+  constructor(servidor: Server, mundo: Mundo, banco: Banco, versao: string) {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
-      t: 'mundo', lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
+      t: 'mundo', versao, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
-      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
-      itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
+      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
+      itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, mochila: { base: conteudo.ESPACOS_MOCHILA, alforje: conteudo.ESPACOS_POR_ALFORJE, precos: conteudo.PRECO_ALFORJES }, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });
     const wss = new WebSocketServer({
@@ -130,6 +132,7 @@ export class Rede {
       case 'instintos': p.d.instintos = m.instintos; p.sujo = true; break;
       case 'equipar': erro(w.equipar(p, m.item)); break;
       case 'comer': erro(w.comer(p, m.item)); break;
+      case 'largar': erro(w.largarItem(p, m.item, m.quantidade)); break;
       case 'chat': erro(w.falar(p, m.texto, false, m.grupo)); break;
       case 'grupo': {
         const g = w.grupos, nome = m.nome ?? '';
@@ -172,6 +175,7 @@ export class Rede {
       t: 'eu', aparencia: d.aparencia, desgaste: d.desgaste ?? {}, conserto: this.mundo.custoConserto(p), veneno: !!p.veneno, espacos: this.mundo.capacidade(p), alforje: this.mundo.precoAlforje(p), vida: Math.ceil(d.vida), vidaMax: this.mundo.vidaMaxima(p), ouro: d.ouro, xp: d.xp, mochila: d.mochila, cofre: d.cofre, equipado: d.equipado,
       ataque: Math.round(this.mundo.ataque(p)), defesa: Math.round(this.mundo.defesa(p)), instintos: d.instintos, grimorio: d.grimorio,
       agente: d.agentePermitido, agenteVivo: p.agenteEm > 0 && this.mundo.agora - p.agenteEm < 60_000, assumido: p.assumido, pensamento: e?.plano.intencao ?? '', caido: p.renasceEm > 0, fuga: p.fuga,
+      chao: (d.chao ?? []).map(s => ({ i: 's' + s.id, item: s.item, n: s.n, x: s.x, y: s.y, resta: s.ate - this.mundo.agora })),
       progresso: p.progresso ? { dur: p.progresso.dur, resta: p.progresso.fim - this.mundo.agora, item: p.progresso.item } : null, alvo: p.foco?.id ?? null,
       contratos: d.contratos.map(k => ({ ...k, feito: k.aceito ? this.mundo.contratos.feito(p, k) : 0, pronto: this.mundo.contratos.pronto(p, k) })), renova: Math.ceil(this.mundo.contratos.renovaEm / 60_000),
       quadros: Object.fromEntries(QUADROS.map(id => { const q = this.mundo.contratos.quadro(p, id); return [id, { confianca: q.confianca, missao: q.missao, etapa: q.etapa?.n ?? null, feito: this.mundo.contratos.etapa(p, id)?.feito ?? 0, pronta: this.mundo.contratos.missaoPronta(p, id), trava: this.mundo.contratos.trava(p, id) }]; })),

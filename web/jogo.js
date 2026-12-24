@@ -19,7 +19,7 @@ const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- rede ----------
 async function api(rota, corpo = {}) {
-  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(J.token ? { authorization: 'Bearer ' + J.token } : {}) }, body: JSON.stringify(corpo) });
+  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(J.token ? { authorization: 'Bearer ' + J.token } : {}) }, body: JSON.stringify(corpo) }).catch(() => { throw new Error('Sem conexão com o vale. Confira a internet e tente de novo.'); });
   const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.erro ?? 'O servidor não respondeu.'); return j;
 }
 function enviar(m) { if (ws?.readyState === 1) ws.send(JSON.stringify(m)); }
@@ -33,13 +33,14 @@ function receber(m) {
   const t = performance.now();
   switch (m.t) {
     case 'mundo': {
+      if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
       J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); blocos.clear();
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); fazerMinimapa(); break;
     }
     case 'entrou':
-      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; $('#f-nome').textContent = m.nome;
+      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
-    case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); enviar({ t: 'assistir' }); break;
+    case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); $('#acesso-erro').textContent = 'Sua sessão terminou. Entre de novo.'; enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; break;
     case 'q':
       for (const id of m.s) J.ent.delete(id);
@@ -158,6 +159,7 @@ function quadro(t) {
   const cena = [];
   for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 2 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z) });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) cena.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
+  for (const s of montes()) cena.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
   for (const e of J.ent.values()) cena.push({ z: e.py + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f();
   luz(t, X, Y);
@@ -176,7 +178,13 @@ function quadro(t) {
       const c = J.mundo.criaturas[e.t]; vida(cx, topo + Z, e, c.chefe ? 34 : 16); if (mirado === e || c.chefe) contorno(`${c.nome} · ${c.nivel}`, cx, topo - Z, c.agressivo ? '#ffb3a0' : '#fff6e0');
     } else if (e.k === 'r' && mirado === e) { const r = J.mundo.recursos[e.t]; contorno(e.g ? `${r.nome} · ${J.mundo.pericias[r.pericia]} ${r.nivel}` : `${r.nome} (esgotado)`, cx, Y(e.py) - (e.t.startsWith('cardume') ? 0 : /pinheiro|carvalho|arvore/.test(e.t) && e.g ? 18 : 2) * Z, '#fff6e0'); }
   }
-  if (mirado?.tipo) contorno(mirado.nome, X(mirado.x) + 8 * Z, Y(mirado.y) - 3 * Z, HUMANO);
+  if (mirado?.item) contorno(`${mirado.n}× ${J.mundo.itens[mirado.item].nome}`, X(mirado.x) + 8 * Z, Y(mirado.y) - Z, HUMANO);
+  for (const s of J.mundo.estruturas) if (s.papel && s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) { // quem atende tem o nome sempre à vista
+    const cx = X(s.x) + 8 * Z, topo = Y(s.y) - 3 * Z, sinal = paineis.sinalDe(s);
+    contorno(mirado === s ? `${s.nome} · ${s.papel}` : s.nome, cx, topo, HUMANO);
+    if (sinal) contorno(sinal, cx, topo - (6 + (calmo ? 0 : Math.sin(t / 300))) * Z, sinal === '?' ? ECO : '#ffd84a', 24);
+  }
+  if (mirado?.tipo && !mirado.papel) contorno(mirado.nome, X(mirado.x) + 8 * Z, Y(mirado.y) - 3 * Z, HUMANO);
   if (J.eu?.progresso && eu) { const p = J.eu.progresso, f = Math.min(1, Math.max(0, 1 - (p.resta - (t - J.eu.recebido)) / p.dur)), l = 16 * Z, x = X(eu.px), y = Y(eu.py) + 18 * Z; g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, l + 2 * Z, 4 * Z); g.fillStyle = HUMANO; g.fillRect(x, y, l * f, 2 * Z); }
   sussurros = sussurros.filter(s => t - s.t < 6000);
   for (const s of sussurros) { // aparece e some devagar, subindo como névoa
@@ -191,7 +199,7 @@ function quadro(t) {
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
-  if (t - caido > 200) { caido = t; desenharMini(eu); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+  if (t - caido > 200) { caido = t; encontrar(eu); desenharMini(eu); paineis.pintarMapa(); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -201,6 +209,16 @@ function desenharEstrutura(s, x, y, t) {
     desenharFogueira(g, x, y, Z, t); return;
   }
   const img = s.aparencia ? pessoa(s.aparencia) : ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
+}
+
+// O que é seu e está no chão: chega em `eu`, porque ninguém mais vê.
+const restaMonte = s => s.resta - (performance.now() - J.eu.recebido);
+const montes = () => J.eu?.chao.filter(s => restaMonte(s) > 0) ?? [];
+function desenharMonte(s, x, y, t) {
+  const iguais = J.eu.chao.filter(q => q.x === s.x && q.y === s.y), k = iguais.indexOf(s) - (iguais.length - 1) / 2, dx = Math.round(k * 5) * Z, pulo = calmo ? 0 : Math.round(Math.sin(t / 400 + s.x + k)) * Z;
+  if (restaMonte(s) < 30_000 && t % 700 < 250) return; // pisca antes de sumir
+  g.strokeStyle = HUMANO; g.lineWidth = Math.max(1, Z / 2); g.beginPath(); g.ellipse(x + 8 * Z, y + 13 * Z, 7 * Z, 3 * Z, 0, 0, 7); g.stroke();
+  sombra(x + 8 * Z + dx, y + 13 * Z, 4); g.drawImage(icone(s.item), x + 2 * Z + dx, y + 2 * Z - pulo, 12 * Z, 12 * Z);
 }
 
 function desenharEntidade(e, x, y, t) {
@@ -251,6 +269,7 @@ function desenharMini(eu) {
   gm.drawImage(J.minimapa, (r - c.px) * s, (r - c.py) * s, J.mundo.lado * s, J.mundo.lado * s);
   for (const q of J.mundo.estruturas) P(q.x, q.y, '#2a1b33', 4);
   for (const e of J.ent.values()) if (e.k === 'c') P(e.px, e.py, '#d9405a'); else if (e.k === 'j' && e !== eu) P(e.px, e.py, e.c === 'a' ? ECO : '#fff6e0', 4);
+  for (const s of montes()) P(s.x, s.y, HUMANO, 4);
   if (eu) for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, m.x)), y = Math.max(c.py - l, Math.min(c.py + l, m.y)); P(x, y, '#2a1b33', 8); P(x, y, '#9cc9ff', 5); } // companheiros longe ficam na borda
   if (eu) { P(eu.px, eu.py, '#2a1b33', 8); P(eu.px, eu.py, HUMANO, 5); }
 }
@@ -263,16 +282,22 @@ function achar(sx, sy) { // entidade sob o cursor (coordenadas de tela em px fí
     if (e.k === 'j') continue; const alto = J.mundo.criaturas[e.t]?.chefe || (e.g && /pinheiro|carvalho|arvore/.test(e.t)) ? 1 : 0;
     const q = Math.max(Math.abs(wx - e.px - 0.5), Math.max(0, Math.abs(wy - e.py - 0.4 + alto * 0.5) - alto * 0.5)) + (e.k === 'r' ? 0.25 : 0); if (q < d) { d = q; m = e; }
   }
+  if (!m) for (const s of montes()) if (Math.abs(wx - s.x - 0.5) < 0.6 && Math.abs(wy - s.y - 0.5) < 0.6) m = s;
   for (const s of J.mundo.estruturas) if (Math.abs(wx - s.x - 0.5) < 0.6 && Math.abs(wy - s.y - 0.4) < 0.7) m = s;
   if (!m) for (const e of J.ent.values()) if (e.k === 'j' && e.i !== J.id && Math.abs(wx - e.px - 0.5) < 0.5 && Math.abs(wy - e.py - 0.4) < 0.6) m = e; // outro jogador: abre o perfil
   return m;
 }
+/** Anda até a pessoa e só então abre a conversa. Qualquer outro comando no meio do caminho desiste dela. */
+let aoEncontro = null;
+J.falarCom = s => { enviar({ t: 'ir', x: s.x, y: s.y }); marca = { x: s.x, y: s.y, t: performance.now() }; aoEncontro = s; };
+function encontrar(eu) { if (aoEncontro && eu && Math.max(Math.abs(eu.x - aoEncontro.x), Math.abs(eu.y - aoEncontro.y)) <= 1) { const s = aoEncontro; aoEncontro = null; paineis.conversar(s); } }
 const pos = e => { const r = W / innerWidth; return { x: e.clientX * r, y: e.clientY * r }; };
 cv.addEventListener('pointermove', e => { rato = pos(e); cv.style.cursor = achar(rato.x, rato.y) ? 'pointer' : 'default'; });
 cv.addEventListener('pointerleave', () => { rato = { x: -1, y: -1 }; });
 cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
-  if (a?.tipo) { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', forja: 'oficio', bancada: 'oficio', fogueira: 'oficio', quadro: 'contratos', encarregado: 'contratos', placa: 'placa' }[a.tipo], a.tipo === 'mercadora' ? 'iara' : a.quadro ?? (a.tipo === 'quadro' ? 'vila' : undefined)); return; }
+  aoEncontro = null;
+  if (a?.tipo) { const quem = paineis.atendente(a); if (quem) J.falarCom(quem); else { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir(a.tipo); } return; }
   if (a?.k === 'j') { paineis.verPerfil(a.n); return; }
   if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const x = Math.floor((p.x - Math.round(W / 2 - cam.x * Z)) / Z / 16), y = Math.floor((p.y - Math.round(H / 2 - cam.y * Z)) / Z / 16);
@@ -281,13 +306,13 @@ cv.addEventListener('pointerdown', e => {
 const teclas = new Set(), RUMO = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 let ultima = '0,0';
 function direcao() { let x = 0, y = 0; for (const k of teclas) { x += RUMO[k][0]; y += RUMO[k][1]; } x = Math.sign(x); y = Math.sign(y); if (`${x},${y}` !== ultima) { ultima = `${x},${y}`; enviar({ t: 'dir', x, y }); } }
-const digitando = () => /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName ?? '');
+const digitando = () => !!document.activeElement?.matches('input:not([type=checkbox]), select, textarea');
 addEventListener('keydown', e => {
   if (!J.id || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
   if (e.code === 'Escape') { if (document.activeElement === $('#fala')) paineis.falou(); else if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
   if (digitando()) return;
-  if (RUMO[e.code]) { e.preventDefault(); teclas.add(e.code); direcao(); return; }
-  if (e.code === 'Enter' && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); paineis.falar(); return; }
+  if (RUMO[e.code]) { e.preventDefault(); aoEncontro = null; teclas.add(e.code); direcao(); return; }
+  if (e.code === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); paineis.falar(); return; }
   if (!e.repeat) paineis.atalho(e.key.toLowerCase());
 });
 addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });

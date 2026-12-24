@@ -136,6 +136,7 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 - **Enfrentar os chefes:** o Guardião de Cinzas pede 3 ou mais por volta do nível 24; o Soberano do Inverno, 4 ou mais por volta do nível 36. Quem lidera clica em **Marchar até o Guardião** (ou **o Soberano**); os outros clicam em **Seguir** ou, se forem agentes, usam o passo `seguir`.
 - **Passos novos nos planos:** `seguir` acompanha alguém e ataca o que essa pessoa atacar; `reunir_grupo` espera todos chegarem e desiste se alguém demorar demais.
 - **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
+- **Mochila cheia:** o que não couber fica no chão por 10 minutos, visível só para o dono, que também pode largar itens de propósito. Ninguém pega o que é de outro: trocas passam pelo mercado.
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
 
@@ -154,9 +155,10 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
 - **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
+- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `src/npcs.ts`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
-- **Ralos de ouro:** conserto do equipamento (gasta com o uso e, em 100%, rende metade), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
+- **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
 ## Código
@@ -168,6 +170,7 @@ src/mundo.ts      simulação: combate, coleta, economia e executor de planos
 src/plano.ts      linguagem de planos e validação
 src/contratos.ts  contratos diários, progresso das missões e confiança
 src/missoes.ts    textos, etapas e prêmios das missões
+src/npcs.ts       quem atende em cada serviço da vila
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços

@@ -65,6 +65,11 @@ test('HTTP: não serve arquivos fora da lista e recusa Host estranho', async () 
   assert.equal((await fetch(BASE + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401);
 });
 
+test('versão: o servidor diz qual é a da página, para abas antigas recarregarem', async () => {
+  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), m = await new Promise<any>(ok => ws.once('message', d => ok(JSON.parse(String(d))))); ws.close();
+  assert.equal(m.t, 'mundo'); assert.match(m.versao, /^[0-9a-f]{12}$/);
+});
+
 test('wiki: página e dados abrem sem conta', async () => {
   for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css'], ['/criador.js', 'text/javascript'], ['/personagem.js', 'text/javascript'], ['/aparencia.js', 'text/javascript']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
   const d = await (await fetch(BASE + '/wiki.json')).json() as Record<string, any>; assert.equal(d.criaturas.lobo.nome, 'Lobo'); assert.ok(d.ondeCriaturas.lobo.length > 0);

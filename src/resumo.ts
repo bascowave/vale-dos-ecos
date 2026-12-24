@@ -1,6 +1,7 @@
 // Como o mundo é descrito em texto para um modelo de linguagem: curto, com ids prontos para uso.
-import { CRIATURAS, type Criatura, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, CICLO_CONTRATOS, CONFIANCA, CONTRATOS_ACEITOS, CONTRATOS_POR_QUADRO, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
+import { CRIATURAS, type Criatura, DURA_NO_CHAO, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, CICLO_CONTRATOS, CONFIANCA, CONTRATOS_ACEITOS, CONTRATOS_POR_QUADRO, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
+import { ALCANCE_CONVERSA, NPCS } from './npcs.ts';
 import { contar, type Balanco, type Jogador, type Mundo } from './mundo.ts';
 import { QUADROS, grauDe, nomeDoTamanho, premioDaMissao, type Contrato } from './contratos.ts';
 import { HISTORIAS } from './missoes.ts';
@@ -75,7 +76,7 @@ export function verQuadros(m: Mundo, p: Jogador): string {
   return ['Em andamento:', ...(andamento.length ? andamento : ['  - nada']), `Quadros (ofertas trocam em ${falta(k.renovaEm)}; até ${CONTRATOS_ACEITOS} contratos aceitos por vez):`, ...QUADROS.flatMap(id => {
     const q = k.quadro(p, id), h = HISTORIAS[id], s = h.missoes[q.missao], trava = k.trava(p, id);
     return [`${id}: confiança ${q.confianca} (${CONFIANCA[grauDe(q.confianca)].nome})`,
-      !s ? `  história "${h.nome}" concluída` : q.etapa ? `  missão "${s.nome}" em andamento` : `  missão "${s.nome}", de ${h.quem}: "${s.abertura}" Etapas: ${s.etapas.map(e => pedido(e)).join(' → ')}. Prêmio: ${premioDaMissao(s).ouro} de ouro, ${lista(s.itens)}.${trava ? ` BLOQUEADA: ${trava}` : ''}`,
+      !s ? `  história "${h.nome}" concluída` : q.etapa ? `  missão "${s.nome}" em andamento` : `  missão "${s.nome}", com ${h.quem} em (${k.encarregado(id).x},${k.encarregado(id).y}): "${s.abertura}" Etapas: ${s.etapas.map(e => pedido(e)).join(' → ')}. Prêmio: ${premioDaMissao(s).ouro} de ouro, ${lista(s.itens)}.${trava ? ` BLOQUEADA: ${trava}` : ''}`,
       ...p.d.contratos.filter(c => c.quadro === id && !c.aceito).map(c => `  #${c.id} ${nomeDoTamanho(c)}: ${pedido(c)} → ${pago(c)}`)];
   })].join('\n');
 }
@@ -97,7 +98,7 @@ export function oportunidades(m: Mundo, p: Jogador): string[] {
   const custo = m.precoAlforje(p);
   if (custo !== null && p.d.ouro >= custo) o.push(`Dá para ampliar a mochila por ${custo} de ouro: passo ampliar_mochila.`);
   const gastas = Object.values(p.d.equipado).filter(k => (p.d.desgaste?.[k] ?? 0) >= 60);
-  if (gastas.length) o.push(`${gastas.map(k => `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`).join(', ')}: passo consertar (${m.custoConserto(p)} de ouro). Em 100% rende metade.`);
+  if (gastas.length) o.push(`${gastas.map(k => `${k} está ${Math.floor(p.d.desgaste![k])}% gasto`).join(', ')}: passo consertar (${m.custoConserto(p)} de ouro). Rende cada vez menos e, em 100%, quebra e se perde.`);
   const forca = (k?: string) => { const i = ITENS[k ?? '']; return i ? (i.ataque ?? 0) + (i.defesa ?? 0) + (i.rapidez ?? 0) * 100 : 0; };
   for (const [k, i] of Object.entries(ITENS)) {
     if (!i.slot || forca(k) <= forca(p.d.equipado[i.slot])) continue;
@@ -129,6 +130,7 @@ export function observar(m: Mundo, p: Jogador): string {
     `Equipado: ${Object.entries(p.d.equipado).map(([s, i]) => `${s}=${i}${p.d.desgaste?.[i] ? ` (${Math.floor(p.d.desgaste[i])}% gasto)` : ''}`).join(', ') || 'nada'}.`,
     `Mochila (${contar(p.d.mochila)}/${m.capacidade(p)}): ${lista(p.d.mochila)}.`,
     `Cofre: ${lista(p.d.cofre)}.`,
+    ...(p.d.chao?.length ? [`No chão, só para você: ${p.d.chao.map(s => `${s.n} ${s.item} em (${s.x},${s.y}), some em ${Math.max(1, Math.ceil((s.ate - m.agora) / 60_000))} min`).join('; ')}. Use o passo pegar.`] : []),
     resumirPlano(p),
     `Instintos: ${JSON.stringify(p.d.instintos)}`,
     ...resumirGrupo(m, p),
@@ -146,20 +148,22 @@ export function guia(m: Mundo, p: Jogador, tema: (typeof TEMAS)[number]): string
     case 'geral': return `Vale dos Ecos é um MMO-RPG persistente: humanos e agentes de IA jogam com as mesmas regras, tempos e limites.
 Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipamento → ir a regiões mais difíceis. Os grandes desafios são o Guardião de Cinzas (ruinas, 3 ou mais por volta do nível 24) e o Soberano do Inverno (picos, 4 ou mais por volta do nível 36).
 - A mochila começa com ${ESPACOS_MOCHILA} espaços e cada ampliação dá mais ${ESPACOS_POR_ALFORJE} (custos em ouro: ${PRECO_ALFORJES.join(', ')}); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8% do ouro sim.
+- O que não couber na mochila fica no chão por ${DURA_NO_CHAO / 60_000} minutos e só o dono pode pegar; coletar e cacar já buscam o que ficou por perto. O passo largar joga um item no chão pelo mesmo tempo, e pegar recolhe tudo.
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
 - Contratos: há oito quadros (${QUADROS.join(', ')}), cada um com até ${CONTRATOS_POR_QUADRO} ofertas, que trocam a cada ${CICLO_CONTRATOS / 3_600_000} horas. É preciso aceitar com a ferramenta contratos (até ${CONTRATOS_ACEITOS} por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
-- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
+- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até ${ALCANCE_CONVERSA} casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
+- Na vila, cada serviço tem quem o atenda: ${NPCS.map(n => `${n.nome} (${n.servico})`).join(', ')} e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
-- Peças fabricadas se gastam com o uso e, em 100%, rendem metade: ponha o passo consertar nas rotinas longas (só vai à forja se algo passou de 30%). Peças de nível alto cobram taxa da oficina.
+- Peças fabricadas se gastam com o uso: a partir de 60% rendem cada vez menos e, em 100%, quebram e se perdem. Ponha o passo consertar em toda rotina longa: na vez dele, vai à forja se algo passou de 30%; e, se algo chegar a 90% no meio de um passo coletar ou cacar, vai na hora, desde que haja ouro. Se uma peça quebrar, a melhor reserva na mochila é equipada sozinha. Peças de nível alto cobram taxa da oficina.
 - Inimigos têm truques (veneno, bando, tiro, golpe em área): veja guia(tema: "criaturas"). pocao_vida e elixir cortam o veneno. Criaturas 4 níveis abaixo de você não atacam primeiro.
 - O instinto esquivar sai dos golpes anunciados; entre lutas, o personagem descansa sozinho se a vida estiver baixa.
 - Grupos têm até 5 membros. Quem está a até 20 casas do abate divide a experiência (o total cresce com o grupo) e o ouro; os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque. Quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir. Leve poções. Se a luta passar de 150 s, ele enfurece; se todos se afastarem, recupera a vida.
 - Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`;
     case 'planos': return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).

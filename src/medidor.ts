@@ -13,6 +13,41 @@ export function interpretar(stat: string, cgroup: string): Maquina | null {
 }
 const maquina = () => interpretar(ler('/proc/stat'), ler('/sys/fs/cgroup/cpu.stat'));
 
+export type Causa = 'congelada' | 'fila' | 'limite';
+/** De onde veio uma pausa: o contêiner bateu no limite de CPU, outro processo estava na vez, ou o relógio andou sem ninguém na frente (máquina virtual congelada). Tudo em ms. */
+export function causaDaPausa(pausa: number, fila: number, barrado: number): Causa { return barrado >= pausa / 2 ? 'limite' : fila >= pausa / 2 ? 'fila' : 'congelada'; }
+
+/** Tempo que a thread principal passou pronta para rodar, mas esperando a CPU, em ms. Vem do Linux; fora dele, null. */
+const filaDaCpu = () => { const m = /^(\d+) (\d+)/.exec(ler('/proc/self/schedstat')); return m && +m[1] ? +m[2] / 1e6 : null; };
+const barrado = () => Number(/^throttled_usec (\d+)$/m.exec(ler('/sys/fs/cgroup/cpu.stat'))?.[1] ?? 0) / 1000;
+
+const SONDA_CADA = 500, SONDA_DURA = 5, PAUSA = 10, SONDA_ATE = 15 * 60_000; // ms; ocupa cerca de 1% de um núcleo, só nos primeiros 15 min
+/** Fica olhando o relógio, sem fazer mais nada: se ele salta, a culpa não é do jogo. Diz quem parou o processo. */
+export class Sonda {
+  private olhou = 0; private amostras = 0;
+  private readonly pausas: Record<Causa, number[]> = { congelada: [], fila: [], limite: [] };
+  constructor(avisar: (t: string) => void) {
+    if (filaDaCpu() === null) return;
+    const fim = performance.now() + SONDA_ATE;
+    const olhar = setInterval(() => this.olhar(), SONDA_CADA).unref();
+    const contar = setInterval(() => { avisar(this.resumo()); if (performance.now() >= fim) { clearInterval(olhar); clearInterval(contar); } }, 60_000).unref();
+  }
+  olhar() {
+    const fila = filaDaCpu() ?? 0, limite = barrado(), inicio = performance.now(); let antes = inicio, agora = inicio; this.amostras++;
+    while (agora - inicio < SONDA_DURA) {
+      agora = performance.now();
+      if (agora - antes >= PAUSA) { this.pausas[causaDaPausa(agora - antes, (filaDaCpu() ?? 0) - fila, barrado() - limite)].push(agora - antes); break; }
+      antes = agora;
+    }
+    this.olhou += agora - inicio;
+  }
+  /** Acumulado desde o início: as pausas são raras numa amostra curta, e só a soma diz algo. */
+  resumo() {
+    const parte = (nome: string, l: number[]) => `${nome} ${l.length}${l.length ? ` (média ${(l.reduce((a, b) => a + b, 0) / l.length).toFixed(0)} ms, maior ${Math.max(...l).toFixed(0)})` : ''}`;
+    return `Sonda de pausas: ${this.amostras} amostras, ${(this.olhou / 1000).toFixed(1)} s observados; ${parte('máquina congelada', this.pausas.congelada)}, ${parte('fila da CPU', this.pausas.fila)}, ${parte('limite do contêiner', this.pausas.limite)}`;
+  }
+}
+
 export class Medidor {
   private antes = maquina();
   private limpezas: { de: number; ate: number }[] = [];
@@ -21,7 +56,7 @@ export class Medidor {
   private readonly limite: number;
   private readonly avisar: (t: string) => void;
   constructor(limite: number, avisar: (t: string) => void = t => console.warn(t)) {
-    this.limite = limite; this.avisar = avisar;
+    this.limite = limite; this.avisar = avisar; new Sonda(avisar);
     new PerformanceObserver(l => {
       for (const e of l.getEntries()) this.limpezas.push({ de: e.startTime, ate: e.startTime + e.duration });
       this.limpezas = this.limpezas.slice(-50);

@@ -1,7 +1,8 @@
 // Ponto de entrada: HTTP (página, contas), WebSocket, MCP e o laço do jogo.
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { mkdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { localhostHostValidation } from '@modelcontextprotocol/node';
 import { esquemaAparencia } from './aparencia.ts';
@@ -44,6 +45,8 @@ const PUBLICOS: Record<string, string> = {
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
   '/fontes/texto-700.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-700-normal.woff2'),
 };
+// Muda quando a página muda: uma aba que ficou aberta durante a atualização percebe ao reconectar e recarrega.
+const VERSAO = Object.values(PUBLICOS).filter(a => /\.(html|js|css)$/.test(a)).reduce((h, a) => h.update(readFileSync(a)), createHash('sha256')).digest('hex').slice(0, 12);
 
 const responder = (res: ServerResponse, status: number, corpo: unknown) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(corpo)); };
 async function corpo(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -134,7 +137,7 @@ const servidor = createServer(async (req, res) => {
     console.error('Erro HTTP', e); if (!res.headersSent) responder(res, 500, { erro: 'Erro interno.' }); else res.end();
   }
 });
-const rede = new Rede(servidor, mundo, banco);
+const rede = new Rede(servidor, mundo, banco, VERSAO);
 
 // Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.
 const medidor = new Medidor(TICK);
