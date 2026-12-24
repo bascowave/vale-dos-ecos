@@ -111,6 +111,7 @@ type Banco struct {
 	emTx         bool
 	txMu         sync.Mutex // serializa transações de fora
 	manterScrypt bool
+	antesSalvar  func(id int64) error // gancho de teste para simular falha de disco
 }
 
 // Abrir abre (ou cria) o banco mantendo hashes scrypt legados para permitir volta de versão.
@@ -869,6 +870,11 @@ func (b *Banco) Carregar(id int64, destino any) bool {
 // Salvar grava o personagem (id e o objeto inteiro em JSON) e conta o tempo
 // gasto na gravação.
 func (b *Banco) Salvar(id int64, dados any) error {
+	if b.antesSalvar != nil {
+		if err := b.antesSalvar(id); err != nil {
+			return err
+		}
+	}
 	texto, err := json.Marshal(dados)
 	if err != nil {
 		return fmt.Errorf("banco: salvar personagem %d: %w", id, err)

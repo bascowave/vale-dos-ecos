@@ -142,10 +142,11 @@ func sanear(d *DadosPersonagem) {
 
 // OpcoesMundo são os ajustes do construtor: relógio, sorte e semente do mapa.
 type OpcoesMundo struct {
-	Agora   int64
-	Sorte   func() float64
-	Seed    uint32
-	Eventos bool
+	Agora      int64
+	Sorte      func() float64
+	Seed       uint32
+	Eventos    bool
+	Conquistas FaseConquistas
 }
 
 type chefeSalvo struct {
@@ -177,6 +178,7 @@ type Mundo struct {
 	Grupos          *Grupos
 	Mercado         *Mercado
 	Contratos       *Contratos
+	Feitos          *Feitos
 	Premios         *Premios
 	Eventos         *Eventos
 	Falas           []Fala
@@ -327,6 +329,9 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	m.Grupos = NewGrupos(m, banco)
 	m.Mercado = NewMercado(m, banco)
 	m.Contratos = NewContratos(m, m.sorte)
+	if o != nil && o.Conquistas != "" {
+		m.Feitos = NewFeitos(m, banco, o.Conquistas)
+	}
 	for n, p := range m.Mapa.Recursos {
 		r := &NoRecurso{
 			Corpo:  m.corpo("r"+strconv.Itoa(n), p.X, p.Y),
@@ -355,6 +360,18 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	m.Premios = NewPremios(m, banco)
 	if o != nil && o.Eventos {
 		m.Eventos = NewEventos(m, banco, m.sorte)
+	}
+	if m.Feitos != nil {
+		var reqs []Requisito
+		if m.Eventos != nil {
+			reqs = []Requisito{ReqEventos}
+		}
+		m.Feitos.LigarOcorrencias(FonteDoBanco(banco.DB), reqs)
+		if m.Eventos != nil {
+			m.Eventos.AddAoTerminar(func(conta int64, _ ResultadoEvento) {
+				m.Feitos.AoConcluir(conta)
+			})
+		}
 	}
 	if ativos, err := banco.ComPlanoAtivo(); err == nil {
 		for _, id := range ativos {
@@ -899,6 +916,9 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	m.Contratos.Renovar(p)
 	m.Jogadores[conta] = p
 	m.por(p)
+	if m.Feitos != nil {
+		m.Feitos.Entrou(p)
+	}
 	return p
 }
 
@@ -962,6 +982,10 @@ func (m *Mundo) Perfil(nome string) *Perfil {
 	if d.Frase != "" {
 		frase = d.Frase
 	}
+	var conq *FichaConquistas
+	if m.Feitos != nil {
+		conq = m.Feitos.Ficha(conta, d)
+	}
 	return &Perfil{
 		ID:         "j" + strconv.FormatInt(conta, 10),
 		Nome:       d.Nome,
@@ -977,6 +1001,7 @@ func (m *Mundo) Perfil(nome string) *Perfil {
 		Ataque:     jsRound(m.Ataque(j)),
 		Defesa:     jsRound(m.Defesa(j)),
 		Historia:   hist,
+		Conquistas: conq,
 	}
 }
 
@@ -1093,6 +1118,7 @@ type retratoMundo struct {
 	titulo     string
 	ausencia   *Balanco
 	historia   *HistoriaDeVida
+	feitos     *DadosFeitos
 	balanco    *Balanco
 	plano      *EstadoPlano
 	ganhos     *Balanco
@@ -1171,6 +1197,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			contratos: contr, proxContr: p.D.ProximoContrato, quadros: clonarQuadros(p.D.Quadros),
 			fragmentos: p.D.Fragmentos, titulos: tits, titulo: p.D.Titulo,
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
+			feitos: clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
 		})
 	}
@@ -1179,6 +1206,10 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 		caixaAntes[k] = v
 	}
 	efeitosAntes := len(m.Efeitos)
+	var desfazerFeitos func()
+	if m.Feitos != nil {
+		desfazerFeitos = m.Feitos.Foto(contas)
+	}
 	var avisos []eventoRetido
 	m.retidos = &avisos
 	err := m.Banco.Transacao(f)
@@ -1199,6 +1230,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			r.p.D.Titulo = r.titulo
 			r.p.D.Ausencia = r.ausencia
 			r.p.D.Historia = r.historia
+			r.p.D.Feitos = r.feitos
 			r.p.Balanco = r.balanco
 			if r.plano != nil {
 				r.plano.Ganhos = r.ganhos
@@ -1208,6 +1240,9 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 		}
 		m.caixaDia = caixaAntes
 		m.Efeitos = m.Efeitos[:efeitosAntes]
+		if desfazerFeitos != nil {
+			desfazerFeitos()
+		}
 		return err
 	}
 	for _, a := range avisos {
@@ -1315,6 +1350,9 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 		nova := m.patente(p.D)
 		if nova != nil && (patente == nil || *nova != *patente) {
 			m.Evento(p, "patente", fmt.Sprintf("Nova patente: %s!", PATENTES[*nova].Nome))
+		}
+		if m.Feitos != nil {
+			m.Feitos.Subiu(p, per)
 		}
 		m.mudou(p)
 	}
@@ -2377,6 +2415,9 @@ func (m *Mundo) Tick(agora int64) {
 		}
 	}
 	m.Mercado.Tick()
+	if m.Feitos != nil {
+		m.Feitos.Fechar()
+	}
 	if agora >= m.sussurroEm {
 		m.sussurrar()
 	}
@@ -2461,6 +2502,9 @@ func (m *Mundo) andar(e Entidade, dx, dy, passo, diagonal int) {
 		v.D.Y = c.Y
 		if len(v.D.Chao) > 0 {
 			m.recolher(v, false)
+		}
+		if m.Feitos != nil {
+			m.Feitos.Pisou(v)
 		}
 	case *CriaturaViva:
 		v.Dur = dur
@@ -2599,6 +2643,9 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		}
 		if lugar != nil {
 			m.Contratos.Registrar(p, "visitar", lugar.ID)
+		}
+		if m.Feitos != nil {
+			m.Feitos.Permaneceu(p)
 		}
 		if p.D.Vida < float64(max) && p.Veneno == nil && t-p.CombateEm > 6000 {
 			reg := 0.02
@@ -2746,6 +2793,9 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 			c.Alvo = p
 		}
 		m.abrirLuta(c)
+		if m.Feitos != nil {
+			m.Feitos.Feriu(p, c, dano)
+		}
 		if bando := defC.Bando; bando != 0 {
 			for _, o := range m.Vizinhos(c.X, c.Y, bando, bando) {
 				if cc, ok := o.(*CriaturaViva); ok && cc.Tipo == c.Tipo && cc.Evento == c.Evento && cc.Alvo == nil && cc.RenasceEm == 0 && !cc.Voltando {
@@ -2816,6 +2866,9 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 	if temSlot {
 		m.gastar(p, slot)
 	}
+	if m.Feitos != nil {
+		m.Feitos.Coletou(p, r.Tipo, 1, r.X, r.Y)
+	}
 	if m.receberOuDeixar(p, def.Item, 1, p.X, p.Y) > 0 {
 		m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": def.Item, "q": 1})
 	}
@@ -2836,6 +2889,9 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 }
 
 func (m *Mundo) abater(c *CriaturaViva) {
+	if m.Feitos != nil {
+		m.Feitos.Abateu(c)
+	}
 	def := CRIATURAS[c.Tipo]
 	c.Vida = 0
 	c.RenasceEm = m.Agora + int64(float64(def.Renasce)*(0.85+m.sorte()*0.3))
@@ -3215,6 +3271,9 @@ func (m *Mundo) manhas(c *CriaturaViva) {
 }
 
 func (m *Mundo) derrubar(p *Jogador, tipo string) {
+	if m.Feitos != nil {
+		m.Feitos.Caiu(p)
+	}
 	perda := int64(math.Floor(float64(p.D.Ouro) * PERDA_MORTE))
 	p.D.Vida = 0
 	p.RenasceEm = m.Agora + 4000
@@ -4623,6 +4682,9 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 			m.GanharXp(p, PericiaOficio, r.XP)
 			m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": item, "q": 1})
 			m.Contratos.Registrar(p, "fabricar", item)
+			if m.Feitos != nil {
+				m.Feitos.Fabricou(p, item)
+			}
 			if e != nil {
 				m.contarFeito(e)
 				if e.Feito >= quantidade {

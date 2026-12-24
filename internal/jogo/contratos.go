@@ -753,6 +753,9 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 			p.D.Historia.Contratos++
 		}
 		w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido: +%d de ouro e +%d de experiência em %s.", x.Ouro, x.XP, PERICIAS[string(x.Pericia)]))
+		if w.Feitos != nil {
+			w.Feitos.Contrato(p, x.Tamanho)
+		}
 		c.confiar(p, id, ConfiancaDoContrato(x.Tamanho))
 	}
 	for c.MissaoPronta(p, id) {
@@ -791,6 +794,9 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 			}
 		}
 		w.Evento(p, "missao", fmt.Sprintf("Missão concluída: %s. +%d de ouro e, no cofre, %s.", m.Nome, g.Ouro, juntar(premios, ", ")))
+		if w.Feitos != nil {
+			w.Feitos.Capitulo(p)
+		}
 		c.confiar(p, id, ConfiancaDaMissao(q.Missao-1))
 	}
 	return n
@@ -814,6 +820,9 @@ func (c *Contratos) confiar(p *Jogador, id string, n int) {
 	q := c.Quadro(p, id)
 	antes := GrauDe(q.Confianca)
 	q.Confianca += n
+	if c.mundo.Feitos != nil {
+		c.mundo.Feitos.Confianca(p, q.Confianca-n, q.Confianca)
+	}
 	g := GrauDe(q.Confianca)
 	p.Sujo = true
 	if g > antes {

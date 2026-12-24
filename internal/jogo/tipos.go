@@ -150,6 +150,7 @@ type DadosPersonagem struct {
 	Fragmentos      int                `json:"fragmentos,omitempty"`
 	Titulos         []string           `json:"titulos,omitempty"`
 	Titulo          string             `json:"titulo,omitempty"`
+	Feitos          *DadosFeitos       `json:"feitos,omitempty"`
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
 }
 
@@ -343,7 +344,8 @@ type Perfil struct {
 	VidaMaxima int             `json:"vidaMaxima"`
 	Ataque     int             `json:"ataque"`
 	Defesa     int             `json:"defesa"`
-	Historia   PerfilHistoria  `json:"historia"`
+	Historia   PerfilHistoria   `json:"historia"`
+	Conquistas *FichaConquistas `json:"conquistas,omitempty"`
 }
 
 // Lancamento é um lançamento do mercado feito em nome de uma conta.

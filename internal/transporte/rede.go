@@ -219,10 +219,14 @@ func (r *Rede) Fechar() {
 
 // dadosMsg carrega os campos compostos já validados de uma mensagem.
 type dadosMsg struct {
-	plano     *jogo.Plano
-	instintos *jogo.Instintos
-	aparencia *jogo.Aparencia
-	frase     *string
+	plano       *jogo.Plano
+	instintos   *jogo.Instintos
+	aparencia   *jogo.Aparencia
+	frase       *string
+	temDestaque bool
+	destaque    []string
+	temTitulo   bool
+	titulo      *string
 }
 
 func inteiroDe(v any) (int, bool) {
@@ -604,6 +608,40 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		if _, ok := inteiroLivre(m, "id"); !ok {
 			return nil, nil, false
 		}
+	case "conquistas":
+		if v, tem := m["vistas"]; tem {
+			if _, ok := v.(bool); !ok {
+				return nil, nil, false
+			}
+		}
+		if v, tem := m["destaque"]; tem {
+			arr, ok := v.([]any)
+			if !ok || len(arr) > 3 {
+				return nil, nil, false
+			}
+			dest := make([]string, len(arr))
+			for i, raw := range arr {
+				s, ok := raw.(string)
+				if !ok || utf8.RuneCountInString(s) > 60 {
+					return nil, nil, false
+				}
+				dest[i] = s
+			}
+			d.temDestaque = true
+			d.destaque = dest
+		}
+		if v, tem := m["titulo"]; tem {
+			if v == nil {
+				d.temTitulo = true
+				d.titulo = nil
+			} else if s, ok := v.(string); ok && utf8.RuneCountInString(s) <= 60 {
+				cp := s
+				d.temTitulo = true
+				d.titulo = &cp
+			} else {
+				return nil, nil, false
+			}
+		}
 	case "eventos":
 	case "evento":
 		op, _ := m["op"].(string)
@@ -705,8 +743,8 @@ func (r *Rede) ler(c *conexao) {
 			r.enviar(c, `{"t":"erro","texto":"Pedido inválido."}`)
 			continue
 		}
-		if m["t"] == "ir" || m["t"] == "rota" || m["t"] == "eventos" {
-			c.fichas -= 2 // procurar caminho, planejar e consultar eventos custam mais
+		if m["t"] == "ir" || m["t"] == "rota" || m["t"] == "conquistas" || m["t"] == "eventos" {
+			c.fichas -= 2 // procurar caminho, planejar e consultar conquistas/eventos custam mais
 		}
 		func() {
 			defer func() {
@@ -791,7 +829,7 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 		niveis = append(niveis, jogo.XpDoNivel(n+1))
 	}
 	payload := map[string]any{
-		"t": "mundo", "versao": versao, "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
+		"t": "mundo", "versao": versao, "conquistas": m.Feitos != nil && m.Feitos.Mostra(), "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
 		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
 		"historias": historias, "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
@@ -947,6 +985,28 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			qtd = &q
 		}
 		erro(w.LargarItem(p, str("item"), qtd))
+	case "conquistas":
+		f := w.Feitos
+		if f == nil || !f.Mostra() {
+			break
+		}
+		if vistas, _ := boolMsg(m, "vistas"); vistas {
+			f.MarcarVistas(p)
+		}
+		if d.temDestaque || d.temTitulo {
+			erro(f.Enfeitar(p, jogo.EnfeiteConquistas{
+				TemDestaque: d.temDestaque,
+				Destaque:    d.destaque,
+				TemTitulo:   d.temTitulo,
+				Titulo:      d.titulo,
+			}))
+		}
+		b, _ := json.Marshal(f.Pessoal(p))
+		var mm map[string]any
+		_ = json.Unmarshal(b, &mm)
+		mm["t"] = "conquistas"
+		out, _ := json.Marshal(mm)
+		r.enviar(c, string(out))
 	case "eventos":
 		if w.Eventos != nil {
 			b, _ := json.Marshal(w.Eventos.Pessoal(p))

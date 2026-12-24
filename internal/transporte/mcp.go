@@ -215,7 +215,7 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, ctx cont
 	case "ping":
 		return rpcResultado(id, map[string]any{})
 	case "tools/list":
-		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil)})
+		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil, m.srv.mundo.Feitos != nil && m.srv.mundo.Feitos.Mostra())})
 	case "tools/call":
 		nome, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
@@ -770,6 +770,187 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			return textoMCP(m.situacao(p))
 		})
 
+	case "conquistas":
+		f := mundo.Feitos
+		if f == nil || !f.Mostra() {
+			return erroMCP("Conquistas estão desligadas neste servidor.")
+		}
+		p := eu()
+		op := "proximas"
+		if v, tem := args["operacao"]; tem {
+			s, ok := v.(string)
+			if !ok {
+				return erroMCP("operacao inválida.")
+			}
+			if s != "" {
+				op = s
+			}
+		}
+		switch op {
+		case "proximas", "obtidas", "todas", "ranking":
+		default:
+			return erroMCP("operacao inválida.")
+		}
+		var familia jogo.Familia
+		if v, tem := args["familia"]; tem {
+			s, ok := v.(string)
+			if !ok {
+				return erroMCP("familia inválida.")
+			}
+			if s != "" {
+				if _, valido := jogo.FAMILIAS[jogo.Familia(s)]; !valido {
+					return erroMCP("familia inválida.")
+				}
+				familia = jogo.Familia(s)
+			}
+		}
+		var raridade jogo.Raridade
+		if v, tem := args["raridade"]; tem {
+			s, ok := v.(string)
+			if !ok {
+				return erroMCP("raridade inválida.")
+			}
+			if s != "" {
+				if _, valido := jogo.RARIDADES[jogo.Raridade(s)]; !valido {
+					return erroMCP("raridade inválida.")
+				}
+				raridade = jogo.Raridade(s)
+			}
+		}
+		var modo jogo.ModoConquista
+		if v, tem := args["modo"]; tem {
+			s, ok := v.(string)
+			if !ok {
+				return erroMCP("modo inválido.")
+			}
+			if s != "" {
+				if _, valido := jogo.MODOS_CONQUISTA[jogo.ModoConquista(s)]; !valido {
+					return erroMCP("modo inválido.")
+				}
+				modo = jogo.ModoConquista(s)
+			}
+		}
+		ordem := "total"
+		if v, tem := args["ordem"]; tem {
+			s, ok := v.(string)
+			if !ok {
+				return erroMCP("ordem inválida.")
+			}
+			if s != "" {
+				if s != "total" && s != "pontos" {
+					return erroMCP("ordem inválida.")
+				}
+				ordem = s
+			}
+		}
+		pagina := 1
+		if v, tem := args["pagina"]; tem {
+			n, ok := inteiroDe(v)
+			if !ok || n < 1 || n > 50 {
+				return erroMCP("pagina deve ser inteiro entre 1 e 50.")
+			}
+			pagina = n
+		}
+		if op == "ranking" {
+			contaID := p.D.ID
+			r := f.Ranking(jogo.FiltroRankingConquistas{
+				Ordem: ordem, Modo: modo, Familia: familia, Raridade: raridade,
+			}, &contaID)
+			fmtLinha := func(q jogo.PosicaoConquistas) string {
+				return fmt.Sprintf("%d. %s: %s conquistas, %s pontos (%d épicas, %d raras, %d comuns)",
+					q.Pos, q.Nome, jogo.FormatarIntPTBR(q.Total), jogo.FormatarIntPTBR(q.Pontos), q.Epicas, q.Raras, q.Comuns)
+			}
+			rotOrdem := "quantidade"
+			if ordem == "pontos" {
+				rotOrdem = "pontos"
+			}
+			linhas := []string{fmt.Sprintf("Ranking de conquistas por %s, %d personagem(ns):", rotOrdem, r.Total)}
+			if len(r.Linhas) == 0 {
+				linhas = append(linhas, "Ninguém ainda.")
+			} else {
+				for _, q := range r.Linhas {
+					linhas = append(linhas, fmtLinha(q))
+				}
+			}
+			if r.Voce != nil {
+				linhas = append(linhas, "Você: "+fmtLinha(*r.Voce))
+			} else {
+				linhas = append(linhas, "Você ainda não aparece nesta lista.")
+			}
+			return textoMCP(strings.Join(linhas, "\n"))
+		}
+		g := f.Pessoal(p)
+		type parConq struct {
+			c *jogo.Conquista
+			i jogo.ItemPessoalConquista
+		}
+		lista := make([]parConq, 0, len(g.Itens))
+		for _, c := range jogo.CONQUISTAS {
+			it, ok := g.Itens[c.ID]
+			if !ok {
+				continue
+			}
+			if familia != "" && c.Familia != familia {
+				continue
+			}
+			if raridade != "" && (c.Raridade == nil || *c.Raridade != raridade) {
+				continue
+			}
+			if op != "todas" && (it.Tem != nil) != (op == "obtidas") {
+				continue
+			}
+			lista = append(lista, parConq{c: c, i: it})
+		}
+		if op == "proximas" {
+			sort.SliceStable(lista, func(a, b int) bool { return lista[a].i.Fracao > lista[b].i.Fracao })
+		} else if op == "obtidas" {
+			sort.SliceStable(lista, func(a, b int) bool { return lista[a].i.Tem.Em > lista[b].i.Tem.Em })
+		}
+		const limite = 15
+		paginas := (len(lista) + limite - 1) / limite
+		if paginas < 1 {
+			paginas = 1
+		}
+		n := pagina
+		if n > paginas {
+			n = paginas
+		}
+		linhas := []string{fmt.Sprintf("Você tem %d de %d conquistas e %s pontos.", g.Total, g.Disponiveis, jogo.FormatarIntPTBR(g.Pontos))}
+		if len(lista) == 0 {
+			linhas = append(linhas, "Nada nesta seleção.")
+		} else {
+			ini := (n - 1) * limite
+			fim := ini + limite
+			if fim > len(lista) {
+				fim = len(lista)
+			}
+			for _, x := range lista[ini:fim] {
+				rar := "Marca"
+				if x.c.Raridade != nil {
+					rar = jogo.RARIDADES[*x.c.Raridade].Nome
+				}
+				if x.i.Tem != nil {
+					linhas = append(linhas, fmt.Sprintf("- [%s] %s: obtida, modo %s. %s", rar, x.c.Nome, jogo.MODOS_CONQUISTA[x.i.Tem.Modo], x.c.Texto))
+					continue
+				}
+				cheias := 0
+				for k, pt := range x.c.Partes {
+					if k < len(x.i.Valores) && x.i.Valores[k] >= pt.Meta {
+						cheias++
+					}
+				}
+				det := fmt.Sprintf("%s de %s", jogo.FormatarIntPTBR(x.i.Valores[0]), jogo.FormatarIntPTBR(x.c.Partes[0].Meta))
+				if len(x.c.Partes) > 1 {
+					det = fmt.Sprintf("%d de %d partes", cheias, len(x.c.Partes))
+				}
+				linhas = append(linhas, fmt.Sprintf("- [%s] %s: %d%%, %s. %s", rar, x.c.Nome, int(math.Floor(x.i.Fracao*100)), det, x.c.Texto))
+			}
+		}
+		if paginas > 1 {
+			linhas = append(linhas, fmt.Sprintf("Página %d de %d.", n, paginas))
+		}
+		return textoMCP(strings.Join(linhas, "\n"))
+
 	case "eventos":
 		if mundo.Eventos == nil {
 			return erroMCP("Os eventos estão desligados neste servidor.")
@@ -1078,7 +1259,7 @@ func parsePlanoAgente(args map[string]any) (*jogo.Plano, *instintosParcial, stri
 }
 
 // ferramentasMCP é a lista de tools/list (inputSchema no formato JSON Schema).
-func ferramentasMCP(comEventos bool) []map[string]any {
+func ferramentasMCP(comEventos, comConquistas bool) []map[string]any {
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
 	acoes := jogo.ACOES
@@ -1265,6 +1446,34 @@ func ferramentasMCP(comEventos bool) []map[string]any {
 			"_meta":       metaJogar,
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		},
+	}
+	if comConquistas {
+		fams := make([]string, len(jogo.OrdemFamilias))
+		for i, f := range jogo.OrdemFamilias {
+			fams[i] = string(f)
+		}
+		rars := make([]string, len(jogo.OrdemRaridades))
+		for i, r := range jogo.OrdemRaridades {
+			rars[i] = string(r)
+		}
+		modosC := make([]string, len(jogo.OrdemModosConquista))
+		for i, mc := range jogo.OrdemModosConquista {
+			modosC[i] = string(mc)
+		}
+		tools = append(tools, map[string]any{
+			"name": "conquistas", "title": "Conquistas",
+			"description": "Só leitura: não rende experiência, ouro nem itens. proximas lista o que está mais perto de sair; obtidas, o que o personagem já tem; todas, o catálogo com o progresso; ranking, quem tem mais conquistas. O que vale é o trabalho do próprio personagem: coletar, vencer (com parte real do dano), fabricar, entregar e visitar. Comprar não conta.",
+			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
+				"operacao": map[string]any{"type": "string", "enum": []string{"proximas", "obtidas", "todas", "ranking"}, "default": "proximas"},
+				"familia":  map[string]any{"type": "string", "enum": fams},
+				"raridade": map[string]any{"type": "string", "enum": rars},
+				"modo":     map[string]any{"type": "string", "enum": modosC, "description": "Só em ranking: h manual, r rotina, a agente de IA, x misto, s antes do registro"},
+				"ordem":    map[string]any{"type": "string", "enum": []string{"total", "pontos"}, "default": "total", "description": "Só em ranking: total de conquistas ou pontos (comum 10, rara 35, épica 100)"},
+				"pagina":   map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "default": 1},
+			}},
+			"_meta":       metaLer,
+			"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
+		})
 	}
 	if comEventos {
 		ids := make([]string, len(jogo.IDS_MODELOS))

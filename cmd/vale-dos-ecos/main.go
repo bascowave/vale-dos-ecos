@@ -82,9 +82,15 @@ func main() {
 	if antigas := banco.SenhasAntigas(); antigas > 0 {
 		fmt.Printf("Senhas ainda no formato antigo (scrypt): %d\n", antigas)
 	}
+	faseConq, err := jogo.LerFase(os.Getenv("CONQUISTAS"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{
-		Agora:   time.Now().UnixMilli(),
-		Eventos: os.Getenv("EVENTOS") == "1",
+		Agora:      time.Now().UnixMilli(),
+		Eventos:    os.Getenv("EVENTOS") == "1",
+		Conquistas: faseConq,
 	})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 

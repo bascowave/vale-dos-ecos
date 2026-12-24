@@ -260,7 +260,8 @@ internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
   rede.go              WebSocket dos navegadores
   mcp.go               ferramentas dos agentes
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
-                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos
+                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos,
+                       calibrar-conquistas
 web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
                        as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
                        as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
@@ -282,6 +283,7 @@ go test ./...
 | `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
 | `EVENTOS` | | `1` liga os eventos (Lobo Alfa e Invasão do Prado). Desligado, o jogo é o de sempre e só prêmios já ganhos são entregues. Veja [docs/HOMOLOGACAO-EVENTOS.md](docs/HOMOLOGACAO-EVENTOS.md) |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
+| `CONQUISTAS` | 0 | `contar` conta em silêncio; `1` põe conquistas e ranking no ar ([guia](docs/CONQUISTAS.md)) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `HTTP_NA_REDE` | | `1` aceita entrar por http fora desta máquina. Só para rede de teste: a senha viaja aberta |

@@ -191,6 +191,7 @@ func montarPublicos() map[string]string {
 		"/corpo.js":                "corpo.js",
 		"/criador.js":              "criador.js",
 		"/paineis.js":              "paineis.js",
+		"/conquistas.js":           "conquistas.js",
 		"/eventos.js":              "eventos.js",
 		"/icone.svg":               "icone.svg",
 		"/wiki.js":                 "wiki.js",
@@ -521,6 +522,56 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 		}
 		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
+		return
+	}
+	if rota == "/api/conquistas" || rota == "/api/conquistas/ranking" {
+		s.mundo.Travar()
+		f := s.mundo.Feitos
+		if f == nil || !f.Mostra() {
+			s.mundo.Destravar()
+			erroJSON(w, 404, "Não existe.")
+			return
+		}
+		if req.Method != http.MethodGet {
+			s.mundo.Destravar()
+			erroJSON(w, 405, "Método não permitido.")
+			return
+		}
+		if rota == "/api/conquistas" {
+			cat := f.Catalogo()
+			s.mundo.Destravar()
+			responderJSON(w, 200, cat)
+			return
+		}
+		q := req.URL.Query()
+		ordem := q.Get("ordem")
+		if ordem == "" {
+			ordem = "total"
+		}
+		modo := q.Get("modo")
+		familia := q.Get("familia")
+		raridade := q.Get("raridade")
+		_, modoOk := jogo.MODOS_CONQUISTA[jogo.ModoConquista(modo)]
+		_, famOk := jogo.FAMILIAS[jogo.Familia(familia)]
+		_, rarOk := jogo.RARIDADES[jogo.Raridade(raridade)]
+		if (ordem != "total" && ordem != "pontos") || (modo != "" && !modoOk) || (familia != "" && !famOk) || (raridade != "" && !rarOk) {
+			s.mundo.Destravar()
+			erroJSON(w, 400, "Esse ranking não existe.")
+			return
+		}
+		var contaPtr *int64
+		if _, conta, ok := s.sessao(req); ok {
+			c := conta
+			contaPtr = &c
+		}
+		rk := f.Ranking(jogo.FiltroRankingConquistas{
+			Ordem:    ordem,
+			Modo:     jogo.ModoConquista(modo),
+			Familia:  jogo.Familia(familia),
+			Raridade: jogo.Raridade(raridade),
+		}, contaPtr)
+		s.mundo.Destravar()
+		responderJSON(w, 200, rk)
 		return
 	}
 	if rota == "/api/eventos/ranking" {
