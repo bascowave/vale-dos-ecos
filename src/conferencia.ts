@@ -6,7 +6,7 @@ import type { Instintos, Plano } from './plano.ts';
 
 /** `impossivel` recusa o plano; `interrompe` é certo que para ali depois de fazer uma parte; `condicional` depende de sorte, ouro ou outros jogadores; `risco` é perigo. */
 export type TipoAviso = 'impossivel' | 'interrompe' | 'condicional' | 'risco';
-export interface Conferido { passo: number; tipo: TipoAviso; texto: string }
+export interface Conferido { passo: number; tipo: TipoAviso; texto: string; menor?: boolean }
 
 export interface Partida {
   xp: Record<Pericia, number>; mochila: Record<string, number>; cofre: Record<string, number>; chao: Record<string, number>;

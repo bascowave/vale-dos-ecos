@@ -77,6 +77,8 @@ function receber(m) {
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;
     case 'mercado': J.mercado = m; paineis.atualizar(); break;
+    case 'progresso': J.progresso = m.p; paineis.andou(); break;
+    case 'rota': J.rota = m; paineis.rotaChegou(); break;
     case 'erro': avisar(m.texto, 'ruim'); break;
   }
 }
@@ -414,7 +416,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { J.id = null; J.eu = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
 function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); faixa(); enviar({ t: 'entrar', token: r.token }); }

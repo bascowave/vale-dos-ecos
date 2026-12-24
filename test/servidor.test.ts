@@ -149,6 +149,16 @@ test('WebSocket: humano vê o agente jogar e assume o controle', async () => {
   await c.close(); ws.close();
 });
 
+test('WebSocket: andamento chega sozinho, rota só recomenda e a guarda da tela vale', async () => {
+  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d)))); await new Promise(r => ws.on('open', r));
+  const ate = async (f: (m: any) => boolean) => { for (let k = 0; k < 160; k++) { const m = msgs.findLast(f); if (m) return m; await new Promise(r => setTimeout(r, 50)); } throw new Error('não chegou'); }, manda = (m: object) => ws.send(JSON.stringify(m));
+  manda({ t: 'entrar', token }); await ate(m => m.t === 'eu'); manda({ t: 'plano', plano: { passos: [{ acao: 'cacar', alvo: 'golem', quantidade: 1 }], guarda: { acima_do_nivel: 3 } } }); assert.match((await ate(m => m.t === 'erro')).texto, /guarda deste plano/);
+  manda({ t: 'plano', plano: { passos: [{ acao: 'coletar', alvo: 'pinheiro', quantidade: 30 }], guarda: {} } }); const g = (await ate(m => m.t === 'progresso' && m.p)).p; assert.equal(g.passos_total, 1); assert.match(g.falta_passo, /pelo menos/);
+  const n = msgs.filter(m => m.t === 'progresso').length; await new Promise(r => setTimeout(r, 2300)); assert.ok(msgs.filter(m => m.t === 'progresso').length > n, 'atualiza sem pedir');
+  manda({ t: 'rota' }); const r = await ate(m => m.t === 'rota'); assert.ok(r.objetivos.length >= 8 && r.rota.textos.length === r.rota.passos.length); assert.ok(!(await ate(m => m.t === 'eu')).contratos.some((c: any) => c.aceito), 'nada foi aceito');
+  manda({ t: 'parar' }); await ate(m => m.t === 'progresso' && m.p === null); ws.close();
+});
+
 test('grupo: humano convida, agente aceita por MCP e o chat do grupo não vaza', async () => {
   const novo = async (nome: string) => { const t = (await post('/api/registrar', { nome, senha: 'senha-de-teste' })).j.token; return { t, k: (await post('/api/chave', {}, { authorization: `Bearer ${t}` })).j.chave }; };
   const outro = await novo('Parceira'), fora = await novo('Alheio');

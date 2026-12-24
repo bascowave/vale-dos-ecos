@@ -486,7 +486,7 @@ export class Mundo {
       const todos = this.pontos(s.acao, s.alvo!), nome = s.acao === 'coletar' ? RECURSOS[s.alvo!].nome : CRIATURAS[s.alvo!].nome, serve = this.dentroDa(g ?? { acima_do_nivel: 3 }, combate), bons = todos.filter(serve);
       const lugares = (l: { x: number; y: number }[]) => [...new Set(l.map(q => this.mapa.lugarEm(q.x, q.y)).filter(q => q).map(q => q!.id))].join(', ') || 'campo aberto';
       if (g && !bons.length) r.push({ passo: n + 1, tipo: 'impossivel', texto: `Passo ${n + 1} (${s.acao}): nenhum ponto de ${nome} cabe na guarda deste plano. Há em: ${lugares(todos)}.` });
-      else if (!g && bons.length < todos.length) r.push({ passo: n + 1, tipo: 'risco', texto: `Passo ${n + 1} (${s.acao}): ${todos.length - bons.length} de ${todos.length} pontos de ${nome} ficam perto de criaturas agressivas bem acima do seu nível (${lugares(todos.filter(q => !serve(q)))}). Para ficar longe delas, use a guarda do plano.` });
+      else if (!g && bons.length < todos.length) r.push({ passo: n + 1, tipo: 'risco', menor: bons.length > todos.length * 0.67, texto: `Passo ${n + 1} (${s.acao}): ${todos.length - bons.length} de ${todos.length} pontos de ${nome} ficam perto de criaturas agressivas bem acima do seu nível (${lugares(todos.filter(q => !serve(q)))}). Para ficar longe delas, use a guarda do plano.` });
     });
   }
   /** Todos os pontos onde o alvo existe, com o lugar de origem no caso das criaturas. */
@@ -511,8 +511,9 @@ export class Mundo {
 
   /** `breve`: tarefa curta de um painel, que não substitui o plano em andamento, só passa na frente dele. */
   iniciarPlano(p: Jogador, bruto: Plano, origem: 'humano' | 'agente', breve = false): Resultado {
-    const { plano, erros, avisos } = this.conferirPlano(p, bruto);
+    const { plano, erros, avisos: todos, conferencia } = this.conferirPlano(p, bruto);
     if (erros.length) return falha(erros.join('\n'));
+    const avisos = origem === 'agente' ? todos : todos.filter(a => !conferencia.some(c => c.menor && c.texto === a)); // na tela, risco pequeno viraria alarme em quase toda rotina
     const atual = p.d.plano, espera = breve ? (atual?.breve ? p.d.interrompido : atual) ?? null : null, situacao = espera?.situacao;
     if (origem === 'humano') { this.assumir(p); if (!breve) this.primeiro(p, 'rotina'); }
     p.d.interrompido = espera; if (espera) espera.situacao = situacao!; // tarefa curta não pausa: o plano volta como estava
