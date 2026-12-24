@@ -366,12 +366,27 @@ function direcao() { let x = 0, y = 0; for (const k of teclas) { x += RUMO[k][0]
 const digitando = () => !!document.activeElement?.matches('input:not([type=checkbox]), select, textarea');
 addEventListener('keydown', e => {
   if (!J.id || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]')) return;
-  if (e.code === 'Escape') { if (document.activeElement === $('#fala')) paineis.falou(); else if (digitando()) document.activeElement.blur(); else paineis.fechar(); return; }
+  if (e.code === 'Escape') { if (document.activeElement === $('#fala')) paineis.falou(); else if (digitando()) paineis.sairDoCampo(); else paineis.fechar(); return; }
   if (digitando()) return;
+  const seta = e.code.startsWith('Arrow'), foco = document.activeElement;
+  if (seta && foco?.matches('#painel :not(h2)')) return; // dentro do painel as setas são do controle ou da rolagem
+  if (!seta && RUMO[e.code] && !paineis.atalhos()) return;
   if (RUMO[e.code]) { e.preventDefault(); aoEncontro = null; teclas.add(e.code); direcao(); return; }
   if (e.code === 'Enter' && !document.activeElement?.closest('a, button, summary')) { e.preventDefault(); paineis.falar(); return; }
-  if (!e.repeat) paineis.atalho(e.key.toLowerCase());
+  if (e.code === 'Space' && !foco?.closest('a, button, input, summary')) { e.preventDefault(); if (!e.repeat) agir(); return; }
+  if (!e.repeat && paineis.atalhos()) paineis.atalho(e.key.toLowerCase());
 });
+/** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
+let pulados = new Set(), agiuEm = 0;
+function agir() {
+  const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
+  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), serve = a => a.k === 'c' ? a.v > 0 : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
+  const perto = [...[...J.ent.values()].filter(serve), ...montes()].filter(a => longe(a) <= 12).sort((a, b) => longe(a) - longe(b));
+  if (!perto.length) { avisar('Nada para coletar ou atacar por perto.'); return; }
+  let a = perto.find(q => !pulados.has(q.i)); if (!a) { pulados.clear(); a = perto[0]; } pulados.add(a.i); agiuEm = t;
+  aoEncontro = null; if (!enviar({ t: 'alvo', id: a.i })) return; marca = { x: a.x, y: a.y, t }; tocado = { a, i: a.k ? a.i : null, ate: t + 4000 };
+  const c = J.mundo.criaturas[a.t]; $('#dito').textContent = a.item ? `Pegar ${J.mundo.itens[a.item].nome}` : a.k === 'c' ? `Atacar ${c.nome}, nível ${c.nivel}` : `Coletar ${J.mundo.recursos[a.t].nome}`;
+}
 addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });
 addEventListener('blur', () => { teclas.clear(); direcao(); });
 mini.addEventListener('click', () => paineis.abrir('mapa'));

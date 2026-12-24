@@ -38,6 +38,7 @@ Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, b
 | Tecla | O que faz |
 |---|---|
 | **WASD**, setas ou clique | anda |
+| **Espaço** | coleta ou ataca o que estiver mais perto; de novo, passa ao próximo |
 | **Clique** em árvores, pedras e criaturas | coleta ou ataca |
 | **Enter** | abre o chat |
 | **F** · **E** · **I** · **O** · **C** | Perfil · Eco · Mochila · Ofício · Missões |

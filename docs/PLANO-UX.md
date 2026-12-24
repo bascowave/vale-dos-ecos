@@ -93,6 +93,8 @@ Isolados e de baixo risco. Cabem num commit só.
 
 ## Etapa 5: teclado, foco e contraste
 
+> **Feita em 24/12/2026.** Barra de vida em `#c43955`, e não `#b8344e`: assim ela também se destaca do fundo. A opção dos atalhos fica no fim de Perícias. Falta ouvir a interface com um leitor de tela real.
+
 | # | Problema | Correção | Grav. | Esf. | Prova |
 |---|---|---|---|---|---|
 | 5.1 | Cada redesenho do painel perde o foco, mesmo sem a pessoa tocar em nada | Em `desenhar`, guardar e restaurar o elemento focado (protótipo testado) | P1 | P/M | ✔✔ |
