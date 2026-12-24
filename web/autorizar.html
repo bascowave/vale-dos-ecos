@@ -12,13 +12,16 @@
 <main id="portal">
   <h1>Vale dos Ecos</h1>
   <p id="aviso" role="status">Carregando o pedido…</p>
-  <form id="acesso" hidden>
-    <p>Entre com o personagem que o aplicativo vai usar.</p>
-    <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
-    <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
-    <p id="acesso-erro" role="alert"></p>
-    <div class="linha"><button class="forte">Entrar</button></div>
-  </form>
+  <section id="porta" aria-labelledby="porta-titulo" hidden>
+    <h2 id="porta-titulo">Entre primeiro</h2>
+    <p>Use o personagem que o aplicativo vai controlar.</p>
+    <form id="acesso" method="post" action="/api/entrar">
+      <div class="entrada"><label for="nome">Nome do personagem</label><input id="nome" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="16" spellcheck="false" aria-describedby="acesso-erro"></div>
+      <div class="entrada"><label for="senha">Senha</label><div class="com-olho"><input id="senha" name="password" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="caps acesso-erro"><button type="button" id="ver-senha" class="fino" aria-label="Mostrar senha">Mostrar</button></div><p id="caps" class="fraco" role="status"></p></div>
+      <p id="acesso-erro" role="alert"></p>
+      <button class="forte">Entrar</button>
+    </form>
+  </section>
   <section id="consentimento" hidden aria-live="polite">
     <p><strong id="aplicativo"></strong> quer se conectar ao personagem <strong id="personagem"></strong>.</p>
     <p>A resposta vai para <strong id="destino"></strong>. O nome acima foi escrito pelo próprio aplicativo.</p>

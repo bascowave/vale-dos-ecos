@@ -12,7 +12,8 @@ import { semanaDe } from '../src/eco.ts';
 import { Mundo } from '../src/mundo.ts';
 import { xpDoNivel } from '../src/conteudo.ts';
 
-const PORTA = 41_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..'), pasta = mkdtempSync(join(tmpdir(), 'vale-eventos-')), ARQUIVO = join(pasta, 'v.db');
+// Abaixo de 32768, como em acesso.test.ts: dali para cima o Linux empresta portas às conexões de saída.
+const PORTA = 19_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..'), pasta = mkdtempSync(join(tmpdir(), 'vale-eventos-')), ARQUIVO = join(pasta, 'v.db');
 const ids = { alfa: '', invasao: '' }; let proc: ChildProcess, sessao = '', chave = '';
 const ligar = async (EVENTOS: string) => {
   proc = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), HOST: '127.0.0.1', BANCO: ARQUIVO, MORADORES: '0', EVENTOS }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -21,8 +22,8 @@ const ligar = async (EVENTOS: string) => {
 const desligar = () => new Promise<void>(ok => { proc.once('exit', () => ok()); proc.kill(); });
 const agente = async () => { const c = new Client({ name: 'teste', version: '1' }); await c.connect(new StreamableHTTPClientTransport(new URL(BASE + '/mcp'), { requestInit: { headers: { authorization: `Bearer ${chave}` } } })); return c; };
 const chamar = async (c: Client, name: string, args: Record<string, unknown> = {}) => { const r = await c.callTool({ name, arguments: args }); return { erro: !!r.isError, texto: (r.content as { text: string }[])[0].text, dados: r.structuredContent as any }; };
-const navegador = async () => {
-  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d)))); await new Promise(ok => ws.on('open', ok));
+const navegador = async (headers: Record<string, string> = {}) => {
+  const ws = new WebSocket(`ws://localhost:${PORTA}/ws`, { headers }), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d)))); await new Promise(ok => ws.on('open', ok));
   const ate = async (f: (m: any) => boolean) => { for (let k = 0; k < 160; k++) { const m = msgs.findLast(f); if (m) return m; await new Promise(ok => setTimeout(ok, 50)); } throw new Error('não chegou'); };
   return { msgs, ate, enviar: (m: object) => ws.send(JSON.stringify(m)), fechar: () => ws.close() };
 };
@@ -46,6 +47,15 @@ test('eventos ligados: a tela recebe catálogo e agenda, participa, sai e ouve o
   n.enviar({ t: 'evento', op: 'participar', id: ids.alfa }); await n.ate(q => q.t === 'erro' && /exige combate 7/.test(q.texto));
   n.enviar({ t: 'eventos' }); const p = await n.ate(q => q.t === 'eventos'); assert.equal(p.semana.pontos, 60); assert.equal(p.resultados.length, 1); assert.equal(p.trocas.length, 2);
   n.enviar({ t: 'evento', op: 'sair', id: ids.invasao }); await n.ate(q => q.t === 'ocorrencias' && !q.seus.length && q.agora > o.agora); assert.equal(n.msgs.findLast((q: any) => q.t === 'ocorrencias').seus.length, 0); n.fechar();
+});
+
+test('login por cookie: a página joga eventos e vê a própria posição; sair encerra, e entrar de novo traz a agenda', async () => {
+  const cookie = `vale_${PORTA}=${sessao}`, posicao = async (cab = {}) => (await (await fetch(BASE + '/api/eventos/ranking', { headers: cab })).json() as any).voce;
+  assert.equal((await posicao({ cookie })).posicao, 1); assert.equal(await posicao({ cookie: `vale_${PORTA}=outro` }), null);
+  const n = await navegador({ cookie, origin: BASE }); n.enviar({ t: 'entrar' }); await n.ate(q => q.t === 'ocorrencias'); n.enviar({ t: 'evento', op: 'participar', id: ids.invasao }); await n.ate(q => q.t === 'ocorrencias' && q.seus.includes(ids.invasao));
+  const s = await fetch(BASE + '/api/sair', { method: 'POST', headers: { cookie, origin: BASE, 'content-type': 'application/json' }, body: '{}' }); assert.equal(s.status, 200); await n.ate(q => q.t === 'sessao_invalida'); assert.equal(await posicao({ cookie }), null);
+  const e = await fetch(BASE + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nome: 'Teste', senha: 'senha-de-teste' }) }); sessao = (await e.json() as any).token;
+  n.msgs.length = 0; n.enviar({ t: 'entrar', token: sessao }); const o = await n.ate(q => q.t === 'ocorrencias'); assert.deepEqual(o.seus, [ids.invasao], 'na mesma conexão, a inscrição volta'); n.enviar({ t: 'evento', op: 'sair', id: ids.invasao }); await n.ate(q => q.t === 'ocorrencias' && !q.seus.length); n.fechar();
 });
 
 test('eventos ligados: ranking filtra, mostra a própria posição e não entrega o id da conta', async () => {

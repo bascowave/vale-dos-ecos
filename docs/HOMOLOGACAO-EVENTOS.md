@@ -4,6 +4,7 @@ Roteiro para conferir num servidor separado, com contas fictícias. A chave `EVE
 
 ## Antes
 
+0. Esta versão traz junto o login novo: siga antes [IMPLANTACAO-LOGIN.md](IMPLANTACAO-LOGIN.md).
 1. Copie o banco. Ao ligar, quatro tabelas são criadas (`economia`, `ocorrencias`, `participacoes`, `recompensas`), mesmo com a chave desligada; nenhuma antiga muda.
 2. Suba primeiro com `EVENTOS` desligado e confira o jogo comum. Uma mudança vale para todos: quem derruba chefe não o vê renascer num reinício, porque o tempo de volta passou a ser gravado.
 3. Suba com `EVENTOS=1`. A primeira aparição do Lobo Alfa é de 10 a 20 min depois; as seguintes, de 45 a 75 min depois da última. A Invasão é às 13h e às 19h de Brasília (16h e 22h UTC).

@@ -1,8 +1,7 @@
 // Persistência em SQLite (embutido no Node). Personagens são guardados como JSON:
 // o mundo vive em memória e o banco é só a cópia durável.
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import { promisify } from 'node:util';
+import { argonVelho, conferirArgon, guardarSenha, guardarSenhaJa, iguais, naVez, novoSal, novoToken, resumo, scryptAntigo, scryptAntigoJa } from './cripto.ts';
 import { PRAZO_ANUNCIO } from './conteudo.ts';
 import type { DadosPersonagem } from './mundo.ts';
 
@@ -17,9 +16,10 @@ export interface LinhaParticipacao {
 }
 export interface LinhaRecompensa { origem: string; conta: number; premio: string; resta: string; criado: number; pago_em: number | null; entregue_em: number | null }
 
-const resumo = (s: string) => createHash('sha256').update(s).digest('hex');
-const DIAS_SESSAO = 30;
-const scryptFora = promisify(scrypt) as (senha: string, sal: string, n: number) => Promise<Buffer>; // roda fora da thread do jogo
+export const DIAS_SESSAO = 30;
+/** No lugar do hash aposentado vai um sorteio: a versão anterior responde "não confere" em vez de quebrar. O sal vazio marca a troca. */
+const SEM_SCRYPT = () => resumo(novoToken());
+interface Senhas { argon: string; antiga: string; sal: string }
 
 export class Banco {
   readonly db: DatabaseSync;
@@ -27,7 +27,14 @@ export class Banco {
   msGravando = 0;
   private medindo = false;
 
-  constructor(arquivo: string) {
+  /**
+   * As senhas valem em Argon2id, na coluna `argon`. Enquanto `manterScrypt` estiver ligado, o hash antigo continua ao lado,
+   * para que a versão anterior do servidor ainda deixe todos entrarem. Desligar apaga os antigos de quem já migrou: é o fim da volta.
+   */
+  private readonly manterScrypt: boolean;
+
+  constructor(arquivo: string, { manterScrypt = true } = {}) {
+    this.manterScrypt = manterScrypt;
     this.db = new DatabaseSync(arquivo);
     this.db.exec(`
       PRAGMA journal_mode = WAL;
@@ -87,6 +94,8 @@ export class Banco {
       this.db.exec("ALTER TABLE ofertas ADD COLUMN lado TEXT NOT NULL DEFAULT 'venda'; ALTER TABLE ofertas ADD COLUMN vence INTEGER NOT NULL DEFAULT 0;");
       this.db.prepare('UPDATE ofertas SET vence = ?').run(Date.now() + PRAZO_ANUNCIO);
     });
+    if (!this.db.prepare('PRAGMA table_info(contas)').all().some(c => c.name === 'argon')) this.db.exec('ALTER TABLE contas ADD COLUMN argon TEXT');
+    if (!manterScrypt) this.transacao(() => { for (const { id } of this.db.prepare("SELECT id FROM contas WHERE argon IS NOT NULL AND sal <> ''").all() as { id: number }[]) this.aposentar(id); });
     this.db.exec('CREATE INDEX IF NOT EXISTS ofertas_item ON ofertas (item, lado, preco); CREATE INDEX IF NOT EXISTS ofertas_dono ON ofertas (vendedor);');
   }
 
@@ -107,32 +116,39 @@ export class Banco {
 
   // --- contas -------------------------------------------------------------
   criarConta(nome: string, senha: string): number | null {
-    const sal = randomBytes(16).toString('hex');
-    return this.gravarConta(nome, sal, scryptSync(senha, sal, 32));
+    const sal = this.manterScrypt ? novoSal() : ''; return this.gravarConta(nome, { argon: guardarSenhaJa(senha), sal, antiga: sal ? scryptAntigoJa(senha, sal) : SEM_SCRYPT() });
   }
   /** O mesmo que criarConta, sem segurar o laço do jogo: cada hash custa mais que um tick inteiro. */
   async cadastrar(nome: string, senha: string): Promise<number | null> {
     if (this.contaPorNome(nome) !== null) return null;
-    const sal = randomBytes(16).toString('hex'); return this.gravarConta(nome, sal, await scryptFora(senha, sal, 32));
+    const sal = this.manterScrypt ? novoSal() : ''; return this.gravarConta(nome, await naVez(async () => ({ argon: await guardarSenha(senha), sal, antiga: sal ? await scryptAntigo(senha, sal) : SEM_SCRYPT() })));
   }
-  private gravarConta(nome: string, sal: string, chave: Buffer): number | null {
-    const hash = chave.toString('hex');
-    const r = this.db.prepare('INSERT OR IGNORE INTO contas (nome, senha, sal, criado) VALUES (?, ?, ?, ?)').run(nome, hash, sal, Date.now());
+  private gravarConta(nome: string, s: Senhas): number | null {
+    const r = this.db.prepare('INSERT OR IGNORE INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?)').run(nome, s.antiga, s.sal, s.argon, Date.now());
     return r.changes ? Number(r.lastInsertRowid) : null;
   }
 
+  /** Quantas contas ainda só têm o hash antigo. Elas migram quando a pessoa entra. */
+  senhasAntigas() { return (this.db.prepare('SELECT COUNT(*) n FROM contas WHERE argon IS NULL').get() as { n: number }).n; }
   async conferirSenha(nome: string, senha: string): Promise<number | null> {
-    const c = this.db.prepare('SELECT id, senha, sal FROM contas WHERE nome = ?').get(nome) as { id: number; senha: string; sal: string } | undefined;
-    // Calcula o hash mesmo sem conta, para o tempo de resposta não revelar quais nomes existem.
-    const hash = await scryptFora(senha, c?.sal ?? 'sal-inexistente', 32);
-    return c && timingSafeEqual(hash, Buffer.from(c.senha, 'hex')) ? c.id : null;
+    return naVez(async () => {
+      const c = this.db.prepare('SELECT id, senha, sal, argon FROM contas WHERE nome = ?').get(nome) as { id: number; senha: string; sal: string; argon: string | null } | undefined, antiga = c && !c.argon;
+      // O tempo de resposta não pode revelar quais nomes existem. Enquanto houver conta por migrar, toda tentativa faz as duas contas.
+      const velho = antiga || this.senhasAntigas() ? await scryptAntigo(senha, antiga ? c.sal : 'sal-inexistente') : '', novo = await conferirArgon(senha, c?.argon ?? null);
+      if (!c || !(antiga ? iguais(velho, c.senha) : novo)) return null;
+      if (antiga || argonVelho(c.argon!)) this.migrar(c.id, c.argon, await guardarSenha(senha));
+      return c.id;
+    });
   }
+  /** Só troca se ninguém trocou antes: dois logins ao mesmo tempo não brigam. */
+  private migrar(id: number, de: string | null, para: string) { if (this.db.prepare('UPDATE contas SET argon = ? WHERE id = ? AND argon IS ?').run(para, id, de).changes && !this.manterScrypt) this.aposentar(id); }
+  private aposentar(id: number) { this.db.prepare("UPDATE contas SET senha = ?, sal = '' WHERE id = ?").run(SEM_SCRYPT(), id); }
 
   contaPorNome(nome: string) { return (this.db.prepare('SELECT id FROM contas WHERE nome = ?').get(nome) as { id: number } | undefined)?.id ?? null; }
   nomeDaConta(id: number) { return (this.db.prepare('SELECT nome FROM contas WHERE id = ?').get(id) as { nome: string } | undefined)?.nome; }
 
   criarSessao(conta: number) {
-    const token = randomBytes(32).toString('base64url');
+    const token = novoToken();
     this.db.prepare('DELETE FROM sessoes WHERE expira < ?').run(Date.now());
     this.db.prepare('INSERT INTO sessoes VALUES (?, ?, ?)').run(resumo(token), conta, Date.now() + DIAS_SESSAO * 86_400_000);
     return token;
@@ -145,7 +161,7 @@ export class Banco {
 
   // --- chave do agente (uma por conta; gerar outra revoga a anterior) ------
   gerarChave(conta: number) {
-    const chave = 'eco_' + randomBytes(24).toString('base64url');
+    const chave = novoToken('eco_', 24);
     this.db.prepare('INSERT OR REPLACE INTO chaves VALUES (?, ?, ?)').run(conta, resumo(chave), Date.now());
     return chave;
   }

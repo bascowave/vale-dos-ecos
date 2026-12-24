@@ -1,9 +1,9 @@
 // OAuth 2.1 para aplicativos que entram no MCP sem chave copiada à mão (ChatGPT e outros clientes remotos).
 // Só código de autorização com PKCE S256, clientes públicos registrados na hora e tokens opacos guardados como hash.
 // A chave eco_ do painel continua valendo como antes; isto é outra porta, não uma troca.
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Banco } from './banco.ts';
+import { desafioPkce, iguais, novoToken } from './cripto.ts';
 
 export const ESCOPOS = { 'vale:ler': 'Ver o personagem, o andamento, os contratos e o chat por perto', 'vale:jogar': 'Jogar por você: planos, mercado, contratos, grupo e chat' } as const;
 export type Escopo = keyof typeof ESCOPOS;
@@ -15,7 +15,6 @@ interface Codigo extends Pedido { conta: number; autorizacao?: number }
 export interface Acesso { conta: number; escopos: Set<string> }
 class Recusa extends Error { readonly codigo: string; constructor(codigo: string, texto: string) { super(texto); this.codigo = codigo; } }
 
-const sorteado = (prefixo = '') => prefixo + randomBytes(32).toString('base64url');
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** O endereço público do servidor. Fora da própria máquina, só https. */
 export function lerUrlPublica(texto: string): string {
@@ -64,7 +63,7 @@ export class OAuth {
 
   registrar(j: Record<string, unknown>) {
     const l = j.redirect_uris; if (!Array.isArray(l) || !l.length || l.length > 5 || !l.every(u => typeof u === 'string' && this.redirectAceito(u))) throw new Recusa('invalid_redirect_uri', 'redirect_uris: de 1 a 5 endereços de aplicativos aceitos por este servidor.');
-    const nome = (typeof j.client_name === 'string' ? j.client_name : '').replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 60) || 'Aplicativo sem nome', id = 'vc_' + randomBytes(16).toString('base64url');
+    const nome = (typeof j.client_name === 'string' ? j.client_name : '').replace(/[^\p{L}\p{N} ._()-]/gu, '').trim().slice(0, 60) || 'Aplicativo sem nome', id = novoToken('vc_', 16);
     if (!this.banco.criarCliente(id, nome, l as string[], this.agora())) throw new Recusa('temporarily_unavailable', 'Registros demais. Tente mais tarde.');
     return { client_id: id, client_id_issued_at: Math.floor(this.agora() / 1000), client_name: nome, redirect_uris: l, grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], token_endpoint_auth_method: 'none', scope: TODOS.join(' ') };
   }
@@ -84,7 +83,7 @@ export class OAuth {
       const desafio = um('code_challenge') ?? ''; if (um('code_challenge_method') !== 'S256' || !/^[\w-]{43}$/.test(desafio)) throw new Recusa('invalid_request', 'PKCE com S256 é obrigatório.');
       const recurso = um('resource'); if (recurso !== undefined && recurso !== this.recurso) throw new Recusa('invalid_target', `O recurso é ${this.recurso}.`);
       const escopos = this.lerEscopos(um('scope')); if (this.pedidos.size >= MAX_PENDENTES) throw new Recusa('temporarily_unavailable', 'Pedidos demais agora.');
-      const id = sorteado(); this.pedidos.set(id, { cliente: cliente.id, redirect, desafio, escopos, estado, ate: this.agora() + PRAZO_PEDIDO }); return `/autorizar?pedido=${id}`;
+      const id = novoToken(); this.pedidos.set(id, { cliente: cliente.id, redirect, desafio, escopos, estado, ate: this.agora() + PRAZO_PEDIDO }); return `/autorizar?pedido=${id}`;
     } catch (e) { if (e instanceof Recusa) return this.responder(redirect, estado, { error: e.codigo, error_description: e.message }); throw e; }
   }
   private pendente(id: unknown) { const p = typeof id === 'string' ? this.pedidos.get(id) : undefined; return p && p.ate > this.agora() ? p : null; }
@@ -98,12 +97,12 @@ export class OAuth {
     const p = this.pendente(id); if (!p) return null; this.pedidos.delete(id as string);
     if (!sim) return this.responder(p.redirect, p.estado, { error: 'access_denied', error_description: 'A pessoa recusou.' });
     const aceitos = Array.isArray(escopos) ? p.escopos.filter(e => e === 'vale:ler' || escopos.includes(e)) : p.escopos; // dá para conceder menos do que foi pedido, nunca mais
-    const codigo = sorteado('vco_'); this.codigos.set(codigo, { ...p, conta, escopos: aceitos, ate: this.agora() + PRAZO_CODIGO }); return this.responder(p.redirect, p.estado, { code: codigo });
+    const codigo = novoToken('vco_'); this.codigos.set(codigo, { ...p, conta, escopos: aceitos, ate: this.agora() + PRAZO_CODIGO }); return this.responder(p.redirect, p.estado, { code: codigo });
   }
 
   /** `todos`: o que a renovação continua podendo, mesmo que este acesso tenha pedido menos. */
   private emitir(autorizacao: number, escopos: string[], todos = escopos) {
-    const access_token = sorteado('vat_'), refresh_token = sorteado('vrt_'), t = this.agora();
+    const access_token = novoToken('vat_'), refresh_token = novoToken('vrt_'), t = this.agora();
     this.banco.guardarToken(access_token, 'acesso', autorizacao, escopos.join(' '), t + PRAZO_ACESSO); this.banco.guardarToken(refresh_token, 'renovacao', autorizacao, todos.join(' '), t + PRAZO_RENOVACAO);
     return { access_token, token_type: 'Bearer', expires_in: PRAZO_ACESSO / 1000, refresh_token, scope: escopos.join(' ') };
   }
@@ -117,8 +116,8 @@ export class OAuth {
       if (c.autorizacao !== undefined) { this.derrubar(c.autorizacao); throw nao('Código já usado: o acesso que ele deu foi revogado.'); } // alguém copiou o código
       if (c.ate <= this.agora()) throw nao('Código vencido.');
       if (q.get('redirect_uri') !== c.redirect) throw nao('redirect_uri diferente do pedido.');
-      const prova = q.get('code_verifier') ?? '', conta = Buffer.from(createHash('sha256').update(prova).digest('base64url')), desafio = Buffer.from(c.desafio);
-      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(prova) || conta.length !== desafio.length || !timingSafeEqual(conta, desafio)) { this.codigos.delete(q.get('code')!); throw nao('PKCE não confere.'); }
+      const prova = q.get('code_verifier') ?? '';
+      if (!/^[A-Za-z0-9._~-]{43,128}$/.test(prova) || !iguais(desafioPkce(prova), c.desafio)) { this.codigos.delete(q.get('code')!); throw nao('PKCE não confere.'); }
       c.autorizacao = this.banco.criarAutorizacao(c.conta, cliente, c.escopos.join(' '), this.recurso, this.agora()); return this.emitir(c.autorizacao, c.escopos);
     }
     if (q.get('grant_type') === 'refresh_token') {

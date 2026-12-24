@@ -32,7 +32,7 @@ export function criarEventos(J, f) {
   }
   async function buscarRanking() {
     const pedido = ++st.pedido, q = new URLSearchParams({ semana: st.semana, ...(st.modo ? { modo: st.modo } : {}), ...(st.faixa ? { faixa: st.faixa } : {}) });
-    let d; try { const r = await fetch('/api/eventos/ranking?' + q, J.token ? { headers: { authorization: 'Bearer ' + J.token } } : {}); d = r.ok ? await r.json() : null; } catch { d = null; }
+    let d; try { const r = await fetch('/api/eventos/ranking?' + q); d = r.ok ? await r.json() : null; } catch { d = null; }
     if (pedido !== st.pedido) return; st.rank = d; st.falhou = !d; if (f.aberto()) f.desenhar();
   }
   const situacao = o => o.estado === 'ativa' ? [`Em luta: ${modelo(o).fases[o.fase].nome}. Resta `, contagem(o.ate)] : o.estado === 'aberta' ? ['Aberto agora. A luta começa quando alguém chegar.'] : [`Abre ${quando(o.inicio)}, em `, contagem(o.inicio)];

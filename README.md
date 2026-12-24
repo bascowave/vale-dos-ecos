@@ -24,7 +24,7 @@ Quem chega à Vila do Eco ganha um **Eco**: alguém que continua o seu trabalho 
 
 ## Começar
 
-Precisa do Node.js 24 ou mais novo.
+Precisa do Node.js 24.15 ou mais novo.
 
 ```powershell
 git clone https://github.com/bascowave/vale-dos-ecos.git
@@ -250,6 +250,7 @@ src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e l
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
 src/grupos.ts     convites, membros e liderança
 src/wiki.ts       textos e dados da wiki
+src/cripto.ts     senhas, tokens e envelope   src/acesso.ts  cookie, origem e limite de tentativas
 src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
 src/aparencia.ts  opções de visual             src/falas.ts   falas dos moradores e sussurros
 web/              cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
@@ -275,12 +276,16 @@ npm test
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
+| `HTTP_NA_REDE` | | `1` aceita entrar por http fora desta máquina. Só para rede de teste: a senha viaja aberta |
+| `SENHA_SCRYPT` | `manter` | `apagar` aposenta os hashes de senha antigos; depois disso a versão anterior do servidor não aceita mais as senhas |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
 | `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth; sem ele, num servidor público, só a chave do painel Eco vale |
 | `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 
-**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP. Há um `Dockerfile`; monte um volume em `/app/dados`.
+**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Há um `Dockerfile`; monte um volume em `/app/dados`.
+
+`node scripts/copia-cifrada.ts` cifra cópias do banco para guardar fora do servidor. As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md) e a implantação em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md).
 
 Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto) e [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos).
 
