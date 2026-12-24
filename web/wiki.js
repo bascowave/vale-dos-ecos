@@ -213,13 +213,14 @@ function verItem(id) {
     el('div', { class: 'ficha' }, fatos([i.cura && ['Cura', `${num(i.cura)} de vida`], i.tipo === 'comida' && ['Corta veneno', i.antidoto ? 'Sim' : 'Não'], i.slot && ['Efeito', efeito(i)], i.slot && ['Exige', i.nivel ? `${D.pericias[PERICIA_DO_SLOT[i.slot]]} ${i.nivel}` : 'Nada'], ['Iara paga até', `${num(i.preco)} de ouro`]]))),
     vizinhos('item', iguais, id)] };
 }
+const quemAtende = s => { const n = D.estruturas.find(q => q.servico === s.tipo && q !== s && (q.tipo === 'npc' || q.quadro === 'vila')); return n ? ` Quem atende: ${n.nome}, ${n.papel.toLowerCase()}.` : ''; };
 function verLugar(id) {
   const k = D.lugares.findIndex(l => l.id === id), l = D.lugares[k], aqui = o => Object.entries(o).map(([t, p]) => [t, p.filter(q => q[2] === k).length]).filter(q => q[1]).sort((a, b) => b[1] - a[1]);
   const bichos = aqui(D.ondeCriaturas), plantas = aqui(D.ondeRecursos), pontos = plural;
   return { titulo: l.nome, secao: 'lugares', nos: [migalha('lugares'), abertura(l.nome, l.descricao), el('figure', { class: 'vista' }, cena(l, `Vista de ${l.nome}`, { zoom: 2, animar: true })),
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
       D.textos.lugares?.[id] && secao('O que se conta', el('p', {}, D.textos.lugares[id])),
-      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro).map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo])))))),
+      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro && s.tipo !== 'npc').map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo] + quemAtende(s))))))),
       D.vilarejos[id] && secao('O que se pede no quadro', el('p', {}, `${D.vilarejos[id].quem} cuida do quadro: “${D.vilarejos[id].saudacao}”`), el('p', { class: 'fraco' }, 'Aparecem até três contratos por dia, um de cada tamanho, sorteados entre os mais avançados que o seu nível alcança.'), el('ul', { class: 'lista' }, D.vilarejos[id].pedidos.map(q => linha(q.tipo === 'cacar' ? 'bicho' : 'item', q.alvo, q.tipo === 'cacar' ? 'caça' : 'entrega')))),
       bichos.length > 0 && secao('Quem vive aqui', el('ul', { class: 'lista' }, bichos.map(([t, n]) => linha('bicho', t, `nível ${D.criaturas[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`)))),
       plantas.length > 0 && secao('O que se coleta', el('ul', { class: 'lista' }, plantas.map(([t, n]) => linha('recurso', t, `${D.pericias[D.recursos[t].pericia]} ${D.recursos[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`))))),

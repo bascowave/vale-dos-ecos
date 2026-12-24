@@ -288,6 +288,11 @@ export class Mundo {
     this.banco.salvar(p.d);
   }
 
+  /** Tira do vale um personagem do servidor que não existe mais. O que é dele fica guardado. */
+  retirar(id: number) {
+    const p = this.jogadores.get(id); if (!p) return;
+    this.encerrarPlano(p, 'parado', 'Deixou a estrada.'); this.banco.salvar(p.d); this.tirar(p); this.jogadores.delete(id); this.esquecer(p);
+  }
   private podeSair(p: Jogador) {
     if (p.conexoes || p.ouvintes.size || p.renasceEm || this.agora - p.agenteEm < AGENTE_PRESENTE || this.agora - p.combateEm < 10_000) return false;
     if (!p.d.plano) return true;

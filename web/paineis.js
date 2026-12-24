@@ -31,6 +31,7 @@ export function criarPaineis(J) {
   const rk = { aba: 'pericias', lista: 'geral', modo: '', dados: null, falhou: false, pedido: 0 };
   let quadro = null; // quadro aberto em Missões; null mostra as abas
   let abaMissoes = 'andamento';
+  let falando = null; // o NPC com quem se conversa: o painel mostra só o que ele faz. null: aberto pelo menu
   const corpo = $('#painel-corpo'), pe = el('div', { id: 'painel-pe', hidden: true }); corpo.after(pe); // o detalhe do item fica no pé, à vista mesmo com a lista rolada
   let mostrarSel = false;
   const nome = i => J.mundo.itens[i]?.nome ?? i;
@@ -86,14 +87,26 @@ export function criarPaineis(J) {
   setInterval(() => { if (aberto === 'grupo') desenhar(); }, 1000);
   setInterval(() => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, 5000); // as ofertas dos outros mudam sozinhas
 
-  function marcar() { for (const id in botoes) botoes[id].setAttribute('aria-pressed', id === aberto && !(aberto === 'perfil' && quem)); }
+  // ----- NPCs -----
+  const encarregado = id => J.mundo.estruturas.find(s => s.tipo === 'encarregado' && s.quadro === id);
+  /** Quem atende numa estrutura: a própria pessoa ou quem fica ao lado do serviço. */
+  const atendente = s => (s.papel ? s : s.tipo === 'quadro' ? encarregado(s.quadro ?? 'vila') : J.mundo.estruturas.find(n => n.tipo === 'npc' && n.servico === s.tipo)) ?? null;
+  const pertoDe = s => { const e = J.ent.get(J.id); return !!e && Math.max(Math.abs(e.x - s.x), Math.abs(e.y - s.y)) <= J.mundo.alcanceConversa; };
+  function conversar(s) { abrir({ cofre: 'mochila', mercadora: 'mercado', mercado: 'mercado', quadro: 'contratos' }[s.servico] ?? 'oficio', s.servico === 'mercadora' ? 'iara' : s.quadro, s); }
+  const rostoDoNpc = s => el('div', { class: 'rosto-peq' }, s.aparencia ? busto(s.aparencia, '', true) : el('img', { class: 'ic', src: ESTRUTURA[s.tipo].toDataURL(), alt: '' }));
+  const saudacao = s => el('div', { class: 'encarregado' }, rostoDoNpc(s), el('div', {}, el('p', { class: 'fraco' }, s.papel), el('p', { class: 'pedido' }, `“${s.saudacao}”`)));
+  /** O sinal sobre a cabeça de quem cuida de um quadro: '?' há o que entregar, '!' há missão nova. */
+  const sinalDe = s => (s.tipo !== 'encarregado' || !J.eu ? '' : prontosEm(s.quadro) ? '?' : podeComecar(s.quadro) ? '!' : '');
+  setInterval(() => { if (aberto === 'contratos') desenhar(); }, 500); // aceitar missão depende de onde se está
+
+  function marcar() { for (const id in botoes) botoes[id].setAttribute('aria-pressed', id === aberto && !falando && !(aberto === 'perfil' && quem)); }
   const pedirPerfil = () => J.enviar({ t: 'perfil', nome: quem ?? J.nome });
   setInterval(() => { if (aberto === 'perfil') pedirPerfil(); }, 3000);
   function verPerfil(nome) { quem = nome === J.nome ? null : nome; if (perfil?.nome !== (quem ?? J.nome)) perfil = null; abrir('perfil'); }
   function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
-  function abrir(id, aba) { if (!id) return; aberto = id; if (id === 'perfil') pedirPerfil(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
-  function fechar() { aberto = null; $('#painel').hidden = true; marcar(); }
-  const alternar = id => (aberto === id && !(id === 'perfil' && quem) ? fechar() : id === 'perfil' ? verPerfil(null) : abrir(id));
+  function abrir(id, aba, npc = null) { if (!id) return; aberto = id; falando = npc; if (id === 'perfil') pedirPerfil(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(); }
+  function fechar() { aberto = falando = null; $('#painel').hidden = true; marcar(); }
+  const alternar = id => (aberto === id && !falando && !(id === 'perfil' && quem) ? fechar() : id === 'perfil' ? verPerfil(null) : abrir(id));
 
   function atualizar() {
     const e = J.eu; if (!e || !J.mundo) return;
@@ -125,9 +138,9 @@ export function criarPaineis(J) {
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu;
     const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, !!e.plano, e.agenteVivo, forcar && Math.random()], mochila: [sel, e.conserto, e.mochila, e.cofre, e.equipado, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, Object.values(J.mundo.receitas).filter(r => (r.ouro ?? 0) <= e.ouro).length], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(c => [c.id, c.aceito, c.feito, c.pronto]), e.quadros, !quadro && abaMissoes === 'andamento' ? e.dicas : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [] }[aberto];
-    const s = aberto + JSON.stringify(dados); if (s === assinatura) return;
+    const s = aberto + JSON.stringify([dados, falando?.id, aberto === 'contratos' && Object.keys(e.quadros).filter(id => pertoDe(encarregado(id))), falando && [e.conserto, e.ouro, e.espacos, ampliando()]]); if (s === assinatura) return;
     if (!forcar && corpo.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select')) return;
-    assinatura = s; $('#painel h2').textContent = MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; const partes = PAINEIS[aberto]().flat(Infinity).filter(Boolean), rodape = partes.filter(p => p.classList?.contains('detalhe'));
+    assinatura = s; $('#painel h2').textContent = falando ? falando.nome : MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; const partes = [falando && aberto !== 'contratos' && saudacao(falando), ...PAINEIS[aberto]()].flat(Infinity).filter(Boolean), rodape = partes.filter(p => p.classList?.contains('detalhe'));
     corpo.replaceChildren(...partes.filter(p => !rodape.includes(p))); pe.replaceChildren(...rodape); pe.hidden = !rodape.length; corpo.scrollTop = rolo;
     if (mostrarSel) { mostrarSel = false; corpo.querySelector('.vaga.sel')?.scrollIntoView({ block: 'nearest' }); }
   }
@@ -240,15 +253,15 @@ export function criarPaineis(J) {
       const info = [i.cura && `Cura ${i.cura}`, i.antidoto && 'Corta veneno', i.ataque && `Ataque ${i.ataque}`, i.defesa && `Defesa ${i.defesa}`, i.rapidez && `Coleta ${Math.round(i.rapidez * 100)}% mais rápida`, i.nivel && `Exige nível ${i.nivel}`, e.desgaste[k] >= 1 && `${Math.floor(e.desgaste[k])}% gasto${e.desgaste[k] >= 90 ? ': está para quebrar!' : e.desgaste[k] >= 60 ? ': rende menos' : ''}`].filter(Boolean).join(' · ');
       const b = (r, f, c = '') => el('button', { class: 'fino ' + c, onclick: f }, r);
       return el('div', { class: 'cartao detalhe' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, `${nome(k)}${n > 1 ? ` × ${n}` : ''}`), naWiki(k, 'Ver na wiki')), info && el('p', { class: 'fraco' }, info),
-        el('div', { class: 'acoes' }, onde === 'mochila' ? [i.cura && b('Comer', () => J.enviar({ t: 'comer', item: k }), 'forte'), i.slot && b('Equipar', () => J.enviar({ t: 'equipar', item: k }), 'forte'), b('Guardar', () => plano([{ acao: 'depositar', item: k }])), b('Vender', () => plano([{ acao: 'vender', item: k }])), b('Largar 1', () => J.enviar({ t: 'largar', item: k, quantidade: 1 })), n > 1 && b('Largar tudo', () => J.enviar({ t: 'largar', item: k }))] : onde === 'cofre' ? [b('Retirar 1', () => plano([{ acao: 'retirar', item: k, quantidade: 1 }])), Math.min(n, e.espacos - total) > 1 && b(`Retirar ${Math.min(n, e.espacos - total)}`, () => plano([{ acao: 'retirar', item: k, quantidade: Math.min(n, e.espacos - total) }]))] : null));
+        el('div', { class: 'acoes' }, onde === 'mochila' ? [i.cura && b('Comer', () => J.enviar({ t: 'comer', item: k }), 'forte'), i.slot && b('Equipar', () => J.enviar({ t: 'equipar', item: k }), 'forte'), b('Guardar', () => plano([{ acao: 'depositar', item: k }])), ...falando ? [] : [b('Vender', () => plano([{ acao: 'vender', item: k }])), b('Largar 1', () => J.enviar({ t: 'largar', item: k, quantidade: 1 })), n > 1 && b('Largar tudo', () => J.enviar({ t: 'largar', item: k }))]] : onde === 'cofre' ? [b('Retirar 1', () => plano([{ acao: 'retirar', item: k, quantidade: 1 }])), Math.min(n, e.espacos - total) > 1 && b(`Retirar ${Math.min(n, e.espacos - total)}`, () => plano([{ acao: 'retirar', item: k, quantidade: Math.min(n, e.espacos - total) }]))] : null));
     };
     const eq = Object.values(e.equipado), cofre = Object.entries(e.cofre);
     const livres = Math.max(0, e.espacos - total), porTipo = l => Object.entries(l).sort(([a], [b]) => ORDEM.indexOf(m.itens[a].tipo) - ORDEM.indexOf(m.itens[b].tipo) || nome(a).localeCompare(nome(b)));
-    return [el('h3', {}, 'Equipado'), el('div', { class: 'grade' }, eq.map(k => vaga(k, 1, 'eq'))), e.conserto > 0 && el('div', {}, el('button', { class: 'fino' + (eq.some(k => e.desgaste[k] >= 60) ? ' forte' : ''), disabled: e.ouro < 1, onclick: () => plano([{ acao: 'consertar' }]) }, `Consertar equipamento por ${e.conserto} de ouro`)), sel?.onde === 'eq' && detalhe(),
+    return [!falando && [el('h3', {}, 'Equipado'), el('div', { class: 'grade' }, eq.map(k => vaga(k, 1, 'eq')))], !falando && e.conserto > 0 && el('div', {}, el('button', { class: 'fino' + (eq.some(k => e.desgaste[k] >= 60) ? ' forte' : ''), disabled: e.ouro < 1, onclick: () => plano([{ acao: 'consertar' }]) }, `Consertar equipamento por ${e.conserto} de ouro`)), sel?.onde === 'eq' && detalhe(),
       el('div', { class: 'linha' }, el('h3', {}, `Mochila ${total}/${e.espacos}`), el('button', { class: 'fino', disabled: !total, onclick: () => plano([{ acao: 'depositar' }]) }, 'Guardar recursos')),
       total ? el('div', { class: 'grade' }, porTipo(e.mochila).map(([k, n]) => vaga(k, n, 'mochila'))) : el('p', { class: 'fraco' }, 'Vazia.'), sel?.onde === 'mochila' && detalhe(),
-      espacos(total), livres < 1 && el('p', { class: 'cheia' }, 'Mochila cheia: o que você conseguir agora fica no chão.'),
-      e.chao.length > 0 && [el('div', { class: 'linha' }, el('h3', {}, 'No chão'), el('button', { class: 'fino', disabled: !livres, onclick: () => plano([{ acao: 'pegar' }]) }, 'Pegar tudo')),
+      !falando && espacos(total), livres < 1 && el('p', { class: 'cheia' }, 'Mochila cheia: o que você conseguir agora fica no chão.'),
+      !falando && e.chao.length > 0 && [el('div', { class: 'linha' }, el('h3', {}, 'No chão'), el('button', { class: 'fino', disabled: !livres, onclick: () => plano([{ acao: 'pegar' }]) }, 'Pegar tudo')),
         el('div', { class: 'grade' }, e.chao.map(s => el('button', { class: 'vaga', title: `${nome(s.item)}, some em ${restaNoChao(s)} min`, ariaLabel: `Pegar ${s.n} ${nome(s.item)}, some em ${restaNoChao(s)} minutos`, onclick: () => J.enviar({ t: 'alvo', id: s.i }) }, img(s.item), el('span', {}, s.n), el('small', {}, `${restaNoChao(s)} min`)))),
         el('p', { class: 'fraco' }, 'Só você vê e pode pegar. Clique em um item para ir buscá-lo antes que suma.')],
       el('h3', {}, 'Cofre da vila'), cofre.length ? el('div', { class: 'grade' }, porTipo(e.cofre).map(([k, n]) => vaga(k, n, 'cofre'))) : el('p', { class: 'fraco' }, 'Vazio. O que você guardar fica seguro aqui.'), sel?.onde === 'cofre' && detalhe()];
@@ -271,7 +284,9 @@ export function criarPaineis(J) {
   function oficio() {
     const e = J.eu, m = J.mundo, n = nv('oficio'), tem = k => (e.mochila[k] ?? 0) + (e.cofre[k] ?? 0);
     const max = r => Math.min(...Object.entries(r.ingredientes).map(([k, q]) => Math.floor(tem(k) / q)));
-    return [el('p', { class: 'fraco' }, `Ofício nível ${n}. Os materiais podem estar na mochila ou no cofre; o personagem busca sozinho.`), Object.entries(m.receitas).sort((a, b) => a[1].nivel - b[1].nivel).map(([k, r]) => {
+    const daqui = ([, r]) => !falando || r.estacao === falando.servico;
+    return [falando?.servico === 'forja' && el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, 'Consertar o que está vestido'), el('button', { class: 'fino forte', disabled: !e.conserto || e.ouro < 1, onclick: () => plano([{ acao: 'consertar' }]) }, e.conserto ? `Por ${num(e.conserto)} de ouro` : 'Nada gasto'))),
+      el('p', { class: 'fraco' }, `Ofício nível ${n}. Os materiais podem estar na mochila ou no cofre; o personagem busca sozinho.`), Object.entries(m.receitas).filter(daqui).sort((a, b) => a[1].nivel - b[1].nivel).map(([k, r]) => {
       const pode = n >= r.nivel, q = Math.min(max(r), r.ouro ? Math.floor(e.ouro / r.ouro) : Infinity);
       return el('div', { class: 'cartao' + (pode && q ? ' pronto' : ''), style: pode ? '' : 'opacity:.6' }, el('div', { class: 'linha' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, naWiki(k, nome(k)))), pode ? el('div', { class: 'acoes' }, el('button', { class: 'fino', disabled: !q, onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: 1 }]) }, 'Fazer 1'), q > 1 && el('button', { class: 'fino', onclick: () => plano([{ acao: 'fabricar', item: k, quantidade: Math.min(q, 50) }]) }, `Fazer ${Math.min(q, 50)}`)) : el('span', {}, `Nível ${r.nivel}`)), el('p', { class: 'fraco' }, Object.entries(r.ingredientes).map(([i, x]) => `${nome(i)} ${tem(i)}/${x}`).concat(r.ouro ? `Taxa: ${r.ouro} de ouro` : []).join(' · ')));
     })];
@@ -311,18 +326,18 @@ export function criarPaineis(J) {
       })),
     ];
   }
-  const rostoDe = id => { const s = J.mundo.estruturas.find(q => q.tipo === 'encarregado' && q.quadro === id); return s ? el('div', { class: 'rosto-peq' }, busto(s.aparencia, '', true)) : el('div', { class: 'rosto-peq' }, el('img', { class: 'ic', src: ESTRUTURA.quadro.toDataURL(), alt: '' })); };
+  const rostoDe = id => rostoDoNpc(encarregado(id));
   function umQuadro(l) {
-    const v = J.mundo.vilarejos[l.id], cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
+    const v = encarregado(l.id), cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
     return [
-      el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar')),
-      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), v ? el('p', {}, `${v.quem}: “${v.saudacao}”`) : el('p', { class: 'fraco' }, 'O quadro da praça.'))),
+      !falando && el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar')),
+      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${v.saudacao}”`))),
       el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `Confiança: ${grau.nome}`), el('span', {}, prox ? `${pontos}/${prox.pontos}` : num(pontos))), medida(prox ? pontos - grau.pontos : 1, prox ? prox.pontos - grau.pontos : 1), el('p', { class: 'fraco' }, [grau.bonus ? `Contratos daqui pagam ${Math.round(grau.bonus * 100)}% a mais.` : '', prox ? `Em “${prox.nome}”, ${Math.round(prox.bonus * 100)}% a mais.` : ''].filter(Boolean).join(' '))),
       cartaoDeMissao(l.id, false),
       cs.length ? [el('h3', {}, 'Aceitos aqui'), ...cs.map(c => cartaoDeContrato(c, false))] : null,
       el('h3', {}, 'Contratos de hoje'),
       ofertas.length ? ofertas.map(c => cartaoDeContrato(c, false)) : el('p', { class: 'fraco' }, `Nada mais por hoje. O quadro troca em ${tempoAte(J.eu.renova)}. Nível indicado: ${l.nivel}.`),
-      el('div', { class: 'acoes' }, el('button', { class: 'forte', disabled: !prontosEm(l.id), onclick: () => plano([entregarEm(l.id)]) }, 'Entregar o que está pronto'), el('button', { onclick: () => plano([{ acao: 'ir', alvo: l.id }]) }, 'Ir até lá')),
+      el('div', { class: 'acoes' }, el('button', { class: 'forte', disabled: !prontosEm(l.id), onclick: () => plano([entregarEm(l.id)]) }, 'Entregar o que está pronto'), el('button', { onclick: () => J.falarCom(v) }, `Falar com ${v.nome}`)),
     ].flat();
   }
   function cartaoDeMissao(id, comLugar) {
@@ -339,7 +354,8 @@ export function criarPaineis(J) {
       el('p', { class: 'fraco' }, `Prêmio: ${premio}.`),
       !ativa && q.trava ? el('p', { class: 'destaque' }, q.trava) : null, chefe ? el('p', { class: 'destaque' }, 'Vá em grupo: sozinho não dá.') : null,
       el('div', { class: 'acoes' },
-        !ativa ? el('button', { class: 'fino forte', disabled: !!q.trava, onclick: () => J.enviar({ t: 'missao', quadro: id }) }, 'Aceitar missão')
+        !ativa ? (q.trava || pertoDe(encarregado(id)) ? el('button', { class: 'fino forte', disabled: !!q.trava, onclick: () => J.enviar({ t: 'missao', quadro: id }) }, 'Aceitar missão')
+          : el('button', { class: 'fino forte', title: 'Missão se aceita conversando com quem pede', onclick: () => J.falarCom(encarregado(id)) }, `Ir falar com ${encarregado(id).nome}`))
           : q.pronta ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(id)]) }, e ? 'Entregar' : 'Concluir')
           : !chefe && el('button', { class: 'fino', onclick: () => plano(e.tipo === 'visitar' ? [{ acao: 'ir', alvo: e.alvo }] : [...cumprir({ ...e, feito: q.feito }), ...(e.tipo === 'entregar' ? [entregarEm(id)] : [])]) }, 'Mandar o Eco')));
   }
@@ -380,7 +396,7 @@ export function criarPaineis(J) {
   function mercado() {
     const d = J.mercado; if (!d) return [el('p', {}, 'Consultando preços…')];
     return [
-      abas([['itens', 'Negociar'], ['meus', `Meus anúncios (${d.minhas.length})`], ['iara', 'Mercadora']], mk.aba, id => { mk.aba = id; mk.item = null; desenhar(true); }),
+      falando?.servico !== 'mercadora' && abas([['itens', 'Negociar'], ['meus', `Meus anúncios (${d.minhas.length})`], ...falando ? [] : [['iara', 'Mercadora']]], mk.aba, id => { mk.aba = id; mk.item = null; desenhar(true); }),
       !d.perto && el('p', { class: 'fraco' }, 'Você está longe da vila: dá para ver os preços, mas só se negocia lá.'),
       ...{ itens: mk.item ? itemDoMercado : listaDoMercado, meus: meusAnuncios, iara: mercadora }[mk.aba](d),
     ];
@@ -432,7 +448,8 @@ export function criarPaineis(J) {
       vendaveis.map(([k, n]) => el('div', { class: 'oferta' }, img(k), el('div', {}, el('strong', {}, `${nome(k)} × ${n}`), el('p', { class: 'fraco' }, `paga ${d.precos[k]}${d.precos[k] < m.itens[k].preco ? ` (cheio: ${m.itens[k].preco})` : ''}`)), el('button', { class: 'fino', onclick: () => { plano([{ acao: 'vender', item: k }]); setTimeout(() => J.enviar({ t: 'mercado' }), 4000); } }, 'Vender'))),
       el('h3', {}, 'À venda na loja'),
       loja.map(([k, i]) => el('div', { class: 'oferta' }, img(k), el('div', {}, el('strong', {}, i.nome), el('p', { class: 'fraco' }, `custa ${i.loja}`)), el('button', { class: 'fino', disabled: e.ouro < i.loja, onclick: () => plano([{ acao: 'comprar', item: k, quantidade: 1 }]) }, 'Comprar'))),
-    ];
+      falando && [el('h3', {}, 'Ampliar a mochila'), espacos(vendaveis.reduce((s, [, n]) => s + n, 0))],
+    ].flat();
   }
   function pericias() {
     const abasDaqui = abas([['pericias', 'Perícias'], ['ranking', 'Ranking']], rk.aba, id => { rk.aba = id; if (id === 'ranking') buscarRanking(); desenhar(true); });
@@ -492,5 +509,5 @@ export function criarPaineis(J) {
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }
-  return { pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
+  return { conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m) alternar(m[0]); } };
 }

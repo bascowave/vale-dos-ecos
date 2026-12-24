@@ -151,7 +151,7 @@ export function criarMcp(mundo: Mundo, banco: Banco) {
     });
 
     s.registerTool('contratos', {
-      title: 'Contratos e missões', description: 'Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro. Dá para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos.',
+      title: 'Contratos e missões', description: 'Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro e só funciona perto da pessoa que cuida dele (ver mostra quem é e onde está; vá antes com o passo ir, usando x e y). Contratos dão para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos.',
       inputSchema: z.object({
         operacao: z.enum(['ver', 'aceitar', 'desistir', 'aceitar_missao']),
         contrato: z.int().optional().describe('Número do contrato em aceitar e desistir'),

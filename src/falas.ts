@@ -55,11 +55,11 @@ export const FALAS_MORADORES: Record<string, string[]> = {
     'O Trato tem quatro regras. Já me juraram que eram cinco.',
     'Seu Eco andou trabalhando? Então vá ver o que ele fez.',
   ],
-  Benedito: [
-    'Um sino pequeno. Só para a hora do almoço. Que mal faz?',
+  Raimundo: [
+    'O Benedito parou de andar comigo. Agora só quer saber do quadro.',
     'Prata-lua bem fundida canta. Bate com o nó do dedo para ver.',
-    'Pedi licença para fundir um sino. A praça inteira ficou quieta.',
-    'Debaixo desta praça tem metal que daria gosto de derreter.',
+    'Um sino pequeno, ele diz. A praça inteira ficou quieta.',
+    'Debaixo desta praça tem metal. Eu piso leve.',
   ],
   Lindalva: [
     'Aprendi a fazer pão com a Iara. Ela nunca prova a massa.',

@@ -6,9 +6,11 @@ import { QUADROS, confiancaDoContrato, esforco, exigenciaDaMissao, fonteDoPedido
 import { LUGARES } from '../src/mapa.ts';
 import { HISTORIAS } from '../src/missoes.ts';
 import { VILAREJOS } from '../src/vilarejos.ts';
-import type { Jogador } from '../src/mundo.ts';
+import type { Jogador, Mundo } from '../src/mundo.ts';
 import { observar, verQuadros } from '../src/resumo.ts';
 
+/** Põe o personagem ao lado de quem cuida do quadro. */
+const visitar = (mundo: Mundo, p: Jogador, id: string) => { const e = mundo.contratos.encarregado(id); p.x = p.d.x = e.x; p.y = p.d.y = e.y + 1; };
 const DIA = 24 * 3_600_000;
 const doQuadro = (p: Jogador, id: string) => p.d.contratos.filter(c => c.quadro === id);
 const pedido = (extra: Partial<Contrato> = {}): Contrato => ({ id: 99, quadro: 'vila', tamanho: 0, tipo: 'entregar', alvo: 'lambari', quantidade: 5, feito: 0, ouro: 40, xp: 20, pericia: 'pesca', aceito: true, ...extra });
@@ -77,7 +79,7 @@ test('missões: todo quadro tem história, e toda etapa existe e tem como ser fe
 test('missões: etapas em ordem, prêmio uma vez e o próximo capítulo pede confiança', () => {
   const { mundo, jogador } = novoMundo(), p = jogador('Fábio'), k = mundo.contratos, q = p.d.quadros!.moinho;
   k.registrar(p, 'cacar', 'rato'); assert.equal(q.etapa, null);
-  assert.ok(k.aceitarMissao(p, 'moinho').ok); assert.ok(!k.aceitarMissao(p, 'moinho').ok); assert.ok(!k.aceitarMissao(p, 'nada').ok);
+  visitar(mundo, p, 'moinho'); assert.ok(k.aceitarMissao(p, 'moinho').ok); assert.ok(!k.aceitarMissao(p, 'moinho').ok); assert.ok(!k.aceitarMissao(p, 'nada').ok);
   const [ratos, madeira] = HISTORIAS.moinho.missoes[0].etapas.map(e => e.quantidade); p.d.cofre.madeira_pinho = madeira; assert.equal(k.entregar(p, 'moinho'), 0, 'a madeira é a segunda etapa');
   for (let n = 0; n < ratos; n++) k.registrar(p, 'cacar', 'rato'); assert.equal(q.etapa!.n, 1); assert.match(observar(mundo, p), /PRONTA/);
   const ouro = p.d.ouro; k.entregar(p, 'moinho');
@@ -87,7 +89,7 @@ test('missões: etapas em ordem, prêmio uma vez e o próximo capítulo pede con
 
 test('missões: ir ao lugar e fabricar contam pela rotina', () => {
   const { mundo, jogador, avancar } = novoMundo(), p = jogador('Gil'); mundo.conectar(p); mestre(p);
-  const q = p.d.quadros!.vila, barras = HISTORIAS.vila.missoes[2].etapas[1].quantidade; q.missao = 2; q.confianca = 99; assert.ok(mundo.contratos.aceitarMissao(p, 'vila').ok);
+  const q = p.d.quadros!.vila, barras = HISTORIAS.vila.missoes[2].etapas[1].quantidade; q.missao = 2; q.confianca = 99; visitar(mundo, p, 'vila'); assert.ok(mundo.contratos.aceitarMissao(p, 'vila').ok);
   p.d.vida = mundo.vidaMaxima(p); p.d.cofre = { minerio_lua: 2 * barras, madeira_carvalho: barras };
   mundo.iniciarPlano(p, plano([{ acao: 'ir', alvo: 'minas' }, { acao: 'fabricar', item: 'barra_lua', quantidade: barras }, { acao: 'entregar_contratos' }]), 'agente'); avancar(900, () => !p.d.plano);
   assert.match(ultimo(p, 'plano')!, /concluído/); assert.equal(q.missao, 3); assert.equal(p.d.cofre.elixir, 5);
@@ -97,7 +99,7 @@ test('missões: ir ao lugar e fabricar contam pela rotina', () => {
 test('missões: toda história pode ser terminada em ordem', () => {
   const { mundo, jogador } = novoMundo(), p = jogador('Hugo'), k = mundo.contratos; mestre(p);
   for (const id of QUADROS) {
-    p.d.quadros![id].confianca = 99;
+    p.d.quadros![id].confianca = 99; visitar(mundo, p, id);
     for (const m of HISTORIAS[id].missoes) {
       assert.ok(k.aceitarMissao(p, id).ok, m.nome);
       for (const e of m.etapas) if (e.tipo === 'entregar') { p.d.cofre[e.alvo] = (p.d.cofre[e.alvo] ?? 0) + e.quantidade; k.entregar(p, id); } else for (let n = 0; n < e.quantidade; n++) k.registrar(p, e.tipo, e.alvo);

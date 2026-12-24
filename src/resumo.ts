@@ -1,6 +1,7 @@
 // Como o mundo é descrito em texto para um modelo de linguagem: curto, com ids prontos para uso.
 import { CRIATURAS, type Criatura, DURA_NO_CHAO, ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, ITENS, NIVEL_MAXIMO, PRECO_ALFORJES, PERICIAS, PERICIA_DO_SLOT, RECEITAS, RECURSOS, CICLO_CONTRATOS, CONFIANCA, CONTRATOS_ACEITOS, CONTRATOS_POR_QUADRO, xpDoNivel, type Pericia, type Slot } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
+import { ALCANCE_CONVERSA, NPCS } from './npcs.ts';
 import { contar, type Balanco, type Jogador, type Mundo } from './mundo.ts';
 import { QUADROS, grauDe, nomeDoTamanho, premioDaMissao, type Contrato } from './contratos.ts';
 import { HISTORIAS } from './missoes.ts';
@@ -75,7 +76,7 @@ export function verQuadros(m: Mundo, p: Jogador): string {
   return ['Em andamento:', ...(andamento.length ? andamento : ['  - nada']), `Quadros (ofertas trocam em ${falta(k.renovaEm)}; até ${CONTRATOS_ACEITOS} contratos aceitos por vez):`, ...QUADROS.flatMap(id => {
     const q = k.quadro(p, id), h = HISTORIAS[id], s = h.missoes[q.missao], trava = k.trava(p, id);
     return [`${id}: confiança ${q.confianca} (${CONFIANCA[grauDe(q.confianca)].nome})`,
-      !s ? `  história "${h.nome}" concluída` : q.etapa ? `  missão "${s.nome}" em andamento` : `  missão "${s.nome}", de ${h.quem}: "${s.abertura}" Etapas: ${s.etapas.map(e => pedido(e)).join(' → ')}. Prêmio: ${premioDaMissao(s).ouro} de ouro, ${lista(s.itens)}.${trava ? ` BLOQUEADA: ${trava}` : ''}`,
+      !s ? `  história "${h.nome}" concluída` : q.etapa ? `  missão "${s.nome}" em andamento` : `  missão "${s.nome}", com ${h.quem} em (${k.encarregado(id).x},${k.encarregado(id).y}): "${s.abertura}" Etapas: ${s.etapas.map(e => pedido(e)).join(' → ')}. Prêmio: ${premioDaMissao(s).ouro} de ouro, ${lista(s.itens)}.${trava ? ` BLOQUEADA: ${trava}` : ''}`,
       ...p.d.contratos.filter(c => c.quadro === id && !c.aceito).map(c => `  #${c.id} ${nomeDoTamanho(c)}: ${pedido(c)} → ${pago(c)}`)];
   })].join('\n');
 }
@@ -151,7 +152,8 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
 - Contratos: há oito quadros (${QUADROS.join(', ')}), cada um com até ${CONTRATOS_POR_QUADRO} ofertas, que trocam a cada ${CICLO_CONTRATOS / 3_600_000} horas. É preciso aceitar com a ferramenta contratos (até ${CONTRATOS_ACEITOS} por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
-- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
+- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até ${ALCANCE_CONVERSA} casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%.
+- Na vila, cada serviço tem quem o atenda: ${NPCS.map(n => `${n.nome} (${n.servico})`).join(', ')} e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
 - Peças fabricadas se gastam com o uso: a partir de 60% rendem cada vez menos e, em 100%, quebram e se perdem. Ponha o passo consertar em toda rotina longa: na vez dele, vai à forja se algo passou de 30%; e, se algo chegar a 90% no meio de um passo coletar ou cacar, vai na hora, desde que haja ouro. Se uma peça quebrar, a melhor reserva na mochila é equipada sozinha. Peças de nível alto cobram taxa da oficina.

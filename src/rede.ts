@@ -6,6 +6,7 @@ import * as conteudo from './conteudo.ts';
 import type { Banco } from './banco.ts';
 import { esquemaAparencia } from './aparencia.ts';
 import { LUGARES } from './mapa.ts';
+import { ALCANCE_CONVERSA } from './npcs.ts';
 import { VILAREJOS } from './vilarejos.ts';
 import { HISTORIAS } from './missoes.ts';
 import { QUADROS, premioDaMissao } from './contratos.ts';
@@ -61,7 +62,7 @@ export class Rede {
     this.boasVindas = JSON.stringify({
       t: 'mundo', versao, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
-      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
+      historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, mochila: { base: conteudo.ESPACOS_MOCHILA, alforje: conteudo.ESPACOS_POR_ALFORJE, precos: conteudo.PRECO_ALFORJES }, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
       niveis: Array.from({ length: conteudo.NIVEL_MAXIMO + 1 }, (_, n) => conteudo.xpDoNivel(n + 1)),
     });

@@ -6,6 +6,7 @@ import {
 } from './conteudo.ts';
 import { LUGARES } from './mapa.ts';
 import { HISTORIAS, type Etapa, type Missao } from './missoes.ts';
+import { ALCANCE_CONVERSA } from './npcs.ts';
 import { VILAREJOS, type Pedido } from './vilarejos.ts';
 import type { Jogador, Mundo, Resultado } from './mundo.ts';
 
@@ -130,12 +131,18 @@ export class Contratos {
     const falta = Object.entries(exigenciaDaMissao(m)).filter(([k, n]) => this.mundo.nivel(p, k as Pericia) < n);
     return falta.length ? `Exige ${falta.map(([k, n]) => `${PERICIAS[k as Pericia]} ${n}`).join(' e ')}.` : '';
   }
+  /** Quem conta a história deste quadro. */
+  encarregado(id: string) { return this.mundo.mapa.estruturas.find(e => e.tipo === 'encarregado' && e.quadro === id)!; }
+  /** Missão se aceita conversando: vale para quem joga na tela, para a rotina e para o agente. */
   aceitarMissao(p: Jogador, id: string): Resultado<string> {
     if (!Object.hasOwn(HISTORIAS, id)) return falha(`Não há quadro em "${id}". Opções: ${QUADROS.join(', ')}.`);
     const q = this.quadro(p, id), m = HISTORIAS[id].missoes[q.missao];
     if (!m) return falha('Você já concluiu essa história.');
     if (q.etapa) return falha('Você já está nessa missão.');
     const trava = this.trava(p, id); if (trava) return falha(trava);
+    const e = this.encarregado(id);
+    if (p.renasceEm) return falha('Você está caído.');
+    if (Math.max(Math.abs(p.x - e.x), Math.abs(p.y - e.y)) > ALCANCE_CONVERSA) return falha(`Para aceitar esta missão é preciso falar com ${e.nome}, em ${nomeDo(id)}. Vá até lá (passo ir com x ${e.x} e y ${e.y}) e aceite quando chegar.`);
     q.etapa = { n: 0, feito: 0 }; p.sujo = true;
     return { ok: true, valor: `Missão aceita: ${m.nome}. Primeira etapa: ${descreverPedido(m.etapas[0])}.` };
   }

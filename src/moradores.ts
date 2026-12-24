@@ -8,7 +8,7 @@ import { ITENS, RECEITAS, RECURSOS, type Estacao, type Pericia } from './conteud
 import { FALAS_MORADORES } from './falas.ts';
 import type { Passo } from './plano.ts';
 
-const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Benedito', 'Lindalva', 'Osvaldo', 'Rosalina'];
+const NOMES = ['Tobias', 'Marina', 'Zeca', 'Jurema', 'Anselmo', 'Dalva', 'Raimundo', 'Lindalva', 'Osvaldo', 'Rosalina'];
 const MULHERES = new Set(['Marina', 'Jurema', 'Dalva', 'Lindalva', 'Rosalina']);
 const OFICIOS: Pericia[] = ['corte', 'mineracao', 'pesca', 'coleta'];
 const COLETORES = 4;      // os primeiros só coletam; do quinto em diante, também fabricam
@@ -24,6 +24,7 @@ export class Moradores {
   private readonly mundo: Mundo;
   private readonly banco: Banco;
   private readonly ids: Set<number>;
+  private readonly aposentados = new Set<number>(); // já foram moradores: continuam fora dos rankings, mas não andam mais pelo vale
   private readonly oficinas = new Map<number, Estacao[]>();
   private readonly sorte: () => number;
   private readonly proxima = new Map<number, { n: number; em: number }>(); // próxima fala de cada um
@@ -38,13 +39,14 @@ export class Moradores {
       if (n >= COLETORES) this.oficinas.set(id, n % 2 ? ['fogueira', 'bancada'] : ['forja']);
     });
     banco.gravar('moradores', conhecidos);
-    for (const id of Object.values(conhecidos)) this.ids.add(id);
+    for (const [nome, id] of Object.entries(conhecidos)) { this.ids.add(id); if (!NOMES.includes(nome)) { this.aposentados.add(id); mundo.retirar(id); } }
   }
 
   /** Chamar de tempos em tempos: quem está sem plano escolhe o próximo afazer. */
   pensar() {
     this.conversar();
     for (const id of this.ids) {
+      if (this.aposentados.has(id)) continue;
       const p = this.mundo.entrar(id);
       if (!p) continue;
       const visual = aparenciaDe(id, MULHERES.has(p.d.nome) ? 1 : 0);

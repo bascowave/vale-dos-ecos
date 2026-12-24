@@ -155,6 +155,7 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
 - **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
+- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `src/npcs.ts`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
@@ -169,6 +170,7 @@ src/mundo.ts      simulação: combate, coleta, economia e executor de planos
 src/plano.ts      linguagem de planos e validação
 src/contratos.ts  contratos diários, progresso das missões e confiança
 src/missoes.ts    textos, etapas e prêmios das missões
+src/npcs.ts       quem atende em cada serviço da vila
 src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
 src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
 src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
