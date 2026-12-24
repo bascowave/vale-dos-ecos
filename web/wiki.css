@@ -16,12 +16,12 @@ a { color: var(--ouro); text-underline-offset: 3px; } a:hover { color: #ffe6b4; 
 :focus-visible { outline: 3px solid #7fe3c4; outline-offset: 2px; border-radius: 2px; } #pagina:focus { outline: none; }
 .fraco { color: var(--fraco); } .perigo { color: var(--perigo); } .calmo { color: var(--calmo); }
 
-#topo { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px 22px; padding: 10px max(20px, calc((100vw - 1120px) / 2)); background: var(--fundo); border-bottom: 2px solid var(--linha); }
+#topo { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 8px 16px; padding: 10px max(20px, calc((100vw - 1120px) / 2)); background: var(--fundo); border-bottom: 2px solid var(--linha); }
 #marca { font-size: 24px; color: var(--ouro); text-decoration: none; white-space: nowrap; }
 #secoes { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-#secoes a { padding: 5px 10px; color: var(--texto); text-decoration: none; border-radius: 3px; white-space: nowrap; font-weight: 700; }
+#secoes a { padding: 5px; color: var(--texto); text-decoration: none; border-radius: 3px; white-space: nowrap; font-weight: 700; }
 #secoes a:hover { background: var(--alto); } #secoes a[aria-current] { background: var(--ouro); color: var(--tinta); }
-#busca { font: inherit; font-size: 16px; color: inherit; width: 190px; min-width: 0; padding: 5px 10px; background: var(--tinta); border: 2px solid var(--linha); border-radius: 3px; } #busca::placeholder { color: var(--fraco); }
+#busca { font: inherit; font-size: 16px; color: inherit; width: 170px; min-width: 0; padding: 5px 10px; background: var(--tinta); border: 2px solid var(--linha); border-radius: 3px; } #busca::placeholder { color: var(--fraco); }
 #pagina { max-width: 1160px; margin: 0 auto; padding: 32px 20px 72px; display: grid; gap: 40px; } #pagina > * { min-width: 0; }
 .abertura { display: grid; gap: 8px; max-width: 62ch; } section { display: grid; gap: 14px; align-content: start; }
 
@@ -34,8 +34,15 @@ a { color: var(--ouro); text-underline-offset: 3px; } a:hover { color: #ffe6b4; 
 .faixa { display: grid; gap: 8px; color: inherit; text-decoration: none; } .faixa .cena { height: 170px; }
 figure { display: grid; gap: 8px; } figure .cena { height: clamp(230px, 36vw, 340px); } figure.vista .cena { height: clamp(260px, 48vw, 500px); } figcaption { color: var(--fraco); font-size: 16px; }
 
-/* história */
+/* história e guia */
 .capitulo { max-width: 62ch; scroll-margin-top: 112px; } .capitulo p { text-wrap: pretty; } .trato { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; font-size: 1.1em; color: var(--ouro); }
+.guia { max-width: 72ch; } .guia p { text-wrap: pretty; } .guia h3 { margin-top: 8px; color: var(--ouro); }
+.guia ul, .guia ol { margin: 0; padding-left: 1.4em; display: grid; gap: 8px; }
+.guia code { background: var(--fundo); border: 1px solid var(--linha); border-radius: 3px; padding: 1px 6px; font-size: 0.88em; }
+.codigo { position: relative; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; padding: 12px 14px; display: grid; gap: 10px; }
+.codigo pre { margin: 0; overflow-x: auto; font-size: 14px; line-height: 1.45; white-space: pre; }
+.copiar { justify-self: start; font: inherit; font-size: 14px; font-weight: 700; color: var(--texto); background: var(--alto); border: 1px solid var(--linha); border-radius: 3px; padding: 4px 12px; cursor: pointer; }
+.copiar:hover { background: var(--ouro); color: var(--tinta); border-color: var(--ouro); }
 
 /* verbete */
 .migalha { font-size: 16px; margin-bottom: -28px; }
@@ -67,8 +74,8 @@ th { text-align: left; color: var(--fraco); font-weight: 400; font-size: 16px; }
 .portas a:hover h2 { color: var(--ouro); } .portas .tira { display: flex; gap: 10px; align-items: end; height: 40px; overflow: hidden; } .tira img { image-rendering: pixelated; height: 32px; width: auto; flex: none; }
 
 @container (max-width: 480px) { .mundo a { white-space: normal; width: min-content; } .mundo a span { display: none; } }
+@media (max-width: 1200px) { #secoes a { padding-inline: 8px; } #topo { flex-wrap: wrap; } #marca { flex: 1; } #secoes { order: 3; flex: 1 0 100%; margin: 0 -8px; } #busca { width: 170px; } }
 @media (max-width: 900px) {
-  #topo { flex-wrap: wrap; } #marca { flex: 1; } #secoes { order: 3; flex: 1 0 100%; margin: 0 -8px; } #busca { width: 170px; }
   .verbete, .indice { grid-template-columns: minmax(0, 1fr); } .ficha { order: -1; }
 }
 @media (max-width: 560px) { body { font-size: 17px; } #pagina { padding-top: 22px; gap: 32px; } .migalha { margin-bottom: -20px; } .ic.grande { width: 64px; height: 64px; } .titulo-item { gap: 14px; } }

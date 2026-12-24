@@ -159,8 +159,8 @@ input[type=range] { padding: 0; accent-color: var(--humano); width: 100%; }
 /* perfil */
 .retrato { image-rendering: pixelated; aspect-ratio: 48 / 44; width: 100%; border: 2px solid var(--linha); border-radius: 4px; display: block; }
 .perfil-topo { text-align: center; } #painel .perfil-topo h3 { font: 500 26px/1.1 Titulo, sans-serif; }
-.boneco { display: grid; grid-template-columns: 64px 1fr 64px; gap: 12px; align-items: center; } .boneco > div { display: grid; gap: 12px; }
-.peca { display: grid; justify-items: center; font-size: 14px; } .peca .vaga { width: 52px; border: 2px solid var(--linha); border-radius: 3px; }
+.boneco { display: grid; grid-template-columns: 64px 1fr 64px; gap: 12px; align-items: center; } .boneco > div { display: grid; gap: 8px; }
+.peca { display: grid; justify-items: center; font-size: 13px; } .peca .vaga { width: 48px; border: 2px solid var(--linha); border-radius: 3px; }
 .frase { text-align: center; font-style: italic; overflow-wrap: anywhere; } .q-h { color: var(--texto); }
 .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; } .numeros > div { display: grid; text-align: center; background: var(--alto); border-radius: 4px; padding: 6px 4px; line-height: 1.15; } .numeros strong { font-size: 20px; } .numeros span { font-size: 14px; }
 .niveis { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; }

@@ -18,10 +18,10 @@ const MENU = [['perfil', 'Perfil', 'f'], ['mochila', 'Mochila', 'i'], ['oficio',
 const fora = (href, texto) => el('a', { href, target: '_blank', rel: 'noopener' }, texto);
 const creditos = () => el('p', { class: 'creditos' }, 'Baseado em ', fora('https://github.com/bascowave/vale-dos-ecos', 'Vale dos Ecos'), ', de bascowave. ', fora('/codigo', 'Código-fonte'), ' sob AGPL-3.0, sem garantia.');
 
-const PERICIA_DO_SLOT = { arma: 'combate', armadura: 'combate', machado: 'corte', picareta: 'mineracao' };
+const PERICIA_DO_SLOT = { arma: 'combate', armadura: 'combate', machado: 'corte', picareta: 'mineracao', vara: 'pesca', foice: 'coleta' };
 // Seção da wiki que cada painel abre.
 const naWiki = (k, texto) => el('a', { class: 'wiki', href: `/wiki#/item/${k}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, texto);
-const WIKI = { mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares', placa: 'historia' };
+const WIKI = { eco: 'agente', mochila: 'materiais', oficio: 'equipamentos', contratos: 'bestiario', mercado: 'materiais', mapa: 'lugares', placa: 'historia' };
 
 export function criarPaineis(J) {
   let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
@@ -254,7 +254,7 @@ export function criarPaineis(J) {
     const frase = el('input', { value: p.frase, maxLength: 80, placeholder: 'Uma frase para quem visitar seu perfil', ariaLabel: 'Frase do perfil', onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }, onchange: ev => { p.frase = ev.target.value.trim(); J.enviar({ t: 'personalizar', frase: ev.target.value }); } });
     return [
       el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), p.patente !== null && el('p', { class: 'patente' }, m.patentes[p.patente].nome), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
-      el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'))),
+      el('div', { class: 'boneco' }, el('div', {}, vaga('arma', 'Arma'), vaga('armadura', 'Armadura'), vaga('vara', 'Vara')), retrato, el('div', {}, vaga('machado', 'Machado'), vaga('picareta', 'Picareta'), vaga('foice', 'Foice'))),
       eu ? frase : p.frase && el('p', { class: 'frase' }, `“${p.frase}”`),
       el('div', { class: 'acoes' }, eu ? el('button', { class: 'forte', onclick: () => J.mudarVisual() }, 'Mudar visual') : p.controle && p.controle !== 'm' && !membro && lidero && el('button', { class: 'forte', onclick: () => J.enviar({ t: 'grupo', op: 'convidar', nome: p.nome }) }, 'Convidar para o grupo')),
       el('div', { class: 'numeros' }, num1(eu ? e.vidaMax : p.vidaMaxima, 'vida'), num1(eu ? e.ataque : p.ataque, 'ataque'), num1(eu ? e.defesa : p.defesa, 'defesa'), eu && num1(e.ouro, 'de ouro')),
@@ -316,7 +316,7 @@ export function criarPaineis(J) {
       el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: J.eu.agente, onchange: ev => { J.enviar({ t: 'agente', sim: ev.target.checked }); } }), el('span', {}, 'Permitir que o agente controle o personagem')),
       el('div', { class: 'cartao' }, el('h3', {}, '1. Chave do agente'), J.chaveNova ? [el('pre', {}, J.chaveNova), el('p', { class: 'fraco' }, 'Copie agora: ela não será mostrada de novo. Quem tem a chave joga com o seu personagem.'), el('div', {}, copiar(J.chaveNova))] : el('p', {}, J.temChave ? 'Você já tem uma chave ativa. Gerar outra desliga a anterior.' : 'Ainda não há chave.'),
         el('div', { class: 'acoes' }, J.temChave ? confirma('outra chave', 'Gerar outra', gerarChave, { class: 'eco', title: 'A chave atual para de funcionar' }) : el('button', { class: 'eco', onclick: gerarChave }, 'Gerar chave'), J.temChave && confirma('revogar', 'Revogar', async () => { try { await J.api('/api/chave/revogar'); J.temChave = false; J.chaveNova = ''; desenhar(true); } catch (x) { J.avisar(x.message, 'ruim'); } }))),
-      el('div', { class: 'cartao' }, el('h3', {}, '2. Conecte'), el('p', {}, 'No Claude Code, rode no terminal:'), el('pre', {}, cmd), el('div', {}, copiar(cmd)), el('p', { class: 'fraco' }, `Em outro cliente MCP, use o endereço ${url} (Streamable HTTP) com o cabeçalho Authorization: Bearer e a chave. Para o Claude Desktop, veja o README.`)),
+      el('div', { class: 'cartao' }, el('h3', {}, '2. Conecte'), el('p', {}, 'No Claude Code, rode no terminal:'), el('pre', {}, cmd), el('div', {}, copiar(cmd)), el('p', { class: 'fraco' }, `Em outro cliente MCP, use ${url} (Streamable HTTP) com Authorization: Bearer e a chave. `, fora('/wiki#/agente', 'Veja o passo a passo completo na wiki'), ' (Claude Desktop, Cursor, VS Code e solução de problemas).')),
       el('div', { class: 'cartao' }, el('h3', {}, '3. Peça'), el('p', {}, '“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”')),
     ];
   }

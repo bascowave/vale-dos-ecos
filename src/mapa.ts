@@ -27,6 +27,7 @@ const REGIOES: Lugar[] = [
   { id: 'bosque', nome: 'Bosque Antigo', x: 24, y: 56, raio: 16, nivel: '7-14', descricao: 'Carvalhos e lobos que caçam em bando.' },
   { id: 'brejo', nome: 'Brejo Sussurrante', x: 80, y: 128, raio: 17, nivel: '9-15', descricao: 'Flor-noturna, dourados e gosmas.' },
   { id: 'acampamento', nome: 'Acampamento Goblin', x: 38, y: 126, raio: 15, nivel: '11-20', descricao: 'Goblins em bando e arqueiros; pau-brasa nos arredores.' },
+  { id: 'grota', nome: 'Grota da Bruma', x: 22, y: 95, raio: 13, nivel: '15-25', descricao: 'Passagem enevoada a oeste com pau-brasa, ferro, prata-lua, ursos-da-grota e rondantes da bruma.' },
   { id: 'minas', nome: 'Minas Altas', x: 116, y: 24, raio: 17, nivel: '10-24', descricao: 'Ferro, prata-lua e golens de pedra (pacíficos até serem atacados).' },
   { id: 'ruinas', nome: 'Ruínas de Cinza', x: 134, y: 130, raio: 17, nivel: '16-30', descricao: 'Esqueletos e o Guardião de Cinzas, um chefe para 3 ou mais.' },
   { id: 'costa', nome: 'Costa Partida', x: 142, y: 60, raio: 13, nivel: '26-32', descricao: 'Peixe-lua, lírio-de-sal e caranguejos-couraça.' },
@@ -104,6 +105,7 @@ export class Mapa {
     const { lado, chao } = this;
     let sorte = criarSorteio(seed); const ruido = criarRuido(seed), ruido2 = criarRuido(seed ^ 0x5bd1);
     const lugar = (id: string) => REGIOES.find(l => l.id === id)!;
+    const originais = REGIOES.filter(l => l.id !== 'grota');
     const chaoDo: Record<string, number> = {
       vila: T.relva, prado: T.relva, pinheiral: T.mata, pedreira: T.rocha, lago: T.relva,
       bosque: T.mata, brejo: T.brejo, acampamento: T.terra, minas: T.rocha, ruinas: T.ruina, costa: T.areia, picos: T.neve,
@@ -112,12 +114,12 @@ export class Mapa {
     for (let y = 0; y < lado; y++) for (let x = 0; x < lado; x++) {
       const r = ruido(x / 7, y / 7), r2 = ruido2(x / 15, y / 15);
       let t: number = r2 > 0.62 ? T.mata : T.relva;
-      for (const l of REGIOES) {
+      for (const l of originais) {
         const d = Math.hypot(l.x - x, l.y - y) + (r - 0.5) * 9;
         if (d < l.raio) t = chaoDo[l.id];
       }
       // Cristas de penhasco entre as regiões, sempre fora dos lugares.
-      const fora = REGIOES.every(l => Math.hypot(l.x - x, l.y - y) > l.raio + 2);
+      const fora = originais.every(l => Math.hypot(l.x - x, l.y - y) > l.raio + 2);
       if (fora && Math.abs(ruido(x / 11 + 40, y / 11 + 40) - 0.5) < 0.045) t = T.penhasco;
       const borda = Math.min(x, y, lado - 1 - x, lado - 1 - y) + r * 5;
       if (borda < 6) t = T.agua; else if (borda < 8) t = T.areia;
@@ -210,7 +212,7 @@ export class Mapa {
     }
 
     // Só se espalha conteúdo onde se chega a pé.
-    const alcance = this.alcancaveis();
+    let alcance = this.alcancaveis();
     const vago = (x: number, y: number) => this.livre(x, y) && alcance[this.i(x, y)] === 1;
     const podeBloquear = (x: number, y: number) => {
       // Evita que um recurso feche passagens: exige vizinhança aberta e fora da estrada.
@@ -272,6 +274,43 @@ export class Mapa {
     const naBorda = (x: number, y: number) => podeBloquear(x, y) && Math.hypot(x - 31, y - 23) > 12;
     espalhar('picos', 'arvore_cedro', 16, naBorda); espalhar('picos', 'estelita', 13, naBorda);
     povoar('picos', 'lobo_branco', 6, 0.6, 8); povoar('picos', 'golem_gelo', 5, 1, 9); povoar('picos', 'soberano', 1, 0.15);
+
+    // Grota da Bruma: sorteio próprio ao final da geração, sem deslocar recursos nem criaturas das 12 regiões originais.
+    {
+      const g = lugar('grota');
+      const naGrota = (p: { x: number; y: number }) => Math.hypot(p.x - g.x, p.y - g.y) <= g.raio;
+      this.recursos = this.recursos.filter(r => { if (!naGrota(r)) return true; this.bloqueado[this.i(r.x, r.y)] = BLOQUEIA.has(chao[this.i(r.x, r.y)]) ? 1 : 0; return false; });
+      this.criaturas = this.criaturas.filter(c => !naGrota(c));
+      const ocupados = new Set(this.recursos.map(r => this.i(r.x, r.y)));
+      for (let y = g.y - g.raio - 4; y <= g.y + g.raio + 4; y++) for (let x = g.x - g.raio - 4; x <= g.x + g.raio + 4; x++) {
+        if (!this.dentro(x, y)) continue;
+        const k = this.i(x, y), c = chao[k];
+        if (ocupados.has(k) || c === T.agua || c === T.areia || c === T.terra || c === T.tabua || c === T.praca) continue;
+        const dist = Math.hypot(x - g.x, y - g.y);
+        if (dist + (ruido(x / 7, y / 7) - 0.5) * 7 >= g.raio) continue;
+        let t: number = ruido2(x / 6, y / 6) > 0.55 ? T.rocha : T.mata;
+        if (t === T.rocha && dist > 3 && ruido2(x / 4.5, y / 4.5) > 0.72) t = T.penhasco;
+        chao[k] = t;
+        this.bloqueado[k] = BLOQUEIA.has(t) ? 1 : 0;
+      }
+      const trilha = (destinoId: string) => {
+        const dest = lugar(destinoId);
+        for (const k of this.caminho(g.x, g.y, dest.x, dest.y, 2) ?? []) {
+          const x = k % lado, y = (k / lado) | 0;
+          if (chao[k] === T.terra || chao[k] === T.tabua) break;
+          for (const [i, j] of [[x, y], [x + 1, y]]) if (this.livre(i, j) && chao[this.i(i, j)] !== T.praca) chao[this.i(i, j)] = T.terra;
+        }
+      };
+      trilha('pinheiral');
+      trilha('acampamento');
+      alcance = this.alcancaveis();
+      sorte = criarSorteio(seed ^ 0x6707a);
+      espalhar('grota', 'arvore_brasa', 8);
+      espalhar('grota', 'ferro', 8);
+      espalhar('grota', 'prata_lua', 5);
+      povoar('grota', 'urso', 8);
+      povoar('grota', 'rondante', 7);
+    }
 
     VILAREJOS.forEach((v, n) => this.erguer(v.id, v.nome, v.quem, v.saudacao, aparenciaDe(900 + n, v.corpo), v.x, v.y, n));
 

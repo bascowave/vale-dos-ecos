@@ -65,15 +65,37 @@ Rotinas e agentes continuam com o navegador fechado, enquanto o servidor estiver
 
 ### Conectar um agente
 
-No jogo: **Eco → Agente de IA → Gerar chave**. Depois:
+No jogo: **Eco (`E`) → Agente de IA → Gerar chave** (o guia interativo com o endereço do servidor já preenchido também fica em `/wiki#/agente`). Depois, escolha o seu cliente MCP e troque `SUA_CHAVE` pela chave `eco_...` gerada:
 
-**Claude Code**
+**Claude Code** (Streamable HTTP nativo)
 
 ```powershell
 claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header "Authorization: Bearer SUA_CHAVE"
 ```
 
-**Claude Desktop** (fala por stdio, então usa a ponte incluída). Em `claude_desktop_config.json`:
+**Claude Desktop — sem clonar o repositório** (funciona com servidor local ou remoto via `mcp-remote`, requer Node.js). Em `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "vale-dos-ecos": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "mcp-remote",
+        "http://localhost:3737/mcp",
+        "--header",
+        "Authorization:${AUTH_HEADER}"
+      ],
+      "env": { "AUTH_HEADER": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em `env`: no Windows, o Claude Desktop corrompe argumentos com espaços.
+
+**Claude Desktop — com a ponte local do repositório** (exige Node.js 24+). Em `claude_desktop_config.json` (`VALE_URL` é opcional e assume `http://localhost:3737/mcp` quando omitido):
 
 ```json
 {
@@ -81,15 +103,54 @@ claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header
     "vale-dos-ecos": {
       "command": "node",
       "args": ["C:/CAMINHO/DO/PROJETO/scripts/ponte-stdio.ts"],
-      "env": { "VALE_CHAVE": "SUA_CHAVE" }
+      "env": {
+        "VALE_CHAVE": "SUA_CHAVE",
+        "VALE_URL": "http://localhost:3737/mcp"
+      }
     }
   }
 }
 ```
 
-**Outro cliente MCP:** Streamable HTTP em `http://localhost:3737/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
+**Cursor / Windsurf** (Streamable HTTP — ex.: `.cursor/mcp.json`):
+
+```json
+{
+  "mcpServers": {
+    "vale-dos-ecos": {
+      "url": "http://localhost:3737/mcp",
+      "headers": { "Authorization": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+**VS Code / GitHub Copilot** (Streamable HTTP — `.vscode/mcp.json`):
+
+```json
+{
+  "servers": {
+    "vale-dos-ecos": {
+      "type": "http",
+      "url": "http://localhost:3737/mcp",
+      "headers": { "Authorization": "Bearer SUA_CHAVE" }
+    }
+  }
+}
+```
+
+**Outro cliente MCP:** Streamable HTTP em `<URL>/mcp`, com o cabeçalho `Authorization: Bearer SUA_CHAVE`.
 
 Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e cumpra meus contratos.”*
+
+#### Solução de problemas
+
+- **401 (não autorizado):** chave incorreta, revogada ou substituída por uma chave mais recente (cada conta mantém apenas uma chave ativa). Verifique também o prefixo `Bearer ` no cabeçalho `Authorization`.
+- **429 (limite de taxa):** o servidor limita a 240 chamadas/minuto por conta. Prefira `executar_plano` + `aguardar` em vez de chamar `observar` repetidamente.
+- **Agente conectado mas parado:** confirme que **Permitir que o agente controle o personagem** está marcado em **Eco → Agente de IA** e que o personagem não está em modo *“Você, no lugar do agente”* (clique em **Devolver**).
+- **Claude Desktop em servidor remoto:** defina `VALE_URL` ao usar `scripts/ponte-stdio.ts` ou use a configuração com `npx -y mcp-remote`.
+- **Erro ao rodar `scripts/ponte-stdio.ts`:** a ponte em TypeScript exige **Node.js 24+**.
+- **Servidor público sem HTTPS:** fora de `localhost`, use um proxy com HTTPS para proteger as chaves e atender aos clientes MCP.
 
 ### Quem manda é o humano
 
@@ -145,7 +206,7 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 
 ## Wiki
 
-Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
+Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia) e do [passo a passo do Agente de IA](http://localhost:3737/wiki#/agente). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
 
 Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. Os textos ficam em `src/wiki.ts`, e um teste avisa se faltar a descrição de algo novo.
 
