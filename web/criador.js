@@ -1,6 +1,7 @@
 // Criador de personagem: serve para criar a conta e, dentro do jogo, para mudar o visual.
 import { CAMPOS, OPCOES, sortear } from './aparencia.js';
 import { el } from './paineis.js';
+import { cuidarDaSenha } from './sessao.js';
 import { busto, pintarRetrato } from './personagem.js';
 
 const GRUPOS = [
@@ -24,7 +25,8 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
   const palco = el('canvas', { class: 'retrato', role: 'img', ariaLabel: 'Prévia do personagem' }), opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
   const erro = el('p', { class: 'erro', role: 'alert' }), veste = equipado ?? { arma: 'espada_treino' };
   const cNome = el('input', { name: 'username', autocomplete: 'username', required: true, minLength: 3, maxLength: 16, spellcheck: false, value: nome }); cNome.setAttribute('aria-describedby', 'dica-nome');
-  const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha });
+  const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha, id: 'nova-senha' }); cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo');
+  const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar'), caps = el('span', { class: 'fraco', id: 'caps-novo', role: 'status' });
   const pronto = el('button', { class: 'forte' }, criar ? 'Entrar no vale' : 'Salvar visual');
 
   const escolher = (i, v) => { a[i] = v; const foco = document.activeElement?.dataset?.op; pintar(); opcoes.querySelector(`[data-op="${foco}"]`)?.focus(); };
@@ -43,15 +45,16 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
     opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. A roupa inteira aparece quando você estiver sem armadura.') : '');
   }
   const form = el('form', { onsubmit: async ev => {
-    ev.preventDefault(); erro.textContent = ''; pronto.disabled = true;
+    ev.preventDefault(); erro.textContent = ''; pronto.disabled = true; if (criar) pronto.textContent = 'Criando…';
     try { await (criar ? criar({ nome: cNome.value.trim(), senha: cSenha.value, aparencia: a }) : salvar(a)); feito = true; d.close(); } catch (x) { erro.textContent = x.message; }
-    pronto.disabled = false;
+    pronto.disabled = false; if (criar) pronto.textContent = 'Entrar no vale';
   } },
     el('header', {}, el('h2', {}, criar ? 'Crie seu personagem' : 'Mudar visual'), el('button', { type: 'button', class: 'fino', ariaLabel: 'Fechar', onclick: () => d.close() }, '✕')),
     el('div', { class: 'previa' }, palco, el('button', { type: 'button', onclick: () => { a = sortear(); pintar(); } }, 'Sortear visual')),
     el('div', { class: 'ajustes' }, abas, opcoes),
-    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')), el('label', {}, 'Senha (8 letras ou mais)', cSenha)), erro,
+    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')), el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem. Guarde-a: ainda não dá para recuperar.'), caps)), erro,
       el('div', { class: 'acoes' }, pronto, el('span', { class: 'fraco' }, criar ? 'Dá para mudar o visual depois, no seu perfil.' : ''))));
+  if (criar) cuidarDaSenha(cSenha, olho, caps);
   const d = el('dialog', { id: 'criador', ariaLabel: criar ? 'Crie seu personagem' : 'Mudar visual' }, form);
   const guardar = () => { if (!criar) return; if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a })); };
   addEventListener('pagehide', guardar);

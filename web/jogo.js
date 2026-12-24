@@ -4,13 +4,15 @@ import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
+import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
 const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
   mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', grupo: { membros: [], convites: [], lider: null },
-  token: localStorage.getItem('vale.token'), enviar, api, avisar, lugarDe, minimapa: null, ent: new Map(),
+  dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
+  lugarDe, minimapa: null, ent: new Map(),
 };
 let doGrupo = new Set();
 let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
@@ -19,10 +21,6 @@ const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- rede ----------
-async function api(rota, corpo = {}) {
-  const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(J.token ? { authorization: 'Bearer ' + J.token } : {}) }, body: JSON.stringify(corpo) }).catch(() => { throw new Error('Sem conexão com o vale. Confira a internet e tente de novo.'); });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.erro ?? 'O servidor não respondeu.'); return j;
-}
 /** Devolve se a mensagem saiu. Sem conexão, avisa que nada foi feito. */
 function enviar(m) {
   if (ws?.readyState === 1 && !caiu) { ws.send(JSON.stringify(m)); return true; }
@@ -32,17 +30,22 @@ function enviar(m) {
 let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, voltar;
 /** Faixa que fica na tela enquanto o vale não responde ou o personagem ainda não entrou. */
 function faixa(c = caiu) {
-  caiu = c; const f = $('#rede'), texto = !J.token || (J.id && !caiu) ? '' : caiu ? 'Sem conexão. Tentando voltar…' : 'Entrando no vale…';
+  caiu = c; const f = $('#rede'), texto = !J.dentro || (J.id && !caiu) ? '' : caiu ? 'Sem conexão. Tentando voltar…' : 'Entrando no vale…';
   if (f.textContent !== texto) f.textContent = texto; f.className = (caiu ? 'ruim' : '') + (J.id ? '' : ' centro');
 }
 addEventListener('offline', () => faixa(true));
-addEventListener('online', () => { if (ws.readyState === 3) { clearTimeout(voltar); conectar(); } else if (caiu) ws.close(); });
-function conectar() {
+addEventListener('online', () => { if (ws?.readyState === 3) { clearTimeout(voltar); conectar(); } else if (caiu) ws?.close(); });
+async function conectar() {
+  await trocarAntigo(); // aqui, e não na abertura da página: se faltar rede, a próxima tentativa troca
   ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { tentativas = 0; faixa(false); J.ent.clear(); enviar(J.token ? { t: 'entrar', token: J.token } : { t: 'assistir' }); };
+  ws.onopen = () => { tentativas = 0; faixa(false); J.ent.clear(); enviar({ t: 'entrar' }); };
   ws.onmessage = e => receber(JSON.parse(e.data));
-  ws.onclose = () => { faixa(true); voltar = setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
+  ws.onclose = () => { recemEntrou = false; faixa(true); voltar = setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
 }
+/** O servidor lê o cookie quando a conexão abre: depois de entrar ou sair, abre outra. */
+function reconectar() { clearTimeout(voltar); if (ws) { ws.onclose = ws.onmessage = null; ws.close(); } tentativas = 0; J.ent.clear(); faixa(); conectar(); }
+function guardarDentro(sim) { J.dentro = sim; if (sim) localStorage.setItem('vale.dentro', '1'); else localStorage.removeItem('vale.dentro'); }
+let recemEntrou = false;
 function receber(m) {
   const t = performance.now(); if (caiu) faixa(false);
   switch (m.t) {
@@ -52,9 +55,9 @@ function receber(m) {
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); fazerMinimapa(); break;
     }
     case 'entrou':
-      J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
+      recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); break;
-    case 'sessao_invalida': J.token = null; localStorage.removeItem('vale.token'); paraFora(); $('#acesso-erro').textContent = 'Sua sessão terminou. Entre de novo.'; enviar({ t: 'assistir' }); break;
+    case 'sessao_invalida': if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
     case 'q':
       for (const id of m.s) J.ent.delete(id);
@@ -425,20 +428,14 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 // ---------- portal ----------
 function paraFora() { J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
-J.sair = async () => { await api('/api/sair').catch(() => {}); J.token = null; localStorage.removeItem('vale.token'); paineis.fechar(); paraFora(); ws.close(); };
-function entrou(r) { J.token = r.token; localStorage.setItem('vale.token', r.token); $('#senha').value = ''; document.activeElement?.blur(); J.ent.clear(); faixa(); enviar({ t: 'entrar', token: r.token }); }
-$('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => entrou(await api('/api/registrar', m)) }));
+J.sair = async () => { ws.onmessage = null; try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
+function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); guardarDentro(true); recemEntrou = true; reconectar(); }
+$('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); entrou(); } }));
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (ws?.readyState !== 1) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
-$('#acesso').addEventListener('submit', async e => {
-  e.preventDefault(); const erro = $('#acesso-erro'); erro.textContent = '';
-  for (const b of e.target.querySelectorAll('button')) b.disabled = true;
-  try { entrou(await api('/api/entrar', { nome: $('#nome').value.trim(), senha: $('#senha').value })); }
-  catch (x) { erro.textContent = x.message; }
-  for (const b of e.target.querySelectorAll('button')) b.disabled = false;
-});
+ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); });
 async function vivos() {
   if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
-if (J.token) document.body.classList.remove('fora');
+if (J.dentro) document.body.classList.remove('fora');
 faixa(); setInterval(vivos, 5000); vivos(); conectar(); requestAnimationFrame(quadro);
 window.J = J; // facilita depurar pelo console

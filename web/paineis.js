@@ -644,7 +644,7 @@ export function criarPaineis(J) {
   // ----- Ranking -----
   async function buscarRanking() {
     const pedido = ++rk.pedido, chefe = !!J.mundo.criaturas[rk.lista], q = new URLSearchParams({ lista: rk.lista, ...(rk.modo && !chefe ? { modo: rk.modo } : {}) });
-    let dados; try { const r = await fetch('/api/ranking?' + q, J.token ? { headers: { authorization: 'Bearer ' + J.token } } : {}); dados = r.ok ? await r.json() : null; } catch { dados = null; }
+    let dados; try { const r = await fetch('/api/ranking?' + q); dados = r.ok ? await r.json() : null; } catch { dados = null; }
     if (pedido !== rk.pedido) return; // chegou depois de trocar de lista
     rk.dados = dados; rk.falhou = !dados; if (aberto === 'pericias') desenhar();
   }

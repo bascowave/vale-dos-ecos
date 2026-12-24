@@ -38,12 +38,14 @@ input, select { background: var(--tinta); border: 2px solid var(--borda-campo); 
 #portal::after { content: ''; position: fixed; inset: 0 auto 0 min(430px, 100%); width: 90px; background: linear-gradient(90deg, #2a1b33f5, #2a1b3300); pointer-events: none; } /* o esfumado começa depois do texto */
 @media (max-width: 460px) { #portal { background: #2a1b33d0; } } /* aqui o texto ocupa a tela toda: a cena aparece por trás, ainda legível */
 #portal a, #ajuda { color: var(--humano); text-underline-offset: 3px; } #ajuda { margin-left: auto; margin-right: 6px; } a.wiki { color: var(--humano); text-underline-offset: 3px; margin-left: auto; } strong a.wiki { color: inherit; text-decoration-color: var(--linha); } .creditos { color: var(--fraco); font-size: 15px; } #painel .creditos a { color: inherit; }
-#portal h1 { font-size: clamp(46px, 8vw, 68px); color: var(--humano); text-shadow: 0 4px 0 #8a4a35; }
-.lenda { font-size: 23px; line-height: 1.3; color: var(--humano); text-wrap: pretty; } .chamada { font-size: 20px; text-wrap: pretty; }
-#acesso { display: grid; gap: 12px; }
-#acesso label { display: grid; gap: 4px; font-weight: 700; }
-#acesso .linha { justify-content: flex-start; flex-wrap: wrap; }
-#acesso button { padding: 9px 18px; }
+#portal header { display: grid; gap: 10px; } #portal h1 { font-size: clamp(36px, 12vw, 49px); white-space: nowrap; color: var(--humano); text-shadow: 0 4px 0 #8a4a35; }
+.lenda { font-size: 19px; line-height: 1.3; font-style: italic; text-wrap: pretty; } .chamada { font-size: 20px; line-height: 1.3; text-wrap: pretty; }
+#porta { display: grid; gap: 14px; padding: 16px 18px 18px; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; } /* a mesma moldura dos painéis do jogo */
+#porta h2 { font-size: 30px; font-weight: 500; }
+#acesso { display: grid; gap: 12px; } #acesso button.forte { min-height: 48px; font-size: 18px; } #acesso[aria-busy] button.forte { opacity: .75; cursor: progress; }
+.entrada { display: grid; gap: 4px; align-content: start; } .entrada label { font-weight: 700; } #porta input { min-height: 44px; } [aria-invalid=true] { border-color: var(--perigo); }
+.com-olho { display: flex; gap: 6px; } .com-olho input { flex: 1; } .com-olho button { flex: none; width: 82px; } #caps:empty, #caps-novo:empty { display: none; }
+.novo { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; border-top: 2px solid var(--linha); padding-top: 14px; } .novo button { min-height: 44px; }
 #acesso-erro { color: var(--perigo); font-weight: 700; }
 #acesso-erro:empty { display: none; }
 #vivos { color: var(--fraco); }
@@ -82,7 +84,7 @@ body:not(.fora) #portal { display: none; }
 #c-progresso { font-size: 14px; color: var(--fraco); font-variant-numeric: tabular-nums; } #c-progresso:empty { display: none; }
 .andamento table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; } .andamento :is(th, td) { padding: 2px 0; text-align: right; font-weight: 400; } .andamento :is(th, td):first-child { text-align: left; } .andamento thead th { color: var(--fraco); font-size: 14px; }
 .passos-rota { margin: 0; padding-left: 22px; font-size: 15px; } .guarda { display: grid; gap: 7px; padding-left: 12px; border-left: 3px solid var(--linha); }
-.autorizar fieldset { border: 2px solid var(--linha); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; } #consentimento { display: grid; gap: 14px; } #consentimento[hidden], #acesso[hidden] { display: none; } #consentimento .linha { justify-content: flex-start; } #consentimento button { min-height: 44px; padding: 6px 18px; }
+.autorizar fieldset { border: 2px solid var(--linha); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; } #consentimento { display: grid; gap: 14px; } #consentimento .linha { justify-content: flex-start; } #consentimento button { min-height: 44px; padding: 6px 18px; }
 #mini { position: fixed; top: 12px; right: 12px; width: 168px; height: 168px; border: 2px solid var(--tinta); box-shadow: 0 0 0 2px var(--linha); border-radius: 5px; cursor: pointer; image-rendering: pixelated; background: var(--tinta); }
 #f-lugar { position: fixed; top: 186px; right: 12px; width: 168px; padding: 2px 8px; text-align: center; font-weight: 700; font-size: 15px; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; } #f-lugar:empty { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }
@@ -180,7 +182,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 .opcoes { display: grid; gap: 18px; } .escolha { display: grid; gap: 6px; } .botoes { display: flex; flex-wrap: wrap; gap: 6px; } .botoes button[aria-pressed=true] { border-color: var(--humano); box-shadow: 0 0 0 2px var(--humano); }
 .cor { width: 36px; height: 36px; padding: 0; } .cor:hover:not(:disabled) { filter: brightness(1.12); } .botoes .fino { padding: 5px 14px; font-size: 16px; }
 .rosto { width: 54px; height: 54px; padding: 0; overflow: hidden; background: var(--alto); } .rosto canvas { width: 48px; height: 48px; image-rendering: pixelated; display: block; margin: auto; }
-.conta { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .conta label { display: grid; gap: 4px; font-weight: 700; }
+.conta { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } .conta label { display: grid; gap: 4px; align-content: start; font-weight: 700; } .conta .fraco { font-weight: 400; }
 .erro { color: var(--perigo); font-weight: 700; } .erro:empty { display: none; }
 @media (max-width: 640px) { #criador form { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 12px; } .previa { grid-template-columns: 150px 1fr; align-items: end; } .ajustes { min-height: 0; } .conta { grid-template-columns: 1fr; } }
 
@@ -217,7 +219,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
    A largura mínima evita confundir com a tela em pé encolhida pelo teclado. */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
   #portal { width: min(460px, 100%); padding: calc(16px + var(--topo)) 24px calc(16px + var(--pe)) calc(24px + var(--esq)); gap: 10px; } #portal::after { left: min(460px, 100%); } #portal h1 { font-size: 40px; } .lenda { font-size: 18px; } .chamada { font-size: 16px; }
-  #acesso { grid-template-columns: 1fr 1fr; } #acesso-erro, #acesso .linha { grid-column: 1 / -1; }
+  #porta { padding: 10px 14px 12px; gap: 8px; } #porta h2 { font-size: 24px; } #acesso { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 12px; } #acesso-erro, #acesso button.forte { grid-column: 1 / -1; } .novo { padding-top: 8px; }
   #criador { max-width: calc(100vw - 24px - 2 * max(var(--esq), var(--dir))); } #criador form { grid-template-columns: 200px minmax(0, 1fr); padding: 12px 16px; gap: 12px 18px; } #criador h2 { font-size: 24px; } .ajustes { min-height: 0; }
   #lado { top: calc(8px + var(--topo)); left: calc(8px + var(--esq)); width: 190px; max-height: calc(100dvh - 78px - var(--topo) - var(--pe)); gap: 6px; } #ficha, #comando, #equipe { padding: 7px 8px; } #f-nome { font-size: 18px; } #f-nome.longo { font-size: 15px; } #f-xp { display: none; } #c-passos { max-height: 62px; }
   #mini { top: calc(8px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; height: 88px; } #f-lugar { top: calc(101px + var(--topo)); right: calc(8px + var(--dir)); width: 88px; padding: 1px 4px; font-size: 13px; line-height: 1.15; }
