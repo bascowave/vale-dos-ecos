@@ -28,7 +28,7 @@ export function criarConquistas(J, ui) {
   }
   async function buscarRanking() {
     const pedido = ++v.pedido, q = new URLSearchParams(Object.entries({ ordem: v.ordem, ...doRanking }).filter(([, x]) => x)); let d = null;
-    try { const r = await fetch('/api/conquistas/ranking?' + q, J.token ? { headers: { authorization: 'Bearer ' + J.token } } : {}); if (r.ok) d = await r.json(); } catch { /* fica o aviso na tela */ }
+    try { const r = await fetch('/api/conquistas/ranking?' + q); if (r.ok) d = await r.json(); } catch { /* fica o aviso na tela */ }
     if (pedido !== v.pedido) return; v.lista = d; v.falhou = !d; if (visivel()) ui.redesenhar();
   }
   setInterval(() => { if (!visivel() || document.hidden) return; if (v.aba === 'ranking') { if (++veio % 3 === 0) buscarRanking(); } else pedir(); }, 10_000);
@@ -64,7 +64,7 @@ export function criarConquistas(J, ui) {
   const passa = c => (!daColecao.familia || c.familia === daColecao.familia) && (!daColecao.raridade || c.raridade === daColecao.raridade);
   function andamento() {
     const l = catalogo.conquistas.filter(c => meu.itens[c.id] && !meu.itens[c.id].tem && !c.aposentada && meu.itens[c.id].fracao > 0).sort((a, b) => meu.itens[b.id].fracao - meu.itens[a.id].fracao).slice(0, 8);
-    const chegaram = catalogo.conquistas.filter(c => novas.has(c.id)).slice(0, 6);
+    const chegaram = catalogo.conquistas.filter(c => novas.has(c.id)).sort((a, b) => (meu.itens[b.id].tem?.em ?? 0) - (meu.itens[a.id].tem?.em ?? 0)).slice(0, 6);
     return [chegaram.length ? [el('h3', {}, 'Acabaram de sair'), chegaram.map(linha)] : null, el('h3', {}, 'Mais perto de sair'), l.length ? l.map(linha) : el('p', { class: 'fraco' }, 'Nada começado ainda. Colete, cace, fabrique ou viaje: conta o que o seu personagem fizer.')];
   }
   function colecao() {

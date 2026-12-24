@@ -12,16 +12,22 @@
 <canvas id="tela" aria-label="Mundo do jogo"></canvas>
 
 <main id="portal">
-  <h1>Vale dos Ecos</h1>
-  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
-  <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
-  <form id="acesso">
-    <label>Nome do personagem <input id="nome" name="username" autocomplete="username" required minlength="3" maxlength="16" spellcheck="false"></label>
-    <label>Senha <input id="senha" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
-    <p id="acesso-erro" role="alert"></p>
-    <div class="linha"><button class="forte">Entrar</button><button type="button" id="criar">Criar personagem</button></div>
-  </form>
+  <header>
+    <h1>Vale dos Ecos</h1>
+    <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
+  </header>
+  <section id="porta" aria-labelledby="porta-titulo">
+    <h2 id="porta-titulo">Entrar no vale</h2>
+    <form id="acesso" method="post" action="/api/entrar">
+      <div class="entrada"><label for="nome">Nome do personagem</label><input id="nome" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="16" spellcheck="false" aria-describedby="acesso-erro"></div>
+      <div class="entrada"><label for="senha">Senha</label><div class="com-olho"><input id="senha" name="password" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="caps acesso-erro"><button type="button" id="ver-senha" class="fino" aria-label="Mostrar senha">Mostrar</button></div><p id="caps" class="fraco" role="status"></p></div>
+      <p id="acesso-erro" role="alert"></p>
+      <button class="forte">Entrar</button>
+    </form>
+    <div class="novo"><p>Primeira vez aqui?</p><button type="button" id="criar">Criar personagem</button></div>
+  </section>
   <p id="vivos" aria-live="off"></p>
+  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
   <p><a href="/wiki#/historia">Ler a história do vale</a> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia.</p>
 </main>
@@ -44,6 +50,8 @@
     <ol id="c-passos"></ol>
     <p id="c-progresso"></p>
   </section>
+
+  <section id="evento" aria-label="Evento" hidden></section>
 
   <section id="primeiros" aria-labelledby="pp-titulo" hidden></section>
   </div>

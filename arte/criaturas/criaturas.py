@@ -131,6 +131,31 @@ def _lobo(p, e, claro, olho, juba=0):
     for l in 'de': E('f' + l, (0, 0, -.06), (.14, .19, .32), p); B('f' + l, (0, .0, -.5), (.14, .16, .56), e, .3); B('f' + l, (0, -.06, -.78), (.18, .27, .15), claro, .3); E('t' + l, (0, .02, -.04), (.16, .28, .34), p); B('t' + l, (0, .1, -.42), (.14, .17, .4), e, .3, (-24, 0, 0)); B('t' + l, (0, .1, -.62), (.13, .15, .36), e, .3, (14, 0, 0)); B('t' + l, (0, 0, -.78), (.18, .27, .15), claro, .3)
 def lobo(): _lobo('#8d90a6', '#686a85', '#c3c4d0', '#ffd45e'); return 56, 52, 1.0, quadros4(36, .14, .5)
 def lobo_branco(): _lobo('#e4edf4', '#a9bccb', '#ffffff', '#4fb4e6', 1); return 64, 52, 1.2, quadros4(36, .14, .5)
+def lobo_alfa():
+    """O lobo do bosque mais velho: maior, escuro, com juba grisalha e uma cicatriz clara no focinho."""
+    _lobo('#565072', '#39344f', '#a79db4', '#ff9c3c', 1)
+    for s in (-1, 1):
+        for y, z, a in ((.1, .1, 48), (-.16, .5, 8)): C('pescoco', (s * .24, y, z), .17, .52, '#7d7494', (-52, s * a, 0), 4)
+    for y in (-1.24, -.98, -.68): C('corpo', (0, y, .34), .15, .42, '#7d7494', (-50, 0, 0), 4)
+    B('pescoco', (.07, -.74, .47), (.05, .4, .06), '~#e8c9b4', 0, (0, 0, 24))
+    return 80, 52, 1.42, quadros4(34, .14, .5)
+def espantalho():
+    """Guardava uma lavoura de Toada. Palha, estopa e chapéu; a foice é da última colheita."""
+    est, pal, pan, som = '#c9a56b', '#e8c65a', '#7d4a52', '#573340'; humanoide(.74, .84, .5, .42, .16)
+    B('tronco', (0, .1, .36), (.12, .12, 1.1), '#6e4128', 0); B('tronco', (0, .08, .7), (1.12, .1, .1), '#6e4128', 0)
+    B('tronco', (0, 0, .4), (.8, .5, .82), pan, .3, afina=.92); B('tronco', (.18, -.27, .26), (.24, .05, .24), '#b98a4a', .1); B('tronco', (0, 0, .06), (.86, .54, .12), som, .2); B('tronco', (0, -.02, .84), (.62, .46, .14), pal, .3)
+    for i in range(7): a = g(i * 51); C('tronco', (math.cos(a) * .32, math.sin(a) * .2, .02), .1, .3 + .08 * (i % 2), pal, (180, 0, 0), 4)
+    E('cabeca', (0, -.02, .36), (.36, .36, .38), est); B('cabeca', (0, -.36, .2), (.32, .06, .05), '~#573340', 0)
+    for s in (-1, 1): B('cabeca', (s * .15, -.36, .4), (.15, .08, .16), '@#ff7a3c:2x2', 0)
+    B('cabeca', (0, 0, .62), (1.24, 1.1, .09), '#a87b3a', .4); C('cabeca', (.02, .05, .64), .38, .66, '#a87b3a', (-14, 10, 0), 8, topo=.12); B('cabeca', (0, 0, .7), (.74, .72, .1), pan, .3)
+    for s, l in ((-1, 'd'), (1, 'e')):
+        B('b' + l, (0, 0, -.14), (.3, .34, .46), pan, .3); B('a' + l, (0, 0, -.1), (.26, .3, .32), som, .3); B('p' + l, (0, 0, -.24), (.3, .34, .5), som, .25); B('p' + l, (0, -.03, -.56), (.24, .28, .3), est, .2)
+        for x in (-.09, .0, .09): C('a' + l, (x, 0, -.24), .06, .26, pal, (180, x * 160, 0), 4); C('p' + l, (x, -.04, -.6), .07, .2, pal, (180, x * 120, 0), 4)
+    B('mao', (0, -.3, 0), (.1, 1.9, .1), '#6e4128', 0)
+    for k in range(5): B('mao', (0, -1.18 + .035 * k * k, .1 + .2 * k), (.09, .22 - .026 * k, .26), '~#c3ccd6', 0, (k * -13, 0, 0))
+    m = dict(lam=24, fora=30, abre=20); P = respira(**m) + passos(.9, inc=6, **m) + corta(1, **m) + apanha(**{**m, 'abre': 34, 'lam': 74, 'fora': 0})
+    for i, p in enumerate(P): p['cabeca'] = (p['cabeca'][0], 5 * math.sin(i * 1.3), p['cabeca'][2])
+    return 96, 26, 1.36, P
 def aranha():
     p, e, c = '#7a5a8f', '#573d6b', '#c79be0'
     J('corpo', 'raiz', (0, 0, .62)); J('abdome', 'corpo', (0, .18, .08)); J('presas', 'corpo', (0, -.62, -.06))
@@ -257,7 +282,7 @@ def soberano():
     for s, l in ((-1, 'd'), (1, 'e')):
         for y, h, r in ((-.1, .56, 16), (.14, .42, 36)): C('b' + l, (s * .2, y, .24), .17, h, c, (0, s * r, 0), 5)
     m = dict(lam=-10, fora=62, bd=16, cd=30, abre=16); P = _chefe(respira(**m) + [{**q} for q in passos(.7, lam=-10, fora=62, abre=16)] + corta(1, **{**m}) + apanha(**{**m, 'abre': 26})); return 128, 24, 1.62, P
-TODAS = dict(urso=urso, rondante=rondante, rato=rato, gosma=gosma, lobo=lobo, lobo_branco=lobo_branco, aranha=aranha, goblin=goblin, arqueiro=arqueiro, esqueleto=esqueleto, golem_gelo=golem_gelo, caranguejo=caranguejo, guardiao=guardiao, soberano=soberano)
+TODAS = dict(urso=urso, rondante=rondante, rato=rato, gosma=gosma, lobo=lobo, lobo_branco=lobo_branco, aranha=aranha, goblin=goblin, arqueiro=arqueiro, esqueleto=esqueleto, golem_gelo=golem_gelo, caranguejo=caranguejo, guardiao=guardiao, soberano=soberano, lobo_alfa=lobo_alfa, espantalho=espantalho)
 
 # ---------- cena ----------
 def montar(nome):

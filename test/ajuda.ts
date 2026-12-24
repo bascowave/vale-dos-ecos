@@ -4,8 +4,9 @@ import type { FaseConquistas } from '../src/feitos.ts';
 import { criarSorteio } from '../src/mapa.ts';
 import { esquemaPlano, type Plano } from '../src/plano.ts';
 
-export function novoMundo(semente = 7, conquistas: FaseConquistas | null = null, banco = new Banco(':memory:')) {
-  const mundo = new Mundo(banco, { agora: 1_800_000_000_000, sorte: criarSorteio(semente), conquistas });
+export function novoMundo(semente = 7, opcoes: { eventos?: boolean; conquistas?: FaseConquistas | null; arquivo?: string; banco?: Banco; agora?: number } = {}) {
+  const banco = opcoes.banco ?? new Banco(opcoes.arquivo ?? ':memory:');
+  const mundo = new Mundo(banco, { agora: opcoes.agora ?? 1_800_000_000_000, sorte: criarSorteio(semente), eventos: opcoes.eventos, conquistas: opcoes.conquistas });
   const jogador = (nome: string) => mundo.entrar(banco.criarConta(nome, 'senha-de-teste')!)!;
   /** Avança o relógio do jogo até a condição valer ou o tempo acabar. Devolve os segundos passados. */
   const avancar = (segundos: number, ate?: () => boolean) => {

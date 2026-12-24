@@ -1,6 +1,6 @@
 # Conquistas
 
-170 conquistas na primeira edição: 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), 8.435 pontos ao todo. Outras 10 esperam os eventos e a masmorra e ficam ocultas até lá. Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
+170 conquistas na primeira edição: 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), 8.435 pontos ao todo. Outras 10 ficam ocultas: 6 aparecem com os eventos ligados e 4 esperam a masmorra. Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
 
 | Família | Conquistas | Conta |
 |---|---|---|
@@ -40,16 +40,20 @@ Voltar para `0`, ou para uma versão sem conquistas, não apaga nada: a tabela `
 - Não mude a meta. O servidor percebe, registra um erro e deixa de dar aquela conquista; quem tem não perde. Para mudar, marque `situacao: 'aposentada'` e crie outra com id novo.
 - Mapa, chefe ou criatura novos entram em outra `edicao`. As listas de "todos" da edição 1 são fechadas. O teste do catálogo falha se um recurso, criatura ou receita nova ficar sem meta.
 
-## Integrar com os eventos (pendente)
+## Eventos
 
-A branch `eventos/ecos-do-vale-fase-0-1` não foi tocada nem juntada. O adaptador `fonteDoBanco` lê `ocorrencias` e `participacoes` como estavam nela em 24/12/2026 (`04c6529`): foi testado com tabelas sintéticas e com o esquema criado pelo `banco.ts` dela, nunca com um evento jogado. Depois que ela for aprovada e integrada:
+Com `CONQUISTAS=1` e `EVENTOS=1` aparecem mais 6 conquistas: 3 do Lobo Alfa e 3 da Invasão do Prado (176 ao todo). As chaves são independentes, e as duas vêm desligadas.
 
-1. Em `servidor.ts`, junte as opções num só construtor: `new Mundo(banco, { eventos: ..., conquistas: ... })`. Em seguida: `if (mundo.eventos) mundo.feitos?.ligarOcorrencias(fonteDoBanco(banco.db), ['eventos']);`
-2. Onde a ocorrência é encerrada, fora da transação, chame `mundo.feitos?.aoConcluir(conta)` para cada participante. Repetir a chamada não soma de novo.
-3. `Mundo.atomico` restaura campos do personagem quando uma gravação falha: inclua `feitos` nas duas listas. Sem isso, um contrato desfeito deixaria o contador somado.
-4. Confira que a criatura do evento chega com `c.evento`: ela não pode dar abate comum.
-5. O título das conquistas fica em `perfil.conquistas.titulo`, separado do título dos eventos. Decidam qual aparece no topo do perfil.
-6. Conflitos no ensaio com `04c6529`: `mcp.ts`, `mundo.ts`, `rede.ts`, `servidor.ts`, `test/ajuda.ts`, `paineis.js` e `pintura.js`. O número de ferramentas MCP nos testes também muda. Com `login/pq-ready` em `4e77a86`: `servidor.ts` e `jogo.js`.
-7. Repita os testes com uma ocorrência real: vitória, derrota, participação sem direito, repetição e reinício.
+- Conta a vitória com participação elegível, pela regra do motor de eventos. Derrota e participação abaixo do mínimo não contam. O modo vem das parcelas gravadas em `participacoes`.
+- `Eventos.aoTerminar` avisa depois que o resultado está gravado, e a conta é refeita a partir de `ocorrencias` e `participacoes`. Aviso repetido, queda ou reinício não somam de novo.
+- Vitórias com `CONQUISTAS=0` contam quando as conquistas forem ligadas, porque há prova na tabela.
+- Com `EVENTOS=0` elas somem do catálogo, mas quem já tem não perde.
+- Criatura de evento não dá abate nem vitória de chefe comum.
+- `Mundo.atomico` desfaz também os contadores e a fila de conquistas: prêmio ou contrato que falhou não conta.
+- O perfil mostra os dois títulos, o dos eventos e o das conquistas, em linhas separadas.
 
-A masmorra usa o mesmo caminho, com `categoria = 'masmorra'` e `ligarOcorrencias(..., ['eventos', 'masmorras'])`. Tentar deixa uma marca sem pontos; a primeira conclusão é rara; contam até 2 por dia (UTC).
+Falta homologar com gente de verdade: os testes jogam os eventos com o motor real, mas com personagens fictícios.
+
+## Masmorra (pendente)
+
+As 4 conquistas de masmorra seguem ocultas: não há masmorra no jogo. O caminho será o mesmo, com `categoria = 'masmorra'` e `ligarOcorrencias(..., ['eventos', 'masmorras'])`. Tentar deixa uma marca sem pontos; a primeira conclusão é rara; contam até 2 por dia (UTC).

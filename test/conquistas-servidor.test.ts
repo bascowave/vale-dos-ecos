@@ -7,11 +7,13 @@ import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { WebSocket } from 'ws';
 import { Banco } from '../src/banco.ts';
+import { semanaDe } from '../src/eco.ts';
 import { Mundo } from '../src/mundo.ts';
 
-const PORTA = 41_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..');
-async function subir(arq: string, CONQUISTAS: string) {
-  const proc = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), HOST: '127.0.0.1', BANCO: arq, MORADORES: '2', CONQUISTAS }, stdio: ['ignore', 'pipe', 'pipe'] }); let erros = ''; proc.stderr.on('data', d => { erros += d; });
+// Abaixo de 32768, como nos outros: dali para cima o Linux empresta portas às conexões de saída.
+const PORTA = 27_000 + (process.pid % 2000), BASE = `http://localhost:${PORTA}`, RAIZ = join(import.meta.dirname, '..');
+async function subir(arq: string, CONQUISTAS: string, EVENTOS = '0') {
+  const proc = spawn(process.execPath, ['src/servidor.ts'], { cwd: RAIZ, env: { ...process.env, PORT: String(PORTA), HOST: '127.0.0.1', BANCO: arq, MORADORES: '2', CONQUISTAS, EVENTOS }, stdio: ['ignore', 'pipe', 'pipe'] }); let erros = ''; proc.stderr.on('data', d => { erros += d; });
   await new Promise<void>((ok, nao) => { proc.stdout.on('data', d => { if (String(d).includes('no ar')) ok(); }); proc.on('exit', c => nao(new Error(`saiu ${c}: ${erros}`))); });
   return { erros: () => erros, derrubar: () => new Promise<void>(ok => { proc.removeAllListeners('exit'); proc.on('exit', () => ok()); proc.kill('SIGKILL'); }) };
 }
@@ -51,6 +53,23 @@ test('servidor real: conquista jogando, aviso, painel, ranking, MCP, queda e vol
 
     s = await subir(arq, '1'); t = await tela(token); const depois = await t.pedir({ t: 'conquistas' }); assert.equal(depois.total, 1); assert.equal(depois.novas, 0); await new Promise(ok => setTimeout(ok, 500)); assert.ok(!t.msgs.some(m => m.t === 'evento' && m.tipo === 'conquista'), 'não avisa de novo'); t.ws.close(); assert.equal(s.erros(), ''); await s.derrubar();
     s = await subir(arq, '0'); t = await tela(token); assert.equal(t.mundo.conquistas, false); t.ws.close(); await s.derrubar(); s = null;
+    const b = new Banco(arq); assert.equal((b.db.prepare('SELECT COUNT(*) n FROM conquistas').get() as { n: number }).n, 1); assert.equal((b.db.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check, 'ok'); b.fechar();
+  } finally { await s?.derrubar(); rmSync(dir, { recursive: true, force: true }); }
+});
+test('servidor real: login por cookie, eventos e conquistas juntos; depois, só um de cada', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'vale-cq-')), arq = join(dir, 'vale.db'); let s: Awaited<ReturnType<typeof subir>> | null = null;
+  try {
+    const banco = new Banco(arq), t0 = Date.now(), conta = banco.criarConta('Ana', 'senha-de-teste')!, w = new Mundo(banco); w.entrar(conta); w.salvarTudo(); const chave = banco.gerarChave(conta);
+    banco.gravarOcorrencia({ id: 'lobo_alfa:1', modelo: 'lobo_alfa', categoria: 'minichefe', inicio: t0 - 1000, fim: t0, estado: 'concluida', fase: 3, semana: semanaDe(t0), salvo: t0, dados: '{}' }); banco.registrarParticipacao({ ocorrencia: 'lobo_alfa:1', conta, nivel: 12, contribuicao: 1, desempenho: 1, modo: 'misto', modos: '{"h":0.5,"r":0.5,"a":0}', mortes: 0, elegivel: 1, pontos: 24 }); banco.fechar();
+
+    s = await subir(arq, '1', '1'); const r = await fetch(BASE + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ nome: 'Ana', senha: 'senha-de-teste', cookie: true }) }); assert.equal(r.status, 200); assert.ok(!('token' in (await r.json() as object)), 'a página não recebe o token'); const cookie = r.headers.get('set-cookie')!; assert.match(cookie, /HttpOnly/i); const cab = { cookie: cookie.split(';')[0], origin: BASE };
+    const ws = new WebSocket(`ws://localhost:${PORTA}/ws`, { headers: cab }), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d)))); await new Promise(ok => ws.on('open', ok)); const ate = async (f: (m: any) => boolean) => { for (let k = 0; k < 200; k++) { const m = msgs.find(f); if (m) return m; await new Promise(ok => setTimeout(ok, 50)); } throw new Error('não chegou'); };
+    ws.send(JSON.stringify({ t: 'entrar' })); const mundo = await ate(m => m.t === 'mundo'); assert.equal(mundo.conquistas, true); assert.ok(mundo.eventos.modelos.lobo_alfa); await ate(m => m.t === 'ocorrencias'); await ate(m => m.t === 'evento' && m.tipo === 'conquista');
+    ws.send(JSON.stringify({ t: 'conquistas' })); const meu = await ate(m => m.t === 'conquistas'); assert.equal(meu.disponiveis, 176); assert.equal(meu.itens.evento_lobo_alfa_1.tem.modo, 'x'); const rk = (await get('/api/conquistas/ranking', cab)).j; assert.equal(rk.voce.nome, 'Ana'); assert.equal((await get('/api/conquistas/ranking')).j.voce, null); assert.equal((await get('/api/eventos/ranking', cab)).j.voce.pontos, 24); ws.close();
+    let c = await mcp(chave), nomes = (await c.listTools()).tools.map(q => q.name); assert.equal(nomes.length, 14); assert.ok(nomes.includes('eventos') && nomes.includes('conquistas')); assert.match((await chamar(c, { operacao: 'obtidas' })).texto, /Quem uiva por último: obtida, modo Misto/); await c.close(); assert.equal(s.erros(), ''); await s.derrubar();
+
+    s = await subir(arq, '1', '0'); c = await mcp(chave); nomes = (await c.listTools()).tools.map(q => q.name); assert.equal(nomes.length, 13); assert.ok(!nomes.includes('eventos')); assert.match((await chamar(c, { operacao: 'obtidas' })).texto, /Quem uiva por último/); await c.close(); assert.equal((await get('/api/conquistas')).j.total, 170); await s.derrubar();
+    s = await subir(arq, '0', '0'); c = await mcp(chave); assert.equal((await c.listTools()).tools.length, 12); await c.close(); assert.equal((await fetch(BASE + '/api/entrar', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ nome: 'Ana', senha: 'senha-de-teste' }) })).status, 200); await s.derrubar(); s = null;
     const b = new Banco(arq); assert.equal((b.db.prepare('SELECT COUNT(*) n FROM conquistas').get() as { n: number }).n, 1); assert.equal((b.db.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check, 'ok'); b.fechar();
   } finally { await s?.derrubar(); rmSync(dir, { recursive: true, force: true }); }
 });

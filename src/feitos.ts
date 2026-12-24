@@ -141,6 +141,15 @@ export class Feitos {
     this.banco.gravar('conquistas', this.inicio);
   }
 
+  /** Antes de uma operação que pode ser desfeita (Mundo.atomico): devolve como voltar atrás. Os contadores ficam com a foto do personagem. */
+  foto(contas: number[]): () => void {
+    const antes = [...new Set(contas)].flatMap(id => { const p = this.mundo.jogadores.get(id); if (!p) return []; const v = this.vivos.get(p); return [{ p, v: v && { ...v, tem: new Map(v.tem), fracao: new Map(v.fracao), pendentes: new Map(v.pendentes) }, chegou: this.chegaram.has(p), grava: this.aGravar.has(p) }]; }), fora = this.ausentes.length;
+    return () => {
+      for (const { p, v, chegou, grava } of antes) { if (v) this.vivos.set(p, v); else this.vivos.delete(p); this.chegaram[chegou ? 'add' : 'delete'](p); this.aGravar[grava ? 'add' : 'delete'](p); this.ocorrencias.delete(p.d.id); }
+      this.ausentes.length = fora;
+    };
+  }
+
   // ===== o que o mundo avisa ================================================
   /** Entrou no vale. A conferência espera o fim do tick: no começo do servidor, os moradores ainda não foram marcados. */
   entrou(p: Jogador) { if (p.d.feitos) iniciarFeitos(p.d, this.mundo.agora); this.chegaram.add(p); }
@@ -166,7 +175,7 @@ export class Feitos {
   }
   /** Cada golpe, com quem estava no comando naquele instante. Criatura de evento fica com o motor dos eventos. */
   feriu(p: Jogador, c: Criatura, dano: number) {
-    if ((c as { evento?: string }).evento || this.mundo.moradores.has(p.d.id)) return;
+    if (c.evento || this.mundo.moradores.has(p.d.id)) return;
     const l = this.luta(c); let g = l.golpes.get(p.d.id); if (!g || c.danos.get(p.d.id) === dano) l.golpes.set(p.d.id, g = [0, 0, 0, 0]); // primeiro golpe desta luta: o que havia era de outra
     g[MODO[this.mundo.controle(p)]] += dano;
   }
@@ -175,7 +184,7 @@ export class Feitos {
   }
   /** Antes de o mundo limpar a luta. Vale o dano de cada um, esteja no vale ou não; grupo não empresta crédito. */
   abateu(c: Criatura) {
-    const def = CRIATURAS[c.tipo], l = this.luta(c); if ((c as { evento?: string }).evento) return;
+    const def = CRIATURAS[c.tipo], l = this.luta(c); if (c.evento) return;
     for (const [conta, dano] of c.danos) {
       if (dano / def.vida < (def.chefe ? MINIMO_CHEFE : MINIMO_CRIATURA) - 1e-9 || this.mundo.moradores.has(conta)) continue;
       const g = l.golpes.get(conta) ?? [0, 0, 0, 0], modo = MODO[dominante(g, dano) ?? 'x'], inteira = total(g) === dano; // registro partido (servidor reiniciou no meio): não dá para dizer que não caiu
