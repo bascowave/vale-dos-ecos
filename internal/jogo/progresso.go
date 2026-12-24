@@ -4,7 +4,6 @@ package jogo
 
 import (
 	"fmt"
-	"math"
 	"sort"
 	"strings"
 )

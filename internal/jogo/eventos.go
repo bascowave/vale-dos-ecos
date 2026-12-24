@@ -9,7 +9,6 @@ import (
 	"math"
 	"os"
 	"sort"
-	"strings"
 )
 
 // EstadoEvento descreve o ciclo de vida de uma ocorrência.

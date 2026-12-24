@@ -25,14 +25,14 @@ var CRIATURAS_EVENTO = map[string]Criatura{
 		Pancada: &Pancada{Cada: 7500, Aviso: 1300, Raio: 1, Forca: 2, Onde: "alvo"},
 		Furia:   &Furia{Apos: 0, Forca: 1.4},
 		Troca:   8000,
-		Falas:   &FalasChefe{Inicio: "Rrrrr...", Ajuda: []string{"Auuuuuuu!"}, Furia: "GRRRAAAU!", Queda: "Auuu..."},
+		Falas:   &Falas{Inicio: "Rrrrr...", Ajuda: []string{"Auuuuuuu!"}, Furia: "GRRRAAAU!", Queda: "Auuu..."},
 	},
 	"espantalho": {
 		Nome: "Espantalho Oco", Nivel: 8, Vida: 900, Ataque: 9, Defesa: 2, XP: 0, Passo: 420, Agressivo: false, Ouro: [2]int{0, 0}, Renasce: 0, Saque: []Saque{},
 		Pancada: &Pancada{Cada: 8000, Aviso: 1400, Raio: 1, Forca: 1.9, Onde: "alvo"},
 		Furia:   &Furia{Apos: 0, Forca: 1},
 		Troca:   8000,
-		Falas:   &FalasChefe{Inicio: "Quem plantou, plantou. Agora eu colho.", Ajuda: []string{}, Furia: "", Queda: "Só... palha..."},
+		Falas:   &Falas{Inicio: "Quem plantou, plantou. Agora eu colho.", Ajuda: []string{}, Furia: "", Queda: "Só... palha..."},
 	},
 }
 

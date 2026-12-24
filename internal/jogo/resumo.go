@@ -24,7 +24,7 @@ var nomeControle = map[string]string{"h": "humano", "r": "rotina", "a": "agente 
 // slotsEquipado é a ordem fixa dos slots (arma, armadura, machado, picareta, vara, foice).
 var slotsEquipado = []Slot{SlotArma, SlotArmadura, SlotMachado, SlotPicareta, SlotVara, SlotFoice}
 
-func chavesOrdenadas(m map[string]int) []string {
+func chavesOrdenadas[V any](m map[string]V) []string {
 	k := make([]string, 0, len(m))
 	for key := range m {
 		k = append(k, key)
