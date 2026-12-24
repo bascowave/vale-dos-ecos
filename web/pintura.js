@@ -369,23 +369,6 @@ oBBBBBBB
 oBBBBBBB
 oooooooo
 ........`, { g: '#7cc46a' }),
-  mercadora: M(`
-........
-.....ooo
-....ohhh
-...ohhhh
-..ohhhhh
-..ohhsss
-..ohsksS
-..ohssss
-..ohosss
-..ohcccc
-..occccc
-..oscccC
-..osbbbb
-...opppp
-....ppo.
-....oo..`, { h: '#3b2a4a', c: '#2f9e8f', C: '#1f746d', s: '#b87848', S: '#955b35', p: '#8a3b4a', b: '#f2b63d' }),
 };
 
 // ---------- ícones de itens ----------

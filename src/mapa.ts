@@ -200,7 +200,7 @@ export class Mapa {
     };
     estrutura('e_cofre', 'cofre', 'Cofre', 76, 76);
     estrutura('e_mercadora', 'mercadora', 'Iara', 84, 76);
-    Object.assign(this.estruturas.at(-1)!, { servico: 'mercadora', papel: 'Mercadora', saudacao: 'Hoje pago isto. Amanhã, talvez outra coisa. Leva um pão?' });
+    Object.assign(this.estruturas.at(-1)!, { servico: 'mercadora', papel: 'Mercadora', saudacao: 'Hoje pago isto. Amanhã, talvez outra coisa. Leva um pão?', aparencia: [1, 4, 6, 0, 0, 0, 2, 1, 1] });
     estrutura('e_forja', 'forja', 'Forja', 74, 80);
     estrutura('e_bancada', 'bancada', 'Bancada', 75, 84);
     estrutura('e_fogueira', 'fogueira', 'Fogueira', 80, 79);

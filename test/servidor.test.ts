@@ -71,7 +71,7 @@ test('versão: o servidor diz qual é a da página, para abas antigas recarregar
 });
 
 test('wiki: página e dados abrem sem conta', async () => {
-  for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css'], ['/criador.js', 'text/javascript'], ['/personagem.js', 'text/javascript'], ['/aparencia.js', 'text/javascript']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
+  for (const [r, tipo] of [['/wiki', 'text/html'], ['/wiki.js', 'text/javascript'], ['/wiki.css', 'text/css'], ['/criador.js', 'text/javascript'], ['/personagem.js', 'text/javascript'], ['/aparencia.js', 'text/javascript'], ['/animacao.js', 'text/javascript'], ['/arte/golem.png', 'image/png'], ['/corpo.js', 'text/javascript'], ['/arte/pessoa.bin', 'application/octet-stream']]) { const q = await fetch(BASE + r); assert.equal(q.status, 200, r); assert.ok(q.headers.get('content-type')!.startsWith(tipo), r); }
   const d = await (await fetch(BASE + '/wiki.json')).json() as Record<string, any>; assert.equal(d.criaturas.lobo.nome, 'Lobo'); assert.ok(d.ondeCriaturas.lobo.length > 0);
 });
 

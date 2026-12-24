@@ -1,8 +1,9 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
+import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { criarPaineis } from './paineis.js';
-import { pessoa } from './personagem.js';
+import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
@@ -13,7 +14,7 @@ export const J = {
 };
 let doGrupo = new Set();
 let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
-let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map();
+let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -90,7 +91,7 @@ function efeito(f, t) {
   const cor = { dano: f.i === J.id ? '#ff8f78' : '#fff6e0', cura: '#a5e887', nivel: HUMANO };
   if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
   else if (f.k === 'veneno') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: '#b6e36a', t }); const a = J.ent.get(f.i); if (a) a.ferido = t; }
-  else if (f.k === 'aviso') perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms });
+  else if (f.k === 'aviso') { perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms }); relogioAviso.set(f.i, { t, dura: f.ms }); }
   else if (f.k === 'tiro') { tiros.push({ x: f.x, y: f.y, de: f.de, t }); }
   else if (f.k === 'cura') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
   else if (f.k === 'item') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
@@ -214,11 +215,11 @@ function quadro(t) {
   nomear.push(...[...J.ent.values()].filter(e => e !== eu).sort((a, b) => (b === mirado) - (a === mirado) || b.y - a.y || (a.i < b.i ? -1 : 1)));
   for (const e of nomear) {
     if (e.papel) { // quem atende tem o nome sempre à vista
-      const cx = X(e.x) + 8 * Z, sinal = paineis.sinalDe(e), y = rotulo(mirado === e ? `${e.nome} · ${e.papel}` : e.nome, cx, Y(e.y) - 3 * Z, HUMANO, { sempre: true });
+      const cx = X(e.x) + 8 * Z, sinal = paineis.sinalDe(e), y = rotulo(mirado === e ? `${e.nome} · ${e.papel}` : e.nome, cx, Y(e.y) - (e.aparencia ? 3 + ACIMA : 3) * Z, HUMANO, { sempre: true });
       if (sinal) { const h = letra(24), ys = y - letra(11) + 5 * Z - (calmo ? 0 : Math.sin(t / 300)) * Z; postos.push([cx - h / 4, cx + h / 4, y - letra(11) + 4 * Z - h, y]); contorno(sinal, cx, ys - 5 * Z, sinal === '?' ? ECO : '#ffd84a', 24); }
       continue;
     }
-    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (J.mundo.criaturas[e.t]?.chefe ? 10 : 2) * Z;
+    const cx = X(e.px) + 8 * Z, topo = Y(e.py) - (J.mundo.criaturas[e.t]?.chefe ? 10 : 2 + (e.k === 'j' ? ACIMA : animacao(e.t)?.acima ?? 0)) * Z;
     if (e.k === 'j') {
       const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
       const y = rotulo(e.n, cx, topo - Z, cor, { sempre: e === eu || e === mirado || doGrupo.has(e.i) });
@@ -238,10 +239,10 @@ function quadro(t) {
     const x = X(s.x) + 8 * Z, y = Y(s.y) - (calmo ? 0 : a * 10 * Z); g.lineWidth = Math.max(2, Z); g.strokeStyle = '#1d2b2ba0'; g.strokeText(s.s, x, y); g.fillStyle = '#d5ece2'; g.fillText(s.s, x, y); g.globalAlpha = 1;
   }
   for (const [id, b] of baloes) { // criatura abatida some do mapa, mas a última fala fica onde ela caiu
-    const e = J.ent.get(id) ?? (id[0] === 'c' ? b : null); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - 9 * Z); }
+    const e = J.ent.get(id) ?? (id[0] === 'c' ? b : null); if (t > b.ate) baloes.delete(id); else if (e) balao(b, X(e.px) + 8 * Z, Y(e.py) - (e.k === 'j' ? 7 + ACIMA : 9) * Z); }
   flutuantes = flutuantes.filter(f => t - f.t < 1100);
   for (const f of flutuantes) {
-    const a = (t - f.t) / 1100, x = X(f.x) + 8 * Z, y = Y(f.y) - (4 + (calmo ? 6 : 14 * (1 - (1 - a) ** 2))) * Z; g.globalAlpha = Math.min(1, (1 - a) * 2.5);
+    const a = (t - f.t) / 1100, x = X(f.x) + 8 * Z, y = Y(f.y) - ((f.item ? 16 + ACIMA : 4) + (calmo ? 6 : 14 * (1 - (1 - a) ** 2))) * Z; g.globalAlpha = Math.min(1, (1 - a) * 2.5);
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
@@ -254,7 +255,8 @@ function desenharEstrutura(s, x, y, t) {
   if (s.tipo === 'fogueira') {
     desenharFogueira(g, x, y, Z, t); return;
   }
-  const img = s.aparencia ? pessoa(s.aparencia) : ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
+  if (s.aparencia) { desenharPessoa(g, s.aparencia, {}, poseDe(t, { fase: s.x + s.y, calmo }), x, y, Z); return; }
+  const img = ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
 
 // O que é seu e está no chão: chega em `eu`, porque ninguém mais vê.
@@ -277,7 +279,7 @@ function ondas(x, y, t) {
 }
 /** Cantos em volta do alvo escolhido, na cor de quem está jogando. */
 function moldura(e, x, y, t) {
-  const c = J.mundo.criaturas[e.t], img = e.k === 'c' ? CRIATURA[e.t] : RECURSO[e.t]?.[e.g ? 0 : 1], l = Math.max(16, img?.width ?? 16), h = Math.max(16, img?.height ?? 16), p = calmo ? 1 : 1 + Math.round((Math.sin(t / 220) + 1) / 2), b = (c?.chefe ? 6 : 4) * Z;
+  const c = J.mundo.criaturas[e.t], img = e.k === 'c' ? CRIATURA[e.t] : RECURSO[e.t]?.[e.g ? 0 : 1], folha = e.k === 'c' && animacao(e.t), l = folha ? folha.sombra * 2 + 4 : Math.max(16, img?.width ?? 16), h = folha ? 16 + folha.acima : Math.max(16, img?.height ?? 16), p = calmo ? 1 : 1 + Math.round((Math.sin(t / 220) + 1) / 2), b = (c?.chefe ? 6 : 4) * Z;
   const x0 = x + ((16 - l) / 2 - p) * Z, y0 = y + (16 - h - p - (e.k === 'c' ? 4 : 0)) * Z, x1 = x + ((16 + l) / 2 + p) * Z, y1 = y + (16 + p) * Z;
   for (const [cor, o] of [['#2a1b33', Z], [paineis.agenteJoga() ? ECO : HUMANO, 0]]) { g.fillStyle = cor; for (const [cx, sx] of [[x0, 1], [x1, -1]]) for (const [cy, sy] of [[y0, 1], [y1, -1]]) { g.fillRect(Math.min(cx, cx + sx * b) - o, Math.min(cy, cy + sy * Z) - o, b + 2 * o, Z + 2 * o); g.fillRect(Math.min(cx, cx + sx * Z) - o, Math.min(cy, cy + sy * b) - o, Z + 2 * o, b + 2 * o); } }
 }
@@ -289,23 +291,28 @@ function desenharEntidade(e, x, y, t) {
     const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
     sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
   }
-  const morto = e.k === 'j' && e.v <= 0, anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
-  let img = e.k === 'c' ? CRIATURA[e.t] : pessoa(e.a, e.q[1], anda ? 1 + (Math.floor(t / 110) % 2) : 0), pulo = 0;
+  const anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
+  const folha = e.k === 'c' && animacao(e.t);
+  if (folha) {
+    const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
+    sombra(x + 8 * Z, y + 14.5 * Z, folha.sombra); g.save(); if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
+    desenharQuadro(g, folha, quadroDe(folha, t, { anda, golpe, aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore(); return;
+  }
+  if (e.k === 'j') {
+    const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
+    sombra(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6); g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
+    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, ferido, acao: e.z, morto, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore();
+    if (e.i === J.id && J.eu?.veneno && !morto) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (2 - f * 9) * Z, 2 * Z, 2 * Z); }
+    return;
+  }
+  const img = CRIATURA[e.t]; let pulo = 0;
   sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36);
-  if (e.k === 'c') pulo = e.t === 'gosma' ? Math.round(Math.abs(Math.sin(t / (anda ? 120 : 420) + e.x)) * (anda ? 4 : 1)) : anda ? Math.floor(t / 100) % 2 : 0; else if (anda) pulo = Math.floor(t / 110) % 2;
+  pulo = e.t === 'gosma' ? Math.round(Math.abs(Math.sin(t / (anda ? 120 : 420) + e.x)) * (anda ? 4 : 1)) : anda ? Math.floor(t / 100) % 2 : 0;
   const inv = golpe < 160 ? 3 * e.dir : 0, l = img.width * Z, h = img.height * Z, px = x + (8 - img.width / 2 + inv) * Z, py = y + (16 - img.height - pulo) * Z;
   g.save();
-  if (morto) { g.translate(x + 8 * Z, y + 12 * Z); g.rotate(Math.PI / 2); g.globalAlpha = 0.7; g.drawImage(img, -l / 2, -h / 2, l, h); g.restore(); return; }
-  if (e.i === J.id && J.eu?.veneno) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (4 - f * 9) * Z, 2 * Z, 2 * Z); }
   if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
   if (e.dir < 0) { g.translate(px + l, py); g.scale(-1, 1); g.drawImage(img, 0, 0, l, h); } else g.drawImage(img, px, py, l, h);
   g.restore();
-  if (e.k !== 'j') return;
-  const acao = e.z, luta = golpe < 1400; if (!acao && !luta) return;
-  const ferramenta = luta ? e.q[0] : { corte: 'machado_ferro', mineracao: 'picareta_ferro', coleta: 'foice_ferro' }[acao];
-  const bate = luta ? golpe < 170 : Math.floor(t / 260) % 2;
-  if (ferramenta) { g.save(); g.translate(x + (8 + e.dir * 9) * Z, y + 9 * Z); g.scale(e.dir, 1); if (bate) g.rotate(0.9); g.drawImage(icone(ferramenta), -6 * Z, -9 * Z, 12 * Z, 12 * Z); g.restore(); }
-  else if (acao === 'pesca') { const s = Math.round(Math.sin(t / 500)); g.strokeStyle = '#8a5a3a'; g.lineWidth = Z; g.beginPath(); g.moveTo(x + (8 + e.dir * 5) * Z, y + 11 * Z); g.lineTo(x + (8 + e.dir * 14) * Z, y + 2 * Z); g.stroke(); g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.lineTo(x + (8 + e.dir * 16) * Z, y + (13 + s) * Z); g.stroke(); }
 }
 
 // ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem

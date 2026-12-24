@@ -1,7 +1,8 @@
 // Wiki: lê os mesmos dados do jogo (wiki.json) e desenha cada verbete com a arte e o mapa de verdade.
 import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
+import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
 import { el } from './paineis.js';
-import { pessoa } from './personagem.js';
+import { desenharPessoa, poseDe } from './personagem.js';
 
 const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1]; // aparência de quem luta nas cenas do bestiário
 
@@ -69,7 +70,7 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
     const x0 = -ox / 16 / Z - 2, x1 = x0 + W / 16 / Z + 4, y0 = -oy / 16 / Z - 2, y1 = y0 + H / 16 / Z + 5, dentro = (x, y) => x > x0 && x < x1 && y > y0 && y < y1;
     const sombra = (x, y, l) => { g.fillStyle = '#2a1b3340'; g.beginPath(); g.ellipse(x, y, l * Z, l * 0.42 * Z, 0, 0, 7); g.fill(); };
     const figura = (img, x, y, pulo = 0, vira = false) => { const l = img.width * Z, h = img.height * Z, px = x + Math.round((8 - img.width / 2) * Z), py = y + (16 - img.height - pulo) * Z; g.save(); if (vira) { g.translate(px + l, py); g.scale(-1, 1); g.drawImage(img, 0, 0, l, h); } else g.drawImage(img, px, py, l, h); g.restore(); };
-    const bicho = (tipo, x, y, vira, avanco = 0) => { const img = CRIATURA[tipo], pulo = tipo === 'gosma' ? Math.round(Math.abs(Math.sin(t / 420 + x))) : Math.sin(t / 520 + x * 2) > 0.55 ? 1 : 0; sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, img.width * 0.36); figura(img, X(x) + avanco * Z, Y(y), calmo ? 0 : pulo, vira); };
+    const bicho = (tipo, x, y, vira, avanco = 0, aviso = null) => { const folha = animacao(tipo); if (folha) { sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, folha.sombra); desenharQuadro(g, folha, quadroDe(folha, t, { aviso, fase: x, calmo }), X(x), Y(y), Z, vira); return; } const img = CRIATURA[tipo], pulo = tipo === 'gosma' ? Math.round(Math.abs(Math.sin(t / 420 + x))) : Math.sin(t / 520 + x * 2) > 0.55 ? 1 : 0; sombra(X(x) + 8 * Z, Y(y) + 14.5 * Z, img.width * 0.36); figura(img, X(x) + avanco * Z, Y(y), calmo ? 0 : pulo, vira); };
     const golpe = luta && lutar(luta, foco, centro.lado, t);
 
     if (golpe?.area) {
@@ -79,18 +80,18 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
     }
     const coisas = [];
     for (const k of casas) if (dentro(k.x + k.l, k.y + k.a) || dentro(k.x, k.y)) coisas.push([k.y + k.a - 0.6, () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z)]);
-    for (const s of D.estruturas) if (dentro(s.x, s.y)) coisas.push([s.y, () => { sombra(X(s.x) + 8 * Z, Y(s.y) + 14 * Z, 8); if (s.tipo === 'fogueira') desenharFogueira(g, X(s.x), Y(s.y), Z, t); else { const i = s.aparencia ? pessoa(s.aparencia) : ESTRUTURA[s.tipo]; g.drawImage(i, X(s.x), Y(s.y) - (16 - Math.min(16, i.height)) * Z, i.width * Z, i.height * Z); } }]);
+    for (const s of D.estruturas) if (dentro(s.x, s.y)) coisas.push([s.y, () => { sombra(X(s.x) + 8 * Z, Y(s.y) + 14 * Z, 8); if (s.tipo === 'fogueira') desenharFogueira(g, X(s.x), Y(s.y), Z, t); else if (s.aparencia) desenharPessoa(g, s.aparencia, {}, poseDe(t, { fase: s.x + s.y, calmo }), X(s.x), Y(s.y), Z); else { const i = ESTRUTURA[s.tipo]; g.drawImage(i, X(s.x), Y(s.y) - (16 - Math.min(16, i.height)) * Z, i.width * Z, i.height * Z); } }]);
     for (const [tipo, l] of Object.entries(D.ondeRecursos)) for (const [x, y] of l) if (dentro(x, y)) coisas.push([y, () => {
       if (tipo.startsWith('cardume')) return desenharCardume(g, tipo, X(x), Y(y), Z, t, x, y);
       const i = RECURSO[tipo][0]; sombra(X(x) + 8 * Z, Y(y) + 14 * Z, i.height > 16 ? 9 : 6); figura(i, X(x), Y(y));
     }]);
     for (const [tipo, l] of Object.entries(D.ondeCriaturas)) for (const [x, y] of l) if (dentro(x, y)) {
       const principal = foco && x === foco.x && y === foco.y; if (golpe && !principal && Math.abs(y - foco.y) < 2 && Math.abs(x - foco.x) < 6) continue; // deixa o palco livre
-      coisas.push([y, () => bicho(tipo, x, y, principal ? centro.lado < 0 : x % 2 > 0, principal ? golpe?.avanco ?? 0 : 0)]);
+      coisas.push([y, () => bicho(tipo, x, y, principal ? centro.lado < 0 : x % 2 > 0, principal ? golpe?.avanco ?? 0 : 0, principal ? golpe?.aviso : null)]);
     }
     if (golpe) coisas.push([foco.y + 0.01, () => {
-      const p = golpe.heroi, x = X(p.x), y = Y(foco.y), img = pessoa(HEROI, 'cota_ferro', p.anda && !calmo ? 1 + (Math.floor(t / 110) % 2) : 0);
-      sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36); if (p.ferido) g.filter = 'brightness(1.9)'; figura(img, x, y, 0, p.x > foco.x !== !!p.anda && !p.volta); g.filter = 'none';
+      const p = golpe.heroi, x = X(p.x), y = Y(foco.y);
+      sombra(x + 8 * Z, y + 14.5 * Z, 6); if (p.ferido) g.filter = 'brightness(1.9)'; desenharPessoa(g, HEROI, { arma: 'espada_ferro', armadura: 'cota_ferro' }, poseDe(t, { anda: p.anda && !calmo, ferido: p.ferido ? 0 : Infinity, calmo }), x, y, Z, p.x > foco.x !== !!p.anda && !p.volta); g.filter = 'none';
       if (p.veneno) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (4 - f * 9) * Z, 2 * Z, 2 * Z); }
     }]);
     coisas.sort((a, b) => a[0] - b[0]); for (const c of coisas) c[1]();
@@ -107,10 +108,10 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
 function lutar(c, foco, lado, t) {
   if (c.pancada) {
     const { aviso, raio, onde } = c.pancada, casaDele = foco.x + lado, alvo = onde === 'si' ? foco.x : casaDele, fora = alvo + lado * (raio + 1);
-    const INI = 1100, REACAO = 350, total = INI + aviso + 2000; if (calmo) return { heroi: { x: fora }, area: { x: alvo, y: foco.y, raio, f: 0.6 } };
+    const INI = 1100, REACAO = 350, total = INI + aviso + 2000; if (calmo) return { heroi: { x: fora }, area: { x: alvo, y: foco.y, raio, f: 0.6 }, aviso: { passou: aviso * 0.6, dura: aviso } };
     const q = t % total, anda = (de, dur) => Math.min(1, Math.max(0, (q - de) / dur)), dist = Math.abs(fora - casaDele), saida = anda(INI + REACAO, dist * 200), volta = anda(INI + aviso + 900, dist * 220);
     const area = q > INI && q < INI + aviso + 160 ? { x: alvo, y: foco.y, raio, f: Math.min(1, (q - INI) / aviso), estouro: q > INI + aviso } : null;
-    return { area, avanco: q > INI + aviso && q < INI + aviso + 160 ? 3 * lado : 0, heroi: { x: casaDele + (fora - casaDele) * (saida - volta), anda: (saida > 0 && saida < 1) || (volta > 0 && volta < 1), volta: volta > 0 && volta < 1 } };
+    return { area, aviso: q > INI ? { passou: q - INI, dura: aviso } : null, avanco: q > INI + aviso && q < INI + aviso + 160 ? 3 * lado : 0, heroi: { x: casaDele + (fora - casaDele) * (saida - volta), anda: (saida > 0 && saida < 1) || (volta > 0 && volta < 1), volta: volta > 0 && volta < 1 } };
   }
   const q = calmo ? 90 : t % 1800, x = foco.x + lado * (c.alcance ? c.alcance - 1 : 1);
   if (c.alcance) return { heroi: { x, ferido: q > 220 && q < 330 }, flecha: q < 220 ? q / 220 : undefined, avanco: q < 120 ? -lado : 0 };
@@ -127,7 +128,7 @@ const urls = new Map();
 function figuraUrl(tipo, id) {
   if (tipo === 'item') return iconeUrl(id);
   if (tipo === 'recurso' && id.startsWith('cardume')) return iconeUrl(D.recursos[id].item);
-  const k = tipo + id; if (!urls.has(k)) urls.set(k, (tipo === 'bicho' ? CRIATURA[id] : tipo === 'recurso' ? RECURSO[id][0] : ESTRUTURA[id]).toDataURL()); return urls.get(k);
+  const k = tipo + id; if (!urls.has(k)) urls.set(k, (tipo === 'bicho' ? (animacao(id) ? retratoAnimado(animacao(id)) : CRIATURA[id]) : tipo === 'recurso' ? RECURSO[id][0] : ESTRUTURA[id]).toDataURL()); return urls.get(k);
 }
 const img = (tipo, id, classe = 'ic') => el('img', { class: classe, src: figuraUrl(tipo, id), alt: '' });
 const nomeDe = (tipo, id) => ({ bicho: D.criaturas, recurso: D.recursos, item: D.itens })[tipo][id].nome;
@@ -404,7 +405,7 @@ function buscar() {
 
 for (const [id, nome] of SECOES) $('#secoes').append(el('a', { href: `#/${id}` }, nome));
 try {
-  const r = await fetch('wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json();
+  const r = await fetch('wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await folhasProntas;
   chao = Uint8Array.from(atob(D.chao), c => c.charCodeAt(0)); casas = D.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) }));
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
   mini = tela(D.lado, D.lado); const k = mini.getContext('2d'), im = k.createImageData(D.lado, D.lado);
