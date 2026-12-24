@@ -15,7 +15,7 @@ const DIAS_SESSAO = 30;
 const scryptFora = promisify(scrypt) as (senha: string, sal: string, n: number) => Promise<Buffer>; // roda fora da thread do jogo
 
 export class Banco {
-  private readonly db: DatabaseSync;
+  readonly db: DatabaseSync;
   /** Tempo total gasto gravando, em ms: o laço do jogo usa para explicar os ticks lentos. */
   msGravando = 0;
   private medindo = false;

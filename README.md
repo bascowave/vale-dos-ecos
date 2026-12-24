@@ -272,6 +272,7 @@ npm test
 | `HOST` | 127.0.0.1 | use `0.0.0.0` para aceitar outros computadores |
 | `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
+| `CONQUISTAS` | 0 | `contar` conta em silêncio; `1` põe conquistas e ranking no ar ([guia](docs/CONQUISTAS.md)) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |

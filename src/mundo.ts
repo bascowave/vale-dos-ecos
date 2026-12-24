@@ -14,6 +14,7 @@ import type { XpPorModo } from './ranking.ts';
 import { Contratos, type Contrato, type Quadro } from './contratos.ts';
 import { INSTINTOS_PADRAO, descreverPasso, prepararPlano, type Atividade, type EstadoPlano, type Guarda, type Instintos, type Plano } from './plano.ts';
 import { conferirSequencia, guardavel, type Conferido } from './conferencia.ts';
+import { Feitos, type DadosFeitos, type FaseConquistas } from './feitos.ts';
 
 export const TICK = 50;
 const PASSO = 200, PASSO_DIAGONAL = 300, GOLPE = 1200, GOLPE_CRIATURA = 1600;
@@ -33,6 +34,7 @@ export interface Historia extends Balanco { contratos: number; missoes?: number 
 export interface Perfil {
   id: string; nome: string; frase: string; aparencia: Aparencia; equipado: Partial<Record<Slot, string>>; criado: number; niveis: Record<Pericia, number>; patente: number | null; controle: string | null;
   vidaMaxima: number; ataque: number; defesa: number; historia: { desde: number; abates: Record<string, number>; mortes: number; contratos: number; missoes: number; coletados: number };
+  conquistas?: { total: number; pontos: number; desde: number; destaque: { id: string; nome: string; raridade: string | null; icone: string }[]; titulo: string | null };
 }
 
 /** Itens no chão, à espera do dono. Só ele vê e pega: não há roubo nem troca sem a taxa do mercado. `largado` só volta à mochila se pedirem. */
@@ -50,6 +52,7 @@ export interface DadosPersonagem {
   frase?: string; historia?: Historia; primeiros?: PrimeiroPasso[] | null; // null ou ausente: já fez todos, dispensou ou é de antes da lista
   xpModo?: XpPorModo; // conta a partir de quando os rankings por modo surgiram
   chao?: Monte[]; proximoMonte?: number;
+  feitos?: DadosFeitos; // contadores das conquistas (feitos.ts)
   desgaste?: Record<string, number>; // 0 a 100 por tipo de peça, para trocar de cópia não zerar
 }
 
@@ -123,6 +126,7 @@ export class Mundo {
   readonly grupos: Grupos;
   readonly mercado: Mercado;
   readonly contratos: Contratos;
+  readonly feitos: Feitos | null; // null: CONQUISTAS desligado
   readonly falas: Fala[] = [];
   efeitos: Efeito[] = [];
   private readonly avisos = new Set<Criatura>(); // quem está com um golpe em área anunciado
@@ -139,7 +143,7 @@ export class Mundo {
   falhas = 0; // passos de personagem ou criatura que terminaram em erro
   private readonly calados = new Map<string, number>(); // quem já teve o erro registrado há pouco
 
-  constructor(banco: Banco, opcoes: { agora?: number; sorte?: () => number; seed?: number } = {}) {
+  constructor(banco: Banco, opcoes: { agora?: number; sorte?: () => number; seed?: number; conquistas?: FaseConquistas | null } = {}) {
     this.banco = banco;
     this.agora = opcoes.agora ?? Date.now();
     this.seq = this.agora; this.sorte = opcoes.sorte ?? Math.random;
@@ -149,6 +153,7 @@ export class Mundo {
     this.grupos = new Grupos(this, banco);
     this.mercado = new Mercado(this, banco);
     this.contratos = new Contratos(this, this.sorte);
+    this.feitos = opcoes.conquistas ? new Feitos(this, banco, opcoes.conquistas) : null;
     this.mapa.recursos.forEach((p, n) => {
       const r: NoRecurso = { ...this.corpo('r' + n, p.x, p.y), classe: 'r', tipo: p.tipo, cargas: RECURSOS[p.tipo].cargas, renasceEm: 0 };
       this.recursos.set(r.id, r); this.por(r);
@@ -279,6 +284,7 @@ export class Mundo {
     if (d.vida <= 0) d.vida = this.vidaMaxima(p);
     this.contratos.renovar(p);
     this.jogadores.set(conta, p); this.por(p);
+    this.feitos?.entrou(p);
     return p;
   }
 
@@ -298,6 +304,7 @@ export class Mundo {
       niveis: Object.fromEntries(Object.entries(d.xp).map(([k, xp]) => [k, nivelDoXp(xp)])) as Record<Pericia, number>, patente: this.patente(d),
       vidaMaxima: this.vidaMaxima(j), ataque: Math.round(this.ataque(j)), defesa: Math.round(this.defesa(j)),
       historia: { desde: h?.desde ?? this.agora, abates: h?.abates ?? {}, mortes: h?.mortes ?? 0, contratos: h?.contratos ?? 0, missoes: h?.missoes ?? 0, coletados: contar(h?.itens ?? {}) },
+      ...this.feitos?.ficha(conta, d),
     };
   }
 
@@ -366,6 +373,7 @@ export class Mundo {
       this.efeito(p, { k: 'nivel', i: p.id, p: PERICIAS[per], n: depois });
       this.evento(p, 'nivel', `${PERICIAS[per]} subiu para o nível ${depois}.`);
       const nova = this.patente(p.d); if (nova !== null && nova !== patente) this.evento(p, 'patente', `Nova patente: ${PATENTES[nova].nome}!`);
+      this.feitos?.subiu(p, per);
       this.mudou(p);
     }
     p.sujo = true;
@@ -671,6 +679,7 @@ export class Mundo {
     for (const c of this.criaturas) this.isolar(c.id, () => this.passoCriatura(c));
     for (const r of this.recursos.values()) if (r.renasceEm && agora >= r.renasceEm) { r.renasceEm = 0; r.cargas = RECURSOS[r.tipo].cargas; this.mudou(r); }
     this.mercado.tick();
+    this.feitos?.fechar();
     if (agora >= this.sussurroEm) this.sussurrar();
     if (agora >= this.salvarEm) { this.salvarEm = agora + 15_000; this.salvarTudo(); }
   }
@@ -697,6 +706,7 @@ export class Mundo {
     e.x += dx; e.y += dy; e.dur = dx && dy ? diagonal : passo;
     e.livreEm = Math.max(e.livreEm, this.agora - TICK) + e.dur;
     if (e.classe === 'j') { e.d.x = e.x; e.d.y = e.y; if (e.d.chao?.length) this.recolher(e, false); }
+    if (e.classe === 'j') this.feitos?.pisou(e);
     this.reposicionar(e);
   }
 
@@ -729,6 +739,7 @@ export class Mundo {
       p.regenEm = t + 1000; const max = this.vidaMaxima(p), lugar = this.mapa.lugarEm(p.x, p.y);
       if (p.d.quadros!.vila.ciclo !== this.contratos.ciclo) this.contratos.renovar(p);
       if (lugar) this.contratos.registrar(p, 'visitar', lugar.id);
+      this.feitos?.permaneceu(p);
       if (p.d.vida < max && !p.veneno && t - p.combateEm > 6000) {
         p.d.vida = Math.min(max, p.d.vida + max * (this.mapa.seguro(p.x, p.y) ? 0.07 : 0.02)); p.sujo = true; this.mudou(p);
       }
@@ -793,6 +804,7 @@ export class Mundo {
       c.vida -= dano; c.danos.set(p.d.id, (c.danos.get(p.d.id) ?? 0) + dano);
       if (!c.alvo) c.alvo = p;
       this.abrirLuta(c);
+      this.feitos?.feriu(p, c, dano);
       const bando = CRIATURAS[c.tipo].bando;
       if (bando) for (const o of this.vizinhos(c.x, c.y, bando, bando)) if (o.classe === 'c' && o.tipo === c.tipo && !o.alvo && !o.renasceEm && !o.voltando) o.alvo = p;
       this.gastar(p, 'arma');
@@ -819,6 +831,7 @@ export class Mundo {
     p.progresso = null; r.cargas--;
     if (r.cargas <= 0) { r.renasceEm = t + def.renasce * (0.8 + this.sorte() * 0.4); this.mudou(r); }
     if (slot) this.gastar(p, slot);
+    this.feitos?.coletou(p, r.tipo, 1, r);
     if (this.receberOuDeixar(p, def.item, 1, p)) this.efeito(p, { k: 'item', i: p.id, t: def.item, q: 1 });
     this.ganharXp(p, def.pericia, def.xp);
     const ep = p.d.plano, passo = ep?.plano.passos[ep.indice];
@@ -831,6 +844,7 @@ export class Mundo {
 
   private abater(c: Criatura) {
     const def = CRIATURAS[c.tipo];
+    this.feitos?.abateu(c);
     c.vida = 0; c.renasceEm = this.agora + def.renasce * (0.85 + this.sorte() * 0.3); c.alvo = null; this.acalmar(c);
     this.efeito(c, { k: 'morte', i: c.id, t: c.tipo }); this.dizer(c, def.falas?.queda);
     // Cada grupo conta como um time só; quem está sozinho é um time de um.
@@ -938,6 +952,7 @@ export class Mundo {
   }
 
   private derrubar(p: Jogador, tipo: string) {
+    this.feitos?.caiu(p);
     const perda = Math.floor(p.d.ouro * PERDA_MORTE);
     p.d.ouro -= perda; p.d.vida = 0; p.renasceEm = this.agora + 4000; p.combateEm = 0;
     p.foco = null; p.rota = null; p.direcao = null; p.fuga = false; p.agressor = null; p.guardando = false; p.progresso = null; p.dur = 0; p.veneno = null;
@@ -1298,6 +1313,7 @@ export class Mundo {
         if (r.ouro) { const taxa = r.ouro; p.d.ouro -= taxa; this.anotar(p, b => { b.ouro -= taxa; }); }
         this.receber(p, item, 1); this.ganharXp(p, 'oficio', r.xp); this.efeito(p, { k: 'item', i: p.id, t: item, q: 1 });
         this.contratos.registrar(p, 'fabricar', item); this.contarFeito(e);
+        this.feitos?.fabricou(p, item);
         if (e.feito >= quantidade) { this.evento(p, 'oficio', `Fabricou ${quantidade}× ${ITENS[item].nome}.`); this.proximoPasso(p); }
       }
       return;

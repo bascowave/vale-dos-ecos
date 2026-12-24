@@ -37,6 +37,7 @@ const mensagem = z.discriminatedUnion('t', [
   z.object({ t: z.literal('personalizar'), aparencia: esquemaAparencia.optional(), frase: z.string().max(80).optional() }),
   z.object({ t: z.literal('perfil'), nome: nomeCurto }),
   z.object({ t: z.literal('mercado') }),
+  z.object({ t: z.literal('conquistas'), vistas: z.boolean().optional(), destaque: z.array(z.string().max(60)).max(3).optional(), titulo: z.string().max(60).nullable().optional() }),
   z.object({ t: z.literal('contrato'), op: z.enum(['aceitar', 'desistir']), id: z.int() }),
   z.object({ t: z.literal('missao'), quadro: nomeCurto }),
   z.object({ t: z.literal('rota') }),
@@ -64,7 +65,7 @@ export class Rede {
   constructor(servidor: Server, mundo: Mundo, banco: Banco, versao: string) {
     this.mundo = mundo; this.banco = banco;
     this.boasVindas = JSON.stringify({
-      t: 'mundo', versao, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
+      t: 'mundo', versao, conquistas: !!mundo.feitos?.mostra, lado: mundo.mapa.lado, chao: Buffer.from(mundo.mapa.chao).toString('base64'), casas: mundo.mapa.casas, estruturas: mundo.mapa.estruturas, lugares: LUGARES.map(({ id, nome, x, y, raio, nivel, vilarejo }) => ({ id, nome, x, y, raio, nivel, vilarejo })),
       vilarejos: Object.fromEntries(VILAREJOS.map(v => [v.id, { quem: v.quem, saudacao: v.saudacao, pedidos: v.pedidos }])), trato: TRATO,
       historias: Object.fromEntries(Object.entries(HISTORIAS).map(([k, h]) => [k, { ...h, missoes: h.missoes.map(m => ({ ...m, premio: premioDaMissao(m), minutos: minutosDaMissao(m) })) }])), confianca: conteudo.CONFIANCA, alcanceConversa: ALCANCE_CONVERSA, tamanhos: conteudo.TAMANHOS, maxAceitos: conteudo.CONTRATOS_ACEITOS,
       itens: conteudo.ITENS, recursos: conteudo.RECURSOS, criaturas: conteudo.CRIATURAS, receitas: conteudo.RECEITAS, pericias: conteudo.PERICIAS, mochila: { base: conteudo.ESPACOS_MOCHILA, alforje: conteudo.ESPACOS_POR_ALFORJE, precos: conteudo.PRECO_ALFORJES }, patentes: conteudo.PATENTES, modos: MODOS, limites: Object.fromEntries(Object.keys(conteudo.ITENS).map(k => [k, conteudo.limiteDeCompra(k)])),
@@ -96,7 +97,7 @@ export class Rede {
       const t = Date.now(); c.fichas = Math.min(60, c.fichas + (t - c.em) * 0.03); c.em = t;
       if (c.fichas < 1) return; c.fichas--;
       let bruto: unknown; try { bruto = JSON.parse(String(dado)); } catch { return; }
-      const m = mensagem.safeParse(bruto); if (m.success && ['ir', 'rota'].includes(m.data.t)) c.fichas -= 2; // procurar caminho e planejar custam mais que as outras mensagens
+      const m = mensagem.safeParse(bruto); if (m.success && ['ir', 'rota', 'conquistas'].includes(m.data.t)) c.fichas -= 2; // procurar caminho e planejar custam mais que as outras mensagens
       if (!m.success) { this.enviar(c, { t: 'erro', texto: 'Pedido inválido.' }); return; }
       try { this.tratar(c, m.data); } catch (e) { console.error('Erro ao tratar mensagem', m.data.t, e); this.enviar(c, { t: 'erro', texto: 'Algo deu errado no servidor.' }); }
     });
@@ -149,6 +150,10 @@ export class Rede {
       case 'personalizar': w.personalizar(p, m); break;
       case 'perfil': { const f = w.perfil(m.nome); if (f) this.enviar(c, { t: 'perfil', ...f }); else this.enviar(c, { t: 'erro', texto: 'Ninguém com esse nome.' }); break; }
       case 'mercado': this.mercado(c, p); break;
+      case 'conquistas': {
+        const f = w.feitos; if (!f?.mostra) break; if (m.vistas) f.marcarVistas(p);
+        if (m.destaque || m.titulo !== undefined) erro(f.enfeitar(p, m)); this.enviar(c, { t: 'conquistas', ...f.pessoal(p) }); break;
+      }
       case 'contrato': case 'missao': {
         const r = m.t === 'missao' ? w.contratos.aceitarMissao(p, m.quadro) : m.op === 'aceitar' ? w.contratos.aceitar(p, m.id) : w.contratos.desistir(p, m.id);
         if (erro(r) && r.ok) w.evento(p, 'pedido', r.valor!); break;

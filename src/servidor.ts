@@ -7,6 +7,8 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { localhostHostValidation } from '@modelcontextprotocol/node';
 import { esquemaAparencia } from './aparencia.ts';
 import { Banco } from './banco.ts';
+import { FAMILIAS, MODOS_CONQUISTA, RARIDADES, type FiltroRanking } from './conquistas.ts';
+import { lerFase } from './feitos.ts';
 import { Medidor } from './medidor.ts';
 import { Mundo, TICK } from './mundo.ts';
 import { Rede } from './rede.ts';
@@ -32,7 +34,7 @@ const URL_PUBLICA = process.env.URL_PUBLICA ? lerUrlPublica(process.env.URL_PUBL
 
 if (ARQUIVO !== ':memory:') mkdirSync(dirname(ARQUIVO), { recursive: true });
 const banco = new Banco(ARQUIVO);
-const mundo = new Mundo(banco);
+const mundo = new Mundo(banco, { conquistas: lerFase(process.env.CONQUISTAS) }); // 0: desligado; contar: só os contadores, em silêncio; 1: no ar
 const moradores = new Moradores(mundo, banco, QTD_MORADORES);
 const dispensar = (conta: number) => { const p = mundo.jogadores.get(conta); if (p) mundo.dispensarAgente(p); };
 const oauth = URL_PUBLICA ? new OAuth(banco, URL_PUBLICA, { hosts: (process.env.OAUTH_HOSTS ?? '').split(','), aoSair: dispensar, excedeu: (req, que, limite) => excedeu(req, que, limite) }) : null;
@@ -44,7 +46,7 @@ const fonte = (familia: string, arq: string) => join(RAIZ, 'node_modules', '@fon
 // Lista fechada de arquivos públicos: nada fora dela é servido.
 const PUBLICOS: Record<string, string> = {
   '/': join(RAIZ, 'web/index.html'), '/wiki': join(RAIZ, 'web/wiki.html'), '/autorizar': join(RAIZ, 'web/autorizar.html'),
-  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/pessoa.bin', ...Object.keys(CRIATURAS).map(c => `arte/${c}.png`)].map(f => ['/' + f, join(RAIZ, 'web', f)])),
+  ...Object.fromEntries(['estilo.css', 'jogo.js', 'pintura.js', 'animacao.js', 'aparencia.js', 'personagem.js', 'corpo.js', 'criador.js', 'paineis.js', 'conquistas.js', 'icone.svg', 'wiki.js', 'wiki.css', 'autorizar.js', 'arte/pessoa.bin', ...Object.keys(CRIATURAS).map(c => `arte/${c}.png`)].map(f => ['/' + f, join(RAIZ, 'web', f)])),
   '/fontes/titulo-500.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-500-normal.woff2'),
   '/fontes/titulo-700.woff2': fonte('pixelify-sans', 'pixelify-sans-latin-700-normal.woff2'),
   '/fontes/texto-400.woff2': fonte('alegreya-sans', 'alegreya-sans-latin-400-normal.woff2'),
@@ -89,6 +91,14 @@ async function api(req: IncomingMessage, res: ServerResponse, rota: string) {
     const todos = classificar(lerConcorrentes(), lista, (modo || undefined) as Modo | undefined), conta = sessao(req)?.conta;
     const publica = ({ id, ...p }: (typeof todos)[number]) => p, eu = todos.find(p => p.id === conta);
     return responder(res, 200, { linhas: todos.slice(0, 20).map(publica), total: todos.length, voce: eu ? publica(eu) : null });
+  }
+  if (rota === '/api/conquistas' || rota === '/api/conquistas/ranking') {
+    const f = mundo.feitos; if (!f?.mostra) return responder(res, 404, { erro: 'Não existe.' }); if (req.method !== 'GET') return responder(res, 405, { erro: 'Método não permitido.' });
+    if (rota === '/api/conquistas') return responder(res, 200, f.catalogo());
+    const q = new URL(req.url ?? '/', 'http://x').searchParams, ordem = q.get('ordem') || 'total', um = (nome: string, tabela: object) => { const v = q.get(nome) || undefined; return v === undefined || Object.hasOwn(tabela, v) ? v : null; };
+    const modo = um('modo', MODOS_CONQUISTA), familia = um('familia', FAMILIAS), raridade = um('raridade', RARIDADES);
+    if (!['total', 'pontos'].includes(ordem) || modo === null || familia === null || raridade === null) return responder(res, 400, { erro: 'Esse ranking não existe.' });
+    return responder(res, 200, f.ranking({ ordem, modo, familia, raridade } as FiltroRanking, sessao(req)?.conta));
   }
   if (req.method !== 'POST') return responder(res, 405, { erro: 'Método não permitido.' });
   if (!/^application\/json/i.test(req.headers['content-type'] ?? '')) return responder(res, 415, { erro: 'Envie JSON.' });
