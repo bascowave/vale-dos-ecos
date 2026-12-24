@@ -97,6 +97,17 @@ test('MCP: chave inválida é recusada e gerar outra revoga a anterior', async (
   await assert.rejects(conectar(chave)); chave = nova; await (await conectar(chave)).close();
 });
 
+test('MCP: executar do grimório não devolve aviso do plano anterior', async () => {
+  const c = await conectar(chave);
+  assert.ok(!(await chamar(c, 'executar_plano', { nome: 'Vigia', intencao: 'Esperar', passos: [{ acao: 'esperar', segundos: 60 }] })).erro);
+  assert.ok(!(await chamar(c, 'grimorio', { operacao: 'salvar', nome: 'Vigia' })).erro);
+  assert.ok(!(await chamar(c, 'parar')).erro); // deixa "Plano interrompido" sem ler
+  assert.ok(!(await chamar(c, 'grimorio', { operacao: 'executar', nome: 'Vigia' })).erro);
+  const ini = Date.now(), r = await chamar(c, 'aguardar', { segundos: 1 });
+  assert.doesNotMatch(r.texto, /Plano interrompido/); assert.ok(Date.now() - ini >= 900, 'aguardar voltou antes da hora');
+  await chamar(c, 'parar'); await c.close();
+});
+
 test('WebSocket: humano vê o agente jogar e assume o controle', async () => {
   const ws = new WebSocket(`ws://localhost:${PORTA}/ws`), msgs: any[] = []; ws.on('message', d => msgs.push(JSON.parse(String(d))));
   await new Promise(r => ws.on('open', r)); ws.send('lixo'); ws.send('{"t":"nada"}'); ws.send(JSON.stringify({ t: 'entrar', token }));
