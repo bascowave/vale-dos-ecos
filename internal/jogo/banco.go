@@ -24,6 +24,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,12 +98,20 @@ type EntradaRanking struct {
 	Dados json.RawMessage `json:"dados"`
 }
 
+type sessaoCacheEntry struct {
+	conta    int64
+	expiraEm int64
+}
+
 // Banco é a persistência do mundo. Use Abrir para criar.
 type Banco struct {
 	// DB é a conexão do SQLite (uma só, como o DatabaseSync do Node). Os
 	// métodos do Banco já a usam; não abra outra conexão nem rode BEGIN por
 	// fora deles.
 	DB *sql.DB
+	// dbLeitura é um pool separado somente leitura (MaxOpenConns=2) para bancos
+	// em arquivo; para :memory: aponta para DB.
+	dbLeitura *sql.DB
 	// MSGravando é o tempo total gasto gravando, em ms (como msGravando no TS).
 	// O laço do jogo usa para explicar os ticks lentos. Leia com TempoGravando
 	// quando houver mais de uma goroutine.
@@ -111,8 +121,33 @@ type Banco struct {
 	medindo      bool
 	emTx         bool
 	txMu         sync.Mutex // serializa transações de fora
+	sessoesCache sync.Map   // hash(token) -> sessaoCacheEntry
 	manterScrypt bool
 	antesSalvar  func(id int64) error // gancho de teste para simular falha de disco
+}
+
+func ehBancoMemoria(arquivo string) bool {
+	if arquivo == "" || arquivo == ":memory:" {
+		return true
+	}
+	low := strings.ToLower(arquivo)
+	return strings.Contains(low, ":memory:") || strings.Contains(low, "mode=memory")
+}
+
+func dsnSomenteLeitura(arquivo string) string {
+	const params = "_pragma=busy_timeout(5000)&_pragma=query_only(ON)&mode=ro"
+	if strings.HasPrefix(arquivo, "file:") {
+		sep := "?"
+		if strings.Contains(arquivo, "?") {
+			sep = "&"
+		}
+		return arquivo + sep + params
+	}
+	p := filepath.ToSlash(arquivo)
+	p = strings.ReplaceAll(p, "%", "%25")
+	p = strings.ReplaceAll(p, "?", "%3F")
+	p = strings.ReplaceAll(p, "#", "%23")
+	return "file:" + p + "?" + params
 }
 
 // Abrir abre (ou cria) o banco mantendo hashes scrypt legados para permitir volta de versão.
@@ -130,20 +165,64 @@ func AbrirOpcoes(arquivo string, manterScrypt bool) (*Banco, error) {
 	db.SetMaxIdleConns(1)
 	db.SetConnMaxLifetime(0)
 
+	ctx := context.Background()
 	b := &Banco{DB: db, manterScrypt: manterScrypt}
-	if err := b.preparar(context.Background()); err != nil {
+	if err := b.preparar(ctx); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if ehBancoMemoria(arquivo) {
+		b.dbLeitura = db
+	} else {
+		dbRO, err := sql.Open("sqlite", dsnSomenteLeitura(arquivo))
+		if err != nil {
+			db.Close()
+			return nil, fmt.Errorf("banco: abrir leitura %s: %w", arquivo, err)
+		}
+		dbRO.SetMaxOpenConns(2)
+		dbRO.SetMaxIdleConns(2)
+		dbRO.SetConnMaxLifetime(0)
+		if err := dbRO.PingContext(ctx); err != nil {
+			dbRO.Close()
+			db.Close()
+			return nil, fmt.Errorf("banco: ping leitura %s: %w", arquivo, err)
+		}
+		b.dbLeitura = dbRO
 	}
 	return b, nil
 }
 
-// Fechar fecha o banco.
-func (b *Banco) Fechar() error {
-	if b.DB == nil {
-		return nil
+// DBLeitura devolve o pool somente leitura (ou DB em bancos :memory:).
+func (b *Banco) DBLeitura() *sql.DB {
+	if b.dbLeitura != nil {
+		return b.dbLeitura
 	}
-	return b.DB.Close()
+	return b.DB
+}
+
+// comLeitura executa fn no pool RO sem txMu para bancos em disco, ou sob txMu para :memory:.
+func (b *Banco) comLeitura(fn func(db *sql.DB) error) error {
+	if b.dbLeitura != nil && b.dbLeitura != b.DB {
+		return fn(b.dbLeitura)
+	}
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	return fn(b.DB)
+}
+
+// Fechar fecha o banco (incluindo o pool somente leitura, se separado).
+func (b *Banco) Fechar() error {
+	var errRO error
+	if b.dbLeitura != nil && b.dbLeitura != b.DB {
+		errRO = b.dbLeitura.Close()
+	}
+	if b.DB == nil {
+		return errRO
+	}
+	if err := b.DB.Close(); err != nil {
+		return err
+	}
+	return errRO
 }
 
 func (b *Banco) exec(query string, args ...any) (sql.Result, error) {
@@ -165,6 +244,10 @@ var esquema = []string{
 	`PRAGMA synchronous = NORMAL`,
 	`PRAGMA foreign_keys = ON`,
 	`PRAGMA busy_timeout = 5000`,
+	`PRAGMA cache_size = -64000`,
+	`PRAGMA temp_store = MEMORY`,
+	`PRAGMA journal_size_limit = 67108864`,
+	`PRAGMA wal_autocheckpoint = 1000`,
 	`CREATE TABLE IF NOT EXISTS contas (
 		id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
 		senha TEXT NOT NULL, sal TEXT NOT NULL, criado INTEGER NOT NULL)`,
@@ -183,6 +266,11 @@ var esquema = []string{
 	`CREATE INDEX IF NOT EXISTS oauth_tokens_da_autorizacao ON oauth_tokens(autorizacao)`,
 	`CREATE TABLE IF NOT EXISTS personagens (
 		id INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, dados TEXT NOT NULL, salvo INTEGER NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS idx_personagens_salvo ON personagens(salvo)`,
+	`CREATE TABLE IF NOT EXISTS ranking_resumo (
+		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
+		nome TEXT NOT NULL, soma_niveis INTEGER NOT NULL, dados_ranking TEXT NOT NULL, salvo INTEGER NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS idx_ranking_resumo_soma ON ranking_resumo(soma_niveis DESC)`,
 	`CREATE TABLE IF NOT EXISTS ofertas (
 		id INTEGER PRIMARY KEY, vendedor INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
 		item TEXT NOT NULL, quantidade INTEGER NOT NULL CHECK (quantidade > 0),
@@ -299,7 +387,69 @@ func (b *Banco) preparar(ctx context.Context) error {
 			return fmt.Errorf("banco: índices: %w", err)
 		}
 	}
+	if err := b.popularRankingResumo(ctx); err != nil {
+		return err
+	}
 	return nil
+}
+
+func (b *Banco) popularRankingResumo(ctx context.Context) error {
+	var um int
+	if err := b.DB.QueryRowContext(ctx, `SELECT 1 FROM ranking_resumo LIMIT 1`).Scan(&um); err == nil {
+		return nil
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("banco: verificar ranking_resumo: %w", err)
+	}
+	if err := b.DB.QueryRowContext(ctx, `SELECT 1 FROM personagens LIMIT 1`).Scan(&um); errors.Is(err, sql.ErrNoRows) {
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("banco: verificar personagens: %w", err)
+	}
+	type linha struct {
+		id    int64
+		nome  string
+		soma  int
+		dados string
+		salvo int64
+	}
+	linhas, err := b.DB.QueryContext(ctx, `SELECT id, dados, salvo FROM personagens`)
+	if err != nil {
+		return fmt.Errorf("banco: ler personagens para ranking_resumo: %w", err)
+	}
+	var itens []linha
+	for linhas.Next() {
+		var id, salvo int64
+		var dados string
+		if err := linhas.Scan(&id, &dados, &salvo); err != nil {
+			linhas.Close()
+			return err
+		}
+		if nome, soma, compacto, ok := extrairResumoRanking(id, nil, []byte(dados)); ok {
+			itens = append(itens, linha{id: id, nome: nome, soma: soma, dados: compacto, salvo: salvo})
+		}
+	}
+	if err := linhas.Close(); err != nil {
+		return err
+	}
+	if err := linhas.Err(); err != nil {
+		return err
+	}
+	if len(itens) == 0 {
+		return nil
+	}
+	return b.Transacao(func() error {
+		stmt, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, it := range itens {
+			if _, err := stmt.ExecContext(ctx, it.id, it.nome, it.soma, it.dados, it.salvo); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // temColuna diz se a tabela já tem a coluna. Lê PRAGMA table_info e fecha as
@@ -638,35 +788,109 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 		return "", err
 	}
 	now := agora()
+	expira := now + DiasSessao*msPorDia
+	hash := resumo(token)
 	b.txMu.Lock()
-	defer b.txMu.Unlock()
 	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
+		b.txMu.Unlock()
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
-		resumo(token), conta, now+DiasSessao*msPorDia); err != nil {
+		hash, conta, expira); err != nil {
+		b.txMu.Unlock()
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
+	b.txMu.Unlock()
+	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
 	return token, nil
 }
 
 // ContaDaSessao devolve a conta do token, se a sessão existir e não estiver vencida.
+// Usa cache em memória (sessoesCache) com fallback no pool somente leitura.
 func (b *Banco) ContaDaSessao(token string) (int64, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
-	var conta int64
-	err := b.queryRow(`SELECT conta FROM sessoes WHERE token = ? AND expira > ?`, resumo(token), agora()).Scan(&conta)
+	if token == "" {
+		return 0, false
+	}
+	hash := resumo(token)
+	now := agora()
+	if v, ok := b.sessoesCache.Load(hash); ok {
+		e := v.(sessaoCacheEntry)
+		if e.expiraEm > now {
+			return e.conta, true
+		}
+		b.sessoesCache.Delete(hash)
+		return 0, false
+	}
+	var conta, expira int64
+	err := b.comLeitura(func(db *sql.DB) error {
+		return db.QueryRowContext(context.Background(), `SELECT conta, expira FROM sessoes WHERE token = ? AND expira > ?`, hash, now).Scan(&conta, &expira)
+	})
 	if err != nil {
 		return 0, false
 	}
+	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
 	return conta, true
 }
 
-// EncerrarSessao apaga a sessão do token.
+// ContaDaSessaoRapida valida a sessão sem travar m.mu nem tocar no SQLite quando em cache.
+func (b *Banco) ContaDaSessaoRapida(token string) (int64, bool) {
+	return b.ContaDaSessao(token)
+}
+
+func (b *Banco) evictSessoesDaConta(conta int64) {
+	b.sessoesCache.Range(func(k, v any) bool {
+		if e, ok := v.(sessaoCacheEntry); ok && e.conta == conta {
+			b.sessoesCache.Delete(k)
+		}
+		return true
+	})
+}
+
+// EncerrarSessao apaga a sessão do token e a remove sincronamente do cache em memória.
 func (b *Banco) EncerrarSessao(token string) error {
+	hash := resumo(token)
+	b.sessoesCache.Delete(hash)
+	b.txMu.Lock()
+	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, hash)
+	b.sessoesCache.Delete(hash)
+	b.txMu.Unlock()
+	return err
+}
+
+// EncerrarSessoesDaConta apaga todas as sessões de uma conta e limpa o cache em memória.
+func (b *Banco) EncerrarSessoesDaConta(conta int64) error {
+	b.evictSessoesDaConta(conta)
+	b.txMu.Lock()
+	_, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta)
+	b.evictSessoesDaConta(conta)
+	b.txMu.Unlock()
+	return err
+}
+
+// AlterarSenha troca a senha da conta e invalida sincronamente todas as sessões ativas.
+func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
+	s, err := b.gerarSenhas(novaSenha)
+	if err != nil {
+		return err
+	}
+	b.evictSessoesDaConta(conta)
 	b.txMu.Lock()
 	defer b.txMu.Unlock()
-	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, resumo(token))
+	if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
+		return fmt.Errorf("banco: alterar senha: %w", err)
+	}
+	_, err = b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta)
+	b.evictSessoesDaConta(conta)
+	return err
+}
+
+// RemoverConta apaga a conta (e dados em cascata) e limpa sincronamente suas sessões em cache.
+func (b *Banco) RemoverConta(conta int64) error {
+	b.evictSessoesDaConta(conta)
+	b.txMu.Lock()
+	defer b.txMu.Unlock()
+	_, err := b.exec(`DELETE FROM contas WHERE id = ?`, conta)
+	b.evictSessoesDaConta(conta)
 	return err
 }
 
@@ -899,8 +1123,100 @@ func (b *Banco) CarregarPersonagem(id int64) (*DadosPersonagem, error) {
 	return d, nil
 }
 
-// Salvar grava o personagem (id e o objeto inteiro em JSON) e conta o tempo
-// gasto na gravação.
+type resumoRankingHistoria struct {
+	Abates map[string]int `json:"abates,omitempty"`
+}
+
+type resumoRankingJSON struct {
+	ID         int64                  `json:"id"`
+	Nome       string                 `json:"nome"`
+	XP         map[Pericia]int        `json:"xp,omitempty"`
+	XpModo     XpPorModo              `json:"xpModo,omitempty"`
+	Historia   *resumoRankingHistoria `json:"historia,omitempty"`
+	SomaNiveis int                    `json:"somaNiveis"`
+}
+
+func filtrarAbatesChefe(abates map[string]int) *resumoRankingHistoria {
+	if len(abates) == 0 {
+		return nil
+	}
+	var filtrado map[string]int
+	for _, chefe := range CHEFES {
+		if n := abates[chefe]; n > 0 {
+			if filtrado == nil {
+				filtrado = make(map[string]int, len(CHEFES))
+			}
+			filtrado[chefe] = n
+		}
+	}
+	if filtrado == nil {
+		return nil
+	}
+	return &resumoRankingHistoria{Abates: filtrado}
+}
+
+func extrairResumoRanking(id int64, dados any, texto []byte) (string, int, string, bool) {
+	var r resumoRankingJSON
+	switch d := dados.(type) {
+	case *DadosPersonagem:
+		if d == nil {
+			return "", 0, "", false
+		}
+		r.ID = d.ID
+		if r.ID == 0 {
+			r.ID = id
+		}
+		r.Nome = d.Nome
+		r.XP = d.XP
+		r.XpModo = d.XpModo
+		if d.Historia != nil {
+			r.Historia = filtrarAbatesChefe(d.Historia.Abates)
+		}
+	case DadosPersonagem:
+		r.ID = d.ID
+		if r.ID == 0 {
+			r.ID = id
+		}
+		r.Nome = d.Nome
+		r.XP = d.XP
+		r.XpModo = d.XpModo
+		if d.Historia != nil {
+			r.Historia = filtrarAbatesChefe(d.Historia.Abates)
+		}
+	default:
+		var bruto struct {
+			ID       int64           `json:"id"`
+			Nome     string          `json:"nome"`
+			XP       map[Pericia]int `json:"xp"`
+			XpModo   XpPorModo       `json:"xpModo"`
+			Historia *struct {
+				Abates map[string]int `json:"abates"`
+			} `json:"historia"`
+		}
+		if err := json.Unmarshal(texto, &bruto); err != nil {
+			return "", 0, "", false
+		}
+		r.ID = bruto.ID
+		if r.ID == 0 {
+			r.ID = id
+		}
+		r.Nome = bruto.Nome
+		r.XP = bruto.XP
+		r.XpModo = bruto.XpModo
+		if bruto.Historia != nil {
+			r.Historia = filtrarAbatesChefe(bruto.Historia.Abates)
+		}
+	}
+	r.SomaNiveis = SomaDosNiveis(r.XP)
+	b, err := json.Marshal(r)
+	if err != nil {
+		return "", 0, "", false
+	}
+	return r.Nome, r.SomaNiveis, string(b), true
+}
+
+// Salvar grava o personagem (id e o objeto inteiro em JSON), atualiza ranking_resumo
+// atomicamente na mesma transação e conta o tempo gasto na gravação.
 func (b *Banco) Salvar(id int64, dados any) error {
 	if b.antesSalvar != nil {
 		if err := b.antesSalvar(id); err != nil {
@@ -911,11 +1227,85 @@ func (b *Banco) Salvar(id int64, dados any) error {
 	if err != nil {
 		return fmt.Errorf("banco: salvar personagem %d: %w", id, err)
 	}
-	return b.medir(func() error {
-		_, err := b.exec(`INSERT OR REPLACE INTO personagens (id, dados, salvo) VALUES (?, ?, ?)`,
-			id, string(texto), agora())
-		if err != nil {
+	nome, soma, compacto, okResumo := extrairResumoRanking(id, dados, texto)
+	now := agora()
+	return b.Transacao(func() error {
+		if _, err := b.exec(`INSERT OR REPLACE INTO personagens (id, dados, salvo) VALUES (?, ?, ?)`,
+			id, string(texto), now); err != nil {
 			return fmt.Errorf("banco: salvar personagem %d: %w", id, err)
+		}
+		if okResumo {
+			if _, err := b.exec(`INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`,
+				id, nome, soma, compacto, now); err != nil {
+				return fmt.Errorf("banco: salvar ranking_resumo %d: %w", id, err)
+			}
+		}
+		return nil
+	})
+}
+
+// SalvarPersonagem grava um DadosPersonagem e atualiza ranking_resumo atomicamente.
+func (b *Banco) SalvarPersonagem(id int64, d *DadosPersonagem) error {
+	return b.Salvar(id, d)
+}
+
+// SalvarLote grava vários personagens e atualiza ranking_resumo numa única transação com statements preparados.
+func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
+	if len(lista) == 0 {
+		return nil
+	}
+	type itemLote struct {
+		id       int64
+		texto    string
+		nome     string
+		soma     int
+		compacto string
+		okResumo bool
+	}
+	itens := make([]itemLote, 0, len(lista))
+	for _, d := range lista {
+		if d == nil {
+			continue
+		}
+		if b.antesSalvar != nil {
+			if err := b.antesSalvar(d.ID); err != nil {
+				return err
+			}
+		}
+		texto, err := json.Marshal(d)
+		if err != nil {
+			return fmt.Errorf("banco: salvar lote %d: %w", d.ID, err)
+		}
+		nome, soma, compacto, okResumo := extrairResumoRanking(d.ID, d, texto)
+		itens = append(itens, itemLote{
+			id: d.ID, texto: string(texto), nome: nome, soma: soma, compacto: compacto, okResumo: okResumo,
+		})
+	}
+	if len(itens) == 0 {
+		return nil
+	}
+	now := agora()
+	return b.Transacao(func() error {
+		ctx := context.Background()
+		stmtP, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO personagens (id, dados, salvo) VALUES (?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmtP.Close()
+		stmtR, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmtR.Close()
+		for _, it := range itens {
+			if _, err := stmtP.ExecContext(ctx, it.id, it.texto, now); err != nil {
+				return fmt.Errorf("banco: salvar lote personagem %d: %w", it.id, err)
+			}
+			if it.okResumo {
+				if _, err := stmtR.ExecContext(ctx, it.id, it.nome, it.soma, it.compacto, now); err != nil {
+					return fmt.Errorf("banco: salvar lote ranking %d: %w", it.id, err)
+				}
+			}
 		}
 		return nil
 	})
@@ -940,30 +1330,121 @@ func (b *Banco) ComPlanoAtivo() ([]int64, error) {
 	return ids, linhas.Err()
 }
 
-// Ranking devolve todos os personagens: o nome e os dados brutos em JSON.
+// Ranking devolve todos os personagens com resumo compacto de ranking (lido de ranking_resumo via pool RO).
 func (b *Banco) Ranking() ([]EntradaRanking, error) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
-	linhas, err := b.query(`SELECT dados FROM personagens`)
-	if err != nil {
-		return nil, fmt.Errorf("banco: ranking: %w", err)
-	}
-	defer linhas.Close()
 	entradas := []EntradaRanking{}
-	for linhas.Next() {
-		var dados string
-		if err := linhas.Scan(&dados); err != nil {
-			return nil, err
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), `SELECT nome, dados_ranking FROM ranking_resumo ORDER BY soma_niveis DESC, conta ASC`)
+		if err != nil {
+			return fmt.Errorf("banco: ranking: %w", err)
 		}
-		var soNome struct {
-			Nome string `json:"nome"`
+		defer linhas.Close()
+		for linhas.Next() {
+			var nome, dados string
+			if err := linhas.Scan(&nome, &dados); err != nil {
+				return err
+			}
+			entradas = append(entradas, EntradaRanking{Nome: nome, Dados: json.RawMessage(dados)})
 		}
-		if err := json.Unmarshal([]byte(dados), &soNome); err != nil {
-			continue // personagem com JSON quebrado não entra no ranking
+		return linhas.Err()
+	})
+	return entradas, err
+}
+
+// RankingResumo lê diretamente a tabela denormalizada ranking_resumo via pool RO,
+// evitando desserializar o JSON completo de 11 KB da tabela personagens.
+func (b *Banco) RankingResumo() ([]Concorrente, error) {
+	lista := []Concorrente{}
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), `SELECT conta, nome, dados_ranking FROM ranking_resumo ORDER BY soma_niveis DESC, conta ASC`)
+		if err != nil {
+			return fmt.Errorf("banco: ranking_resumo: %w", err)
 		}
-		entradas = append(entradas, EntradaRanking{Nome: soNome.Nome, Dados: json.RawMessage(dados)})
-	}
-	return entradas, linhas.Err()
+		defer linhas.Close()
+		for linhas.Next() {
+			var conta int64
+			var nome, raw string
+			if err := linhas.Scan(&conta, &nome, &raw); err != nil {
+				return err
+			}
+			var r resumoRankingJSON
+			if err := json.Unmarshal([]byte(raw), &r); err != nil {
+				continue
+			}
+			c := Concorrente{
+				ID:     conta,
+				Nome:   nome,
+				XP:     r.XP,
+				XpModo: r.XpModo,
+			}
+			if r.Nome != "" {
+				c.Nome = r.Nome
+			}
+			if r.Historia != nil && len(r.Historia.Abates) > 0 {
+				c.Historia = &HistoriaDeVida{Balanco: Balanco{Abates: r.Historia.Abates}}
+			}
+			lista = append(lista, c)
+		}
+		return linhas.Err()
+	})
+	return lista, err
+}
+
+// ConcorrentesRapido é um atalho para RankingResumo (sem duplo unmarshal e fora de m.mu).
+func (b *Banco) ConcorrentesRapido() ([]Concorrente, error) {
+	return b.RankingResumo()
+}
+
+// ContagemFeitos lê conquistas, nomes e contas ativas (usando idx_personagens_salvo) pelo pool RO.
+func (b *Banco) ContagemFeitos(desde int64, moradores map[int64]bool) (todos []Desbloqueio, nomes map[int64]string, ativos int, porId map[string]int, err error) {
+	nomes = map[int64]string{}
+	porId = map[string]int{}
+	err = b.comLeitura(func(db *sql.DB) error {
+		ctx := context.Background()
+		if rows, qErr := db.QueryContext(ctx, `SELECT conta, id, em, modo FROM conquistas`); qErr == nil {
+			for rows.Next() {
+				var d Desbloqueio
+				var modo string
+				if err := rows.Scan(&d.Conta, &d.ID, &d.Em, &modo); err != nil {
+					continue
+				}
+				if moradores[d.Conta] {
+					continue
+				}
+				d.Modo = ModoConquista(modo)
+				todos = append(todos, d)
+			}
+			rows.Close()
+		}
+		if rows, qErr := db.QueryContext(ctx, `SELECT id, nome FROM contas`); qErr == nil {
+			for rows.Next() {
+				var id int64
+				var nome string
+				if err := rows.Scan(&id, &nome); err == nil {
+					nomes[id] = nome
+				}
+			}
+			rows.Close()
+		}
+		ativosMap := map[int64]bool{}
+		if rows, qErr := db.QueryContext(ctx, `SELECT id FROM personagens WHERE salvo > ?`, desde); qErr == nil {
+			for rows.Next() {
+				var id int64
+				if err := rows.Scan(&id); err == nil && !moradores[id] {
+					ativosMap[id] = true
+				}
+			}
+			rows.Close()
+		}
+		ativos = len(ativosMap)
+		for _, l := range todos {
+			if ativosMap[l.Conta] {
+				porId[l.ID]++
+			}
+		}
+		return nil
+	})
+	return todos, nomes, ativos, porId, err
 }
 
 // +======+ mercado ============================================================

@@ -126,6 +126,7 @@ type Covil struct {
 	Chefe  *CriaturaViva
 
 	dentro    []*Jogador
+	dentroIDs map[int64]bool
 	presos    map[*Jogador]*CriaturaViva
 	guardados map[*Jogador]*CriaturaViva
 	casulos   []*CriaturaViva
@@ -220,7 +221,7 @@ func (m *Mapa) abrirSala() (int, int) {
 
 // NewCovil monta a sala sobre um mapa em que abrirSala já passou.
 func NewCovil(m *Mundo, x, y int) *Covil {
-	cv := &Covil{mundo: m, Estado: CovilEspera, Versao: 1}
+	cv := &Covil{mundo: m, Estado: CovilEspera, Versao: 1, dentroIDs: map[int64]bool{}}
 	cv.Sala.X, cv.Sala.Y, cv.Sala.L, cv.Sala.A = x, y, SALA_LARGURA, SALA_ALTURA
 	cv.limpar()
 	return cv
@@ -239,25 +240,60 @@ func (cv *Covil) naSala(x, y int) bool {
 	return x >= s.X && x < s.X+s.L && y >= s.Y && y < s.Y+s.A
 }
 
-// Dentro diz se o jogador está na sala por ter entrado nela.
+// Dentro diz se o jogador está na sala por ter entrado nela (O(1) via dentroIDs).
 func (cv *Covil) Dentro(p *Jogador) bool {
-	if cv == nil {
+	if cv == nil || p == nil {
 		return false
 	}
-	for _, q := range cv.dentro {
-		if q == p {
-			return true
-		}
-	}
-	return false
+	return cv.dentroIDs[p.D.ID]
 }
+
+// Participantes devolve os IDs das contas atualmente dentro da sala do Covil.
+func (cv *Covil) Participantes() []int64 {
+	if cv == nil || len(cv.dentro) == 0 {
+		return nil
+	}
+	out := make([]int64, 0, len(cv.dentro))
+	for _, p := range cv.dentro {
+		out = append(out, p.D.ID)
+	}
+	return out
+}
+
+// TemGente diz se há ao menos um jogador dentro da sala do Covil.
+func (cv *Covil) TemGente() bool {
+	return cv != nil && len(cv.dentro) > 0
+}
+
+// Fases devolve a definição estática das fases da Escora Viva (para /dados.<ver>.json).
+func (cv *Covil) Fases() []FaseModelo { return FASES_COVIL }
+
+// CovilFases devolve a definição estática das fases do Covil (usada em dados estáticos cacheados).
+func CovilFases() []FaseModelo { return FASES_COVIL }
+
+// CovilParticipantes devolve os IDs das contas dentro do Covil (nil se desligado ou vazio).
+func (m *Mundo) CovilParticipantes() []int64 {
+	if m.Covil == nil {
+		return nil
+	}
+	return m.Covil.Participantes()
+}
+
+// TemGenteNoCovil diz se há ao menos um jogador dentro do Covil.
+func (m *Mundo) TemGenteNoCovil() bool {
+	return m.Covil != nil && m.Covil.TemGente()
+}
+
+// CovilFases devolve a definição estática das fases do Covil.
+func (m *Mundo) CovilFases() []FaseModelo { return FASES_COVIL }
 
 func (cv *Covil) mudou() { cv.Versao++ }
 
 func (cv *Covil) levar(p *Jogador, x, y int) {
 	p.X, p.Y, p.D.X, p.D.Y = x, y, x, y
 	p.Dur, p.Rota, p.Direcao, p.Foco, p.Agressor, p.Fuga = 0, nil, nil, nil, nil, false
-	p.Sujo = true
+	MarcarEuSujo(p, EuAlvo|EuFlags)
+	MarcarDBSujo(p)
 	cv.mundo.reposicionar(p)
 }
 
@@ -294,6 +330,11 @@ func (cv *Covil) Entrar(p *Jogador, nivel int) Resultado {
 	p.D.Vida = float64(m.VidaMaxima(p))
 	p.Veneno = nil
 	cv.dentro = append(cv.dentro, p)
+	cv.dentroIDs[p.D.ID] = true
+	p.SalaID = SalaCovil
+	m.tocarLook(p)
+	p.Mudou |= MudVida | MudMaxVidaLv
+	MarcarEuSujo(p, EuVitals|EuXP|EuInv|EuDesgaste|EuEquipado|EuFlags)
 	cv.levar(p, cv.Sala.X+cv.Sala.L/2-2+len(cv.dentro)-1, cv.Sala.Y+cv.Sala.A-2)
 	if cv.Chefe == nil {
 		cv.surgir()
@@ -319,6 +360,8 @@ func (cv *Covil) Sair(p *Jogador) Resultado {
 
 func (cv *Covil) retirar(p *Jogador) {
 	cv.livrar(p)
+	delete(cv.dentroIDs, p.D.ID)
+	p.SalaID = SalaMundo
 	for i, q := range cv.dentro {
 		if q == p {
 			cv.dentro = append(cv.dentro[:i:i], cv.dentro[i+1:]...)
@@ -364,6 +407,7 @@ func (cv *Covil) iniciar() {
 		cv.partes[p] = &PartesCovil{Nome: p.D.Nome, comida: cv.comida(p)}
 	}
 	cv.mundo.dizer(c, CRIATURAS_COVIL[ESCORA].Falas.Inicio)
+	c.Mudou |= MudVida | MudMaxVidaLv
 	cv.mundo.mudou(c)
 	cv.mudou()
 }
@@ -381,16 +425,12 @@ func (cv *Covil) comida(p *Jogador) int {
 // ===== laço =================================================================
 
 // Tick avança a sala: quem saiu, as fases, os golpes e o recomeço.
+// Não varre m.Jogadores: reconexões presas na sala são tratadas em Mundo.Entrar.
 func (cv *Covil) Tick() {
 	m, t := cv.mundo, cv.mundo.Agora
 	for _, p := range append([]*Jogador{}, cv.dentro...) {
 		if m.Jogadores[p.D.ID] != p {
 			cv.retirar(p)
-		}
-	}
-	for _, p := range m.Jogadores { // quem reconectou lá dentro sem ter entrado
-		if p.RenasceEm == 0 && cv.naSala(p.X, p.Y) && !cv.Dentro(p) {
-			cv.levar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y)
 		}
 	}
 	switch cv.Estado {
@@ -449,7 +489,8 @@ func (cv *Covil) recomecar() {
 		if kit, ok := KIT_COVIL[m.Nivel(p, PericiaCombate)]; ok {
 			p.D.Mochila[kit.Comida] = covilComida
 		}
-		p.Sujo = true
+		p.Mudou |= MudVida
+		MarcarEuSujo(p, EuVitals|EuInv)
 		m.mudou(p)
 	}
 	if len(cv.dentro) > 0 {
@@ -728,6 +769,7 @@ func (cv *Covil) vigiarCasulos() {
 	antes := c.Vida
 	c.Vida = math.Min(c.VidaMax*covilFases[cv.Fase], c.Vida+cura)
 	m.efeito(c.X, c.Y, map[string]any{"k": "cura", "i": c.ID, "v": c.Vida - antes})
+	c.Mudou |= MudVida
 	m.mudou(c)
 	for _, q := range cv.casulos {
 		m.Remover(q)
@@ -759,12 +801,14 @@ func (cv *Covil) escorar() {
 }
 
 // soltarPedras: quem está longe da viga tem uma pedra anunciada na própria casa. Debaixo dela não cai nenhuma.
+// Emite um único efeito "pedra_batch" com todas as casas da salva em vez de dezenas de eventos separados.
 func (cv *Covil) soltarPedras() {
 	m, t, c := cv.mundo, cv.mundo.Agora, cv.Chefe
 	if t < cv.pedraEm || t+pedraAviso > cv.escorandoAt {
 		return
 	}
 	cv.pedraEm = t + pedraCada
+	pedras := make([][2]int, 0, 16)
 	cair := func(x, y int) {
 		for _, a := range cv.chao {
 			if a.pedra && a.x == x && a.y == y {
@@ -772,7 +816,7 @@ func (cv *Covil) soltarPedras() {
 			}
 		}
 		cv.chao = append(cv.chao, alvoNoChao{x: x, y: y, em: t + pedraAviso, pedra: true})
-		m.efeito(x, y, map[string]any{"k": "pedra", "ms": pedraAviso})
+		pedras = append(pedras, [2]int{x, y})
 	}
 	for _, p := range cv.livres() {
 		if cheb(p.X, p.Y, c.X, c.Y) <= escorarAbrigo {
@@ -789,6 +833,9 @@ func (cv *Covil) soltarPedras() {
 		if cheb(x, y, c.X, c.Y) > escorarAbrigo {
 			cair(x, y)
 		}
+	}
+	if len(pedras) > 0 {
+		m.efeito(c.X, c.Y, map[string]any{"k": "pedra_batch", "ms": pedraAviso, "pedras": pedras})
 	}
 }
 
@@ -896,6 +943,7 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 		c.Vida = 0
 		m.dizer(c, CRIATURAS_COVIL[ESCORA].Falas.Queda)
 		cv.encerrar(CovilVitoria)
+		c.Mudou |= MudVida
 		m.mudou(c)
 		for _, p := range cv.dentro {
 			m.Evento(p, "chefe", fmt.Sprintf("A Escora Viva caiu em %s!", tempoCurto(cv.Fim-cv.Inicio)))
@@ -918,7 +966,7 @@ type VistaCovil struct {
 	Maximo  int           `json:"maximo"`
 	Niveis  []int         `json:"niveis"`
 	Fase    int           `json:"fase"`
-	Fases   []FaseModelo  `json:"fases"`
+	Fases   []FaseModelo  `json:"fases,omitempty"`
 	Chefe   string        `json:"chefe"`
 	Inicio  int64         `json:"inicio"`
 	Fim     int64         `json:"fim"`
@@ -929,9 +977,22 @@ type VistaCovil struct {
 	Partes  []PartesCovil `json:"partes"`
 }
 
-// Vista monta o retrato da sala. Chamar com m.mu tomado.
+// Vista monta o retrato da sala (com Fases, compatível com vale-v1). Chamar com m.mu tomado.
 func (cv *Covil) Vista(p *Jogador) VistaCovil {
-	v := VistaCovil{T: "covil", Agora: cv.mundo.Agora, Estado: cv.Estado, Maximo: COVIL_MAXIMO, Fase: cv.Fase, Fases: FASES_COVIL,
+	return cv.vista(p, true)
+}
+
+// VistaCompacta monta o retrato da sala omitindo Fases estáticas (já enviadas em /dados.<ver>.json).
+func (cv *Covil) VistaCompacta(p *Jogador) VistaCovil {
+	return cv.vista(p, false)
+}
+
+func (cv *Covil) vista(p *Jogador, comFases bool) VistaCovil {
+	var fases []FaseModelo
+	if comFases {
+		fases = FASES_COVIL
+	}
+	v := VistaCovil{T: "covil", Agora: cv.mundo.Agora, Estado: cv.Estado, Maximo: COVIL_MAXIMO, Fase: cv.Fase, Fases: fases,
 		Gente: []string{}, Niveis: []int{}, Partes: []PartesCovil{},
 		Inicio: cv.Inicio, Fim: cv.Fim, Escora: cv.escorandoAt, Aberta: cv.abertaAte, Casulos: cv.casuloAte, Volta: cv.recomecaEm}
 	for n := range KIT_COVIL {

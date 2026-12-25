@@ -62,61 +62,86 @@ func TestArgon2idGuardarEConferir(t *testing.T) {
 }
 
 func TestNaVezLimiteERecuperacao(t *testing.T) {
-	var mu sync.Mutex
-	juntos := 0
-	pico := 0
-	f := func() (int, error) {
-		return NaVez(func() (int, error) {
-			mu.Lock()
-			juntos++
-			if juntos > pico {
-				pico = juntos
-			}
-			mu.Unlock()
-			time.Sleep(5 * time.Millisecond)
-			mu.Lock()
-			juntos--
-			mu.Unlock()
-			return 1, nil
-		})
+	rodar := func(t *testing.T, esperadoPico, esperadoOcupados int) {
+		t.Helper()
+		var mu sync.Mutex
+		juntos := 0
+		pico := 0
+		f := func() (int, error) {
+			return NaVez(func() (int, error) {
+				mu.Lock()
+				juntos++
+				if juntos > pico {
+					pico = juntos
+				}
+				mu.Unlock()
+				time.Sleep(5 * time.Millisecond)
+				mu.Lock()
+				juntos--
+				mu.Unlock()
+				return 1, nil
+			})
+		}
+		var wg sync.WaitGroup
+		var resMu sync.Mutex
+		ocupados := 0
+		for i := 0; i < 50; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := f(); errors.Is(err, ErrOcupado) {
+					resMu.Lock()
+					ocupados++
+					resMu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+		if pico != esperadoPico {
+			t.Fatalf("pico = %d, esperado %d", pico, esperadoPico)
+		}
+		if ocupados != esperadoOcupados {
+			t.Fatalf("ocupados = %d, esperado %d", ocupados, esperadoOcupados)
+		}
+		if _, err := NaVez(func() (int, error) { return 0, errors.New("falha") }); err == nil {
+			t.Fatal("deveria propagar erro")
+		}
+		for i := 0; i < 3; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := f(); err != nil {
+					t.Errorf("fila não voltou ao normal: %v", err)
+				}
+			}()
+		}
+		wg.Wait()
+		if pico != esperadoPico {
+			t.Fatalf("pico final = %d, esperado %d", pico, esperadoPico)
+		}
 	}
-	var wg sync.WaitGroup
-	var resMu sync.Mutex
-	ocupados := 0
-	for i := 0; i < 50; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := f(); errors.Is(err, ErrOcupado) {
-				resMu.Lock()
-				ocupados++
-				resMu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-	if pico != 2 {
-		t.Fatalf("pico = %d, esperado 2", pico)
-	}
-	if ocupados != 8 {
-		t.Fatalf("ocupados = %d, esperado 8", ocupados)
-	}
-	if _, err := NaVez(func() (int, error) { return 0, errors.New("falha") }); err == nil {
-		t.Fatal("deveria propagar erro")
-	}
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := f(); err != nil {
-				t.Errorf("fila não voltou ao normal: %v", err)
-			}
-		}()
-	}
-	wg.Wait()
-	if pico != 2 {
-		t.Fatalf("pico final = %d, esperado 2", pico)
-	}
+
+	t.Setenv("ARGON_CONCORRENCIA", "")
+	rodar(t, 1, 9)
+
+	t.Run("env_2", func(t *testing.T) {
+		t.Setenv("ARGON_CONCORRENCIA", "2")
+		rodar(t, 2, 8)
+	})
+	t.Run("clamp", func(t *testing.T) {
+		t.Setenv("ARGON_CONCORRENCIA", "0")
+		if got := ArgonConcorrencia(); got != 1 {
+			t.Fatalf("clamp min = %d, esperado 1", got)
+		}
+		t.Setenv("ARGON_CONCORRENCIA", "99")
+		if got := ArgonConcorrencia(); got != 4 {
+			t.Fatalf("clamp max = %d, esperado 4", got)
+		}
+		t.Setenv("ARGON_CONCORRENCIA", "invalido")
+		if got := ArgonConcorrencia(); got != 1 {
+			t.Fatalf("invalido = %d, esperado 1", got)
+		}
+	})
 }
 
 func chaveTeste(n byte) []byte {

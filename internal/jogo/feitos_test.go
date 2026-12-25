@@ -101,12 +101,14 @@ func quaseFeito(p *Jogador, chave string, n, modo int) {
 	var c Contador
 	c[modo] = n
 	p.D.Feitos.N[chave] = c
+	p.DBSujo = true
 }
 
 func forteFeito(m *Mundo, p *Jogador, nv int) {
 	p.D.XP[PericiaCombate] = XpDoNivel(nv)
 	p.D.Equipado = map[Slot]string{SlotArma: "espada_estelar", SlotArmadura: "cota_estelar"}
 	p.D.Vida = float64(m.VidaMaxima(p))
+	p.DBSujo = true
 }
 
 func golpeFeito(m *Mundo, p *Jogador, c *CriaturaViva, dano float64) {

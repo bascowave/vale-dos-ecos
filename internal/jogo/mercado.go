@@ -416,7 +416,7 @@ func (m *Mercado) entregarDe(p *Jogador, item string, n int) {
 	if n > daMochila {
 		m.mundo.TirarDe(p.D.Cofre, item, n-daMochila)
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuInv|EuCofre)
 }
 
 func (m *Mercado) devolver(o Oferta, aviso string) {

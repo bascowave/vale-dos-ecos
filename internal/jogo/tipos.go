@@ -213,6 +213,83 @@ type AvisoCriatura struct {
 	Fim   int64 `json:"fim"`
 }
 
+// Salas conhecidas para isolamento de instâncias / keyframes VEP-v2.
+const (
+	SalaMundo uint32 = 0
+	SalaCovil uint32 = 1
+)
+
+// Máscaras de sujeira de entidades públicas (alinhadas bit a bit com VEP-v2 SecDeltas).
+const (
+	MudPos       uint8 = 1 << 0 // x, y, dur
+	MudVida      uint8 = 1 << 1 // vida
+	MudMaxVidaLv uint8 = 1 << 2 // vidaMax, nivelCombate
+	MudAcao      uint8 = 1 << 3 // acao (z), controle (c)
+	MudCargas    uint8 = 1 << 4 // cargas de recurso
+	MudLook      uint8 = 1 << 5 // LookVer alterado (aparencia/equip/nome/patente/controle/vidaMax)
+)
+
+// Máscaras de sujeira do estado pessoal "eu" (bits 0..8 batem 1:1 com VEP-v2 SecEuHot dirtyMask:u16).
+const (
+	EuVitals    uint32 = 1 << 0
+	EuOuro      uint32 = 1 << 1
+	EuXP        uint32 = 1 << 2
+	EuInv       uint32 = 1 << 3
+	EuDesgaste  uint32 = 1 << 4
+	EuChao      uint32 = 1 << 5
+	EuAlvo      uint32 = 1 << 6
+	EuProgresso uint32 = 1 << 7
+	EuFlags     uint32 = 1 << 8
+
+	// Campos "frios" enviados via OpJSONCold (bits 16..25, preservando bits 9..15 para extensões hot).
+	EuContratos uint32 = 1 << 16
+	EuQuadros   uint32 = 1 << 17
+	EuCofre     uint32 = 1 << 18
+	EuGrimorio  uint32 = 1 << 19
+	EuInstintos uint32 = 1 << 20
+	EuPlano     uint32 = 1 << 21
+	EuDicas     uint32 = 1 << 22
+	EuPrimeiros uint32 = 1 << 23
+	EuAparencia uint32 = 1 << 24
+	EuEquipado  uint32 = 1 << 25
+
+	EuHotMask  uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuAlvo | EuProgresso | EuFlags
+	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado
+	EuTudoMask uint32 = EuHotMask | EuColdMask
+
+	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado
+)
+
+// Bits de flags pessoais em SecEuHot (bit8).
+const (
+	FlagCaido      uint8 = 1 << 0
+	FlagVeneno     uint8 = 1 << 1
+	FlagFuga       uint8 = 1 << 2
+	FlagAssumido   uint8 = 1 << 3
+	FlagAgente     uint8 = 1 << 4
+	FlagAgenteVivo uint8 = 1 << 5
+)
+
+// MarcarDBSujo sinaliza que p.D teve alteração persistente e deve ser gravado no próximo SalvarTudo.
+func MarcarDBSujo(p *Jogador) {
+	if p != nil {
+		p.DBSujo = true
+	}
+}
+
+// MarcarEuSujo marca bits do estado pessoal "eu", mantendo p.Sujo para compatibilidade vale-v1
+// e marcando DBSujo quando envolver campos persistidos em p.D.
+func MarcarEuSujo(p *Jogador, bits uint32) {
+	if p == nil {
+		return
+	}
+	p.EuSujo |= bits
+	p.Sujo = true
+	if bits&euPersistMask != 0 {
+		p.DBSujo = true
+	}
+}
+
 // Jogador é a entidade em memória de um personagem conectado (ou com rotina rodando).
 type Jogador struct {
 	Corpo
@@ -242,6 +319,11 @@ type Jogador struct {
 	Ouvintes    []*Ouvinte
 	Balanco     *Balanco
 	Sujo        bool
+	DBSujo      bool
+	LookVer     uint16
+	Mudou       uint8
+	EuSujo      uint32
+	SalaID      uint32
 	FalouEm     int64
 	AvisoChaoEm int64
 	Recentes    []Plano
@@ -254,6 +336,45 @@ type Jogador struct {
 	RenasceEm int64
 	RegenEm   int64
 	Alvo      int64 // reservado
+
+	// Rastreamento leve para detectar transições automáticas (ex: expiração de AgenteEm)
+	grupoID        int64
+	ultimoControle string
+	ultimoAlvo     string
+	ultimaAcao     string
+	ultimasFlags   uint8
+}
+
+// GrupoID devolve o ID do grupo atual do jogador (0 = solo), sem consultar mapa.
+func (p *Jogador) GrupoID() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.grupoID
+}
+
+// FlagsBitmask empacota os 6 booleans pessoais no mesmo layout de SecEuHot (bit8).
+func (p *Jogador) FlagsBitmask(agora int64) uint8 {
+	var f uint8
+	if p.RenasceEm > 0 {
+		f |= FlagCaido
+	}
+	if p.Veneno != nil {
+		f |= FlagVeneno
+	}
+	if p.Fuga {
+		f |= FlagFuga
+	}
+	if p.Assumido {
+		f |= FlagAssumido
+	}
+	if p.D != nil && p.D.AgentePermitido {
+		f |= FlagAgente
+	}
+	if p.AgenteEm > 0 && agora-p.AgenteEm < 60_000 {
+		f |= FlagAgenteVivo
+	}
+	return f
 }
 
 // CriaturaViva é a criatura em memória. (conteudo.go já usa o nome Criatura para a
@@ -282,6 +403,8 @@ type CriaturaViva struct {
 	Evento     string            `json:"evento,omitempty"`
 	Meta       *Ponto            `json:"meta,omitempty"`
 	Rota       []int             `json:"rota,omitempty"`
+	Mudou      uint8             `json:"-"`
+	SalaID     uint32            `json:"-"`
 }
 
 // NoRecurso é um nó de recurso em memória (madeira, minério, erva...).
@@ -290,6 +413,8 @@ type NoRecurso struct {
 	Tipo      string `json:"tipo"`
 	Cargas    int    `json:"cargas"`
 	RenasceEm int64  `json:"renasceEm"`
+	Mudou     uint8  `json:"-"`
+	SalaID    uint32 `json:"-"`
 }
 
 // Fala é uma mensagem do chat local ou do grupo.

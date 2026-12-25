@@ -142,3 +142,51 @@ func Classificar(todos []Concorrente, lista string, modo ...Modo) []Posicao {
 	}
 	return filtradas
 }
+
+// MesclarConcorrentesVivos sobrepõe os dados vivos de m.Jogadores sobre a lista lida
+// de Banco.ConcorrentesRapido() (fora de m.mu) e remove moradores. Chamar com m.mu tomado.
+func (m *Mundo) MesclarConcorrentesVivos(base []Concorrente) []Concorrente {
+	out := make([]Concorrente, 0, len(base))
+	vistos := make(map[int64]bool, len(base))
+	for _, c := range base {
+		if m.Moradores[c.ID] {
+			continue
+		}
+		vistos[c.ID] = true
+		if j := m.Jogadores[c.ID]; j != nil {
+			out = append(out, Concorrente{
+				ID:       j.D.ID,
+				Nome:     j.D.Nome,
+				XP:       clonarXP(j.D.XP),
+				XpModo:   clonarXpModo(j.D.XpModo),
+				Historia: clonarHistoria(j.D.Historia),
+			})
+		} else {
+			out = append(out, c)
+		}
+	}
+	for id, j := range m.Jogadores {
+		if m.Moradores[id] || vistos[id] {
+			continue
+		}
+		out = append(out, Concorrente{
+			ID:       j.D.ID,
+			Nome:     j.D.Nome,
+			XP:       clonarXP(j.D.XP),
+			XpModo:   clonarXpModo(j.D.XpModo),
+			Historia: clonarHistoria(j.D.Historia),
+		})
+	}
+	return out
+}
+
+// SnapshotMoradores devolve uma cópia leve de (m.Agora, m.Moradores) para consultas RO fora de m.mu.
+func (m *Mundo) SnapshotMoradores() (int64, map[int64]bool) {
+	cp := make(map[int64]bool, len(m.Moradores))
+	for id, ok := range m.Moradores {
+		if ok {
+			cp[id] = true
+		}
+	}
+	return m.Agora, cp
+}

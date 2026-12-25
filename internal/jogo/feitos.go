@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // FaseConquistas controla se conquistas estão desligadas (""), silenciosas ("contar") ou no ar ("mostrar").
@@ -610,6 +611,7 @@ type Feitos struct {
 	aGravar     map[*Jogador]bool
 	ausentes    []ausenteFeito
 	tentarEm    int64
+	listaMu     sync.Mutex
 	lista       *listaRankingFeitos
 }
 
@@ -1045,6 +1047,7 @@ func (f *Feitos) dados(p *Jogador) *DadosFeitos {
 	if p.D.Feitos != nil && !p.D.Feitos.invalido && p.D.Feitos.V == 1 && p.D.Feitos.temN {
 		return p.D.Feitos
 	}
+	MarcarDBSujo(p)
 	return IniciarFeitos(p.D, f.mundo.Agora)
 }
 
@@ -1073,6 +1076,7 @@ func (f *Feitos) somar(p *Jogador, df *DadosFeitos, chave string, q, modo int) {
 	c := df.N[chave]
 	c[modo] += q
 	df.N[chave] = c
+	MarcarDBSujo(p)
 	if f.Mostra() {
 		f.conferir(p, chave)
 	} else if strings.HasPrefix(chave, "coleta:") || strings.HasPrefix(chave, "abate:") || strings.HasPrefix(chave, "feito:") {
@@ -1456,8 +1460,12 @@ func (f *Feitos) Fechar() {
 			f.anunciar(p, listaC)
 		}
 	}
-	if totalNovas > 0 && f.lista != nil {
-		f.lista.velha = true
+	if totalNovas > 0 {
+		f.listaMu.Lock()
+		if f.lista != nil {
+			f.lista.velha = true
+		}
+		f.listaMu.Unlock()
 	}
 }
 
@@ -1718,6 +1726,7 @@ func (f *Feitos) Enfeitar(p *Jogador, m EnfeiteConquistas) Resultado {
 		}
 	}
 	p.Sujo = true
+	MarcarDBSujo(p)
 	_ = f.banco.Salvar(p.D.ID, p.D)
 	return Resultado{Ok: true}
 }
@@ -1766,75 +1775,57 @@ func (f *Feitos) Ficha(conta int64, d *DadosPersonagem) *FichaConquistas {
 }
 
 func (f *Feitos) contagem() *listaRankingFeitos {
-	t := f.mundo.Agora
+	return f.contagemCom(f.mundo.Agora, f.mundo.Moradores)
+}
+
+func (f *Feitos) contagemCom(t int64, fora map[int64]bool) *listaRankingFeitos {
+	f.listaMu.Lock()
 	if f.lista != nil {
 		validade := int64(30_000)
 		if f.lista.velha {
 			validade = 5000
 		}
 		if t-f.lista.em < validade {
-			return f.lista
+			c := f.lista
+			f.listaMu.Unlock()
+			return c
 		}
 	}
-	fora := f.mundo.Moradores
-	var todos []Desbloqueio
-	if rows, err := f.db.Query(`SELECT conta, id, em, modo FROM conquistas`); err == nil {
-		for rows.Next() {
-			var d Desbloqueio
-			var modo string
-			if err := rows.Scan(&d.Conta, &d.ID, &d.Em, &modo); err != nil {
-				continue
-			}
-			if fora[d.Conta] {
-				continue
-			}
-			d.Modo = ModoConquista(modo)
-			todos = append(todos, d)
-		}
-		rows.Close()
-	}
-	nomes := map[int64]string{}
-	if rows, err := f.db.Query(`SELECT id, nome FROM contas`); err == nil {
-		for rows.Next() {
-			var id int64
-			var nome string
-			if err := rows.Scan(&id, &nome); err == nil {
-				nomes[id] = nome
-			}
-		}
-		rows.Close()
-	}
-	ativos := map[int64]bool{}
-	if rows, err := f.db.Query(`SELECT id FROM personagens WHERE salvo > ?`, t-ativoMsFeitos); err == nil {
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err == nil && !fora[id] {
-				ativos[id] = true
-			}
-		}
-		rows.Close()
-	}
-	porId := map[string]int{}
-	for _, l := range todos {
-		if ativos[l.Conta] {
-			porId[l.ID]++
-		}
-	}
-	f.lista = &listaRankingFeitos{
-		em: t, velha: false, todos: todos, nomes: nomes, ativos: len(ativos),
+	f.listaMu.Unlock()
+
+	todos, nomes, ativos, porId, _ := f.banco.ContagemFeitos(t-ativoMsFeitos, fora)
+	nova := &listaRankingFeitos{
+		em: t, velha: false, todos: todos, nomes: nomes, ativos: ativos,
 		porId: porId, prontas: map[string][]PosicaoConquistas{},
 	}
-	return f.lista
+	f.listaMu.Lock()
+	f.lista = nova
+	f.listaMu.Unlock()
+	return nova
+}
+
+// AtualizarContagem aquece o cache de contagem/ranking de conquistas sem segurar m.mu.
+func (f *Feitos) AtualizarContagem(agora int64, moradores map[int64]bool) {
+	_ = f.contagemCom(agora, moradores)
 }
 
 // Ranking classifica os jogadores conforme os filtros (cacheado por 30 s, ou 5 s após desbloqueio).
 func (f *Feitos) Ranking(fl FiltroRankingConquistas, conta *int64) RespostaRankingConquistas {
-	c := f.contagem()
+	return f.RankingSemTrava(f.mundo.Agora, f.mundo.Moradores, fl, conta)
+}
+
+// RankingSemTrava classifica os jogadores usando o pool RO (ContagemFeitos) sem exigir m.mu durante o I/O.
+func (f *Feitos) RankingSemTrava(agora int64, moradores map[int64]bool, fl FiltroRankingConquistas, conta *int64) RespostaRankingConquistas {
+	c := f.contagemCom(agora, moradores)
 	chave := fmt.Sprintf("%s,%s,%s,%s", fl.Ordem, fl.Modo, fl.Familia, fl.Raridade)
+	f.listaMu.Lock()
 	l, ok := c.prontas[chave]
+	f.listaMu.Unlock()
 	if !ok {
 		l = ClassificarConquistas(c.todos, c.nomes, fl)
+		f.listaMu.Lock()
 		c.prontas[chave] = l
+		f.listaMu.Unlock()
 	}
 	limite := 20
 	if len(l) < limite {

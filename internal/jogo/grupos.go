@@ -92,6 +92,33 @@ func (g *Grupos) De(p *Jogador) *Grupo {
 	return g.DoPersonagem[p.D.ID]
 }
 
+// GrupoID devolve o ID do grupo da conta (0 se estiver solo).
+func (g *Grupos) GrupoID(conta int64) int64 {
+	if gr := g.DoPersonagem[conta]; gr != nil {
+		return gr.ID
+	}
+	return 0
+}
+
+// TemConvites informa em O(1) se há convites pendentes (possivelmente expirados) para a conta.
+func (g *Grupos) TemConvites(conta int64) bool {
+	return len(g.Convites[conta]) > 0
+}
+
+func (g *Grupos) tocarVersao() {
+	if g.Mundo != nil {
+		g.Mundo.GrupoVer++
+	}
+}
+
+func (g *Grupos) definirGrupoJogador(conta, grupoID int64) {
+	if g.Mundo != nil {
+		if p := g.Mundo.Jogadores[conta]; p != nil {
+			p.grupoID = grupoID
+		}
+	}
+}
+
 // Presentes são os membros que estão no mundo agora, inclusive o próprio.
 func (g *Grupos) Presentes(gr *Grupo) []*Jogador {
 	out := make([]*Jogador, 0, len(gr.Membros))
@@ -131,10 +158,15 @@ func (g *Grupos) ConvitesPara(p *Jogador) []Membro {
 	if c == nil {
 		return []Membro{}
 	}
+	removeu := false
 	for id, ate := range c {
 		if ate < g.Mundo.Agora || g.Mundo.Jogadores[id] == nil {
 			delete(c, id)
+			removeu = true
 		}
+	}
+	if removeu {
+		g.tocarVersao()
 	}
 	ids := make([]int64, 0, len(c))
 	for id := range c {
@@ -205,6 +237,7 @@ func (g *Grupos) Convidar(p *Jogador, nome string) Resultado {
 		g.Convites[q.D.ID] = c
 	}
 	c[p.D.ID] = g.Mundo.Agora + validadeConvite
+	g.tocarVersao()
 	g.Mundo.Evento(q, "convite", fmt.Sprintf("%s convidou você para um grupo.", p.D.Nome))
 	return Resultado{Ok: true}
 }
@@ -250,6 +283,7 @@ func (g *Grupos) Responder(p *Jogador, aceita bool, nome ...string) Resultado {
 			}
 		}
 		g.Recusas[fmt.Sprintf("%d>%d", c.ID, p.D.ID)] = g.Mundo.Agora + esperaRecusa
+		g.tocarVersao()
 		g.Mundo.Evento(quem, "resposta_grupo", fmt.Sprintf("%s recusou o convite.", p.D.Nome))
 		return Resultado{Ok: true}
 	}
@@ -265,10 +299,13 @@ func (g *Grupos) Responder(p *Jogador, aceita bool, nome ...string) Resultado {
 		g.Proximo++
 		g.Todos[gr.ID] = gr
 		g.DoPersonagem[c.ID] = gr
+		g.definirGrupoJogador(c.ID, gr.ID)
 	}
 	gr.Membros = append(gr.Membros, Membro{ID: p.D.ID, Nome: p.D.Nome})
 	g.DoPersonagem[p.D.ID] = gr
+	g.definirGrupoJogador(p.D.ID, gr.ID)
 	delete(g.Convites, p.D.ID)
+	g.tocarVersao()
 	g.gravar()
 	liderNome := ""
 	for _, m := range gr.Membros {
@@ -340,10 +377,12 @@ func (g *Grupos) remover(gr *Grupo, id int64) {
 	}
 	gr.Membros = filtered
 	delete(g.DoPersonagem, id)
+	g.definirGrupoJogador(id, 0)
 	if len(gr.Membros) < 2 {
 		g.avisar(gr, "grupo", fmt.Sprintf("%s saiu e o grupo se desfez.", m.Nome))
 		for _, q := range gr.Membros {
 			delete(g.DoPersonagem, q.ID)
+			g.definirGrupoJogador(q.ID, 0)
 		}
 		delete(g.Todos, gr.ID)
 		delete(g.Falas, gr.ID)
@@ -364,6 +403,7 @@ func (g *Grupos) remover(gr *Grupo, id int64) {
 		}
 		g.avisar(gr, "grupo", fmt.Sprintf("%s saiu do grupo. Quem lidera é %s.", m.Nome, liderNome))
 	}
+	g.tocarVersao()
 	g.gravar()
 }
 
