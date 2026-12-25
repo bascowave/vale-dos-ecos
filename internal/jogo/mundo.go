@@ -146,6 +146,7 @@ type OpcoesMundo struct {
 	Sorte      func() float64
 	Seed       uint32
 	Eventos    bool
+	Covil      bool // sala de teste do Covil das Raízes; nunca no servidor público
 	Conquistas FaseConquistas
 }
 
@@ -197,6 +198,7 @@ type Mundo struct {
 	Feitos          *Feitos
 	Premios         *Premios
 	Eventos         *Eventos
+	Covil           *Covil
 	Falas           []Fala
 	Efeitos         []Efeito
 
@@ -333,6 +335,10 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		m.Mapa = NewMapa()
 	}
 	m.seq = m.Agora
+	if o != nil && o.Covil {
+		x, y := m.Mapa.abrirSala()
+		m.Covil = NewCovil(m, x, y)
+	}
 	for _, e := range m.Mapa.Estruturas {
 		if e.Quadro == "" && e.Tipo != "npc" {
 			m.estrutura[e.Tipo] = e
@@ -485,6 +491,42 @@ func (m *Mundo) Remover(c *CriaturaViva) {
 			break
 		}
 	}
+}
+
+// palco é quem conduz uma criatura fora do jogo comum: um evento do vale ou a sala do Covil.
+type palco interface {
+	EntrarNaLuta(p *Jogador, id string) Resultado
+	Luta(id string, p *Jogador) bool
+	NaLuta(id string, p *Jogador) bool
+	AjustarGolpe(c *CriaturaViva, dano float64) float64
+	Forca(c *CriaturaViva) float64
+	AoFerir(c *CriaturaViva, p *Jogador, dano float64)
+	AoSofrer(c *CriaturaViva, p *Jogador, dano float64)
+	AoAbater(c *CriaturaViva)
+}
+
+// palcoDe devolve quem conduz a criatura, ou nil se ela é comum ou se quem a conduz está desligado.
+func (m *Mundo) palcoDe(c *CriaturaViva) palco {
+	switch {
+	case c.Evento == "":
+	case c.Evento == EVENTO_COVIL:
+		if m.Covil != nil {
+			return m.Covil
+		}
+	case m.Eventos != nil:
+		return m.Eventos
+	}
+	return nil
+}
+
+func (m *Mundo) podeGolpear(c *CriaturaViva, p *Jogador) bool {
+	pal := m.palcoDe(c)
+	return c.Evento == "" || (pal != nil && pal.Luta(c.Evento, p))
+}
+
+func (m *Mundo) podeSofrer(c *CriaturaViva, p *Jogador) bool {
+	pal := m.palcoDe(c)
+	return c.Evento == "" || (pal != nil && pal.NaLuta(c.Evento, p))
 }
 
 // ===== espaço ============================================================
@@ -1666,11 +1708,12 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 	m.assumir(p)
 	p.Direcao = nil
 	if cc, ok := e.(*CriaturaViva); ok && cc.Evento != "" {
-		if m.Eventos == nil {
+		pal := m.palcoDe(cc)
+		if pal == nil {
 			m.Evento(p, "aviso", "Os eventos estão desligados neste servidor.")
 			return
 		}
-		if r := m.Eventos.EntrarNaLuta(p, cc.Evento); !r.Ok {
+		if r := pal.EntrarNaLuta(p, cc.Evento); !r.Ok {
 			m.Evento(p, "aviso", r.Erro)
 			return
 		}
@@ -2426,9 +2469,15 @@ func (m *Mundo) Tick(agora int64) {
 	if m.Eventos != nil {
 		evCri := append([]*CriaturaViva(nil), m.CriaturasEvento...)
 		for _, c := range evCri {
+			if c.Evento == EVENTO_COVIL {
+				continue // quem conduz a sala é o Covil
+			}
 			m.isolar(c.ID, func() { m.passoDeEvento(c) })
 		}
 		m.isolar("eventos", func() { m.Eventos.Tick() })
+	}
+	if m.Covil != nil {
+		m.isolar("covil", func() { m.Covil.Tick() })
 	}
 	if m.Premios != nil {
 		m.isolar("premios", func() { m.Premios.Tick() })
@@ -2689,6 +2738,10 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	if t < p.LivreEm {
 		return
 	}
+	if m.Covil.Parado(p) {
+		m.Covil.passoParado(p)
+		return
+	}
 	if p.Direcao != nil {
 		x, y := p.Direcao.X, p.Direcao.Y
 		mp := m.Mapa
@@ -2786,7 +2839,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 	}
 	if f.Tipo == "atacar" {
 		c, ok := e.(*CriaturaViva)
-		if !ok || c.RenasceEm != 0 || (c.Evento != "" && (m.Eventos == nil || !m.Eventos.Luta(c.Evento, p))) {
+		if !ok || c.RenasceEm != 0 || !m.podeGolpear(c, p) {
 			soltar()
 			return
 		}
@@ -2805,11 +2858,12 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		p.GolpeEm = t + GOLPE
 		p.CombateEm = t
 		defC, _ := Ficha(c.Tipo)
-		teto := math.Inf(1)
-		if c.Evento != "" && m.Eventos != nil {
-			teto = m.Eventos.TetoDoGolpe(c)
+		pal := m.palcoDe(c)
+		dano := float64(m.golpeCalc(m.Ataque(p), float64(defC.Defesa)))
+		if pal != nil {
+			dano = pal.AjustarGolpe(c, dano)
 		}
-		dano := math.Min(c.Vida, math.Min(teto, float64(m.golpeCalc(m.Ataque(p), float64(defC.Defesa)))))
+		dano = math.Min(c.Vida, dano)
 		c.Vida -= dano
 		if c.Danos == nil {
 			c.Danos = map[int64]float64{}
@@ -2832,12 +2886,12 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		m.gastar(p, SlotArma)
 		m.efeito(c.X, c.Y, map[string]any{"k": "dano", "i": c.ID, "v": dano, "de": p.ID})
 		m.mudou(c)
-		if c.Evento != "" && m.Eventos != nil {
-			m.Eventos.AoFerir(c, p, dano)
+		if pal != nil {
+			pal.AoFerir(c, p, dano)
 		}
 		if c.Vida <= 0 {
-			if c.Evento != "" && m.Eventos != nil {
-				m.Eventos.AoAbater(c)
+			if pal != nil {
+				pal.AoAbater(c)
 			} else {
 				m.abater(c)
 			}
@@ -3164,8 +3218,9 @@ func (m *Mundo) ferir(p *Jogador, dano float64, tipo, k, de string) {
 func (m *Mundo) atingir(c *CriaturaViva, p *Jogador, forca float64) {
 	def, _ := Ficha(c.Tipo)
 	f := 1.0
-	if c.Evento != "" && m.Eventos != nil {
-		f = m.Eventos.Forca(c)
+	pal := m.palcoDe(c)
+	if pal != nil {
+		f = pal.Forca(c)
 	} else if c.Furioso && def.Furia != nil {
 		f = def.Furia.Forca
 	}
@@ -3176,12 +3231,12 @@ func (m *Mundo) atingir(c *CriaturaViva, p *Jogador, forca float64) {
 		p.Veneno = &VenenoAtivo{Dano: def.Veneno.Dano, Restam: def.Veneno.Vezes, Em: m.Agora + 1000, De: c.Tipo}
 	}
 	m.ferir(p, float64(m.golpeCalc(float64(def.Ataque)*forca*f, m.Defesa(p))), c.Tipo, "dano", c.ID)
-	if c.Evento != "" && m.Eventos != nil {
+	if pal != nil {
 		sofreu := antes - p.D.Vida
 		if sofreu > antes {
 			sofreu = antes
 		}
-		m.Eventos.AoSofrer(c, p, sofreu)
+		pal.AoSofrer(c, p, sofreu)
 	}
 }
 
@@ -3301,6 +3356,9 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 		m.Feitos.Caiu(p)
 	}
 	perda := int64(math.Floor(float64(p.D.Ouro) * PERDA_MORTE))
+	if m.Covil.Dentro(p) {
+		perda = 0 // sala de teste
+	}
 	p.D.Vida = 0
 	p.RenasceEm = m.Agora + 4000
 	p.CombateEm = 0
@@ -3332,6 +3390,9 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	}
 	if m.Eventos != nil {
 		m.Eventos.AoCair(p)
+	}
+	if m.Covil != nil {
+		m.Covil.AoCair(p)
 	}
 	e := p.D.Plano
 	if e != nil && m.Agora-deref64(e.UltimaQueda) > 1_800_000 {
@@ -3466,7 +3527,7 @@ func (m *Mundo) soltarPancada(c *CriaturaViva) {
 		if !ok || p.RenasceEm != 0 || m.Mapa.Seguro(p.X, p.Y) {
 			continue
 		}
-		if c.Evento != "" && (m.Eventos == nil || !m.Eventos.NaLuta(c.Evento, p)) {
+		if !m.podeSofrer(c, p) {
 			continue
 		}
 		m.atingir(c, p, g.Forca)
@@ -3680,7 +3741,7 @@ func (m *Mundo) esquivar(p *Jogador) bool {
 		if c.Aviso == nil {
 			continue
 		}
-		if c.Evento != "" && (m.Eventos == nil || !m.Eventos.NaLuta(c.Evento, p)) {
+		if !m.podeSofrer(c, p) {
 			continue
 		}
 		a := c.Aviso
@@ -4801,7 +4862,7 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 // lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto.
 func (m *Mundo) lutaDoGrupo(p *Jogador, l *Jogador, g *Grupo) *CriaturaViva {
 	vale := func(c *CriaturaViva) *CriaturaViva {
-		if c == nil || c.RenasceEm != 0 || c.Voltando || (c.Evento != "" && (m.Eventos == nil || !m.Eventos.Luta(c.Evento, p))) || cheb(p.X, p.Y, c.X, c.Y) > 12 || p.Evitar[c.ID] >= m.Agora {
+		if c == nil || c.RenasceEm != 0 || c.Voltando || !m.podeGolpear(c, p) || cheb(p.X, p.Y, c.X, c.Y) > 12 || p.Evitar[c.ID] >= m.Agora {
 			return nil
 		}
 		return c

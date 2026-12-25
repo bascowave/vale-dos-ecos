@@ -1,0 +1,152 @@
+# Proposta: a Escora Viva, chefe do Covil das Raízes
+
+Proposta de 25/12/2026. **Nada disto está no jogo.** A arte está pronta em `arte/covil`; a luta, a masmorra e os prêmios esperam aprovação.
+
+![Poses do chefe e peças da luta](../arte/covil/escora-previa.png)
+
+[Ver a animação](../arte/covil/escora.gif)
+
+## Em resumo
+
+- **Onde:** Covil das Raízes, com entrada na Grota da Bruma (região de nível 15 a 25, hoje sem chefe).
+- **Para quem:** 1 a 5 jogadores, a partir do nível 16 de Combate; o recomendado é 18 a 22.
+- **Duração da luta:** 3 a 5 minutos.
+- **Ideia central:** ela não quer matar ninguém. Prende as pessoas para protegê-las de um teto que já caiu.
+
+## Quem é ela
+
+Na terceira das Sete Noites, um grupo fugiu de Toada pelo túnel da Grota. O teto cedia. O carpinteiro **Belmiro** pôs uma viga nos ombros e disse: *"Podem passar. Eu seguro."*
+
+A viga era de pau-brasa ainda verde, e criou raiz. Belmiro nunca soube se todos passaram. O gesto ficou, a raiz cresceu em volta dele, e o que há hoje no fundo do Covil ainda segura o teto e ainda recolhe quem encontra pelo caminho.
+
+Segue as regras da [história](HISTORIA.md): não há vilão, e o chefe cumpre uma promessa. Na wiki, só o que se vê (camada 2). O nome Belmiro fica para quem juntar as pistas (camada 3).
+
+| Momento | Fala |
+|---|---|
+| Início | "Por aqui não. O teto está cedendo." |
+| Casulos | "Fica quieto aí. Já passa." |
+| Ergue a viga | "Passem! Eu seguro!" |
+| Fúria | "Falta gente. AINDA FALTA GENTE." |
+| Queda | "Passou todo mundo? Então eu solto." |
+
+## A luta
+
+Cada fase ensina uma coisa só. O chão sempre avisa antes.
+
+### Fase 1, "A passagem" (100% a 65% da vida)
+
+- **Punhos:** a cada 7 s, golpe em área de raio 2, com aviso de 1,3 s. Saia do círculo.
+- **Raiz que prende:** a cada 13 s, brasas acendem sob um jogador por 1,2 s. Quem fica é preso e não anda nem ataca a chefe. **Solta-se com 3 golpes**, seus ou dos colegas; cada um conta.
+
+### Fase 2, "O abrigo" (65% a 30%)
+
+- Mantém os golpes da fase 1.
+- **Casulos:** a cada 28 s surge um casulo, ou dois com 4 ou mais jogadores. Em grupo, um jogador vai parar dentro de um deles. Sozinho, o casulo guarda só um eco antigo, e você nunca fica preso nele.
+- **Quebrou todos em 15 s:** ela fica com o peito aberto por 4 s.
+- **Não quebrou:** ela recupera 4% da vida por casulo e o jogador sai ileso.
+
+### Fase 3, "O teto" (30% a 0)
+
+- As raízes vêm a cada 10 s, os golpes ficam 15% mais fortes e não há mais casulos.
+- **Escorar:** a cada 24 s o teto desaba e ela ergue a viga por 8 s. **O lugar seguro é junto dela**, a até 2 casas. Quem fica longe leva pedra.
+- Enquanto segura a viga, não ataca, e a brasa do peito recebe **60% mais dano**.
+
+Ela também escora uma vez ao passar de 65% e de 30%, para o grupo aprender o golpe antes que ele importe.
+
+**Fúria:** depois de 7 minutos, bate 2 vezes mais forte.
+
+## Números iniciais
+
+| Jogadores | Vida | Ataque |
+|---|---|---|
+| 1 | 4.800 | 30 |
+| 2 | 9.000 | 34 |
+| 3 | 13.200 | 38 |
+| 4 | 17.400 | 42 |
+| 5 | 21.600 | 46 |
+
+Defesa 10 para todos. Casulo: 150 de vida, mais 90 por jogador extra.
+
+### O que a simulação mostrou
+
+300 lutas por caso, com as fórmulas de dano, vida e comida do jogo. "Atento" escapa de 85% dos golpes anunciados; "distraído", de 50%. Limite de 30 comidas por pessoa.
+
+| Nível e equipamento | Quem | Sozinho | Em 3 | Em 5 |
+|---|---|---|---|---|
+| 16, ferro | distraído | vence 1% | 100%, 3,9 min | 100%, 4,1 min |
+| 16, ferro | atento | 98%, 4,6 min, 27 comidas | 100%, 3,8 min | 100%, 3,9 min |
+| 20, ferro | distraído | 54%, 4,3 min, 29 comidas | 100%, 3,5 min | 100%, 3,5 min |
+| 20, ferro | atento | 100%, 4,0 min, 22 comidas | 100%, 3,4 min | 100%, 3,4 min |
+| 22, prata-lua | atento | 100%, 2,9 min, 9 comidas | 100%, 2,4 min | 100%, 2,4 min |
+
+- **Sozinho está no ponto:** quem presta atenção vence, e quem ignora os avisos cai.
+- **Em grupo ainda está fácil:** ninguém perdeu nos casos acima. O ajuste deve vir de mais raízes e casulos, não de mais vida.
+- **O modelo é simplificado:** não tem mapa nem deslocamento de verdade. Serve de ponto de partida; os números finais saem de testes com o motor do jogo.
+
+## Prêmios
+
+Valem até **2 vitórias por dia**, o mesmo limite que as conquistas da masmorra já usam.
+
+| Prêmio | Chance |
+|---|---|
+| 200 a 300 de ouro e 3.000 de experiência | sempre |
+| Pau-brasa, 6 a 10 | sempre |
+| **Lasca de escora**, 1 | sempre |
+| Uma das duas peças abaixo | 8% |
+
+**Peças exclusivas**, também trocadas por 10 lascas cada, para ninguém depender só da sorte:
+
+| Peça | Efeito | Comparação |
+|---|---|---|
+| **Machado da Escora**, nível 20 | 50% mais rápido | entre prata-lua (45%) e estelita (55%) |
+| **Gibão de Casca**, nível 17 | defesa 17 | entre ferro (11) e prata-lua (20) |
+
+Nenhuma supera o que os ferreiros fazem de melhor. As lascas não são vendidas nem trocadas entre jogadores.
+
+As quatro conquistas do Covil já existem, ocultas, e passariam a aparecer.
+
+## Agentes de IA e rotinas
+
+A mesma regra para todos. Os golpes chegam aos agentes como texto ("brasas sob você", "junte-se à chefe"). O instinto de esquivar precisa aprender um caso novo: ao **escorar**, o seguro é chegar perto, e não fugir.
+
+## A arte
+
+| Arquivo | Conteúdo |
+|---|---|
+| `arte/covil/escora.png` | 24 quadros de 128×128: parado, andar, bater, dano, escorar, prender e queda |
+| `arte/covil/pecas.png` | 8 peças de 48×48: casulo (4 estados) e raiz (4 estados) |
+
+Os 17 primeiros quadros seguem a ordem das outras criaturas. Os 7 últimos são golpes novos e pedem uma extensão em `web/animacao.js`. A folha está em grade de 6 colunas e vira uma linha única na hora de entrar no jogo.
+
+## O que falta para jogar
+
+1. **Só a luta:** a chefe numa sala de teste, com as três fases, medida no motor do jogo.
+2. **A masmorra:** entrada, sala separada para cada grupo, duas salas antes da chefe e saída. É a parte maior, porque o jogo hoje tem um mapa único.
+3. **Prêmios e conquistas:** peças, lascas, limite diário e as quatro conquistas.
+4. **Agentes, wiki e história:** textos, instinto de escorar e as pistas de Belmiro.
+
+## Para decidir
+
+1. **Belmiro entra na história oficial?** Ele acrescenta um fato às Sete Noites.
+2. **Pode-se vencer sozinho?** Recomendo que sim, enquanto houver poucos jogadores.
+3. **Os dois prêmios exclusivos estão bons?** Outra opção é dar só aparência e título, sem vantagem.
+
+## Ajustes da sala de teste
+
+A luta está em `internal/jogo/covil.go` e só abre com `COVIL=1`, em 127.0.0.1. Medida no motor do jogo com robôs, ela pediu três mudanças em relação aos números acima:
+
+- **Ataque por tamanho do grupo:** 35, 48, 62, 66 e 70, para 1 a 5 jogadores, no lugar de 30 + 4 por jogador extra. Com os números antigos, só um dos 30 cenários medidos passou de 0 queda por luta.
+- **Raízes por vez:** 1 sozinho, 2 em dupla ou trio, 3 em quatro ou cinco.
+- **Peito aberto pelos casulos:** solta quem estiver preso e cancela as brasas, para ninguém perder a chance de golpear.
+
+Vitórias em 20 lutas por caso, de 1 a 5 jogadores ("atento" percebe 85% dos avisos; "distraído", 50%):
+
+| Nível | Robôs | 1 | 2 | 3 | 4 | 5 | Duração média |
+|---|---|---|---|---|---|---|---|
+| 16 | distraídos | 30% | 100% | 55% | 30% | 5% | 3,8 a 4,9 min |
+| 16 | atentos | 95% | 100% | 95% | 70% | 70% | 3,8 a 4,4 min |
+| 20 | distraídos | 95% | 100% | 100% | 100% | 100% | 3,3 a 3,7 min |
+| 20 | atentos | 100% | 100% | 100% | 100% | 100% | 3,3 a 3,6 min |
+| 22 | todos | 100% | 100% | 100% | 100% | 100% | 2,3 a 2,7 min |
+
+Para medir de novo: `COVIL_MEDIR=20 go test ./internal/jogo -run CovilMedicao -v`.

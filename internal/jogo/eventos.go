@@ -1135,6 +1135,11 @@ func (ev *Eventos) TetoDoGolpe(c *CriaturaViva) float64 {
 	return math.Inf(1)
 }
 
+// AjustarGolpe aplica o teto do golpe.
+func (ev *Eventos) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
+	return math.Min(ev.TetoDoGolpe(c), dano)
+}
+
 // Forca devolve o multiplicador de ataque da criatura de evento.
 func (ev *Eventos) Forca(c *CriaturaViva) float64 {
 	o := ev.Vivas[c.Evento]

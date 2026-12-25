@@ -5,6 +5,7 @@
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
+// COVIL=1 (sala de teste do Covil das Raízes; só em 127.0.0.1, com banco próprio),
 // CODIGO_FONTE (endereço para /codigo, exigido pela AGPL).
 package main
 
@@ -37,9 +38,17 @@ func main() {
 	if host == "" {
 		host = "127.0.0.1"
 	}
+	covil := os.Getenv("COVIL") == "1"
+	if covil && host != "127.0.0.1" && host != "localhost" || covil && (os.Getenv("PROXY") == "1" || os.Getenv("URL_PUBLICA") != "") {
+		fmt.Fprintln(os.Stderr, "COVIL=1 é só para teste: entrega equipamento e nível de graça. Use HOST=127.0.0.1, sem PROXY nem URL_PUBLICA.")
+		os.Exit(1)
+	}
 	arquivo := os.Getenv("BANCO")
 	if arquivo == "" {
 		arquivo = filepath.Join("dados", "vale.db")
+		if covil {
+			arquivo = filepath.Join("dados", "covil-teste.db") // nunca o banco do jogo
+		}
 	}
 	moradores := envInt("MORADORES", 10)
 	limiteContas := envInt("LIMITE_CONTAS", 20)
@@ -90,6 +99,7 @@ func main() {
 	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{
 		Agora:      time.Now().UnixMilli(),
 		Eventos:    os.Getenv("EVENTOS") == "1",
+		Covil:      covil,
 		Conquistas: faseConq,
 	})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
