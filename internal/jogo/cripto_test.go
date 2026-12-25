@@ -14,9 +14,9 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
-	"time"
+	"testing/synctest"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -61,64 +61,85 @@ func TestArgon2idGuardarEConferir(t *testing.T) {
 	}
 }
 
+// Ninguém termina antes de o teste mandar, e synctest.Wait só volta com todos rodando, na fila ou recusados.
+// Assim as contas não dependem de quão rápido a máquina põe as 50 tentativas para correr.
 func TestNaVezLimiteERecuperacao(t *testing.T) {
-	rodar := func(t *testing.T, esperadoPico, esperadoOcupados int) {
+	rodar := func(t *testing.T, limite, esperadoOcupados int) {
 		t.Helper()
-		var mu sync.Mutex
-		juntos := 0
-		pico := 0
-		f := func() (int, error) {
-			return NaVez(func() (int, error) {
-				mu.Lock()
-				juntos++
-				if juntos > pico {
-					pico = juntos
+		synctest.Test(t, func(t *testing.T) {
+			var juntos, pico, feitos, ocupados atomic.Int32
+			terminar := make(chan struct{})
+			soltar := func() {
+				select {
+				case <-terminar:
+				default:
+					close(terminar)
 				}
-				mu.Unlock()
-				time.Sleep(5 * time.Millisecond)
-				mu.Lock()
-				juntos--
-				mu.Unlock()
-				return 1, nil
-			})
-		}
-		var wg sync.WaitGroup
-		var resMu sync.Mutex
-		ocupados := 0
-		for i := 0; i < 50; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if _, err := f(); errors.Is(err, ErrOcupado) {
-					resMu.Lock()
-					ocupados++
-					resMu.Unlock()
+			}
+			defer soltar() // se uma conta falhar, ninguém fica preso
+			tentar := func() {
+				_, err := NaVez(func() (int, error) {
+					n := juntos.Add(1)
+					for p := pico.Load(); n > p && !pico.CompareAndSwap(p, n); p = pico.Load() {
+					}
+					<-terminar
+					juntos.Add(-1)
+					return 1, nil
+				})
+				switch {
+				case err == nil:
+					feitos.Add(1)
+				case errors.Is(err, ErrOcupado):
+					ocupados.Add(1)
+				default:
+					t.Errorf("erro inesperado: %v", err)
 				}
-			}()
-		}
-		wg.Wait()
-		if pico != esperadoPico {
-			t.Fatalf("pico = %d, esperado %d", pico, esperadoPico)
-		}
-		if ocupados != esperadoOcupados {
-			t.Fatalf("ocupados = %d, esperado %d", ocupados, esperadoOcupados)
-		}
-		if _, err := NaVez(func() (int, error) { return 0, errors.New("falha") }); err == nil {
-			t.Fatal("deveria propagar erro")
-		}
-		for i := 0; i < 3; i++ {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				if _, err := f(); err != nil {
-					t.Errorf("fila não voltou ao normal: %v", err)
+			}
+			conferir := func(onde string, rodando, fila, fez, recusou int) {
+				t.Helper()
+				synctest.Wait()
+				argonMu.Lock()
+				vagas, esperando := argonRodando, len(argonEsperando)
+				argonMu.Unlock()
+				if int(juntos.Load()) != rodando || vagas != rodando || esperando != fila || int(feitos.Load()) != fez || int(ocupados.Load()) != recusou {
+					t.Fatalf("%s: rodando %d (vagas %d), fila %d, feitos %d, ocupados %d; esperado %d, %d, %d, %d",
+						onde, juntos.Load(), vagas, esperando, feitos.Load(), ocupados.Load(), rodando, fila, fez, recusou)
 				}
-			}()
-		}
-		wg.Wait()
-		if pico != esperadoPico {
-			t.Fatalf("pico final = %d, esperado %d", pico, esperadoPico)
-		}
+			}
+
+			for range 50 {
+				go tentar()
+			}
+			conferir("cinquenta de uma vez", limite, argonMaxEsperando, 0, esperadoOcupados)
+
+			// Quem termina passa a vaga ao próximo, e o lugar que abre na fila serve a um só.
+			terminar <- struct{}{}
+			conferir("um terminou", limite, argonMaxEsperando-1, 1, esperadoOcupados)
+			go tentar()
+			conferir("entrou na fila", limite, argonMaxEsperando, 1, esperadoOcupados)
+			go tentar()
+			conferir("fila cheia de novo", limite, argonMaxEsperando, 1, esperadoOcupados+1)
+
+			soltar()
+			total := limite + argonMaxEsperando + 1
+			conferir("todos terminaram", 0, 0, total, esperadoOcupados+1)
+
+			if _, err := NaVez(func() (int, error) { return 0, errors.New("falha") }); err == nil || errors.Is(err, ErrOcupado) {
+				t.Fatalf("deveria propagar o erro: %v", err)
+			}
+			conferir("depois da falha", 0, 0, total, esperadoOcupados+1)
+
+			terminar = make(chan struct{})
+			for range limite + 2 {
+				go tentar()
+			}
+			conferir("de volta ao normal", limite, 2, total, esperadoOcupados+1)
+			soltar()
+			conferir("vazio", 0, 0, total+limite+2, esperadoOcupados+1)
+			if int(pico.Load()) != limite {
+				t.Fatalf("pico = %d, esperado %d", pico.Load(), limite)
+			}
+		})
 	}
 
 	t.Setenv("ARGON_CONCORRENCIA", "")

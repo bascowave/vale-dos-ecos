@@ -4773,15 +4773,19 @@ func (m *Mundo) conduzir(p *Jogador) {
 		n := minInt(q, m.Espaco(p))
 		custo := int64(n) * int64(ITENS[item].Loja)
 		if n < 1 {
-			falhar("a mochila está cheia.")
+			falhar("a mochila está cheia. " + textoCompra("Comprou", item, 0, q, ""))
 			return
 		}
-		if p.D.Ouro < custo {
-			falhar(fmt.Sprintf("custa %d de ouro e você tem %d.", custo, p.D.Ouro))
+		if p.D.Ouro < custo { // sem ouro para o que cabe, não leva nada
+			falhar(fmt.Sprintf("custa %d de ouro e você tem %d. %s", int64(q)*int64(ITENS[item].Loja), p.D.Ouro, textoCompra("Comprou", item, 0, q, "")))
 			return
 		}
 		m.GastarOuro(p, custo, "mercadora")
 		m.receber(p, item, n)
+		if n < q { // os passos seguintes contam com a quantidade pedida
+			falhar(textoCompra("comprou", item, n, q, "não cabe mais na mochila"))
+			return
+		}
 		m.proximoPasso(p)
 		return
 	case "ampliar_mochila":
