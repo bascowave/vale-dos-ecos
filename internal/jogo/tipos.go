@@ -137,6 +137,7 @@ type DadosPersonagem struct {
 	Grimorio        map[string]Plano   `json:"grimorio"`
 	Plano           *EstadoPlano       `json:"plano"`
 	Interrompido    *EstadoPlano       `json:"interrompido,omitempty"`
+	UltimoPlano     *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
 	Instintos       Instintos          `json:"instintos"`
 	AgentePermitido bool               `json:"agentePermitido"`
 	Ausencia        *Balanco           `json:"ausencia"`

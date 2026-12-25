@@ -317,6 +317,48 @@ func TestGrimorioGuardaPlano(t *testing.T) {
 	}
 }
 
+// Issue 30: a rotina termina sozinha, o personagem sai da memória e o agente só volta depois.
+func TestGrimorioGuardaPlanoConcluidoDepoisDeDescarregar(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Lina")
+	id := p.D.ID
+	p.D.Ouro = 100
+	w.mundo.IniciarPlano(p, planoNome("Rotina", []Passo{
+		{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(2)},
+	}), "agente")
+	w.avancar(400, func() bool { return w.mundo.Jogadores[id] == nil })
+	if w.mundo.Jogadores[id] != nil {
+		t.Fatal("o personagem deveria ter saído da memória")
+	}
+	p = w.mundo.Entrar(id)
+	if p == nil || p.D.Plano != nil {
+		t.Fatalf("deveria voltar sem plano ativo: %+v", p)
+	}
+	if r := w.mundo.SalvarNoGrimorio(p, "Rotina", nil); !r.Ok {
+		t.Fatalf("salvar depois de recarregar: %s", r.Erro)
+	}
+	g := p.D.Grimorio["Rotina"]
+	if len(g.Passos) != 1 || g.Passos[0].Acao != "comprar" || *g.Passos[0].Item != "pao" || *g.Passos[0].Quantidade != 2 {
+		t.Errorf("passos guardados: %+v", g.Passos)
+	}
+}
+
+// Uma ordem breve encerrada depois da rotina não apaga a rotina guardada.
+func TestUltimoPlanoIgnoraOrdemBreve(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Lina")
+	for _, x := range []struct {
+		nome  string
+		breve bool
+	}{{"Rotina", false}, {"Ordem", true}} {
+		p.D.Plano = &EstadoPlano{Plano: planoNome(x.nome, []Passo{{Acao: "esperar", Segundos: ptrInt(5)}}), Situacao: "rodando", Breve: x.breve}
+		w.mundo.EncerrarPlano(p, "concluido", "Plano concluído.")
+	}
+	if u := p.D.UltimoPlano; u == nil || *u.Nome != "Rotina" {
+		t.Errorf("último plano: %+v", u)
+	}
+}
+
 func TestRaloDeOuroMochilaAmpliada(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Rui")
