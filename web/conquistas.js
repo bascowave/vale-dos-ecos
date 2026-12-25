@@ -9,7 +9,7 @@ const RARIDADE = { comum: 'Comum', rara: 'Rara', epica: 'Épica' };
 const MAX_DESTAQUE = 3;
 const retratos = new Map();
 /** Desenho da criatura ou do item. A folha animada pode ainda não ter carregado: aí vale o desenho parado, sem guardar. */
-function desenho(id) {
+export function desenho(id) {
   if (!id.startsWith('c:')) return iconeUrl(id); const k = id.slice(2); if (retratos.has(k)) return retratos.get(k);
   const f = animacao(k); if (f) { const u = retratoAnimado(f).toDataURL(); retratos.set(k, u); return u; } return CRIATURA[k]?.toDataURL?.() ?? iconeUrl('coroa');
 }
