@@ -3651,8 +3651,8 @@ func (m *Mundo) abater(c *CriaturaViva) {
 
 func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
 	m.anotar(j, func(b *Balanco) { b.Abates[tipo]++ })
+	MarcarDBSujo(j)
 	m.Contratos.Registrar(j, "cacar", tipo)
-	MarcarEuSujo(j, EuContratos|EuQuadros|EuPlano)
 	ep := j.D.Plano
 	if ep == nil || ep.Situacao != "rodando" {
 		return
@@ -3677,6 +3677,7 @@ func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
 		passo := passos[ep.Indice]
 		if passo.Acao == "cacar" && passo.Alvo != nil && *passo.Alvo == tipo {
 			m.contarFeito(ep)
+			MarcarEuSujo(j, EuPlano)
 			if passo.Quantidade != nil && ep.Feito >= *passo.Quantidade {
 				m.proximoPasso(j)
 			}

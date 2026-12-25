@@ -915,3 +915,161 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 		t.Fatal("miniboss de desafio deveria chegar via VEP-v2 com SpawnFlagEvento|SpawnFlagDesafio")
 	}
 }
+
+func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
+	st := novoServidorTeste2Fases(t, &jogo.OpcoesMundo{})
+
+	_, regV2 := st.jsonReq("POST", "/api/registrar", map[string]any{
+		"nome":  "FalanteV2",
+		"senha": "senha forte chat v2",
+	}, "")
+	_, regV1 := st.jsonReq("POST", "/api/registrar", map[string]any{
+		"nome":  "OuvinteV1",
+		"senha": "senha forte chat v1",
+	}, "")
+
+	wsURL := "ws" + strings.TrimPrefix(st.http.URL, "http") + "/ws"
+
+	// Conecta cliente V2.
+	dialV2 := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV2}}
+	cV2, _, err := dialV2.Dial(wsURL, http.Header{"Cookie": {"vale_sessao=" + regV2["token"].(string)}})
+	if err != nil {
+		t.Fatalf("dial v2: %v", err)
+	}
+	defer cV2.Close()
+	hc, _ := protocolo.CodificarHelloC(protocolo.HelloC{ProtoVer: int(protocolo.VersaoProto), SchemaHash: protocolo.SchemaHash, Rx: 16, Ry: 12})
+	if err := cV2.WriteMessage(websocket.BinaryMessage, hc); err != nil {
+		t.Fatal(err)
+	}
+	_ = cV2.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err := cV2.ReadMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cV2.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Conecta cliente legado V1 (deve continuar recebendo {"t":"chat"} individual).
+	dialV1 := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV1}}
+	cV1, _, err := dialV1.Dial(wsURL, http.Header{"Cookie": {"vale_sessao=" + regV1["token"].(string)}})
+	if err != nil {
+		t.Fatalf("dial v1: %v", err)
+	}
+	defer cV1.Close()
+	if err := cV1.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// Espera ambos entrarem.
+	contaV2 := int64(regV2["conta"].(float64))
+	contaV1 := int64(regV1["conta"].(float64))
+	esperarEntrada := time.Now().Add(3 * time.Second)
+	for time.Now().Before(esperarEntrada) {
+		st.srv.mundo.Travar()
+		ok := st.srv.mundo.Jogadores[contaV2] != nil && st.srv.mundo.Jogadores[contaV1] != nil
+		st.srv.mundo.Destravar()
+		if ok {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+
+	// 3 personagens falam no mesmo intervalo: V2 recebe em lote {"t":"chats","lista":[...]}; V1 recebe {"t":"chat"} individuais.
+	_, reg3 := st.jsonReq("POST", "/api/registrar", map[string]any{
+		"nome":  "FalanteExtra",
+		"senha": "senha forte chat extra",
+	}, "")
+	conta3 := int64(reg3["conta"].(float64))
+	st.srv.mundo.Travar()
+	pV2 := st.srv.mundo.Jogadores[contaV2]
+	pV1 := st.srv.mundo.Jogadores[contaV1]
+	p3 := st.srv.mundo.Entrar(conta3)
+	if res := st.srv.mundo.Falar(pV2, "msg um", false, false); !res.Ok {
+		st.srv.mundo.Destravar()
+		t.Fatalf("Falar 1: %s", res.Erro)
+	}
+	if res := st.srv.mundo.Falar(pV1, "msg dois", false, false); !res.Ok {
+		st.srv.mundo.Destravar()
+		t.Fatalf("Falar 2: %s", res.Erro)
+	}
+	if res := st.srv.mundo.Falar(p3, "msg tres", false, false); !res.Ok {
+		st.srv.mundo.Destravar()
+		t.Fatalf("Falar 3: %s", res.Erro)
+	}
+	st.srv.mundo.Destravar()
+
+	// Envia 4 mensagens globais em rajada pelo WS de cV2: 3 consomem a rajada, a 4ª aciona o limite suave global.
+	for i := 1; i <= 4; i++ {
+		msg, _ := json.Marshal(map[string]any{"t": "chat", "texto": "rajada " + string(rune('0'+i))})
+		if err := cV2.WriteMessage(websocket.TextMessage, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Cliente V2 deve receber lote {"t":"chats","lista":[...]} com as 3 mensagens e o erro de cooldown na 4ª.
+	esperadas := map[string]bool{"msg um": true, "msg dois": true, "msg tres": true}
+	recebidosV2 := map[string]bool{}
+	viuLoteChats := false
+	viuErroCooldown := false
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && (len(recebidosV2) < 3 || !viuErroCooldown) {
+		_ = cV2.SetReadDeadline(deadline)
+		mt, raw, err := cV2.ReadMessage()
+		if err != nil {
+			t.Fatalf("ler v2: %v (chats=%v lote=%v cooldown=%v)", err, recebidosV2, viuLoteChats, viuErroCooldown)
+		}
+		if mt != websocket.BinaryMessage {
+			continue
+		}
+		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		if err != nil || f.Cab.Opcode != protocolo.OpJSONCold {
+			continue
+		}
+		var obj map[string]any
+		if json.Unmarshal(f.JSONCold, &obj) != nil {
+			continue
+		}
+		if obj["t"] == "chats" {
+			viuLoteChats = true
+			if lista, ok := obj["lista"].([]any); ok {
+				for _, it := range lista {
+					if m, ok := it.(map[string]any); ok {
+						if txt, ok := m["texto"].(string); ok && esperadas[txt] {
+							recebidosV2[txt] = true
+						}
+					}
+				}
+			}
+		} else if obj["t"] == "erro" {
+			if txt, _ := obj["texto"].(string); strings.Contains(txt, "chat global") {
+				viuErroCooldown = true
+			}
+		}
+	}
+	if !viuLoteChats || len(recebidosV2) != 3 || !viuErroCooldown {
+		t.Fatalf("batching/cooldown V2 inesperado: lote=%v chats=%v cooldown=%v", viuLoteChats, recebidosV2, viuErroCooldown)
+	}
+
+	// Cliente legado V1 deve receber mensagens individuais {"t":"chat"}.
+	recebidosV1 := map[string]bool{}
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && len(recebidosV1) < 3 {
+		_ = cV1.SetReadDeadline(deadline)
+		mt, raw, err := cV1.ReadMessage()
+		if err != nil {
+			t.Fatalf("ler v1: %v (chats=%v)", err, recebidosV1)
+		}
+		if mt != websocket.TextMessage {
+			continue
+		}
+		var obj map[string]any
+		if json.Unmarshal(raw, &obj) == nil && obj["t"] == "chat" {
+			if txt, ok := obj["texto"].(string); ok && esperadas[txt] {
+				recebidosV1[txt] = true
+			}
+		}
+	}
+	if len(recebidosV1) != 3 {
+		t.Fatalf("esperava 3 chats individuais em vale-v1, veio %v", recebidosV1)
+	}
+}

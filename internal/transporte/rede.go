@@ -50,11 +50,23 @@ const (
 	vpMaxY            = 17
 	vpPadraoY         = 12
 	resyncCooldownMs  = 1000
-	limiteMultidao    = 30
-	capFxEstranhos    = 12
+	limiteMultidao    = 20
+	capFxEstranhos    = 8
 	maxPendFX         = 256
+	maxPendChats      = 64
+	chatGlobalMax     = 3.0   // rajada curta permitida sem atrapalhar conversa normal/testes
+	chatGlobalPorMs   = 0.001 // 1 msg / 1000 ms no chat global (grupo não tem limite)
 	minConnsParalelo  = 16
 )
+
+type chatItem struct {
+	Em     int64  `json:"em"`
+	De     string `json:"de"`
+	ID     string `json:"id"`
+	Agente bool   `json:"agente"`
+	Grupo  bool   `json:"grupo"`
+	Texto  string `json:"texto"`
+}
 
 var upgrader = websocket.Upgrader{
 	// A verificação de origem é feita em handleWS antes do Upgrade.
@@ -91,8 +103,10 @@ type conexao struct {
 	em     int64
 
 	// Estado de jogo (tocados apenas sob m.mu).
-	p       *jogo.Jogador
-	ouvinte *jogo.Ouvinte
+	p                *jogo.Jogador
+	ouvinte          *jogo.Ouvinte
+	chatGlobalFichas float64
+	chatGlobalEm     int64
 
 	// Estado de protocolo e sessão (protegido por stMu, Nível 3).
 	stMu                  sync.Mutex
@@ -122,11 +136,13 @@ type conexao struct {
 
 	// Acumuladores entre ticks sem flush (garantem zero perda de eventos/deltas em 10/5/1 Hz).
 	pendFX         []jogo.EfeitoSnap
+	pendChats      []chatItem
 	pendUrgent     bool
 	pendEuHotMask  uint32
 	pendEu         jogo.JogadorSnap
 	ultimaVidaEu   int
 	ultimoConserto int64
+	ultimoVenda    map[string]int64
 	euXPPrev       map[jogo.Pericia]int
 	euInvPrev      map[string]int
 	euDesgPrev     map[string]uint16
@@ -325,16 +341,36 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCo
 	r.camera.x, r.camera.y = 80, 80
 
 	m.AoFalar = append(m.AoFalar, func(f jogo.Fala) {
-		raw := falaJSONBytes(f)
-		cold := codificarCold(raw)
+		var rawV1 []byte
+		item := chatItem{
+			Em: f.T, De: f.De, ID: f.ID, Agente: f.Agente, Grupo: f.Grupo != nil, Texto: f.Texto,
+		}
 		alvos := r.snapshotConexoes()
 		for _, c := range alvos {
-			if f.Grupo == nil || (c.p != nil && func() bool {
-				g := m.Grupos.De(c.p)
-				return g != nil && g.ID == *f.Grupo
-			}()) {
-				r.enviarFrioPreCodificado(c, raw, cold)
+			if c.envio.Fechado() {
+				continue
 			}
+			if f.Grupo != nil && (c.p == nil || func() bool {
+				g := m.Grupos.De(c.p)
+				return g == nil || g.ID != *f.Grupo
+			}()) {
+				continue
+			}
+			if c.protoV2.Load() {
+				c.stMu.Lock()
+				if len(c.pendChats) >= maxPendChats {
+					copy(c.pendChats, c.pendChats[1:])
+					c.pendChats[len(c.pendChats)-1] = item
+				} else {
+					c.pendChats = append(c.pendChats, item)
+				}
+				c.stMu.Unlock()
+				continue
+			}
+			if rawV1 == nil {
+				rawV1 = falaJSONBytes(f)
+			}
+			c.envio.EnviarTextoBytes(rawV1)
 		}
 	})
 	if m.Eventos != nil {
@@ -1152,6 +1188,7 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 		c.ultimoGrupoVitals = nil
 		c.ultimoGrupoVitalsTick = 0
 		c.ultimoConserto = -1
+		c.ultimoVenda = nil
 		c.precisaKeyframe = true
 		c.precisaEuColdFull = true
 		c.pendUrgent = true
@@ -1560,14 +1597,29 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		}
 		falas := append(append([]jogo.Fala{}, w.Falas[ini:]...), w.Grupos.FalasDe(p)...)
 		sort.SliceStable(falas, func(i, j int) bool { return falas[i].T < falas[j].T })
-		for _, f := range falas {
-			r.enviarFrioBytes(c, falaJSONBytes(f))
-		}
 		if ehV2 {
+			if len(falas) > 0 {
+				lista := make([]chatItem, 0, len(falas))
+				for _, f := range falas {
+					lista = append(lista, chatItem{
+						Em: f.T, De: f.De, ID: f.ID, Agente: f.Agente, Grupo: f.Grupo != nil, Texto: f.Texto,
+					})
+				}
+				if b, err := json.Marshal(struct {
+					T     string     `json:"t"`
+					Lista []chatItem `json:"lista"`
+				}{T: "chats", Lista: lista}); err == nil {
+					r.enviarFrioBytes(c, b)
+				}
+			}
+			vendaInit := r.vendaDe(p)
+			consertoInit := w.CustoConserto(p)
 			r.enviarFrioBytes(c, r.euColdInicialBytes(p))
 			r.enviarFrioBytes(c, r.grupoBytes(p))
 			c.stMu.Lock()
 			c.ultimoGrupoVer = w.GrupoVer
+			c.ultimoConserto = consertoInit
+			c.ultimoVenda = vendaInit
 			c.stMu.Unlock()
 			if w.Covil != nil {
 				b, _ := json.Marshal(w.Covil.VistaCompacta(p))
@@ -1578,6 +1630,9 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 				c.stMu.Unlock()
 			}
 		} else {
+			for _, f := range falas {
+				r.enviarFrioBytes(c, falaJSONBytes(f))
+			}
 			r.enviarFrioBytes(c, r.euBytes(p))
 			if w.Covil != nil {
 				b, _ := json.Marshal(w.Covil.Vista(p))
@@ -1728,6 +1783,23 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		}
 	case "chat":
 		grupo, _ := boolMsg(m, "grupo")
+		if !grupo {
+			agoraMs := w.Agora
+			if c.chatGlobalEm == 0 {
+				c.chatGlobalFichas = chatGlobalMax
+				c.chatGlobalEm = agoraMs
+			} else if dt := agoraMs - c.chatGlobalEm; dt > 0 {
+				c.chatGlobalFichas = math.Min(chatGlobalMax, c.chatGlobalFichas+float64(dt)*chatGlobalPorMs)
+				c.chatGlobalEm = agoraMs
+			} else if dt < 0 {
+				c.chatGlobalEm = agoraMs
+			}
+			if c.chatGlobalFichas < 1.0 {
+				erro(jogo.Falha("Aguarde um instante antes de falar de novo no chat global."))
+				break
+			}
+			c.chatGlobalFichas -= 1.0
+		}
 		erro(w.Falar(p, str("texto"), false, grupo))
 	case "grupo":
 		g := w.Grupos
@@ -2097,7 +2169,7 @@ func (r *Rede) euColdInicialBytes(p *jogo.Jogador) []byte {
 
 // euColdParcialBytes gera {"t":"eu_cold", ...} contendo apenas os campos frios sujos em mask
 // (além de venda/conserto derivados quando mochila/desgaste mudam).
-func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32) []byte {
+func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32, vendaPreCalc map[string]int64) []byte {
 	cold := mask & (jogo.EuColdMask | jogo.EuInv | jogo.EuDesgaste)
 	if cold == 0 {
 		return nil
@@ -2158,7 +2230,11 @@ func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32) []byte {
 		}
 	}
 	if mask&jogo.EuInv != 0 {
-		mm["venda"] = r.vendaDe(p)
+		if vendaPreCalc != nil {
+			mm["venda"] = vendaPreCalc
+		} else {
+			mm["venda"] = r.vendaDe(p)
+		}
 	}
 	if mask&jogo.EuDesgaste != 0 {
 		mm["conserto"] = w.CustoConserto(p)
@@ -2344,9 +2420,11 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		} else if cEuColdFull {
 			snap.euColdV2[conta] = codificarCold(r.euColdInicialBytes(p))
 			consertoAtual := w.CustoConserto(p)
+			vendaAtual := r.vendaDe(p)
 			c.stMu.Lock()
 			c.precisaEuColdFull = false
 			c.ultimoConserto = consertoAtual
+			c.ultimoVenda = vendaAtual
 			clear(c.euXPPrev)
 			for pk, xv := range p.D.XP {
 				c.euXPPrev[pk] = xv
@@ -2367,18 +2445,33 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			if maskCold&(jogo.EuDesgaste|jogo.EuEquipado|jogo.EuDicas) != 0 {
 				consertoAtual = w.CustoConserto(p)
 			}
-			if maskCold == jogo.EuDesgaste && cUltConserto >= 0 && consertoAtual == cUltConserto {
-				maskCold = 0
+			if maskCold&jogo.EuDesgaste != 0 && cUltConserto >= 0 && consertoAtual == cUltConserto {
+				maskCold &^= jogo.EuDesgaste
+			}
+			var vendaAtual map[string]int64
+			if maskCold&jogo.EuInv != 0 {
+				vendaAtual = r.vendaDe(p)
+				c.stMu.Lock()
+				igualVenda := mapasInt64Iguais(c.ultimoVenda, vendaAtual)
+				c.stMu.Unlock()
+				if igualVenda {
+					maskCold &^= jogo.EuInv
+				}
 			}
 			if maskCold != 0 {
 				if snap.euColdV2[conta] == nil {
-					if raw := r.euColdParcialBytes(p, maskCold); raw != nil {
+					if raw := r.euColdParcialBytes(p, maskCold, vendaAtual); raw != nil {
 						snap.euColdV2[conta] = codificarCold(raw)
 					}
 				}
-				if consertoAtual >= 0 {
+				if consertoAtual >= 0 || vendaAtual != nil {
 					c.stMu.Lock()
-					c.ultimoConserto = consertoAtual
+					if consertoAtual >= 0 {
+						c.ultimoConserto = consertoAtual
+					}
+					if vendaAtual != nil {
+						c.ultimoVenda = vendaAtual
+					}
 					c.stMu.Unlock()
 				}
 			}
@@ -2715,7 +2808,7 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 	} else if nOnline > 250 {
 		flushCada = 4
 	}
-	urgente := c.precisaKeyframe || (!c.hidden && c.pendUrgent)
+	urgente := c.precisaKeyframe || (!c.hidden && c.pendUrgent) || len(c.pendChats) >= maxPendChats
 	naHora := c.ultimoFlushTick == 0 || snap.tickSeq-c.ultimoFlushTick >= flushCada
 	temProgTick := !c.hidden && conta != 0 && snap.progTickV2[conta] != nil
 
@@ -2725,6 +2818,19 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 			c.envio.EnviarBinario(it.dado)
 		}
 		return
+	}
+
+	// Coalesce mensagens de chat pendentes num único OP_JSON_COLD {"t":"chats","lista":[...]} por ciclo de flush.
+	if len(c.pendChats) > 0 {
+		if raw, err := json.Marshal(struct {
+			T     string     `json:"t"`
+			Lista []chatItem `json:"lista"`
+		}{T: "chats", Lista: c.pendChats}); err == nil {
+			if cold := codificarCold(raw); cold != nil {
+				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: cold})
+			}
+		}
+		c.pendChats = c.pendChats[:0]
 	}
 
 	// Monta OP_KEYFRAME ou OP_TICK no scratch do worker.
@@ -2884,7 +2990,7 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 		}
 	}
 
-	// Priorização de FX em zonas lotadas (>30 entidades na tela): limita flutuantes cosméticos de estranhos a 12.
+	// Priorização de FX em zonas lotadas (>20 entidades na tela): limita flutuantes cosméticos de estranhos a 8.
 	lotado := len(sc.perto) > limiteMultidao
 	estranhos := 0
 	for i := range c.pendFX {
@@ -3626,4 +3732,19 @@ func absDiff(a, b int) int {
 		return a - b
 	}
 	return b - a
+}
+
+func mapasInt64Iguais(a, b map[string]int64) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil || len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if bv, ok := b[k]; !ok || bv != v {
+			return false
+		}
+	}
+	return true
 }

@@ -989,6 +989,12 @@ export function criarRede(opts) {
 
   function processarJsonCold(msg) {
     if (!msg || typeof msg !== 'object') return;
+    if (msg.t === 'chats' && Array.isArray(msg.lista)) {
+      for (let i = 0; i < msg.lista.length; i++) {
+        onMensagem({ t: 'chat', ...msg.lista[i] });
+      }
+      return;
+    }
     if (msg.t === 'eu_cold' || msg.t === 'eu') {
       aplicarEuCold(msg);
       return;
