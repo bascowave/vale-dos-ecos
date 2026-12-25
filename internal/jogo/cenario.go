@@ -1,0 +1,128 @@
+package jogo
+
+import "math"
+
+// Enfeite é uma árvore ou um objeto grande do cenário: não se coleta nem se usa, mas ocupa lugar.
+// X, Y é a casa da base; as peças largas ocupam também a casa à direita. O desenho fica em web/cenario.js.
+type Enfeite struct {
+	Peca string `json:"p"`
+	X    int    `json:"x"`
+	Y    int    `json:"y"`
+}
+
+// LARGAS são as peças que ocupam duas casas.
+var LARGAS = map[string]bool{
+	"pedregulho": true, "tronco_caido": true, "poco": true, "barraca": true,
+	"barco": true, "arco_ruina": true, "cristais_estelita": true, "monte_feno": true,
+}
+
+type plantio struct {
+	lugar   string
+	peca    string
+	quantos int
+}
+
+// PLANTIO diz quantas peças cada lugar recebe. Mudar aqui não desloca recursos nem criaturas.
+var PLANTIO = []plantio{
+	{"vila", "poco", 1}, {"vila", "ipe_rosa", 4}, {"vila", "lampiao", 4},
+	{"prado", "monte_feno", 3}, {"prado", "macieira", 7},
+	{"pinheiral", "barraca", 2}, {"pinheiral", "pinheiro_alto", 9},
+	{"pedreira", "pedregulho", 5},
+	{"lago", "salgueiro", 4},
+	{"bosque", "tronco_caido", 4}, {"bosque", "carvalho_anciao", 4}, {"bosque", "betula", 8},
+	{"brejo", "salgueiro", 6}, {"brejo", "arvore_seca", 2}, {"brejo", "juncos", 9},
+	{"grota", "pedregulho", 2}, {"grota", "betula", 3},
+	{"minas", "cristais_estelita", 3}, {"minas", "pedregulho", 3}, {"minas", "tocha", 6},
+	{"ruinas", "arco_ruina", 4}, {"ruinas", "coluna", 5}, {"ruinas", "coluna_quebrada", 6}, {"ruinas", "estandarte", 3}, {"ruinas", "arvore_seca", 4},
+	{"costa", "barco", 2}, {"costa", "mastro_partido", 3}, {"costa", "coqueiro", 8},
+	{"picos", "pedregulho", 2}, {"picos", "pinheiro_nevado", 11},
+}
+
+// porVilarejo é o que cada vilarejo ganha, se couber entre as casas.
+var porVilarejo = []string{"poco", "macieira", "ipe_rosa", "lampiao"}
+
+// casasDe devolve as casas que a peça ocupa.
+func (e Enfeite) casasDe() []Ponto {
+	c := []Ponto{{X: e.X, Y: e.Y}}
+	if LARGAS[e.Peca] {
+		c = append(c, Ponto{X: e.X + 1, Y: e.Y})
+	}
+	return c
+}
+
+// plantar põe as peças grandes com o mapa já pronto e com sorteio próprio: o resto do vale fica como está.
+// Em volta de cada uma sobra sempre uma casa livre, então nenhuma fecha passagem.
+func (m *Mapa) plantar(seed uint32) {
+	sorte := CriarSorteio(seed ^ 0xce7a10)
+	alcance := m.alcancaveis()
+	reservado := make([]bool, len(m.Chao)) // onde nasce bicho, onde se atende e onde há evento
+	reservar := func(x, y, r int) {
+		for b := -r; b <= r; b++ {
+			for a := -r; a <= r; a++ {
+				if m.Dentro(x+a, y+b) {
+					reservado[m.I(x+a, y+b)] = true
+				}
+			}
+		}
+	}
+	for _, c := range m.Criaturas {
+		reservar(c.X, c.Y, 1)
+	}
+	for _, e := range m.Estruturas {
+		reservar(e.X, e.Y, 2)
+	}
+	for _, p := range lugarDosPontos {
+		reservar(p.X, p.Y, 3)
+	}
+	for _, l := range LUGARES {
+		reservar(l.X, l.Y, 2)
+	}
+	cabe := func(e Enfeite) bool {
+		for _, c := range e.casasDe() {
+			if !m.Dentro(c.X, c.Y) || reservado[m.I(c.X, c.Y)] || alcance[m.I(c.X, c.Y)] == 0 {
+				return false
+			}
+			if t := m.Chao[m.I(c.X, c.Y)]; t == T.Terra || t == T.Tabua || t == T.Praca {
+				return false
+			}
+			for b := -1; b <= 1; b++ {
+				for a := -1; a <= 1; a++ {
+					if !m.Livre(c.X+a, c.Y+b) {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	por := func(l *Lugar, peca string, quantos int) {
+		postos := 0
+		for k := 0; k < quantos*120 && postos < quantos; k++ {
+			ang := sorte() * math.Pi * 2
+			d := math.Sqrt(sorte()) * float64(l.Raio)
+			e := Enfeite{Peca: peca, X: jsRound(float64(l.X) + float64(math.Cos(ang)*d)), Y: jsRound(float64(l.Y) + float64(math.Sin(ang)*d))}
+			if !cabe(e) {
+				continue
+			}
+			m.Cenario = append(m.Cenario, e)
+			for _, c := range e.casasDe() {
+				m.Bloqueado[m.I(c.X, c.Y)] = 1
+			}
+			postos++
+		}
+	}
+	for _, p := range PLANTIO {
+		for i := range LUGARES {
+			if LUGARES[i].ID == p.lugar {
+				por(&LUGARES[i], p.peca, p.quantos)
+			}
+		}
+	}
+	for i := range LUGARES {
+		if LUGARES[i].Vilarejo {
+			for _, peca := range porVilarejo {
+				por(&LUGARES[i], peca, 1)
+			}
+		}
+	}
+}

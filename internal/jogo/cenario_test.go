@@ -64,3 +64,65 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 		confere("natureza", string(p[1]), i*16, 72)
 	}
 }
+
+func TestPlantioCompletoEDesenhado(t *testing.T) {
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conta := map[string]int{}
+	for _, e := range NewMapa().Cenario {
+		conta[e.Peca]++
+	}
+	pedidas := map[string]int{}
+	for _, p := range PLANTIO {
+		pedidas[p.peca] += p.quantos
+	}
+	for peca, n := range pedidas {
+		if conta[peca] < n {
+			t.Errorf("%s: couberam %d de %d", peca, conta[peca], n)
+		}
+		medida := regexp.MustCompile(`\b` + peca + `: \['(?:cenario|natureza)', \d+, \d+, (\d+), (\d+)\]`).FindSubmatch(js)
+		if medida == nil {
+			t.Errorf("%s não está em GRANDES, de web/cenario.js", peca)
+			continue
+		}
+		if larga := string(medida[1]) == "32" && string(medida[2]) == "32"; larga != LARGAS[peca] {
+			t.Errorf("%s: o cliente e o servidor discordam da largura", peca)
+		}
+	}
+}
+
+func TestPlantioNaoFechaPassagemNemMexeNoResto(t *testing.T) {
+	m := NewMapa()
+	ocupado := map[int]string{}
+	for _, e := range m.Cenario {
+		for _, c := range e.casasDe() {
+			k := m.I(c.X, c.Y)
+			if ocupado[k] != "" || m.Livre(c.X, c.Y) {
+				t.Errorf("%s em %d,%d: casa repetida ou livre", e.Peca, c.X, c.Y)
+			}
+			ocupado[k] = e.Peca
+		}
+	}
+	// Sem as peças, o que se alcança a pé é o mesmo, fora as casas que elas ocupam.
+	com := m.alcancaveis()
+	for k := range ocupado {
+		m.Bloqueado[k] = 0
+	}
+	for k, v := range m.alcancaveis() {
+		if v != com[k] && ocupado[k] == "" {
+			t.Errorf("casa %d,%d ficou cercada", k%m.Lado, k/m.Lado)
+		}
+	}
+	for _, r := range m.Recursos {
+		if ocupado[m.I(r.X, r.Y)] != "" {
+			t.Errorf("peça sobre recurso em %d,%d", r.X, r.Y)
+		}
+	}
+	for _, c := range m.Criaturas {
+		if ocupado[m.I(c.X, c.Y)] != "" {
+			t.Errorf("peça onde nasce %s", c.Tipo)
+		}
+	}
+}
