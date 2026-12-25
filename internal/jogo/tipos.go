@@ -152,6 +152,7 @@ type DadosPersonagem struct {
 	Titulo          string             `json:"titulo,omitempty"`
 	Feitos          *DadosFeitos       `json:"feitos,omitempty"`
 	Folego          *Folego            `json:"folego,omitempty"`
+	Curva           int                `json:"curva,omitempty"` // curva em que a experiência está contada (veja curva.go)
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
 }
 

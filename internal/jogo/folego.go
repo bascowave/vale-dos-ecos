@@ -276,5 +276,6 @@ func GuiaFolego() SecaoGuia {
 		fmt.Sprintf("Todo dia você tem %d horas cheias para caçar, coletar e fabricar. Depois delas, por %d horas a experiência, o ouro e os itens vêm pela metade, e então em %d%%. A peça fabricada sai sempre inteira. Andar, conversar e negociar não gastam, e tudo renova às 3 h da manhã de Brasília.", FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_MINIMO*100)),
 		fmt.Sprintf("As horas cheias que sobram viram descanso, até %d horas, e o descanso dá %d%% a mais de experiência. O fôlego não reduz contratos, missões nem eventos. Ele é do personagem: você, a rotina e o agente usam o mesmo.", DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100)),
 		fmt.Sprintf("As %d primeiras vitórias do dia, somando chefes do mapa e eventos, são vitórias cheias: cada uma vale de 30 a 60 minutos de caça no seu nível, sem passar de um nível inteiro. Depois delas, vencer paga o prêmio comum.", VITORIAS_CHEIAS),
+		fmt.Sprintf("A partir do nível %d, cada nível pede 50%% a mais de experiência do que pedia antes. Quem já jogava teve a experiência convertida: ninguém perdeu nível nem o que já tinha andado até o próximo.", NIVEL_DO_CUSTO),
 	}}
 }

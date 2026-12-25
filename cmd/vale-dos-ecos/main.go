@@ -96,12 +96,22 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	// Os níveis mais caros vêm junto com o fôlego. A conversão das fichas vem antes de o mundo abrir.
+	folego := os.Getenv("FOLEGO") == "1"
+	convertidas, err := banco.UsarCurva(folego)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if convertidas > 0 {
+		fmt.Printf("Fichas com a experiência convertida para a curva %s: %d\n", map[bool]string{true: "do fôlego", false: "de sempre"}[folego], convertidas)
+	}
 	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{
 		Agora:      time.Now().UnixMilli(),
 		Eventos:    os.Getenv("EVENTOS") == "1",
 		Covil:      covil,
 		Conquistas: faseConq,
-		Folego:     os.Getenv("FOLEGO") == "1",
+		Folego:     folego,
 	})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 

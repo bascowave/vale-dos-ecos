@@ -939,6 +939,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		}
 	}
 	sanear(d)
+	acertarCurva(d)
 	var ap Aparencia
 	ap = LerAparencia(d.Aparencia)
 	d.Aparencia = ap

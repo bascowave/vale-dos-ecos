@@ -1,6 +1,6 @@
 # Proposta: fôlego diário e ritmo da progressão
 
-Proposta de 25/12/2026. **O fôlego e as vitórias cheias estão programados, mas desligados: só funcionam com `FOLEGO=1` no servidor.** O resto do pacote ainda não foi feito.
+Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis estão programados, mas desligados: os três só funcionam com `FOLEGO=1` no servidor.** O resto do pacote ainda não foi feito.
 
 ## O problema
 
@@ -55,7 +55,7 @@ Abates continuam contando para missões e contratos, mesmo sem fôlego.
 
 ## O resto do pacote
 
-1. **Níveis 50% mais caros a partir do 10.** Quem já joga mantém o nível: a experiência é convertida na mudança.
+1. **Níveis 50% mais caros a partir do 10 (feito, veja abaixo).** Quem já joga mantém o nível: a experiência é convertida na mudança.
 2. **Missões mais difíceis, não só maiores.** Miniboss no fim do capítulo, vencer sem cair, equipamento mínimo e materiais de regiões diferentes.
 3. **Sem bônus dobrado.** Hoje a mesma caçada paga a experiência normal, 50% pela missão e 35% ou mais pelo contrato.
 4. **Eventos e chefes que valem a pena (feito, veja abaixo).** Cada vitória renderia de 30 a 60 minutos de caça. Hoje, no nível 23, o Lobo Alfa rende menos de um minuto.
@@ -67,17 +67,34 @@ As 2 primeiras vitórias do dia, somando chefes do mapa e eventos, pagam pelo n�
 
 | Vitória | Vale em caça | Nível 12 | Nível 23 | Nível 38 |
 |---|---|---|---|---|
-| Lobo Alfa | 30 min | 15.880 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
-| Invasão do Prado | 45 min | 15.880 xp, 2.160 de ouro | 58.650 xp, 4.140 de ouro | 96.900 xp, 6.840 de ouro |
-| Guardião de Cinzas | 30 min | 15.880 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
-| Soberano do Inverno | 60 min | 15.880 xp, 2.880 de ouro | 60.760 xp, 5.520 de ouro | 129.200 xp, 9.120 de ouro |
+| Lobo Alfa | 30 min | 20.400 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
+| Invasão do Prado | 45 min | 23.820 xp, 2.160 de ouro | 58.650 xp, 4.140 de ouro | 96.900 xp, 6.840 de ouro |
+| Guardião de Cinzas | 30 min | 20.400 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
+| Soberano do Inverno | 60 min | 23.820 xp, 2.880 de ouro | 78.200 xp, 5.520 de ouro | 129.200 xp, 9.120 de ouro |
 
-- **Teto:** uma vitória nunca vale mais que um nível inteiro. É o que limita o nível 12 e o Soberano no 23.
+- **Teto:** uma vitória nunca vale mais que um nível inteiro. É o que limita a Invasão e o Soberano no nível 12.
 - **Referência:** a melhor caça rende perto de 3.400 de experiência e 240 de ouro por hora, vezes o nível. Foi medido no motor, do nível 3 ao 39, com a melhor arma e armadura, sem consertos e com comida à vontade.
 - **Depois das 2:** vale o prêmio comum de antes. No chefe, ele segue o fôlego.
 - **Quem conta:** no evento, só vitória com participação mínima; no chefe, quem causou ao menos 4% do dano.
 - **Itens, raros e fragmentos** não mudaram.
 - Num teste com o motor, um nível 9 ao lado de três níveis 38 sempre alcançou a participação mínima.
+
+### Custo dos níveis
+
+Até o nível 10 nada muda. Dali em diante, cada nível custa 50% a mais, em todas as perícias. As regras estão em `internal/jogo/curva.go`.
+
+| Nível | Experiência total: hoje | Com `FOLEGO=1` |
+|---|---|---|
+| 10 | 29.160 | 29.160 |
+| 20 | 274.360 | 396.960 |
+| 30 | 975.560 | 1.448.760 |
+| 40 | 2.372.760 | 3.544.560 |
+
+- **Conversão:** ao ligar, o servidor converte todas as fichas antes de abrir. O nível e a porcentagem até o próximo ficam iguais; só o número da experiência cresce.
+- **Uma vez só:** cada ficha guarda em que curva está, então reiniciar não converte de novo.
+- **Tem volta:** ligar o servidor sem `FOLEGO=1` devolve os números antigos, com o que foi ganho no meio.
+- **Cuidado ao voltar o código:** antes de publicar uma versão anterior a esta, reinicie sem `FOLEGO=1`. A versão antiga não conhece a marca, e quem já passou do nível 10 apareceria acima do nível real.
+- **Experiência por modo** (pessoa, rotina e agente) acompanha na mesma proporção do total. Por isso, o nível em um só modo, no ranking, pode subir um pouco na conversão, mas nunca descer.
 
 ## O que a simulação mostrou
 
