@@ -20,6 +20,16 @@ export const GRANDES = {
   juncos: ['cenario', 0, 16, 16, 32], coluna: ['cenario', 16, 16, 16, 32], coluna_quebrada: ['cenario', 32, 16, 16, 32], estandarte: ['cenario', 48, 16, 16, 32],
   tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
 };
+/** Peças que se mexem: seis quadros por linha na folha `animado`. `ms` é o tempo de cada quadro; `pausa`, quantos quadros fica parada entre um ciclo e outro. */
+export const ANIMADAS = {
+  tocha: { y: 0, ms: 110, pausa: 0 }, estandarte: { y: 32, ms: 190, pausa: 0 }, juncos: { y: 64, ms: 280, pausa: 0 }, cristais_estelita: { y: 96, ms: 110, pausa: 26 },
+};
+const QUADROS = 6;
+/** Quadro de uma peça no instante `t`, ou -1 se ela está parada. A casa muda o começo, para as vizinhas não se mexerem juntas. */
+export function quadroGrande(nome, t, x, y) {
+  const a = ANIMADAS[nome]; if (!a) return -1;
+  const n = (Math.floor(t / a.ms) + x * 5 + y * 11) % (QUADROS + a.pausa); return n < QUADROS ? n : -1;
+}
 /** Altura da chama, em casas acima da base, das peças que iluminam a noite: [x, y, raio]. */
 export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5] };
 
@@ -67,16 +77,17 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, ch
 const FOLHAS = {};
 /** Carrega as folhas no navegador. Enquanto não chegam, ou se falharem, o vale aparece sem enfeites. */
 export function carregarFolhas() {
-  for (const n of new Set(Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]))) { const img = new Image(); img.src = `/arte/${n}.png`; img.decode().then(() => { FOLHAS[n] = img; }, () => { /* sem enfeites */ }); }
+  for (const n of new Set([...Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]), 'animado'])) { const img = new Image(); img.src = `/arte/${n}.png`; img.decode().then(() => { FOLHAS[n] = img; }, () => { /* sem enfeites */ }); }
 }
 export const rasa = nome => PECAS[nome][3] === 'rasa';
 export function desenharEnfeite(g, nome, x, y, Z, sombra) {
   const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) return;
   sombra?.(x + 8 * Z, y + 14.5 * Z, 6); g.drawImage(img, col * 16, lin * 16, 16, 16, x, y, 16 * Z, 16 * Z);
 }
-/** Desenha uma peça grande com o pé na casa em (x, y). As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
-export function desenharGrande(g, nome, x, y, Z, sombra) {
+/** Desenha uma peça grande com o pé na casa em (x, y), no `quadro` dado; com -1, ou sem a folha animada, parada. As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
+export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
   const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) return;
   const larga = l === 32 && a === 32; sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
-  g.drawImage(img, sx, sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
+  const viva = quadro >= 0 && FOLHAS.animado;
+  g.drawImage(viva || img, viva ? quadro * l : sx, viva ? ANIMADAS[nome].y : sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
 }
