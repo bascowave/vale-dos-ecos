@@ -17,7 +17,7 @@ var separadores = regexp.MustCompile(`[\s-]+`)
 var ACOES = []string{
 	"coletar", "cacar", "ir", "fabricar", "vender", "comprar", "anunciar", "encomendar",
 	"depositar", "retirar", "largar", "pegar", "equipar", "comer", "entregar_contratos", "ampliar_mochila",
-	"consertar", "seguir", "reunir_grupo", "esperar",
+	"consertar", "seguir", "reunir_grupo", "esperar", "desafio",
 }
 
 // ACOES_EVENTO só ficam visíveis aos agentes quando EVENTOS=1.
@@ -378,6 +378,14 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 				}
 				erros = append(erros, fmt.Sprintf(`%s: não há quadro em "%s". Opções: %s.`, onde, *p.Alvo, strings.Join(nomes, ", ")))
 			}
+		case "desafio":
+			alvo := alvoTexto(p)
+			id, ok := Resolver(DESAFIOS, alvo)
+			if !ok {
+				erros = append(erros, fmt.Sprintf(`%s: desafio "%s" não existe. O alvo é o que a etapa da missão mostra.`, onde, alvo))
+				break
+			}
+			p.Alvo = ptrStr(id)
 		case "esperar":
 			if p.Segundos == nil {
 				p.Segundos = ptrInt(10)
@@ -583,6 +591,8 @@ func DescreverPasso(p Passo) string {
 			sufixo = fmt.Sprintf(" por %ds", *p.Segundos)
 		}
 		return "Seguir " + alvo + sufixo
+	case "desafio":
+		return "Enfrentar " + DESAFIOS[alvoTexto(p)].Nome
 	case "reunir_grupo":
 		return "Reunir o grupo"
 	case "evento":

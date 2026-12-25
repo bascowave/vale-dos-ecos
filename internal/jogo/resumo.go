@@ -333,11 +333,14 @@ func EmAndamento(m *Mundo, p *Jogador) []string {
 		if !ok || q.Missao < 0 || q.Missao >= len(h.Missoes) {
 			continue
 		}
-		s := h.Missoes[q.Missao]
+		s, _ := MissaoAtual(id, q)
 		e, feito, temEtapa := k.EtapaEmCurso(p, id)
 		meio := "tudo feito"
 		if temEtapa {
 			meio = pedido(pedidoEtapa(e), &feito)
+			if e.Tipo == TipoDesafio {
+				meio = m.Desafios.ComoVencer(p, DESAFIOS[e.Alvo])
+			}
 		}
 		pronta := ""
 		if k.MissaoPronta(p, id) {
@@ -782,7 +785,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
 - Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
-- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
+- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. O capítulo 2 e o 3 de cada quadro terminam num desafio: um inimigo com nome que só aparece para quem está nessa etapa. Vença sem cair, com o equipamento mínimo vestido e comida na mochila, pelo passo desafio; colegas de grupo na mesma etapa lutam juntos. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
 - Na vila, cada serviço tem quem o atenda: %s e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
@@ -795,7 +798,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, AlcanceConversa, listaNpcsVila())
 	case "planos":
 		return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).

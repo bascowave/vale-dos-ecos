@@ -305,6 +305,8 @@ func TestMissoesTodoQuadroTemHistoriaValida(t *testing.T) {
 					}
 				case TipoFabricar:
 					_, ok = RECEITAS[e.Alvo]
+				case TipoDesafio:
+					_, ok = DESAFIOS[e.Alvo]
 				default:
 					it := ITENS[e.Alvo]
 					ok = it.Tipo == "recurso" || it.Tipo == "material"
@@ -409,13 +411,17 @@ func TestMissoesIrAoLugarEFabricarContamPelaRotina(t *testing.T) {
 		t.Error("aceitar missão")
 	}
 	p.D.Vida = float64(w.mundo.VidaMaxima(p))
-	p.D.Cofre = map[string]int{"minerio_lua": 2 * barras, "madeira_carvalho": barras}
+	p.D.Cofre = map[string]int{"minerio_lua": 2 * barras, "madeira_carvalho": barras, "flor_noturna": 70}
+	p.D.Equipado = map[Slot]string{SlotArma: "espada_lua", SlotArmadura: "cota_lua"}
+	p.D.Mochila = map[string]int{"dourado_assado": 20}
 	w.mundo.IniciarPlano(p, plano([]Passo{
 		{Acao: "ir", Alvo: ptrStr("minas")},
 		{Acao: "fabricar", Item: ptrStr("barra_lua"), Quantidade: ptrInt(barras)},
 		{Acao: "entregar_contratos"},
+		{Acao: "desafio", Alvo: ptrStr("surdo")},
+		{Acao: "entregar_contratos"},
 	}), "agente")
-	w.avancar(900, func() bool { return p.D.Plano == nil })
+	w.avancar(1500, func() bool { return p.D.Plano == nil })
 	matchRE(t, ultimo(p, "plano"), "concluído")
 	if q.Missao != 3 {
 		t.Errorf("missão: %d", q.Missao)

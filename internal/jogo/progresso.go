@@ -166,6 +166,9 @@ func prevFuturo(m *Mundo, p *Jogador, e *EstadoPlano, i int) Previsao {
 		}
 		return prevSeg(sec, "prazo", false)
 	}
+	if s.Acao == "desafio" {
+		return prevNada("a luta do desafio não tem tempo previsível")
+	}
 	if s.Acao == "evento" {
 		return prevNada("depende do horário e da luta do evento")
 	}
@@ -216,6 +219,9 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
 			sec = *s.Segundos
 		}
 		return prevSeg(sec, "prazo", false)
+	}
+	if s.Acao == "desafio" {
+		return prevNada("a luta do desafio não tem tempo previsível")
 	}
 	if s.Acao == "evento" {
 		if e.Ocorrencia != "" {

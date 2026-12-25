@@ -1,6 +1,6 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
-import { animacao, desenharQuadro, quadroDe } from './animacao.js';
+import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, quadroGrande, rasa } from './cenario.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
@@ -57,6 +57,7 @@ function receber(m) {
     case 'mundo': {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
       if (m.eventos) { for (const [k, c] of Object.entries(m.eventos.criaturas)) Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true } }); paineis.ligarEventos(); } // fora das listas do jogo comum: não viram opção de caça nem de ranking
+      for (const [k, d] of Object.entries(m.desafios)) { Object.defineProperty(m.criaturas, k, { value: { ...d.ficha, chefe: true } }); vestirComo(k, d.base); CRIATURA[k] = CRIATURA[d.base]; }
       J.mundo = m; if (m.covil) covil.ligar(m.covil); chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, m.lado, m.casas); blocos.clear();
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); enfeites = espalharEnfeites(m, chao, azar); fazerMinimapa(); break;
     }
@@ -223,6 +224,7 @@ function quadro(t) {
   }
 
   covil.noChao(g, t, X, Y, Z);
+  for (const d of meusDesafios()) { const l = 7 * 16 * Z; g.save(); g.setLineDash([4 * Z, 4 * Z]); g.lineWidth = Z; g.strokeStyle = '#ff7a5caa'; g.strokeRect(X(d.x - 3), Y(d.y - 3), l, l); g.restore(); } // onde o desafio da missão aparece
   for (const o of paineis.ev.minhas()) { // até onde vale a luta de que se participa
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
@@ -377,6 +379,7 @@ function desenharMini(eu) {
   for (const e of J.ent.values()) if (e.k === 'c') e.ev ? P(e.px, e.py, '#ffd27a', 4) : P(e.px, e.py, '#d9405a'); else if (e.k === 'j' && e !== eu) P(e.px, e.py, e.c === 'a' ? ECO : '#fff6e0', 4);
   for (const o of J.ocorrencias) if (o.estado !== 'agendada') { const m = paineis.ev.modelo(o), l = r - 2, meu = paineis.ev.inscrito(o), x = meu ? Math.max(c.px - l, Math.min(c.px + l, m.x)) : m.x, y = meu ? Math.max(c.py - l, Math.min(c.py + l, m.y)) : m.y; P(x, y, '#2a1b33', 10); P(x, y, '#ff9a76', 7); } // o evento em que se está inscrito fica na borda, para indicar o rumo
   for (const s of montes()) P(s.x, s.y, HUMANO, 4);
+  if (eu) for (const d of meusDesafios()) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, d.x)), y = Math.max(c.py - l, Math.min(c.py + l, d.y)); P(x, y, '#2a1b33', 10); P(x, y, '#ff7a5c', 7); } // o desafio da missão fica na borda, para indicar o rumo
   if (eu) for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, m.x)), y = Math.max(c.py - l, Math.min(c.py + l, m.y)); P(x, y, '#2a1b33', 8); P(x, y, '#9cc9ff', 5); } // companheiros longe ficam na borda
   if (eu) { P(eu.px, eu.py, '#2a1b33', 8); P(eu.px, eu.py, HUMANO, 5); }
 }
@@ -451,9 +454,11 @@ addEventListener('keydown', e => {
 });
 /** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
 let pulados = new Set(), agiuEm = 0;
+/** Os inimigos com nome que são a etapa atual de alguma missão, com o lugar em que aparecem. */
+const meusDesafios = () => Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] }));
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
-  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
+  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || (a.ev === 2 && meusDesafios().some(d => d.id === a.t)) || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
   let perto = [...[...J.ent.values()].filter(serve), ...montes()].filter(a => longe(a) <= 12).sort((a, b) => longe(a) - longe(b)); if (perto.some(a => a.ev)) perto = perto.filter(a => a.ev); // no meio de um evento, só os inimigos dele
   if (covil.dentro()) perto.sort((a, b) => !!J.mundo.criaturas[a.t]?.chefe - !!J.mundo.criaturas[b.t]?.chefe); // primeiro raízes e casulos
   if (!perto.length) { avisar('Nada para coletar ou atacar por perto.'); return; }

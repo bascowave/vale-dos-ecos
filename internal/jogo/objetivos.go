@@ -125,7 +125,7 @@ func ListarObjetivos(m *Mundo, p *Jogador) []Objetivo {
 		if q.Missao < 0 || q.Missao >= len(h.Missoes) {
 			continue
 		}
-		s := h.Missoes[q.Missao]
+		s, _ := MissaoAtual(id, q)
 		trava := k.Trava(p, id)
 		pronta := k.MissaoPronta(p, id)
 		gi := q.Missao
@@ -197,6 +197,9 @@ func ListarObjetivos(m *Mundo, p *Jogador) []Objetivo {
 			}
 		} else if temViva {
 			prox = DescreverPedido(PedidoVisto{Tipo: viva.Tipo, Alvo: viva.Alvo, Quantidade: viva.Quantidade - vivaFeito})
+			if viva.Tipo == TipoDesafio {
+				prox = m.Desafios.ComoVencer(p, DESAFIOS[viva.Alvo])
+			}
 		} else if trava != "" {
 			prox = trava
 		} else if e != nil {
@@ -504,6 +507,18 @@ func MontarRota(m *Mundo, p *Jogador, objetivos []Objetivo) Rota {
 					if l := lugarPorID(e.alvo); l != nil {
 						aqui = Ponto{X: l.X, Y: l.Y}
 					}
+					f.etapas = f.etapas[1:]
+					continue
+				}
+				if e.tipo == TipoDesafio {
+					d := DESAFIOS[e.alvo]
+					if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
+						parar(f, nao)
+						continue
+					}
+					por(Passo{Acao: "desafio", Alvo: ptrStr(e.alvo)})
+					aqui = m.Desafios.Ponto(d)
+					addAviso(fmt.Sprintf("%s é uma luta difícil: leve comida. Cair ou se afastar perde a tentativa e encerra a rotina.", d.Nome))
 					f.etapas = f.etapas[1:]
 					continue
 				}

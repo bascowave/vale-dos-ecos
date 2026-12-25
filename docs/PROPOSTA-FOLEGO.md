@@ -1,6 +1,6 @@
 # Proposta: fôlego diário e ritmo da progressão
 
-Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis estão programados, mas desligados: os três só funcionam com `FOLEGO=1` no servidor.** O resto do pacote ainda não foi feito.
+Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis só funcionam com `FOLEGO=1` no servidor, ligado em produção em 25/12/2026.** Os desafios das missões estão programados e não dependem dessa chave: valem assim que a versão for publicada.
 
 ## O problema
 
@@ -56,7 +56,7 @@ Abates continuam contando para missões e contratos, mesmo sem fôlego.
 ## O resto do pacote
 
 1. **Níveis 50% mais caros a partir do 10 (feito, veja abaixo).** Quem já joga mantém o nível: a experiência é convertida na mudança.
-2. **Missões mais difíceis, não só maiores.** Miniboss no fim do capítulo, vencer sem cair, equipamento mínimo e materiais de regiões diferentes.
+2. **Missões mais difíceis, não só maiores (feito, veja abaixo).** Miniboss no fim do capítulo, vencer sem cair, equipamento mínimo e materiais de regiões diferentes.
 3. **Sem bônus dobrado.** Hoje a mesma caçada paga a experiência normal, 50% pela missão e 35% ou mais pelo contrato.
 4. **Eventos e chefes que valem a pena (feito, veja abaixo).** Cada vitória renderia de 30 a 60 minutos de caça. Hoje, no nível 23, o Lobo Alfa rende menos de um minuto.
 5. **Recursos intermediários** entre os níveis 12 e 26, como marcos, sem encurtar o total.
@@ -78,6 +78,29 @@ As 2 primeiras vitórias do dia, somando chefes do mapa e eventos, pagam pelo n�
 - **Quem conta:** no evento, só vitória com participação mínima; no chefe, quem causou ao menos 4% do dano.
 - **Itens, raros e fragmentos** não mudaram.
 - Num teste com o motor, um nível 9 ao lado de três níveis 38 sempre alcançou a participação mínima.
+
+### Desafios das missões
+
+Os capítulos 2 e 3 dos 8 quadros agora terminam num desafio: 16 inimigos com nome próprio, do nível 8 ao 34. As regras estão em `internal/jogo/desafios.go`.
+
+- **Só para quem está na etapa.** Ele aparece quando a pessoa chega ao lugar ou usa o passo `desafio`. Quem não está na etapa não consegue bater nele, então um amigo forte não vence por ninguém.
+- **Vencer sem cair.** Quem cai ou se afasta mais de 14 casas sai da luta, e a próxima começa com ele inteiro. A rotina para na derrota, para não insistir sozinha.
+- **Equipamento mínimo.** A melhor arma e a melhor armadura que o nível exigido permite, ou superiores.
+- **Combate mínimo.** Dois níveis abaixo do inimigo. Passa a valer também em capítulos que antes só pediam coleta e ofício.
+- **Material de outra região.** O capítulo 3 ganhou uma entrega a mais, antes da luta.
+- **Em grupo.** Colegas na mesma etapa lutam juntos, e cada um soma 85% da vida dele.
+- **Prêmio.** Soma ao capítulo 15 minutos de caça no nível do inimigo, com teto de um nível.
+- **Quem já tinha aceitado o capítulo** termina com as etapas e o prêmio antigos.
+
+Medido com o motor, sozinho, no nível mínimo e com o equipamento mínimo, 10 lutas contra cada inimigo:
+
+| Preparo | Resultado |
+|---|---|
+| 12 comidas boas | vence as 160 |
+| 25 pães | vence 8 de 160, quase todas no nível 8 |
+| 5 comidas boas | vence 11 de 160 |
+
+A luta dura perto de 1 minuto e gasta de 6 a 11 comidas boas. A dificuldade está em chegar preparado: com a rotina, que desvia dos golpes sozinha, quem leva comida boa de sobra vence. Para repetir: `go run ./cmd/simular-desafios`.
 
 ### Custo dos níveis
 

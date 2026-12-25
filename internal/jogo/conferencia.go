@@ -51,7 +51,7 @@ type faixa struct {
 }
 
 var passosViagem = map[string]bool{
-	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "evento": true,
+	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "evento": true, "desafio": true,
 }
 
 var itensDeCriatura = func() map[string]bool {
@@ -456,6 +456,10 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			de(total, k).max = math.Inf(1)
 		case "ampliar_mochila":
 			cap += ESPACOS_POR_ALFORJE
+		case "desafio":
+			if nao := DESAFIOS[alvoTexto(p)].FaltaEquipamento(vestido); nao != "" {
+				anota(AvisoImpossivel, nao)
+			}
 		case "entregar_contratos":
 			if d.TemTrabalho {
 				ouroMax = math.Inf(1)

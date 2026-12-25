@@ -71,7 +71,10 @@ func TestServidorFolegoPeloAgenteEPelaTela(t *testing.T) {
 	if _, ok := parsePlanoJSON(map[string]any{"sem_folego": "x", "passos": []any{map[string]any{"acao": "coletar", "alvo": "pinheiro"}}}); ok {
 		t.Error("rotina aceitou valor inválido")
 	}
-	if !wiki(NewServidor(st.srv.mundo, st.srv.banco, jogo.NewMoradores(st.srv.mundo, st.srv.banco, 0), Config{Host: "127.0.0.1"})) {
+	st.srv.mundo.Travar() // o mundo do teste já está andando, e montar um servidor mexe nele
+	comFolego := NewServidor(st.srv.mundo, st.srv.banco, jogo.NewMoradores(st.srv.mundo, st.srv.banco, 0), Config{Host: "127.0.0.1"})
+	st.srv.mundo.Destravar()
+	if !wiki(comFolego) {
 		t.Error("a wiki não explica o fôlego")
 	}
 }
