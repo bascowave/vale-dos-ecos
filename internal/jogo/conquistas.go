@@ -413,6 +413,14 @@ var natureza1 = [3][]string{
 
 var chefes1 = []string{"guardiao", "soberano"}
 
+// DEPOIS_DA_1 é o conteúdo que chegou com a primeira edição já publicada. Não tem conquista, para não mudar as
+// metas de quem já começou, mas a contagem fica guardada para a próxima edição.
+var DEPOIS_DA_1 = map[string]bool{
+	"coleta:arvore_aroeira": true, "coleta:hulha": true, "coleta:cardume_tucunare": true, "coleta:arnica": true,
+	"feito:barra_aco": true, "feito:tucunare_assado": true, "feito:tonico": true,
+	"feito:machado_aco": true, "feito:picareta_aco": true, "feito:vara_aco": true, "feito:foice_aco": true,
+}
+
 // SEGUNDOS_NO_LUGAR é a permanência que torna um lugar conhecido.
 const SEGUNDOS_NO_LUGAR = 120
 
@@ -583,7 +591,7 @@ func montarConquistas() []*Conquista {
 			"Tire da natureza 750 de cada um dos 4 recursos iniciais.",
 			cadaParte(prefixar("coleta:", ateGrau(natureza1, 0)), 750), ""),
 		criarConquista(ab, "2", ptrRaridade(RaridadeRara), "Despensa do vale",
-			"Tire da natureza 1.000 de cada um dos 10 recursos até o nível 20.",
+			"Tire da natureza 1.000 de cada um dos 10 recursos da primeira edição até o nível 20.",
 			cadaParte(prefixar("coleta:", ateGrau(natureza1, 1)), 1000), ""),
 		criarConquista(ab, "3", ptrRaridade(RaridadeEpica), "Um pouco de tudo, e muito",
 			"Tire da natureza 3.000 de cada um dos 14 recursos da primeira edição.",

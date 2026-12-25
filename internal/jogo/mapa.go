@@ -91,11 +91,11 @@ var REGIOES = []Lugar{
 	{ID: "pinheiral", Nome: "Pinheiral", X: 50, Y: 78, Raio: 17, Nivel: "1-6", Descricao: "Pinheiros por toda parte; alguns ratos."},
 	{ID: "pedreira", Nome: "Pedreira Velha", X: 84, Y: 45, Raio: 15, Nivel: "1-6", Descricao: "Veios de cobre e gosmas."},
 	{ID: "lago", Nome: "Lago Espelho", X: 109, Y: 76, Raio: 17, Nivel: "1-8", Descricao: "Cardumes de lambari nas margens."},
-	{ID: "bosque", Nome: "Bosque Antigo", X: 24, Y: 56, Raio: 16, Nivel: "7-14", Descricao: "Carvalhos e lobos que caçam em bando."},
-	{ID: "brejo", Nome: "Brejo Sussurrante", X: 80, Y: 128, Raio: 17, Nivel: "9-15", Descricao: "Flor-noturna, dourados e gosmas."},
+	{ID: "bosque", Nome: "Bosque Antigo", X: 24, Y: 56, Raio: 16, Nivel: "7-14", Descricao: "Carvalhos, aroeiras e lobos que caçam em bando."},
+	{ID: "brejo", Nome: "Brejo Sussurrante", X: 80, Y: 128, Raio: 17, Nivel: "9-15", Descricao: "Flor-noturna, dourados, tucunarés e gosmas."},
 	{ID: "acampamento", Nome: "Acampamento Goblin", X: 38, Y: 126, Raio: 15, Nivel: "11-20", Descricao: "Goblins em bando e arqueiros; pau-brasa nos arredores."},
 	{ID: "grota", Nome: "Grota da Bruma", X: 22, Y: 95, Raio: 13, Nivel: "15-25", Descricao: "Passagem enevoada a oeste com pau-brasa, ferro, prata-lua, ursos-da-grota e rondantes da bruma."},
-	{ID: "minas", Nome: "Minas Altas", X: 116, Y: 24, Raio: 17, Nivel: "10-24", Descricao: "Ferro, prata-lua e golens de pedra (pacíficos até serem atacados)."},
+	{ID: "minas", Nome: "Minas Altas", X: 116, Y: 24, Raio: 17, Nivel: "10-24", Descricao: "Ferro, hulha, prata-lua, arnica-da-serra e golens de pedra (pacíficos até serem atacados)."},
 	{ID: "ruinas", Nome: "Ruínas de Cinza", X: 134, Y: 130, Raio: 17, Nivel: "16-30", Descricao: "Esqueletos e o Guardião de Cinzas, um chefe para 3 ou mais."},
 	{ID: "costa", Nome: "Costa Partida", X: 142, Y: 60, Raio: 13, Nivel: "26-32", Descricao: "Peixe-lua, lírio-de-sal e caranguejos-couraça."},
 	{ID: "picos", Nome: "Picos do Inverno", X: 31, Y: 23, Raio: 15, Nivel: "28-40", Descricao: "Cedro-branco, estelita, lobos-brancos, golens de gelo e o Soberano do Inverno, chefe para um grupo cheio."},
@@ -713,6 +713,18 @@ func (m *Mapa) gerar(seed uint32) {
 		v := &VILAREJOS[n]
 		m.erguer(v.ID, v.Nome, v.Quem, v.Saudacao, AparenciaDe(uint32(900+n), v.Corpo), v.X, v.Y, n)
 	}
+
+	// Recursos do meio do caminho, níveis 14 a 19: postos por último e com sorteio próprio, para nada do que já
+	// existe sair do lugar.
+	alcance = m.alcancaveis()
+	sorte = CriarSorteio(seed ^ 0x3a7c1)
+	espalhar("bosque", "arvore_aroeira", 14, podeBloquear, true)
+	espalhar("minas", "hulha", 13, podeBloquear, true)
+	// A margem do brejo já é disputada pelo dourado: um cardume por vez, com mais tentativas.
+	for k, antes := 0, len(m.Recursos); k < 40 && len(m.Recursos) < antes+7; k++ {
+		espalhar("brejo", "cardume_tucunare", 1, margem, false)
+	}
+	espalhar("minas", "arnica", 14, podeBloquear, true)
 
 	// Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
 	fim := m.alcancaveis()

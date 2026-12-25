@@ -769,13 +769,13 @@ oyoowyyyyyYoo.yo
 ........
 ........`, true, {}],
 };
-const COBRE = { c: '#dd8450', C: '#aa5a3a' }, FERRO = { c: '#b7c0ca', C: '#808b9a' }, LUA = { c: '#cdeaf6', C: '#86b6d6' }, ESTELAR = { c: '#a998f5', C: '#6a56c4' };
+const COBRE = { c: '#dd8450', C: '#aa5a3a' }, FERRO = { c: '#b7c0ca', C: '#808b9a' }, ACO = { c: '#8499bd', C: '#50648c' }, LUA = { c: '#cdeaf6', C: '#86b6d6' }, ESTELAR = { c: '#a998f5', C: '#6a56c4' };
 const ICONES = {
-  madeira_pinho: ['tora', { b: '#a8713f', B: '#7d4f2c', y: '#e8bd7c' }], madeira_carvalho: ['tora', { b: '#7c5238', B: '#573726', y: '#d3a068' }], madeira_brasa: ['tora', { b: '#9c3b35', B: '#6f2732', y: '#f08a4a' }],
-  minerio_cobre: ['minerio', COBRE], minerio_ferro: ['minerio', { c: '#d9b9a4', C: '#a97e6c' }], minerio_lua: ['minerio', LUA], minerio_estelar: ['minerio', ESTELAR], madeira_cedro: ['tora', { b: '#cfc4cc', B: '#9a8d9c', y: '#fff3e2' }],
+  madeira_pinho: ['tora', { b: '#a8713f', B: '#7d4f2c', y: '#e8bd7c' }], madeira_carvalho: ['tora', { b: '#7c5238', B: '#573726', y: '#d3a068' }], madeira_aroeira: ['tora', { b: '#8a5f52', B: '#5f3d3c', y: '#e3a58a' }], madeira_brasa: ['tora', { b: '#9c3b35', B: '#6f2732', y: '#f08a4a' }],
+  minerio_cobre: ['minerio', COBRE], minerio_ferro: ['minerio', { c: '#d9b9a4', C: '#a97e6c' }], hulha: ['minerio', { c: '#4c5f8f', C: '#1f1826' }], minerio_lua: ['minerio', LUA], minerio_estelar: ['minerio', ESTELAR], madeira_cedro: ['tora', { b: '#cfc4cc', B: '#9a8d9c', y: '#fff3e2' }],
   barra_estelar: ['barra', ESTELAR],
   gosma: ['gota', { c: '#8ed07a', C: '#569a5c' }], presa: ['presa', { c: '#f4ead2', C: '#cdb99a' }], osso: ['osso', { c: '#efe6cf' }],
-  barra_cobre: ['barra', { ...COBRE, w: '#f4b183' }], barra_ferro: ['barra', FERRO], barra_lua: ['barra', LUA],
+  barra_cobre: ['barra', { ...COBRE, w: '#f4b183' }], barra_ferro: ['barra', FERRO], barra_aco: ['barra', ACO], barra_lua: ['barra', LUA],
   pao: ['pao'],
   cadeado: ['cadeado'], ui_mochila: ['ui_mochila'], ui_perfil: ['ui_perfil'], ui_oficio: ['ui_oficio'], ui_pericias: ['ui_pericias'], ui_eco: ['ui_eco'], ui_contratos: ['ui_contratos'], ui_grupo: ['ui_grupo'], ui_mercado: ['ui_mercado'], ui_mapa: ['ui_mapa'], ui_conquistas: ['ui_conquistas'], ui_eventos: ['ui_eventos'], eco: ['gema', { g: '#7fe3c4' }], moeda: ['moeda'],
 };
@@ -915,12 +915,13 @@ export const RECURSO = { // [cheio, esgotado]
   arvore_cedro: [conifera('#f4f8fb', '#a9c4cf', '#5f8794'), toco('#fff3e2')],
   estelita: [pedra('#c3b5ff', '#7a66d8'), pedraVazia], lirio: [planta('#f6f1ff', '#ff9db0'), plantaVazia],
   carvalho: [frondosa('#a9b84c', '#748f3e', '#4d6a38'), tocoCarvalho],
+  arvore_aroeira: [frondosa('#5f9a78', '#3f6f66', '#2c4a52', '#e58a86'), toco('#e3a58a')],
   arvore_brasa: [frondosa('#ec8a48', '#c4503e', '#86333f', '#ffd36b'), tocoBrasa],
-  cobre: [pedra('#ee9a62', '#b8623c'), pedraVazia], ferro: [pedra('#e6cbb8', '#b08a78'), pedraVazia], prata_lua: [pedra('#dff4fc', '#86c2e2'), pedraVazia],
-  erva_sol: [planta('#f7cf4e', '#e07a35'), plantaVazia], flor_noturna: [planta('#a98bee', '#f3e6a2'), plantaVazia],
+  cobre: [pedra('#ee9a62', '#b8623c'), pedraVazia], ferro: [pedra('#e6cbb8', '#b08a78'), pedraVazia], hulha: [pedra('#1f1826', '#4c5f8f'), pedraVazia], prata_lua: [pedra('#dff4fc', '#86c2e2'), pedraVazia],
+  arnica: [planta('#f0743c', '#ffe08a'), plantaVazia], erva_sol: [planta('#f7cf4e', '#e07a35'), plantaVazia], flor_noturna: [planta('#a98bee', '#f3e6a2'), plantaVazia],
 };
 
-const CARDUME = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_lua: '#b9adf5' };
+const CARDUME = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5' };
 /** Peixes rodando na água. (sx, sy) é a casa, para cada cardume girar no seu tempo. */
 export function desenharCardume(g, tipo, x, y, Z, t, sx, sy) {
   const c = CARDUME[tipo];
