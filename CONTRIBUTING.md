@@ -1,7 +1,7 @@
 # Como contribuir
 
 1. Abra uma issue antes de mudanças grandes.
-2. Crie um ramo, faça a mudança e rode `npm run check` e `npm test`.
+2. Crie um ramo, faça a mudança e rode `go vet ./...` e `go test ./...`.
 3. Abra um pull request explicando o que mudou e escreva nele: **"Li e aceito os termos de contribuição."**
 
 ## Termos de contribuição
