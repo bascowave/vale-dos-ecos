@@ -4,6 +4,7 @@ package jogo
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -96,7 +97,7 @@ var Premissas = []string{
 	"O real soma tudo que veio enquanto o plano rodava, inclusive lutas no caminho e entregas; itens gastos na fabricação não são descontados.",
 }
 
-const premissaFolego = "O fôlego não entra na previsão: ela supõe rendimento cheio e não soma o bônus de descanso. Sem horas cheias, vem menos e demora mais."
+const premissaFolego = "O fôlego não entra no ganho previsto, que supõe rendimento cheio e não soma o bônus de descanso: sem horas cheias, vem menos. O tempo previsto de coleta já conta a queda do rendimento, mas não a das próximas voltas."
 
 var acoesQueContam = map[string]bool{"coletar": true, "cacar": true, "fabricar": true}
 var acoesQueRendem = map[string]bool{"coletar": true, "cacar": true, "fabricar": true, "comprar": true}
@@ -118,19 +119,91 @@ func prevSeg(s int, base string, piso bool) Previsao {
 	return Previsao{Segundos: &v, Base: base, Piso: piso}
 }
 
-func tabelaTempo(m *Mundo, p *Jogador, s Passo) (float64, bool) {
+// entreColetas são os segundos médios de um nó ao outro, e preparoDaLuta os de chegar ao próximo alvo e se refazer.
+const (
+	entreColetas  = 0.6
+	preparoDaLuta = 3.0
+)
+
+// tabelaTempo são os segundos por unidade no passo i, com o equipamento e o nível de agora. Só a oficina tem tempo
+// exato e serve de mínimo; coleta e caça são médias, e a realidade fica dos dois lados delas.
+func tabelaTempo(m *Mundo, p *Jogador, e *EstadoPlano, i int) (seg float64, minimo, ok bool) {
+	s := e.Plano.Passos[i]
 	switch s.Acao {
 	case "coletar":
-		return Esforco("entregar", RECURSOS[alvoTexto(s)].Item), true
+		r := RECURSOS[alvoTexto(s)]
+		return float64(m.duracaoDaColeta(p, r, ferramentaNoPasso(p, e, i, ferramentaDaPericia[r.Pericia])))/1000 + entreColetas, false, true
 	case "fabricar":
-		return float64(RECEITAS[itemTextoID(s)].Tempo) / 1000, true
+		return float64(RECEITAS[itemTextoID(s)].Tempo) / 1000, true, true
 	default:
 		c := CRIATURAS[alvoTexto(s)]
 		if c.Chefe || c.Nivel > m.Nivel(p, PericiaCombate)+3 {
-			return 0, false
+			return 0, false, false
 		}
-		return Esforco("cacar", alvoTexto(s)), true
+		// A tabela é de quem está no nível da criatura; quem bate mais forte acaba antes.
+		golpe := math.Max(1, m.Ataque(p)*100/(100+4*float64(c.Defesa)))
+		luta := (math.Ceil(float64(c.Vida)/golpe)-1)*GOLPE/1000 + preparoDaLuta
+		return math.Min(Esforco("cacar", alvoTexto(s)), luta), false, true
 	}
+}
+
+// ferramentaNoPasso é a que estará vestida no passo i: a do último equipar até lá, ou a de agora.
+func ferramentaNoPasso(p *Jogador, e *EstadoPlano, i int, slot Slot) string {
+	for j := i - 1; j >= maxInt(0, e.Indice); j-- {
+		if s := e.Plano.Passos[j]; s.Acao == "equipar" && ITENS[itemTextoID(s)].Slot == slot {
+			return itemTextoID(s)
+		}
+	}
+	return p.D.Equipado[slot]
+}
+
+// relogio adianta o fôlego ao longo da previsão: um passo gasta as horas cheias com que o seguinte contaria.
+type relogio struct {
+	folego *Folego // cópia; nil se o personagem não tem fôlego
+	agora  int64
+}
+
+func novoRelogio(m *Mundo, p *Jogador) *relogio {
+	r := &relogio{agora: m.Agora}
+	if f := m.folego(p); f != nil {
+		c := *f
+		r.folego = &c
+	}
+	return r
+}
+
+// gastar passa `seg` segundos de trabalho. Se for coleta, `seg` supõe rendimento cheio, e o que falta render
+// vira mais tempo: o passo conta itens, não tentativas. Devolve os segundos que passam.
+func (r *relogio) gastar(seg float64, coleta bool) float64 {
+	f := r.folego
+	if f == nil {
+		return seg
+	}
+	falta, total := seg*1000, 0.0
+	for volta := 0; falta > 0 && volta < 100; volta++ {
+		rende := 1.0
+		if coleta {
+			rende = f.rende()
+		}
+		trecho := f.Dia + ecoDiaMs - r.agora // o fôlego renova na virada do dia
+		if resta := f.resta(); resta > 0 {
+			trecho = min64(trecho, resta)
+		}
+		if trecho <= 0 {
+			f.virar(f.Dia + ecoDiaMs)
+			continue
+		}
+		t := math.Min(falta/rende, float64(trecho))
+		falta -= t * rende
+		if falta < 1 {
+			falta = 0
+		}
+		total += t
+		ms := int64(math.Ceil(t))
+		f.Gasto += ms
+		r.agora += ms
+	}
+	return (total + falta) / 1000
 }
 
 func itemTextoID(p Passo) string {
@@ -141,12 +214,16 @@ func itemTextoID(p Passo) string {
 }
 
 func prevFuturo(m *Mundo, p *Jogador, e *EstadoPlano, i int) Previsao {
+	return prevDoPasso(m, p, e, i, novoRelogio(m, p))
+}
+
+func prevDoPasso(m *Mundo, p *Jogador, e *EstadoPlano, i int, rel *relogio) Previsao {
 	s := e.Plano.Passos[i]
 	if i < len(e.Duracoes) && e.Duracoes[i] != nil && e.Volta > 0 {
 		return prevSeg(segDeMs(float64(e.Duracoes[i].MS)), "volta_anterior", false)
 	}
 	if acoesQueContam[s.Acao] {
-		t, ok := tabelaTempo(m, p, s)
+		t, minimo, ok := tabelaTempo(m, p, e, i)
 		if !ok {
 			if CRIATURAS[alvoTexto(s)].Chefe {
 				return prevNada("luta com chefe não tem tempo previsível")
@@ -157,7 +234,7 @@ func prevFuturo(m *Mundo, p *Jogador, e *EstadoPlano, i int) Previsao {
 		if s.Quantidade != nil {
 			q = *s.Quantidade
 		}
-		return prevSeg(jsRound(t*float64(q)), "tabela", true)
+		return prevTabela(rel.gastar(t*float64(q), s.Acao == "coletar"), minimo)
 	}
 	if s.Acao == "esperar" {
 		sec := 0
@@ -178,7 +255,15 @@ func prevFuturo(m *Mundo, p *Jogador, e *EstadoPlano, i int) Previsao {
 	return prevSeg(0, "tabela", true)
 }
 
-func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
+// prevTabela arredonda um mínimo para baixo: "pelo menos" não pode passar do que levou.
+func prevTabela(seg float64, minimo bool) Previsao {
+	if minimo {
+		return prevSeg(int(seg), "tabela", true)
+	}
+	return prevSeg(jsRound(seg), "tabela", false)
+}
+
+func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano, rel *relogio) Previsao {
 	if e.Indice < 0 || e.Indice >= len(e.Plano.Passos) {
 		return prevSeg(0, "soma", false)
 	}
@@ -191,24 +276,32 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
 		resta := q - e.Feito
 		ms := e.AtivoPasso
 		ritmo := 0.0
-		if e.Feito >= 3 && e.PrimeiroEm != nil {
-			ritmo = float64(ms-*e.PrimeiroEm) / float64(e.Feito-1)
+		if base := maxInt(1, e.FeitoAntes); e.PrimeiroEm != nil && e.Feito-base >= 2 {
+			ritmo = float64(ms-*e.PrimeiroEm) / float64(e.Feito-base)
 		}
 		if ritmo > 0 && e.PrimeiroEm != nil && ms-*e.PrimeiroEm >= 15_000 && !CRIATURAS[alvoTexto(s)].Chefe {
-			return prevSeg(segDeMs(ritmo*float64(resta)), "ritmo_atual", false)
+			seg := ritmo * float64(resta) / 1000
+			if s.Acao == "coletar" && rel.folego != nil {
+				seg *= rel.folego.rende() // o ritmo medido já traz o rendimento de agora
+			}
+			return prevSeg(jsRound(rel.gastar(seg, s.Acao == "coletar")), "ritmo_atual", false)
 		}
 		if e.Indice < len(e.Duracoes) && e.Duracoes[e.Indice] != nil && e.Duracoes[e.Indice].Feito > 0 && e.Volta > 0 {
 			antes := e.Duracoes[e.Indice]
 			return prevSeg(segDeMs((float64(antes.MS)/float64(antes.Feito))*float64(resta)), "volta_anterior", false)
 		}
-		t, ok := tabelaTempo(m, p, s)
+		t, minimo, ok := tabelaTempo(m, p, e, e.Indice)
 		if !ok {
 			if CRIATURAS[alvoTexto(s)].Chefe {
 				return prevNada("luta com chefe não tem tempo previsível")
 			}
 			return prevNada("alvo bem acima do seu nível; a previsão aparece depois dos primeiros abates")
 		}
-		return prevSeg(jsRound(t*float64(resta)), "tabela", true)
+		seg := t * float64(resta)
+		if pr := p.Progresso; pr != nil && pr.Tipo == "fabricar" && s.Acao == "fabricar" { // a peça em curso já andou
+			seg -= float64(int64(pr.Dur)-max64i(0, pr.Fim-m.Agora)) / 1000
+		}
+		return prevTabela(rel.gastar(seg, s.Acao == "coletar"), minimo)
 	}
 	if s.Acao == "esperar" {
 		if e.Feito != 0 {
@@ -236,6 +329,9 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
 	if s.Acao == "seguir" && (s.Segundos == nil || *s.Segundos == 0) {
 		return prevNada("seguir sem prazo não termina sozinho")
 	}
+	if s.Acao == "equipar" || s.Acao == "comer" || s.Acao == "largar" { // na hora, sem viagem
+		return prevSeg(0, "tabela", true)
+	}
 	if len(p.Rota) > 0 {
 		return prevSeg(jsRound(float64(len(p.Rota))*0.23), "rota", false)
 	}
@@ -244,18 +340,25 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano) Previsao {
 
 func somarPrevisoes(l []Previsao) Previsao {
 	total := 0
-	piso := false
+	piso, estimado, tabela := false, false, false
 	for _, x := range l {
 		if x.Segundos == nil {
 			return prevNada(x.Motivo)
 		}
 		total += *x.Segundos
-		if x.Piso {
-			piso = true
-		}
+		piso = piso || x.Piso
+		// Uma parcela estimada, ou um prazo que pode acabar antes, tira da soma a garantia de ser o mínimo.
+		estimado = estimado || !(x.Piso || (x.Base == "prazo" && x.Motivo == ""))
+		tabela = tabela || x.Base == "tabela" || x.Motivo == motivoSemViagem
 	}
-	return prevSeg(total, "soma", piso)
+	v := prevSeg(total, "soma", piso && !estimado)
+	if tabela {
+		v.Motivo = motivoSemViagem
+	}
+	return v
 }
+
+const motivoSemViagem = "o que é de tabela não conta a viagem"
 
 func novoGanho() Ganho {
 	return Ganho{XP: map[string]int{}, Itens: map[string]float64{}}
@@ -306,6 +409,7 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 	}
 	l := e.Plano.Passos
 	parado := e.Situacao == "pausado"
+	rel := novoRelogio(m, p)
 	var voltas *int
 	if e.Plano.Repetir != 0 {
 		v := e.Plano.Repetir
@@ -317,10 +421,10 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 		agora = prevNada("em pausa")
 		volta = agora
 	} else {
-		agora = prevAtual(m, p, e)
+		agora = prevAtual(m, p, e, rel)
 		listaV := []Previsao{agora}
 		for i := e.Indice + 1; i < len(l); i++ {
-			listaV = append(listaV, prevFuturo(m, p, e, i))
+			listaV = append(listaV, prevDoPasso(m, p, e, i, rel))
 		}
 		volta = somarPrevisoes(listaV)
 	}
@@ -332,7 +436,7 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 	if restam > 0 {
 		listaC := make([]Previsao, 0, len(l))
 		for i := range l {
-			listaC = append(listaC, prevFuturo(m, p, e, i))
+			listaC = append(listaC, prevDoPasso(m, p, e, i, rel))
 		}
 		c := somarPrevisoes(listaC)
 		cheia = &c
@@ -486,6 +590,17 @@ func Duracao(s int) string {
 	return strings.ReplaceAll(fmt.Sprintf("%.1f h", float64(s)/3600), ".", ",")
 }
 
+// duracaoMinima é Duracao arredondada para baixo.
+func duracaoMinima(s int) string {
+	switch {
+	case s < 120:
+		return fmt.Sprintf("%d s", s)
+	case s < 5400:
+		return Duracao(s - s%60)
+	}
+	return Duracao(s - s%360)
+}
+
 var basePrevisao = map[string]string{
 	"ritmo_atual":    "no ritmo medido",
 	"volta_anterior": "pela volta anterior",
@@ -500,15 +615,15 @@ func DizerPrevisao(v Previsao) string {
 	if v.Segundos == nil {
 		return fmt.Sprintf("indeterminado (%s)", v.Motivo)
 	}
-	pref := "cerca de "
+	pref, tempo := "cerca de ", Duracao(*v.Segundos)
 	if v.Piso {
-		pref = "pelo menos "
+		pref, tempo = "pelo menos ", duracaoMinima(*v.Segundos)
 	}
 	mot := ""
 	if v.Motivo != "" {
 		mot = fmt.Sprintf(" (%s)", v.Motivo)
 	}
-	return fmt.Sprintf("%s%s %s%s", pref, Duracao(*v.Segundos), basePrevisao[v.Base], mot)
+	return fmt.Sprintf("%s%s %s%s", pref, tempo, basePrevisao[v.Base], mot)
 }
 
 // ResumirProgresso resume o andamento em texto, para o agente.

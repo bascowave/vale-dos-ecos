@@ -79,7 +79,7 @@ func ValidarGuarda(g *Guarda) error {
 		return nil
 	}
 	if g.Regioes != nil && (len(g.Regioes) < 1 || len(g.Regioes) > 6) {
-		return fmt.Errorf("guarda.regioes precisa ter de 1 a 6 lugares.")
+		return fmt.Errorf("guarda.regioes precisa ter de 1 a 6 lugares. Para aceitar qualquer região dentro do limite de nível, omita o campo.")
 	}
 	for _, r := range g.Regioes {
 		if len(r) > 40 {
@@ -172,7 +172,31 @@ type EstadoPlano struct {
 	SemAlvoDesde *int64              `json:"semAlvoDesde,omitempty"`
 	Recolher     string              `json:"recolher,omitempty"`
 	Breve        bool                `json:"breve,omitempty"`
+	// FeitoAntes é quanto o passo já tinha feito quando o fôlego mudou: o ritmo medido conta dali.
+	FeitoAntes int `json:"feitoAntes,omitempty"`
+	// Pendencias são os passos que seguiram sem fazer tudo, por índice. O fim do plano as repete.
+	Pendencias map[int]string `json:"pendencias,omitempty"`
 }
+
+func (e *EstadoPlano) anotarPendencia(texto string) {
+	if e.Pendencias == nil {
+		e.Pendencias = map[int]string{}
+	}
+	e.Pendencias[e.Indice] = texto
+}
+
+func (e *EstadoPlano) pendencias() []string {
+	out := []string{}
+	for i := range e.Plano.Passos {
+		if s := e.Pendencias[i]; s != "" {
+			out = append(out, fmt.Sprintf("passo %d, %s", i+1, s))
+		}
+	}
+	return out
+}
+
+// CampoAberto é a região da guarda para o que fica fora de todos os lugares. Não é destino do passo ir.
+const CampoAberto = "campo_aberto"
 
 func (l Lugar) GetNome() string { return l.Nome }
 
@@ -445,10 +469,12 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 		lugares := LugarTabela()
 		teto := nivel(PericiaCombate) + g.AcimaDoNivel
 		if g.Regioes != nil {
-			opcoes := make([]string, 0, len(LUGARES))
+			lugares[CampoAberto] = Lugar{ID: CampoAberto, Nome: "Campo aberto"}
+			opcoes := make([]string, 0, len(LUGARES)+1)
 			for _, l := range LUGARES {
 				opcoes = append(opcoes, l.ID)
 			}
+			opcoes = append(opcoes, CampoAberto)
 			regs := make([]string, 0, len(g.Regioes))
 			for _, t := range g.Regioes {
 				id, ok := Resolver(lugares, t)

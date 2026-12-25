@@ -470,10 +470,11 @@ func (m *Moradores) fabricar(p *Jogador) []Passo {
 		if m.tem(p, k) >= loteMorador &&
 			int64(m.tem(p, k))+m.mundo.Mercado.Aberto(p, LadoVenda, k) >= int64(3*loteMorador) &&
 			float64(m.mundo.PrecoDeVenda(k)) >= float64(ITENS[k].Preco)*0.95 {
-			return append([]Passo{
-				{Acao: "retirar", Item: ptrStr(k), Quantidade: ptrInt(loteMorador)},
-				{Acao: "vender", Item: ptrStr(k)},
-			}, fim...)
+			passos := []Passo{{Acao: "vender", Item: ptrStr(k)}}
+			if n := minInt(loteMorador, p.D.Cofre[k]); n > 0 { // o resto do lote já está na mochila
+				passos = append([]Passo{{Acao: "retirar", Item: ptrStr(k), Quantidade: ptrInt(n)}}, passos...)
+			}
+			return append(passos, fim...)
 		}
 	}
 	if m.mundo.Mapa.NaVila(p.X, p.Y) {

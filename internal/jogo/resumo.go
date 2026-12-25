@@ -801,16 +801,17 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, AlcanceConversa, listaNpcsVila())
 	case "planos":
 		return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade?} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
+- Mochila e cofre têm limite. retirar com quantidade que não cabe, ou que o cofre não tem, leva o que dá e para o plano dizendo quanto faltou; sem quantidade, retira 1. depositar com quantidade que não cabe no cofre faz o mesmo. depositar sem quantidade é "o que couber": o que sobra fica na mochila, o plano segue e o fim diz o que ficou pendente. conferir_plano avisa antes, contando só a primeira volta.
 - fabricar busca no cofre o que faltar na mochila. vender só vende o que está na mochila (use retirar antes).
 - comprar é na mercadora; anunciar e encomendar são no mercado entre jogadores. Neles, quantidade é o total que você quer aberto: numa rotina, a volta seguinte só completa o que falta. encomendar com segundos espera a entrega antes de seguir; o que chega fica no cofre, onde fabricar encontra.
 - repetir: 1 = uma vez, N = N voltas, 0 = sem fim. Para se uma volta inteira não render nada.
 - Antes de começar, os passos são conferidos em ordem: cada um conta com o que os anteriores rendem (nível, material, ouro, ferramenta). O que é impossível impede o plano; o resto vira aviso. conferir_plano faz só essa conferência.
 - objetivos mostra contratos e missões com o próximo passo e monta uma rota que aproveita caçadas em comum. É sugestão: aceitar continua com você.
-- guarda (opcional) é o farm defensivo: {"regioes":["prado"],"acima_do_nivel":2,"comida_minima":3,"comida_alvo":10,"orcamento_comida":100,"sem_comida":"voltar"}. Contorna criaturas agressivas acima do limite, recua se uma atacar, repõe comida do cofre ou comprando até o orçamento e, sem saída segura, volta à vila e encerra. Sem guarda, nada muda.
-- O andamento traz tempo por atividade, quanto falta e ganho previsto e real. "Pelo menos" é conta de tabela, sem viagem; "no ritmo medido" já inclui tudo. Quando não dá para prever, diz por quê.
+- guarda (opcional) é o farm defensivo: {"regioes":["prado"],"acima_do_nivel":2,"comida_minima":3,"comida_alvo":10,"orcamento_comida":100,"sem_comida":"voltar"}. regioes usa os ids de guia(tema: "lugares"), mais campo_aberto, que é tudo o que fica fora deles; sem regioes, vale qualquer região. O limite de nível continua valendo em todas. Contorna criaturas agressivas acima do limite, recua se uma atacar, repõe comida do cofre ou comprando até o orçamento e, sem saída segura, volta à vila e encerra. Sem guarda, nada muda.
+- O andamento traz tempo por atividade, quanto falta e ganho previsto e real. "Pela tabela" é uma média com o seu nível e equipamento, sem a viagem: pode levar mais ou menos. "Pelo menos" só aparece quando não dá para ser mais rápido. "No ritmo medido" já inclui tudo. Quando não dá para prever, diz por quê.
 Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"acao":"fabricar","item":"barra_cobre","quantidade":20},{"acao":"vender","item":"barra_cobre"}], repetir 5.`
 	case "recursos":
 		l := []string{}
@@ -839,7 +840,7 @@ Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"aca
 			for _, s := range c.Saque {
 				saque = append(saque, fmt.Sprintf("%s %d%%", s.Item, int(math.Round(s.Chance*100))))
 			}
-			l = append(l, fmt.Sprintf("%s: nível %d, vida %d, ataque %d, %d xp, %s%s%s; saque: %s", id, c.Nivel, c.Vida, c.Ataque, c.XP, agressivo, chefe, manhas(c), strings.Join(saque, ", ")))
+			l = append(l, fmt.Sprintf("%s: nível %d, vida %d, ataque %d, %d xp, %s%s%s; saque: %s; em: %s", id, c.Nivel, c.Vida, c.Ataque, c.XP, agressivo, chefe, manhas(c), strings.Join(saque, ", "), strings.Join(m.regioesDe(m.Pontos("cacar", id)), ", ")))
 		}
 		return strings.Join(l, "\n")
 	case "receitas":
@@ -900,6 +901,7 @@ Exemplo de farm: passos [{"acao":"coletar","alvo":"cobre","quantidade":40},{"aca
 		for _, lo := range LUGARES {
 			l = append(l, fmt.Sprintf("%s (%d,%d) níveis %s: %s", lo.ID, lo.X, lo.Y, lo.Nivel, lo.Descricao))
 		}
+		l = append(l, CampoAberto+": tudo o que fica fora dos lugares acima. Só vale em guarda.regioes; não é destino de ir.")
 		return strings.Join(l, "\n")
 	case "precos":
 		l := []string{}
