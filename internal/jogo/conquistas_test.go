@@ -287,6 +287,7 @@ func TestConquistasEdicaoEFuturas(t *testing.T) {
 		{ReqEventos, "comum"}, {ReqEventos, "rara"}, {ReqEventos, "epica"},
 		{ReqMasmorras, ""}, {ReqMasmorras, "rara"}, {ReqMasmorras, "rara"}, {ReqMasmorras, "epica"},
 		{ReqMasmorras, ""}, {ReqMasmorras, "rara"}, {ReqMasmorras, "rara"}, {ReqMasmorras, "epica"},
+		{ReqMasmorras, ""}, {ReqMasmorras, "rara"}, {ReqMasmorras, "rara"}, {ReqMasmorras, "epica"},
 	}
 	var got []par
 	for _, c := range CONQUISTAS {

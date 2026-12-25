@@ -48,10 +48,10 @@ Vitórias em 20 lutas por caso, no motor do jogo, com uma pessoa no nível míni
 
 São robôs, não pessoas: os números servem de ponto de partida, e o valor do ouro ainda precisa ser visto com gente jogando.
 
-Para medir de novo: `COVIL_QUAL=cofre COVIL_MEDIR=20 go test ./internal/jogo -run MasmorraMedicao -v`. Sem `COVIL_QUAL`, mede o Covil.
+Para medir de novo: `COVIL_QUAL=cofre COVIL_MEDIR=20 go test ./internal/jogo -run MasmorraMedicao -v`. Sem `COVIL_QUAL`, mede o Covil; com `mina`, a [Mina Congelada](PROPOSTA-MINA.md).
 
 ## Onde está no código
 
 - `internal/jogo/cofre.go`: a luta. `covil.go` guarda o que é comum às chefes, e `masmorra.go`, a lista `MASMORRAS` com entrada, dificuldades e prêmio de cada uma.
-- `web/covil.js`: tela das duas masmorras.
+- `web/covil.js`: tela das masmorras.
 - `arte/cofre/contadora.mjs` desenha a chefe; `python arte/cofre/montar.py` gera a folha do jogo.

@@ -354,6 +354,31 @@ ogGGkkkoyyyy
 oggggggggggg
 oGGGGGGGGGGG
 .ooooooooooo`, { g: '#8b8494', G: '#69627a', c: '#524a63', y: '#f2b63d', Y: '#b97a26', h: '#ffe08a', k: '#160d1c' }),
+  mina_congelada: M(`
+...ooooooooo
+..o999999999
+o9E9EE9E9EE9
+o9EE9E9EE9E9
+oE9E9EE9E9EE
+obbbbbbbbbbb
+obbbbbbbbbbb
+oBBBBBBBBBBB
+ogbBE9E9E9E9
+ogbBE9EkE9E9
+ogbBEkEkE9K9
+oGbBEkEkK9K9
+ogbBkkEKK9KK
+ogbBkkkKK9Kn
+ogbBkkKKKKnn
+oGbBkkKKKnOO
+ogbBkkKKnnOO
+ogbBkkKKnOOh
+ogbBkkKKnOhh
+oGbBkkKKnOOh
+ogbBkkKKnnOO
+ogbBEE9EEnOO
+ogbBE9EE9Enn
+.ooooooooooo`, { 9: '#e6f6fb', E: '#a8d3e6', b: '#8a5a3a', B: '#5f3a2a', g: '#8b8494', G: '#69627a', h: '#ffe08a', O: '#f2b63d', n: '#b97a26', K: '#2b2338', k: '#160d1c' }),
   cofre: M(`
 ........
 ........

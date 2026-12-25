@@ -609,6 +609,7 @@ func montarConquistas() []*Conquista {
 	prado := baseConquista{familia: FamiliaEventos, cartao: "evento_invasao_prado", cartaoNome: "Invasão do Prado", icone: "erva_sol"}
 	cofre := baseConquista{familia: FamiliaMasmorras, cartao: "masmorra_cofre_cinzas", cartaoNome: "Cofre das Cinzas", icone: "coroa"}
 	covil := baseConquista{familia: FamiliaMasmorras, cartao: "masmorra_covil_raizes", cartaoNome: "Covil das Raízes", icone: "madeira_brasa"}
+	mina := baseConquista{familia: FamiliaMasmorras, cartao: "masmorra_mina_congelada", cartaoNome: "Mina Congelada", icone: "nucleo_gelo"}
 	l = append(l, trioConquista(alfa,
 		[3]string{"Quem uiva por último", "Matilha de um só", "O bosque obedece"}, [3]int{1, 25, 100},
 		func(m int) string {
@@ -652,6 +653,18 @@ func montarConquistas() []*Conquista {
 		criarConquista(cofre, "3", ptrRaridade(RaridadeEpica), "Tesouro de Toada",
 			"Conclua o Cofre das Cinzas 50 vezes. Valem até 2 por dia.",
 			umaParte([]string{"masmorra:cofre_cinzas"}, 50), ReqMasmorras),
+		criarConquista(mina, "tentativa", nil, "Fim da linha",
+			"Vá até o fim da Mina Congelada com participação válida, mesmo perdendo.",
+			umaParte([]string{"tentativa:mina_congelada"}, 1), ReqMasmorras),
+		criarConquista(mina, "1", ptrRaridade(RaridadeRara), "Luz acesa",
+			"Conclua a Mina Congelada pela primeira vez.",
+			umaParte([]string{"masmorra:mina_congelada"}, 1), ReqMasmorras),
+		criarConquista(mina, "2", ptrRaridade(RaridadeRara), "Turno da noite",
+			"Conclua a Mina Congelada 10 vezes. Valem até 2 por dia.",
+			umaParte([]string{"masmorra:mina_congelada"}, 10), ReqMasmorras),
+		criarConquista(mina, "3", ptrRaridade(RaridadeEpica), "Quem volta da montanha",
+			"Conclua a Mina Congelada 50 vezes. Valem até 2 por dia.",
+			umaParte([]string{"masmorra:mina_congelada"}, 50), ReqMasmorras),
 	)
 	return l
 }

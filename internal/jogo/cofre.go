@@ -125,16 +125,6 @@ func (l *lutaCofre) passo() {
 	cv.agir(livres)
 }
 
-// cair anuncia um golpe em várias casas de uma vez, num efeito só.
-func (l *lutaCofre) cair(casas [][2]int, aviso int64, forca float64) {
-	cv := l.cv
-	t := cv.mundo.Agora
-	for _, q := range casas {
-		cv.chao = append(cv.chao, alvoNoChao{x: q[0], y: q[1], desde: t, em: t + aviso, pedra: true, forca: forca})
-	}
-	cv.mundo.efeito(cv.Chefe.X, cv.Chefe.Y, map[string]any{"k": "pedra_batch", "ms": aviso, "pedras": casas})
-}
-
 // ===== a noite ==============================================================
 
 func (l *lutaCofre) queimar() {
@@ -157,7 +147,7 @@ func (l *lutaCofre) queimar() {
 			casas = append(casas, [2]int{cv.Sala.X + x, cv.Sala.Y + y})
 		}
 	}
-	l.cair(casas, noiteAviso, noiteForca)
+	cv.cair(casas, noiteAviso, noiteForca)
 	cv.Chefe.LivreEm = max64i(cv.Chefe.LivreEm, t+entre) // enquanto o fogo corre, ela só ergue a chave
 	l.noiteEm = t + entre
 	if l.faixa++; l.faixa == len(l.noite) {
@@ -203,7 +193,7 @@ func (l *lutaCofre) derramar() {
 				}
 			}
 		}
-		l.cair(casas, moedaAviso, moedaForca)
+		cv.cair(casas, moedaAviso, moedaForca)
 	}
 	l.marcados, l.moedaAte = nil, 0
 	cv.mudou()
@@ -296,32 +286,9 @@ func (l *lutaCofre) vista(v *VistaCovil) {
 // ajudar é a vez de um companheiro: sai do fogo, leva a moeda para longe, ocupa um prato ou golpeia.
 func (l *lutaCofre) ajudar(r *companheiro) {
 	cv, p := l.cv, r.p
-	m, c := cv.mundo, cv.Chefe
-	perigo := map[[2]int]bool{}
-	for _, a := range cv.chao {
-		if m.Agora >= a.desde+companheiroReage && r.percebe(m, a.em, r.atento) {
-			perigo[[2]int{a.x, a.y}] = true
-		}
-	}
-	if perigo[[2]int{p.X, p.Y}] {
-		x, y, perto := p.X, p.Y, math.MaxInt
-		for i := cv.Sala.X; i < cv.Sala.X+cv.Sala.L; i++ {
-			for j := cv.Sala.Y; j < cv.Sala.Y+cv.Sala.A; j++ {
-				if d := cheb(p.X, p.Y, i, j)*2 + absInt(p.X-i) + absInt(p.Y-j); !perigo[[2]int{i, j}] && d < perto {
-					x, y, perto = i, j, d
-				}
-			}
-		}
-		r.rumo(m, x, y)
-		return
-	}
-	if a := c.Aviso; a != nil && m.Agora >= a.Desde+companheiroReage && cheb(p.X, p.Y, a.X, a.Y) <= a.Raio+1 && r.percebe(m, a.Desde, r.atento) {
-		if cheb(p.X, p.Y, a.X, a.Y) <= a.Raio {
-			p.Foco = nil
-			r.fugir(m, a.X, a.Y)
-		} else {
-			m.Mover(p, 0, 0)
-		}
+	m := cv.mundo
+	perigo, feito := r.desviar(cv)
+	if feito {
 		return
 	}
 	if slices.Contains(l.marcados, p) && r.percebe(m, l.moedaAte, r.atento) {
@@ -343,16 +310,7 @@ func (l *lutaCofre) ajudar(r *companheiro) {
 			return
 		}
 	}
-	if cheb(p.X, p.Y, c.X, c.Y) > 1 { // não atravessa o fogo que viu
-		for q := range perigo {
-			if cheb(q[0], q[1], p.X, p.Y) <= 1 {
-				p.Foco = nil
-				m.Mover(p, 0, 0)
-				return
-			}
-		}
-	}
-	r.mirar(m, c.ID)
+	r.avancar(cv, perigo)
 }
 
 // pratoDe é o prato que cabe a alguém: o que já ocupa ou um dos vazios, repartidos com os bots na frente.

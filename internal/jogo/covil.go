@@ -1,5 +1,5 @@
 // A sala de um grupo numa masmorra e a luta da Escora Viva, a chefe do Covil das Raízes (docs/PROPOSTA-COVIL.md).
-// Cada Covil é uma sala, também das outras masmorras: nelas, os golpes da chefe ficam em `luta` (cofre.go).
+// Cada Covil é uma sala, também das outras masmorras: nelas, os golpes da chefe ficam em `luta` (cofre.go e mina.go).
 // Quem abre as salas, cuida das entradas e dos prêmios é a Masmorra (masmorra.go).
 
 package jogo
@@ -81,6 +81,13 @@ var CRIATURAS_COVIL = map[string]Criatura{
 		Troca:   8000,
 		Falas: &Falas{Inicio: "O cofre só abre para o dono. Qual é o seu nome?", Ajuda: []string{"Um momento. Vou contar de novo."},
 			Furia: "Está errado! Conta OUTRA VEZ!", Queda: "Fechou. Pode levar, então."},
+	},
+	LANTERNEIRA: {
+		Nome: "Lanterneira de Gelo", Nivel: 20, Vida: int(COVIL_VIDA), Ataque: covilAtaqueBase, Defesa: 10, Passo: 420, Saque: []Saque{},
+		Pancada: &Pancada{Cada: 7000, Aviso: 1300, Raio: 2, Forca: 2.2, Onde: "alvo"},
+		Troca:   8000,
+		Falas: &Falas{Inicio: "Cuidado com o degrau. Esta luz é para quem volta.", Ajuda: []string{"Fiquem na luz. Fiquem na luz."},
+			Furia: "Apagou! Eles não vão achar o CAMINHO!", Queda: "Já subiram todos? Então pode apagar."},
 	},
 }
 
@@ -237,13 +244,6 @@ func (m *Mapa) abrirSala(chao uint8, outras []*portaMasmorra) (int, int) {
 			}
 		}
 	}
-	recursos := m.Recursos[:0]
-	for _, r := range m.Recursos {
-		if !na(r.X, r.Y) {
-			recursos = append(recursos, r)
-		}
-	}
-	m.Recursos = recursos
 	cenario := m.Cenario[:0]
 	for _, e := range m.Cenario {
 		if !na(e.X, e.Y) {
@@ -252,20 +252,37 @@ func (m *Mapa) abrirSala(chao uint8, outras []*portaMasmorra) (int, int) {
 	}
 	m.Cenario = cenario
 	m.alcance = m.alcancaveis()
-	for i := range m.Criaturas { // quem vivia ali passa para a casa livre mais próxima
+	for i := range m.Recursos { // o que se colhia ali passa para o descampado mais próximo, onde não fecha caminho
+		if r := &m.Recursos[i]; na(r.X, r.Y) {
+			r.X, r.Y = m.livrePerto(r.X, r.Y, 1)
+			m.Bloqueado[m.I(r.X, r.Y)] = 1
+			m.alcance = m.alcancaveis()
+		}
+	}
+	for i := range m.Criaturas { // e quem vivia ali, para a casa livre mais próxima
 		if c := &m.Criaturas[i]; na(c.X, c.Y) {
-			c.X, c.Y = m.livrePerto(c.X, c.Y)
+			c.X, c.Y = m.livrePerto(c.X, c.Y, 0)
 		}
 	}
 	return sx, sy
 }
 
-// livrePerto é a casa mais próxima a que se chega a pé e onde nenhuma criatura nasce.
-func (m *Mapa) livrePerto(x, y int) (int, int) {
+// livrePerto é a casa mais próxima a que se chega a pé e onde nenhuma criatura nasce, com `folga` casas livres em volta.
+func (m *Mapa) livrePerto(x, y, folga int) (int, int) {
+	aberta := func(a, b int) bool {
+		for j := b - folga; j <= b+folga; j++ {
+			for i := a - folga; i <= a+folga; i++ {
+				if !m.Livre(i, j) || m.alcance[m.I(i, j)] == 0 {
+					return false
+				}
+			}
+		}
+		return true
+	}
 	for d := 1; d < m.Lado; d++ {
 		for b := y - d; b <= y+d; b++ {
 			for a := x - d; a <= x+d; a++ {
-				if cheb(a, b, x, y) != d || !m.Dentro(a, b) || !m.Livre(a, b) || m.alcance[m.I(a, b)] == 0 {
+				if cheb(a, b, x, y) != d || !aberta(a, b) {
 					continue
 				}
 				usada := false
@@ -796,6 +813,15 @@ func (cv *Covil) lancarRaizes(livres []*Jogador) {
 	}
 }
 
+// cair anuncia um golpe em várias casas de uma vez, num efeito só.
+func (cv *Covil) cair(casas [][2]int, aviso int64, forca float64) {
+	t := cv.mundo.Agora
+	for _, q := range casas {
+		cv.chao = append(cv.chao, alvoNoChao{x: q[0], y: q[1], desde: t, em: t + aviso, pedra: true, forca: forca})
+	}
+	cv.mundo.efeito(cv.Chefe.X, cv.Chefe.Y, map[string]any{"k": "pedra_batch", "ms": aviso, "pedras": casas})
+}
+
 // cairNoChao resolve as brasas e as pedras cujo aviso terminou.
 func (cv *Covil) cairNoChao() {
 	m, t := cv.mundo, cv.mundo.Agora
@@ -1148,6 +1174,9 @@ type VistaCovil struct {
 	Pratos      []Ponto       `json:"pratos,omitempty"`
 	Moeda       int64         `json:"moeda,omitempty"`    // Cofre: quando as moedas caem
 	Marcados    []string      `json:"marcados,omitempty"` // e quem as leva
+	Apagao      int64         `json:"apagao,omitempty"`   // Mina: até quando dura o escuro
+	Lampiao     *Ponto        `json:"lampiao,omitempty"`  // o que está aceso
+	LuzRaio     int           `json:"luzRaio,omitempty"`  // até onde ele aquece
 	Partes      []PartesCovil `json:"partes"`
 }
 
