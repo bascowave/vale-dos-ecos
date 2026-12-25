@@ -21,11 +21,11 @@ São os materiais que as peças de cada etapa pedem. Vendidos na loja, rendem me
 
 ## Quem é ela
 
-*Proposta de história, ainda sem a aprovação de quem cuida do jogo.*
+*História aprovada em 25/12/2026.*
 
-Quando o rei levou o badalo aos picos, os golens saíram das Minas Altas pela galeria velha. **Zulmira** era lanterneira: foi na frente, acendendo os lampiões, e ficou para trás com um pedido do rei: manter a luz acesa para a volta. Ninguém voltou. O inverno desceu pela mesma galeria e a cobriu de gelo. O gesto ficou, e é a **Lanterneira de Gelo**, que ainda guarda a luz de quem não voltou.
+Quando o rei levou o badalo aos picos, os golens saíram das Minas Altas pela galeria velha. **Luzia** era lanterneira: foi na frente, acendendo os lampiões, e ficou para trás com um pedido do rei: manter a luz acesa para a volta. Ninguém voltou. O inverno desceu pela mesma galeria e a cobriu de gelo. O gesto ficou, e é a **Lanterneira de Gelo**, que ainda guarda a luz de quem não voltou.
 
-Segue a regra da história: não há vilã, e a chefe cumpre uma promessa. O nome Zulmira é para quem juntar as pistas; o jogo mostra só "Lanterneira de Gelo".
+Segue a regra da história: não há vilã, e a chefe cumpre uma promessa. O nome Luzia é para quem juntar as pistas; o jogo mostra só "Lanterneira de Gelo".
 
 ## A luta
 
