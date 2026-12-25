@@ -830,7 +830,7 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 	}
 	payload := map[string]any{
 		"t": "mundo", "versao": versao, "conquistas": m.Feitos != nil && m.Feitos.Mostra(), "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
-		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares,
+		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares, "cenario": m.Mapa.Cenario,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
 		"historias": historias, "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
 		"tamanhos": jogo.TAMANHOS, "maxAceitos": jogo.CONTRATOS_ACEITOS,

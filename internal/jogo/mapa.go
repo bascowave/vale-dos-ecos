@@ -138,6 +138,7 @@ type Mapa struct {
 	Recursos   []PontoRecurso  `json:"recursos"`
 	Criaturas  []PontoCriatura `json:"criaturas"`
 	Casas      []Casa          `json:"casas"`
+	Cenario    []Enfeite       `json:"cenario"`
 	Nascimento Ponto           `json:"nascimento"`
 	// Memória reaproveitada pelo A*, para não alocar a cada busca.
 	custo   []float32
@@ -158,6 +159,7 @@ func NewMapa(seed ...uint32) *Mapa {
 		Recursos:   []PontoRecurso{},
 		Criaturas:  []PontoCriatura{},
 		Casas:      []Casa{},
+		Cenario:    []Enfeite{},
 		Nascimento: Ponto{X: 80, Y: 82},
 	}
 	n := m.Lado * m.Lado
@@ -167,6 +169,7 @@ func NewMapa(seed ...uint32) *Mapa {
 	m.veio = make([]int32, n)
 	m.visto = make([]uint32, n)
 	m.gerar(sd)
+	m.plantar(sd)
 	m.alcance = m.alcancaveis()
 	return m
 }

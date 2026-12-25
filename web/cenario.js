@@ -1,5 +1,6 @@
-// Enfeites do vale: peças pequenas espalhadas por região. Só aparência: não bloqueiam, não se coletam e o servidor não sabe delas.
-// O sorteio depende só da casa, então todo mundo vê os mesmos. As folhas nascem em arte/cenario.
+// Enfeites do vale. As folhas nascem em arte/cenario.
+// Os pequenos são só aparência: não bloqueiam, não se coletam e o servidor não sabe deles. O sorteio depende só da casa, então todo mundo vê os mesmos.
+// As árvores e os objetos grandes ocupam lugar: quem os põe no mapa é o servidor (internal/jogo/cenario.go), e aqui só se desenha.
 const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6, ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12, neve: 13 };
 
 /** Onde cada peça está: [folha, coluna, linha], em casas de 16 × 16. `rasa`: deitada no chão, sem sombra e sob tudo. */
@@ -9,6 +10,18 @@ export const PECAS = {
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
+
+/** Peças grandes: [folha, x, y, largura, altura], em pixels. As de 32 × 32 ocupam duas casas; as outras, uma. */
+export const GRANDES = {
+  macieira: ['natureza', 0, 0, 32, 40], betula: ['natureza', 32, 0, 32, 40], salgueiro: ['natureza', 64, 0, 32, 40], carvalho_anciao: ['natureza', 96, 0, 32, 40],
+  arvore_seca: ['natureza', 128, 0, 32, 40], ipe_rosa: ['natureza', 160, 0, 32, 40], pinheiro_alto: ['natureza', 192, 0, 32, 40], coqueiro: ['natureza', 224, 0, 32, 40],
+  pedregulho: ['natureza', 0, 40, 32, 32], tronco_caido: ['natureza', 32, 40, 32, 32], poco: ['natureza', 64, 40, 32, 32], barraca: ['natureza', 96, 40, 32, 32],
+  barco: ['natureza', 128, 40, 32, 32], arco_ruina: ['natureza', 160, 40, 32, 32], cristais_estelita: ['natureza', 192, 40, 32, 32], monte_feno: ['natureza', 224, 40, 32, 32],
+  juncos: ['cenario', 0, 16, 16, 32], coluna: ['cenario', 16, 16, 16, 32], coluna_quebrada: ['cenario', 32, 16, 16, 32], estandarte: ['cenario', 48, 16, 16, 32],
+  tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
+};
+/** Altura da chama, em casas acima da base, das peças que iluminam a noite: [x, y, raio]. */
+export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5] };
 
 // Por região: em que chão, com que chance por casa e o quê. Repetir uma peça a deixa mais comum.
 // A placa fica de fora: no vale, placa é coisa que se lê, e esta não diz nada.
@@ -30,12 +43,14 @@ const REGIOES = {
 };
 
 /** Mapa de casa (y * lado + x) para o nome da peça. `azar(x, y, s)` devolve sempre o mesmo número de 0 a 1 para a mesma casa. */
-export function espalharEnfeites({ lado, lugares, estruturas }, chao, azar) {
+export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, chao, azar) {
   const postos = new Map(), em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? -1 : chao[y * lado + x]);
   const perto = (x, y, r, ok) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (ok(x + a, y + b)) return true; return false; };
   const ocupadas = new Set(estruturas.map(s => s.y * lado + s.x));
+  // Nada embaixo das peças grandes nem escondido atrás delas.
+  const cobertas = new Set(cenario.flatMap(({ p, x, y }) => { const [, , , l, a] = GRANDES[p] ?? [], colunas = l !== 32 ? [0] : a === 32 ? [0, 1] : [-1, 0, 1]; return [0, 1].flatMap(b => colunas.map(k => (y - b) * lado + x + k)); }));
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
-  const serve = (x, y, c) => em(x, y) === c && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
+  const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
     const l = lugarEm(x, y), c = em(x, y); if (!l) continue;
     const regra = (REGIOES[l.vilarejo ? 'vilarejo' : l.id] ?? []).find(r => r.chao.includes(c) && (!r.casa || perto(x, y, 1, (a, b) => em(a, b) === T.casa)));
@@ -52,10 +67,16 @@ export function espalharEnfeites({ lado, lugares, estruturas }, chao, azar) {
 const FOLHAS = {};
 /** Carrega as folhas no navegador. Enquanto não chegam, ou se falharem, o vale aparece sem enfeites. */
 export function carregarFolhas() {
-  for (const n of new Set(Object.values(PECAS).map(p => p[0]))) { const img = new Image(); img.src = `/arte/${n}.png`; img.decode().then(() => { FOLHAS[n] = img; }, () => { /* sem enfeites */ }); }
+  for (const n of new Set(Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]))) { const img = new Image(); img.src = `/arte/${n}.png`; img.decode().then(() => { FOLHAS[n] = img; }, () => { /* sem enfeites */ }); }
 }
 export const rasa = nome => PECAS[nome][3] === 'rasa';
 export function desenharEnfeite(g, nome, x, y, Z, sombra) {
   const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) return;
   sombra?.(x + 8 * Z, y + 14.5 * Z, 6); g.drawImage(img, col * 16, lin * 16, 16, 16, x, y, 16 * Z, 16 * Z);
+}
+/** Desenha uma peça grande com o pé na casa em (x, y). As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
+export function desenharGrande(g, nome, x, y, Z, sombra) {
+  const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) return;
+  const larga = l === 32 && a === 32; sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
+  g.drawImage(img, sx, sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
 }
