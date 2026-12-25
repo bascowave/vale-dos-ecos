@@ -723,42 +723,23 @@ func (b *Banco) Transacao(fn func() error) error {
 		b.mu.Unlock()
 	}()
 
-	if b.pg {
-		return b.medir(func() error {
-			tx, err := b.DB.BeginTx(context.Background(), nil)
-			if err != nil {
-				return fmt.Errorf("banco: BEGIN: %w", err)
-			}
-			b.tx = tx
-			b.txOwner.Store(gid)
-			defer func() {
-				b.txOwner.Store(0)
-				b.tx = nil
-			}()
-			if err := semPanico(fn); err != nil {
-				_ = tx.Rollback()
-				return err
-			}
-			if err := tx.Commit(); err != nil {
-				_ = tx.Rollback()
-				return fmt.Errorf("banco: COMMIT: %w", err)
-			}
-			return nil
-		})
-	}
-
 	return b.medir(func() error {
-		if _, err := b.exec(`BEGIN`); err != nil {
+		tx, err := b.DB.BeginTx(context.Background(), nil)
+		if err != nil {
 			return fmt.Errorf("banco: BEGIN: %w", err)
 		}
+		b.tx = tx
 		b.txOwner.Store(gid)
-		defer b.txOwner.Store(0)
+		defer func() {
+			b.txOwner.Store(0)
+			b.tx = nil
+		}()
 		if err := semPanico(fn); err != nil {
-			_, _ = b.exec(`ROLLBACK`)
+			_ = tx.Rollback()
 			return err
 		}
-		if _, err := b.exec(`COMMIT`); err != nil {
-			_, _ = b.exec(`ROLLBACK`)
+		if err := tx.Commit(); err != nil {
+			_ = tx.Rollback()
 			return fmt.Errorf("banco: COMMIT: %w", err)
 		}
 		return nil

@@ -515,11 +515,8 @@ func (b *Banco) destravaSQLite(travou bool) {
 	}
 }
 
-// txAtual devolve a *sql.Tx ativa se (e somente se) a goroutine atual for dona da Transacao no PostgreSQL.
+// txAtual devolve a *sql.Tx ativa se (e somente se) a goroutine atual for dona da Transacao (PG e SQLite).
 func (b *Banco) txAtual() *sql.Tx {
-	if !b.pg {
-		return nil
-	}
 	owner := b.txOwner.Load()
 	if owner == 0 || owner != goroutineID() {
 		return nil

@@ -1506,15 +1506,23 @@ func (m *Mundo) persistirLote(lote *loteSalvamento) error {
 				return err
 			}
 		}
-		_ = m.Banco.Gravar("demanda", lote.demanda)
-		_ = m.Banco.Gravar("chefes", lote.chefes)
+		if err := m.Banco.Gravar("demanda", lote.demanda); err != nil {
+			return err
+		}
+		if err := m.Banco.Gravar("chefes", lote.chefes); err != nil {
+			return err
+		}
 		for _, oc := range lote.ocorrencias {
-			_ = m.Banco.GravarOcorrencia(oc)
+			if err := m.Banco.GravarOcorrencia(oc); err != nil {
+				return err
+			}
 		}
 		for k, v := range lote.medido {
 			partes := strings.SplitN(k, "|", 2)
 			morador := len(partes) == 2 && partes[1] == "1"
-			_ = m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1])
+			if err := m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1]); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
