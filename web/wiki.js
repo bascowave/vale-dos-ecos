@@ -2,7 +2,7 @@
 import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
 import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
 import { carregarObras, chaoSobObras, desenharCasa } from './construcoes.js';
-import { el } from './paineis.js';
+import { el } from './dom.js';
 import { busto, desenharPessoa, poseDe } from './personagem.js';
 
 const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1]; // aparência de quem luta nas cenas do bestiário

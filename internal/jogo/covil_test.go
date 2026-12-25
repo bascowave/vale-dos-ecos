@@ -295,7 +295,7 @@ func TestCovilQuedaESaida(t *testing.T) {
 		t.Fatalf("estado %s, vida %v", s.cv.Estado, s.cv.Chefe.VidaMax)
 	}
 	e := s.m.Masmorra.Entrada
-	if r := s.cv.Sair(b); !r.Ok || b.X != e.X || b.Y != e.Y || b.Sala != 0 {
+	if r := s.cv.Sair(b); !r.Ok || b.X != e.X || b.Y != e.Y || b.SalaID != SalaMundo {
 		t.Fatal("sair leva à entrada")
 	}
 	if r := s.m.Masmorra.Entrar(b); r.Ok {
@@ -310,7 +310,7 @@ func TestCovilQuedaESaida(t *testing.T) {
 	if len(s.m.Masmorra.Salas) != 0 || len(s.m.CriaturasEvento) != 0 {
 		t.Fatal("a sala não deixa nada para trás")
 	}
-	if a.Sala != 0 || a.RenasceEm != 0 || cheb(a.X, a.Y, e.X, e.Y) > 0 {
+	if a.SalaID != SalaMundo || a.RenasceEm != 0 || cheb(a.X, a.Y, e.X, e.Y) > 0 {
 		t.Fatal("quem caiu acorda na entrada")
 	}
 	if s.m.Masmorra.Restam(a.D.ID) != PREMIOS_DE_MASMORRA {

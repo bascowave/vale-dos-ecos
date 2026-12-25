@@ -9,6 +9,9 @@ import "strconv"
 const (
 	companheiroAtento = 0.75 // chance de perceber cada golpe anunciado
 	companheiroReage  = 350  // ms entre o aviso e a reação
+
+	// ultimoIDDeRede é o maior número que cabe num ID do VEP-v2. Os companheiros contam dele para baixo, longe das contas.
+	ultimoIDDeRede = 0x1FFFFFFF
 )
 
 var nomesCompanheiros = []string{"Téo", "Rosa", "Dito", "Lina", "Nilo"}
@@ -37,8 +40,9 @@ func (mm *Masmorra) novoCompanheiro(n, nivel int) *companheiro {
 	d.XP[PericiaCombate] = XpDoNivel(nivel)
 	vestir(d, nivel)
 	p := &Jogador{
-		Corpo: m.corpo("j"+strconv.FormatInt(id, 10), mm.Sala.X, mm.Sala.Y), D: d, Evitar: map[string]int64{},
+		Corpo: m.corpo("j"+strconv.FormatInt(ultimoIDDeRede+id, 10), mm.Sala.X, mm.Sala.Y), D: d, Evitar: map[string]int64{},
 		Eventos: []Evento{}, Balanco: novoBalanco(m.Agora), Relogio: m.Agora, RegenEm: m.Agora + 1000, Recentes: []Plano{},
+		LookVer: 1, Mudou: MudPos | MudVida | MudMaxVidaLv | MudAcao | MudLook,
 	}
 	p.Classe = "j"
 	d.Vida = float64(m.VidaMaxima(p))

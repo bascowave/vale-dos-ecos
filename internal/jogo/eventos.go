@@ -248,13 +248,13 @@ type Eventos struct {
 // NewEventos carrega ocorrências abertas do banco e prepara o motor de eventos.
 func NewEventos(m *Mundo, b *Banco, sorte func() float64) *Eventos {
 	ev := &Eventos{
-		Vivas:      map[string]*Ocorrencia{},
-		Versao:     1,
-		mundo:      m,
-		banco:      b,
-		sorte:      sorte,
-		recentes:   map[string]map[int64]ResultadoEvento{},
-		ultimo:     m.Agora,
+		Vivas:    map[string]*Ocorrencia{},
+		Versao:   1,
+		mundo:    m,
+		banco:    b,
+		sorte:    sorte,
+		recentes: map[string]map[int64]ResultadoEvento{},
+		ultimo:   m.Agora,
 	}
 	if abertas, err := b.OcorrenciasAbertas(); err == nil {
 		for _, l := range abertas {
@@ -385,6 +385,23 @@ func (ev *Eventos) linha(o *Ocorrencia) LinhaOcorrencia {
 
 func (ev *Eventos) gravar(o *Ocorrencia) error {
 	return ev.banco.GravarOcorrencia(ev.linha(o))
+}
+
+// SnapshotLinhas devolve cópias imutáveis das ocorrências vivas para gravação fora de m.mu.
+func (ev *Eventos) SnapshotLinhas() []LinhaOcorrencia {
+	if ev == nil || len(ev.Vivas) == 0 {
+		return nil
+	}
+	out := make([]LinhaOcorrencia, 0, len(ev.Vivas))
+	for _, o := range ev.Vivas {
+		l := ev.linha(o)
+		if l.Fim != nil {
+			f := *l.Fim
+			l.Fim = &f
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // Salvar grava todas as ocorrências junto com os personagens. As agendadas entram: já podem ter inscritos.

@@ -625,7 +625,7 @@ func Observar(m *Mundo, p *Jogador) string {
 			continue
 		}
 		c := e.GetCorpo()
-		if c.Sala != p.Sala {
+		if c.SalaID != p.SalaID {
 			continue
 		}
 		d := maxInt(absInt(c.X-p.X), absInt(c.Y-p.Y))

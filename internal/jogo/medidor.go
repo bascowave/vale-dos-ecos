@@ -239,7 +239,9 @@ func NewMedidor(limite float64, avisar func(string)) *Medidor {
 			m.avisar(texto)
 		}
 	}()
-	NovaSonda(avisar)
+	if os.Getenv("SONDA") == "1" {
+		NovaSonda(avisar)
+	}
 	return m
 }
 

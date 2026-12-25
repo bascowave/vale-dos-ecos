@@ -524,7 +524,7 @@ func (m *Moradores) doar(p *Jogador) {
 	for k, v := range p.D.Cofre {
 		if v > estoqueMorador {
 			m.mundo.TirarDe(p.D.Cofre, k, v-estoqueMorador)
-			p.Sujo = true
+			MarcarEuSujo(p, EuCofre)
 		}
 	}
 }

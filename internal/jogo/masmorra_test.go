@@ -96,7 +96,7 @@ func TestMasmorraCadaGrupoNaSuaSala(t *testing.T) {
 	sa.lancarRaizes(sa.livres())
 	s.m.Dizer(sa.Chefe, "oi")
 	for _, f := range s.m.Efeitos {
-		if f.F["k"] == "fala" && f.Sala != sa.ID {
+		if f.F["k"] == "fala" && f.SalaID != sa.ID {
 			t.Fatal("a fala da chefe saiu da sala")
 		}
 	}
@@ -104,7 +104,7 @@ func TestMasmorraCadaGrupoNaSuaSala(t *testing.T) {
 		t.Fatal("a luta de uma sala não começa a da outra")
 	}
 	s.vencer2(sa, a, b)
-	if sc.Estado != CovilEspera || c.Sala != sc.ID || a.Sala != 0 {
+	if sc.Estado != CovilEspera || c.SalaID != sc.ID || a.SalaID != SalaMundo {
 		t.Fatal("fechar uma sala não mexe na outra")
 	}
 }
@@ -152,8 +152,8 @@ func TestMasmorraCompanheiros(t *testing.T) {
 	if len(s.m.Moradores) != 0 || len(s.m.Masmorra.Salas) != 0 {
 		t.Fatal("companheiros somem com a sala")
 	}
-	for id := range s.m.Entidades {
-		if strings.HasPrefix(id, "j-") {
+	for _, e := range s.m.Entidades {
+		if j, ok := e.(*Jogador); ok && ehBot(j.D.ID) {
 			t.Fatal("companheiro ficou no vale")
 		}
 	}
@@ -227,8 +227,8 @@ func TestMasmorraReconexao(t *testing.T) {
 	q.Conexoes = 1
 	s.andar(100, nil)
 	e := s.m.Masmorra.Entrada
-	if q.X != e.X || q.Y != e.Y || q.Sala != 0 {
-		t.Fatalf("voltou em %d,%d, sala %d", q.X, q.Y, q.Sala)
+	if q.X != e.X || q.Y != e.Y || q.SalaID != SalaMundo {
+		t.Fatalf("voltou em %d,%d, sala %d", q.X, q.Y, q.SalaID)
 	}
 }
 

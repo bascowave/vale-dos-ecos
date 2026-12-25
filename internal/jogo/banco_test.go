@@ -605,3 +605,228 @@ func TestBancoOAuth(t *testing.T) {
 		t.Fatal("cliente inativo há >90 dias deveria ter sido limpo")
 	}
 }
+
+func TestPragmasVPSPoolROERankingResumo(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "vps.db")
+	b, err := Abrir(arq)
+	if err != nil {
+		t.Fatalf("Abrir: %v", err)
+	}
+	defer b.Fechar()
+
+	var cacheSize, tempStore, journalLimit, walAuto int
+	if err := b.DB.QueryRow(`PRAGMA cache_size`).Scan(&cacheSize); err != nil || cacheSize != -64000 {
+		t.Fatalf("cache_size = %d, err=%v", cacheSize, err)
+	}
+	if err := b.DB.QueryRow(`PRAGMA temp_store`).Scan(&tempStore); err != nil || tempStore != 2 {
+		t.Fatalf("temp_store = %d (esperado 2=MEMORY), err=%v", tempStore, err)
+	}
+	if err := b.DB.QueryRow(`PRAGMA journal_size_limit`).Scan(&journalLimit); err != nil || journalLimit != 67108864 {
+		t.Fatalf("journal_size_limit = %d, err=%v", journalLimit, err)
+	}
+	if err := b.DB.QueryRow(`PRAGMA wal_autocheckpoint`).Scan(&walAuto); err != nil || walAuto != 1000 {
+		t.Fatalf("wal_autocheckpoint = %d, err=%v", walAuto, err)
+	}
+
+	// Pool RO deve ser separado em banco em arquivo e recusar escrita (query_only=ON, mode=ro).
+	if b.DBLeitura() == nil || b.DBLeitura() == b.DB {
+		t.Fatal("banco em arquivo deveria abrir pool dbLeitura separado")
+	}
+	if _, err := b.DBLeitura().Exec(`INSERT INTO mundo (chave, valor) VALUES ('x', '1')`); err == nil {
+		t.Fatal("pool somente leitura aceitou escrita")
+	}
+
+	// :memory: deve reutilizar b.DB.
+	mem, err := Abrir(":memory:")
+	if err != nil {
+		t.Fatalf("Abrir :memory:: %v", err)
+	}
+	defer mem.Fechar()
+	if mem.DBLeitura() != mem.DB {
+		t.Fatal(":memory: deveria reutilizar b.DB em dbLeitura")
+	}
+
+	// Índices obrigatórios.
+	for _, idx := range []string{"idx_personagens_salvo", "idx_personagens_plano_ativo", "idx_ranking_resumo_soma"} {
+		var nome string
+		if err := b.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&nome); err != nil || nome != idx {
+			t.Fatalf("índice %s ausente: err=%v", idx, err)
+		}
+	}
+
+	// SalvarPersonagem e SalvarLote mantêm ranking_resumo compacto e preciso.
+	ana, _, _ := b.CriarConta("Ana", "senha-forte")
+	bia, _, _ := b.CriarConta("Bia", "senha-forte")
+	dAna := &DadosPersonagem{
+		ID:       ana,
+		Nome:     "Ana",
+		XP:       map[Pericia]int{PericiaCombate: XpDoNivel(12), PericiaCorte: XpDoNivel(8)},
+		XpModo:   XpPorModo{"h": {PericiaCombate: XpDoNivel(12)}},
+		Historia: &HistoriaDeVida{Balanco: Balanco{Abates: map[string]int{"guardiao": 3, "rato": 999}}},
+		Mochila:  map[string]int{"pao": 5},
+	}
+	dBia := &DadosPersonagem{
+		ID:   bia,
+		Nome: "Bia",
+		XP:   map[Pericia]int{PericiaCombate: XpDoNivel(20)},
+	}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatalf("SalvarLote: %v", err)
+	}
+	concs, err := b.ConcorrentesRapido()
+	if err != nil || len(concs) != 2 {
+		t.Fatalf("ConcorrentesRapido: %+v err=%v", concs, err)
+	}
+	if concs[0].ID != bia || concs[1].ID != ana {
+		t.Fatalf("ordem por soma_niveis esperada [bia, ana], veio [%d, %d]", concs[0].ID, concs[1].ID)
+	}
+	if concs[1].Historia == nil || concs[1].Historia.Abates["guardiao"] != 3 || concs[1].Historia.Abates["rato"] != 0 {
+		t.Fatalf("ranking_resumo deveria filtrar abates só de chefes: %+v", concs[1].Historia)
+	}
+
+	// Backfill preguiçoso: limpar ranking_resumo e reabrir banco deve repopular automaticamente.
+	if _, err := b.DB.Exec(`DELETE FROM ranking_resumo`); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+	b2, err := Abrir(arq)
+	if err != nil {
+		t.Fatalf("reabrir para backfill: %v", err)
+	}
+	defer b2.Fechar()
+	concs2, err := b2.RankingResumo()
+	if err != nil || len(concs2) != 2 {
+		t.Fatalf("backfill ranking_resumo falhou: len=%d err=%v", len(concs2), err)
+	}
+}
+
+func TestPlanoAtivoIndiceMigracaoEAtualizacao(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "plano_mig.db")
+	b, err := Abrir(arq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana, _, _ := b.CriarConta("PlanoAna", "senha-1")
+	bia, _, _ := b.CriarConta("PlanoBia", "senha-2")
+	caio, _, _ := b.CriarConta("PlanoCaio", "senha-3")
+
+	// Salvar + SalvarLote alternam plano_ativo atomicamente.
+	dAna := &DadosPersonagem{ID: ana, Nome: "PlanoAna", Plano: &EstadoPlano{Situacao: "rodando"}}
+	dBia := &DadosPersonagem{ID: bia, Nome: "PlanoBia"}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := b.ComPlanoAtivo()
+	if err != nil || len(ids) != 1 || ids[0] != ana {
+		t.Fatalf("ComPlanoAtivo após SalvarLote = %v err=%v", ids, err)
+	}
+	// Desativa o plano da Ana e ativa o da Bia.
+	dAna.Plano = nil
+	dBia.Plano = &EstadoPlano{Situacao: "rodando"}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err = b.ComPlanoAtivo()
+	if err != nil || len(ids) != 1 || ids[0] != bia {
+		t.Fatalf("ComPlanoAtivo após troca = %v err=%v", ids, err)
+	}
+
+	// Simula banco antigo sem a coluna plano_ativo (e com uma linha JSON corrompida).
+	if _, err := b.DB.Exec(`DROP INDEX IF EXISTS idx_personagens_plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`ALTER TABLE personagens DROP COLUMN plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`INSERT INTO personagens (id, dados, salvo) VALUES (?, '{corrompido', 0)`, caio); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+
+	b2, err := Abrir(arq)
+	if err != nil {
+		t.Fatalf("reabrir banco migrando plano_ativo: %v", err)
+	}
+	defer b2.Fechar()
+	ids2, err := b2.ComPlanoAtivo()
+	if err != nil || len(ids2) != 1 || ids2[0] != bia {
+		t.Fatalf("ComPlanoAtivo após migração backfill = %v err=%v", ids2, err)
+	}
+	var idxNome string
+	if err := b2.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_personagens_plano_ativo'`).Scan(&idxNome); err != nil || idxNome != "idx_personagens_plano_ativo" {
+		t.Fatalf("idx_personagens_plano_ativo ausente após migração: %v", err)
+	}
+}
+
+func TestCacheSessoesEEviccaoSincrona(t *testing.T) {
+	b := abrirTeste(t)
+	ana, _, _ := b.CriarConta("Ana", "senha-1")
+	bia, _, _ := b.CriarConta("Bia", "senha-2")
+
+	tokA1, err := b.CriarSessao(ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokA2, err := b.CriarSessao(ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokB, err := b.CriarSessao(bia)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c, ok := b.ContaDaSessaoRapida(tokA1); !ok || c != ana {
+		t.Fatalf("ContaDaSessaoRapida(tokA1) = %d %v", c, ok)
+	}
+
+	// Evicção síncrona de um único token.
+	if err := b.EncerrarSessao(tokA1); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaSessaoRapida(tokA1); ok {
+		t.Fatal("tokA1 deveria ter sido evictado imediatamente")
+	}
+	if c, ok := b.ContaDaSessaoRapida(tokA2); !ok || c != ana {
+		t.Fatalf("tokA2 deveria continuar válido: %d %v", c, ok)
+	}
+
+	// Evicção síncrona de todas as sessões da conta.
+	if err := b.EncerrarSessoesDaConta(ana); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaSessaoRapida(tokA2); ok {
+		t.Fatal("tokA2 deveria ter sido evictado por EncerrarSessoesDaConta")
+	}
+
+	// AlterarSenha deve invalidar sessões em cache.
+	tokA3, _ := b.CriarSessao(ana)
+	if err := b.AlterarSenha(ana, "senha-nova"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaSessaoRapida(tokA3); ok {
+		t.Fatal("AlterarSenha deveria invalidar tokA3")
+	}
+	if id, ok, err := b.ConferirSenha("Ana", "senha-nova"); err != nil || !ok || id != ana {
+		t.Fatalf("nova senha não funcionou: id=%d ok=%v err=%v", id, ok, err)
+	}
+
+	// RemoverConta deve invalidar sessões em cache.
+	if err := b.RemoverConta(bia); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaSessaoRapida(tokB); ok {
+		t.Fatal("RemoverConta deveria invalidar tokB")
+	}
+
+	// Cache miss (após limpeza manual do sync.Map) recarrega do pool RO.
+	tokA4, _ := b.CriarSessao(ana)
+	b.sessoesCache.Delete(resumo(tokA4))
+	if c, ok := b.ContaDaSessaoRapida(tokA4); !ok || c != ana {
+		t.Fatalf("fallback RO em cache miss falhou: %d %v", c, ok)
+	}
+}

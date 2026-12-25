@@ -7,6 +7,7 @@ import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoe
 import { criarCovil } from './covil.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
+import { criarRede } from './rede.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 
 const $ = s => document.querySelector(s);
@@ -19,64 +20,145 @@ export const J = {
 };
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
-let ws, tentativas = 0, chao = null, chaoVisto = null, blocos = new Map(), casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
+let chao = null, chaoVisto = null, blocos = new Map(), casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const covil = criarCovil(J, { avisar, calmo });
 
+function marcarRecurso(e, delta) {
+  if (!e || e.k !== 'r' || !J.mundo) return;
+  const k = e.y * J.mundo.lado + e.x;
+  const c = (comRecurso.get(k) ?? 0) + delta;
+  if (c <= 0) comRecurso.delete(k); else comRecurso.set(k, c);
+}
+function limparEntidades() {
+  J.ent.clear();
+  comRecurso.clear();
+}
+
 // ---------- rede ----------
 /** Devolve se a mensagem saiu. Sem conexão, avisa que nada foi feito. */
 function enviar(m) {
-  if (ws?.readyState === 1 && !caiu) { ws.send(JSON.stringify(m)); return true; }
-  if (J.id && !(m.t === 'dir' && !m.x && !m.y) && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
+  if (!caiu && rede.enviar(m)) return true;
+  const silencioso = (m.t === 'dir' && !m.x && !m.y);
+  if (J.id && !silencioso && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
   return false;
 }
-let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, voltar;
+let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, semSessao = false, recemEntrou = false;
 /** Faixa que fica na tela enquanto o vale não responde ou o personagem ainda não entrou. */
 function faixa(c = caiu) {
   caiu = c; const f = $('#rede'), texto = !J.dentro || (J.id && !caiu) ? '' : caiu ? 'Sem conexão. Tentando voltar…' : 'Entrando no vale…';
   if (f.textContent !== texto) f.textContent = texto; f.className = (caiu ? 'ruim' : '') + (J.id ? '' : ' centro');
 }
-addEventListener('offline', () => faixa(true));
-addEventListener('online', () => { if (ws?.readyState === 3) { clearTimeout(voltar); conectar(); } else if (caiu) ws?.close(); });
-async function conectar() {
-  await trocarAntigo(); // aqui, e não na abertura da página: se faltar rede, a próxima tentativa troca
-  ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
-  ws.onopen = () => { tentativas = 0; faixa(false); J.ent.clear(); enviar({ t: 'entrar' }); };
-  ws.onmessage = e => receber(JSON.parse(e.data));
-  ws.onclose = () => { recemEntrou = false; faixa(true); voltar = setTimeout(conectar, Math.min(8000, 500 * 2 ** tentativas++)); };
+/** Alcance em casas (meia largura × meia altura + 4 de folga, limitado a [11..22]×[11..17]). */
+export function calcularAlcanceTela() {
+  const r = devicePixelRatio || 1;
+  const w = W || Math.round(innerWidth * r);
+  const h = H || Math.round(innerHeight * r);
+  const z = (W && H) ? Z : Math.max(2, Math.ceil(Math.max(w / (46 * 16), h / (30 * 16))), Math.round(Math.min(w / (24 * 16), h / (15 * 16))));
+  const rx = Math.max(11, Math.min(22, Math.ceil(w / (32 * z)) + 4));
+  const ry = Math.max(11, Math.min(17, Math.ceil(h / (32 * z)) + 4));
+  return { rx, ry };
 }
+J.calcularAlcanceTela = calcularAlcanceTela;
+
+function podarTransientes(t = performance.now()) {
+  perigos = perigos.filter(p => t < p.ate + 160);
+  tiros = tiros.filter(p => t - p.t < 220);
+  sussurros = sussurros.filter(s => t - s.t < 6000);
+  flutuantes = flutuantes.filter(f => t - f.t < 1100);
+  for (const [id, b] of baloes) if (t > b.ate) baloes.delete(id);
+  for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id);
+  for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k);
+  for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id);
+  covil.podar(t);
+}
+function onVisibilidade(oculto) {
+  podarTransientes(performance.now());
+  if (!oculto) {
+    paineis.aoVoltarFoco(true);
+    if (!J.id) vivos();
+  }
+}
+
+const rede = criarRede({
+  onMensagem: receber,
+  onConexao: ok => { if (!ok) recemEntrou = false; faixa(!ok); },
+  onResetEntidades: limparEntidades,
+  onVisibilidade,
+  antesDeConectar: trocarAntigo,
+  comandoEntrada: () => (semSessao ? { t: 'assistir' } : { t: 'entrar' }),
+  calcularViewport: calcularAlcanceTela,
+});
+function conectar() { rede.conectar(); }
 /** O servidor lê o cookie quando a conexão abre: depois de entrar ou sair, abre outra. */
-function reconectar() { clearTimeout(voltar); if (ws) { ws.onclose = ws.onmessage = null; ws.close(); } tentativas = 0; J.ent.clear(); faixa(); conectar(); }
+function reconectar() { faixa(); rede.reconectar(); }
 function guardarDentro(sim) { J.dentro = sim; if (sim) localStorage.setItem('vale.dentro', '1'); else localStorage.removeItem('vale.dentro'); }
-let recemEntrou = false;
 function receber(m) {
   const t = performance.now(); if (caiu) faixa(false);
   switch (m.t) {
     case 'mundo': {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
-      if (m.eventos) { for (const [k, c] of Object.entries(m.eventos.criaturas)) Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true } }); paineis.ligarEventos(); } // fora das listas do jogo comum: não viram opção de caça nem de ranking
-      for (const [k, d] of Object.entries(m.desafios)) { Object.defineProperty(m.criaturas, k, { value: { ...d.ficha, chefe: true } }); vestirComo(k, d.base); CRIATURA[k] = CRIATURA[d.base]; }
-      J.mundo = m; if (m.covil) covil.ligar(m.covil); chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, m.lado, m.casas); blocos.clear();
-      casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); enfeites = espalharEnfeites(m, chao, azar); fazerMinimapa(); break;
+      m.cenario = Array.isArray(m.cenario) ? m.cenario : [];
+      if (m.eventos?.criaturas) {
+        for (const [k, c] of Object.entries(m.eventos.criaturas)) {
+          Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true }, configurable: true, enumerable: false });
+        }
+        paineis.ligarEventos();
+      } // fora das listas do jogo comum: não viram opção de caça nem de ranking
+      if (m.desafios) {
+        for (const [k, d] of Object.entries(m.desafios)) {
+          Object.defineProperty(m.criaturas, k, { value: { ...d.ficha, chefe: true }, configurable: true, enumerable: false });
+          vestirComo(k, d.base);
+          CRIATURA[k] = CRIATURA[d.base];
+        }
+      }
+      const jaMontado = !!J.mundo && J.mundo.versao === m.versao && !!chao;
+      J.mundo = m;
+      if (m.covil) covil.ligar(m.covil);
+      if (!jaMontado) {
+        chao = m.chao instanceof Uint8Array
+          ? m.chao
+          : Uint8Array.from(atob(m.chao), c => { const v = c.charCodeAt(0); return v < 14 ? v : 0; });
+        chaoVisto = chaoSobObras(chao, m.lado, m.casas);
+        blocos.clear();
+        casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) }));
+        enfeites = espalharEnfeites(m, chao, azar);
+        fazerMinimapa();
+      }
+      break;
     }
     case 'entrou':
-      recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
+      semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); break;
-    case 'sessao_invalida': if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
+    case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
     case 'q':
-      for (const id of m.s) J.ent.delete(id);
+      if (m.reset) limparEntidades();
+      for (const id of m.s) {
+        const old = J.ent.get(id);
+        if (old) { marcarRecurso(old, -1); J.ent.delete(id); }
+      }
       for (const n of m.e) {
         const a = J.ent.get(n.i);
-        if (!a) { J.ent.set(n.i, { ...n, px: n.x, py: n.y, ax: n.x, ay: n.y, t0: 0, dir: 1, ate: 0 }); continue; }
-        if (a.x !== n.x || a.y !== n.y) {
+        if (!a) {
+          const novo = { ...n, px: n.x, py: n.y, ax: n.x, ay: n.y, t0: 0, dir: 1, ate: 0 };
+          J.ent.set(n.i, novo);
+          marcarRecurso(novo, 1);
+          continue;
+        }
+        const eraRec = a.k === 'r';
+        const mudouCasa = a.x !== n.x || a.y !== n.y;
+        if (eraRec && (mudouCasa || n.k !== 'r')) marcarRecurso(a, -1);
+        if (mudouCasa) {
           if (n.x !== a.x) a.dir = n.x > a.x ? 1 : -1;
           const salto = Math.max(Math.abs(n.x - a.px), Math.abs(n.y - a.py)) > 3 || !n.d;
           a.ax = salto ? n.x : a.px; a.ay = salto ? n.y : a.py; a.t0 = t; a.dur = (n.d || 1) + 25; a.ate = t + a.dur + 60;
         }
         Object.assign(a, n);
+        if (a.k === 'r' && (!eraRec || mudouCasa)) marcarRecurso(a, 1);
       }
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
@@ -104,8 +186,16 @@ function avisar(texto, classe = '') {
   a.append(d); while (a.children.length > 3) a.firstChild.remove(); setTimeout(() => d.remove(), 2500 + texto.length * 45);
 }
 function efeito(f, t) {
+  if (f.k === 'pedra_batch') {
+    if (!document.hidden) covil.efeito(f.pedras ? f : { ...f, pedras: f.pontos ?? [] }, t);
+    return;
+  }
+  if (document.hidden) {
+    if (f.k === 'pose' || f.k === 'abrigo') covil.efeito(f, t);
+    return;
+  }
   const cor = { dano: f.i === J.id ? '#ff8f78' : '#fff6e0', cura: '#a5e887', nivel: HUMANO };
-  if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
+  if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); if (f.de) relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
   else if (f.k === 'veneno') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: '#b6e36a', t }); const a = J.ent.get(f.i); if (a) a.ferido = t; }
   else if (f.k === 'aviso') { perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms }); relogioAviso.set(f.i, { t, dura: f.ms }); }
   else if (f.k === 'tiro') { tiros.push({ x: f.x, y: f.y, de: f.de, t }); }
@@ -178,7 +268,7 @@ function abrirEspaco() {
   if (r.width > innerWidth * 0.7) livre.y = (Math.max(r.top - 48, r.top / 2) - my) * k; else livre.x = (($('#lado').getBoundingClientRect().right + r.left) / 2 - mx) * k;
 }
 
-let caido = 0;
+let caido = 0, podadoEm = 0;
 function quadro(t) {
   requestAnimationFrame(quadro);
   if (!J.mundo) return;
@@ -207,12 +297,12 @@ function quadro(t) {
     const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
   }
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
-  const cena = [], comRecurso = new Set(); for (const e of J.ent.values()) if (e.k === 'r') comRecurso.add(e.y * n + e.x);
+  const cena = [];
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
     const nome = enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
     if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else cena.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
   }
-  for (const q of J.mundo.cenario) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) cena.push({ z: q.y, f: () => desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)) });
+  for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) cena.push({ z: q.y, f: () => desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)) });
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
   // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
@@ -223,6 +313,7 @@ function quadro(t) {
     g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(x + Z / 2, y + Z / 2, l - Z, l - Z);
   }
 
+  covil.prepararQuadro(J.ent, t);
   covil.noChao(g, t, X, Y, Z);
   for (const d of meusDesafios()) { const l = 7 * 16 * Z; g.save(); g.setLineDash([4 * Z, 4 * Z]); g.lineWidth = Z; g.strokeStyle = '#ff7a5caa'; g.strokeRect(X(d.x - 3), Y(d.y - 3), l, l); g.restore(); } // onde o desafio da missão aparece
   for (const o of paineis.ev.minhas()) { // até onde vale a luta de que se participa
@@ -234,10 +325,11 @@ function quadro(t) {
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) cena.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
   for (const s of montes()) cena.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
-  for (const e of J.ent.values()) cena.push({ z: e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  const naTela = e => e.px >= x0 - 2 && e.px <= x1 + 2 && e.py >= y0 - 2 && e.py <= y1 + 3;
+  for (const e of J.ent.values()) if (naTela(e)) cena.push({ z: e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f(); covil.noAr(g, t, X, Y, Z);
   luz(t, X, Y);
-  for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0) ondas(X(e.px), Y(e.py), t);
+  for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
   tiros = tiros.filter(p => t - p.t < 220);
   for (const p of tiros) { const f = (t - p.t) / 220, ax = X(p.de[0]) + 8 * Z, ay = Y(p.de[1]) + 6 * Z, bx = X(p.x) + 8 * Z, by = Y(p.y) + 6 * Z, a = Math.atan2(by - ay, bx - ax), x = ax + (bx - ax) * f, y = ay + (by - ay) * f; g.strokeStyle = '#2a1b33'; g.lineWidth = 2.4 * Z; for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(x - Math.cos(a) * 5 * Z, y - Math.sin(a) * 5 * Z); g.lineTo(x + Math.cos(a) * 3 * Z, y + Math.sin(a) * 3 * Z); g.stroke(); g.strokeStyle = '#ffe2a8'; g.lineWidth = Z; } }
@@ -245,7 +337,10 @@ function quadro(t) {
   const mirado = achar(rato.x, rato.y) ?? alvoTocado(t); postos = [];
   const nomear = eu ? [eu] : []; // o seu nome não sai do lugar; depois quem atende, e os outros se ajeitam em volta
   for (const s of J.mundo.estruturas) if (s.papel && s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) nomear.push(s);
-  nomear.push(...[...J.ent.values()].filter(e => e !== eu).sort((a, b) => (b === mirado) - (a === mirado) || b.y - a.y || (a.i < b.i ? -1 : 1)));
+  const visiveis = [];
+  for (const e of J.ent.values()) if (e !== eu && naTela(e)) visiveis.push(e);
+  visiveis.sort((a, b) => (b === mirado) - (a === mirado) || b.y - a.y || (a.i < b.i ? -1 : 1));
+  nomear.push(...visiveis);
   for (const e of nomear) {
     if (e.papel) { // quem atende tem o nome sempre à vista
       const cx = X(e.x) + 8 * Z, sinal = paineis.sinalDe(e), y = rotulo(mirado === e ? `${e.nome} · ${e.papel}` : e.nome, cx, Y(e.y) - (e.aparencia ? 3 + ACIMA : 3) * Z, HUMANO, { sempre: true });
@@ -257,7 +352,7 @@ function quadro(t) {
       const cor = e.c === 'a' ? ECO : e.c === 'm' ? '#d9c8d2' : e.c === 'r' ? HUMANO : '#fff6e0';
       const y = rotulo(e.n, cx, topo - Z, cor, { sempre: e === eu || e === mirado || doGrupo.has(e.i) });
       if (y !== null && e.i !== J.id && doGrupo.has(e.i)) { const q = cx - g.measureText(e.n).width / 2 - 4 * Z, w = y - 2.5 * Z; for (const [r, c] of [[2.4, '#2a1b33'], [1.6, '#9cc9ff']]) { g.fillStyle = c; g.beginPath(); g.moveTo(q, w - r * Z); g.lineTo(q + r * Z, w); g.lineTo(q, w + r * Z); g.lineTo(q - r * Z, w); g.fill(); } }
-      if (e.r >= 0 && (mirado === e || (e === eu && e.r > 0))) rotulo(J.mundo.patentes[e.r].nome, cx, (y ?? topo) - letra(11), '#cbb5bd', { tam: 9, sempre: true }); // a patente dos outros só ao apontar
+      if (e.r != null && e.r >= 0 && J.mundo.patentes[e.r] && (mirado === e || (e === eu && e.r > 0))) rotulo(J.mundo.patentes[e.r].nome, cx, (y ?? topo) - letra(11), '#cbb5bd', { tam: 9, sempre: true }); // a patente dos outros só ao apontar
       if (e.v < e.m && e.v > 0) vida(cx, topo + 0.5 * Z, e, 16);
     } else if (e.k === 'c' && (e.ev || e.v < e.m || mirado === e || J.mundo.criaturas[e.t].chefe)) {
       const c = J.mundo.criaturas[e.t]; vida(cx, topo + Z, e, c.chefe ? 34 : 16); if (mirado === e || c.chefe) rotulo(`${c.nome} · ${c.nivel}`, cx, topo - Z, c.agressivo ? '#ffb3a0' : '#fff6e0', { sempre: true });
@@ -282,6 +377,7 @@ function quadro(t) {
     g.globalAlpha = 1;
   }
   if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: 'Covil das Raízes' } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+  if (t - podadoEm > 5000) { podadoEm = t; for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -367,13 +463,13 @@ function luz(t, X, Y) {
   const m = (a, b) => Math.round(a + (b - a) * noite); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(255, 136)},${m(255, 130)},${m(255, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
-  for (const q of J.mundo.cenario) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
+  for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
   for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }
 function desenharMini(eu) {
-  if (!J.minimapa) return; const c = eu ?? { px: 80, py: 80 }, r = 32; gm.imageSmoothingEnabled = false; gm.fillStyle = '#4a97b0'; gm.fillRect(0, 0, 160, 160);
+  if (!J.minimapa) return; const c = eu ?? { px: 80, py: 80 }, r = 22; gm.imageSmoothingEnabled = false; gm.fillStyle = '#4a97b0'; gm.fillRect(0, 0, 160, 160);
   const s = 160 / (r * 2), P = (x, y, cor, l = 3) => { gm.fillStyle = cor; gm.fillRect(Math.round((x - c.px + r) * s - l / 2), Math.round((y - c.py + r) * s - l / 2), l, l); };
   gm.drawImage(J.minimapa, (r - c.px) * s, (r - c.py) * s, J.mundo.lado * s, J.mundo.lado * s);
   for (const q of J.mundo.estruturas) P(q.x, q.y, '#2a1b33', 4);
@@ -432,7 +528,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
   aoEncontro = null; tocado = a && e.pointerType !== 'mouse' ? { a, i: a.k ? a.i : null, ate: performance.now() + 4000 } : null;
   if (a?.tipo) { const quem = paineis.atendente(a); if (quem) J.falarCom(quem); else { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir(a.tipo); } return; }
-  if (a?.k === 'j') { if (a.i.startsWith('j-')) avisar('Um companheiro do servidor: ajuda no Covil e não ganha prêmio.'); else paineis.verPerfil(a.n); return; }
+  if (a?.k === 'j') { if (+a.i.slice(1) > 5e8) avisar('Um companheiro do servidor: ajuda no Covil e não ganha prêmio.'); else paineis.verPerfil(a.n); return; }
   if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const c = casaEm(p), t = performance.now(); if (c) { irAte(c); arrasto = { p, p0: p, c, t, ini: t }; }
 });
@@ -475,13 +571,13 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 // ---------- portal ----------
 function paraFora() { paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
-J.sair = async () => { ws.onmessage = null; try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
-function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); guardarDentro(true); recemEntrou = true; reconectar(); }
+J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
+function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 $('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); entrou(); } }));
-J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (ws?.readyState !== 1) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
+J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); });
 async function vivos() {
-  if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
+  if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
 if (J.dentro) document.body.classList.remove('fora');
 faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras(); conectar(); requestAnimationFrame(quadro);

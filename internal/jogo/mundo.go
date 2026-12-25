@@ -5,6 +5,7 @@
 package jogo
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -32,6 +33,11 @@ const (
 	ALCANCE_X = 25
 	ALCANCE_Y = 17
 	BLOCO     = 16
+
+	// Grade espacial fixa (160×160 dividido em células 8×8 -> 20×20 = 400 células).
+	BlocoGrade   = 8
+	GradeLado    = 20
+	GradeCelulas = GradeLado * GradeLado
 )
 
 // REACAO: quanto o piloto demora a perceber um golpe anunciado: não reage melhor que uma pessoa atenta.
@@ -202,15 +208,16 @@ type Mundo struct {
 	Premios         *Premios
 	Eventos         *Eventos
 	Masmorra        *Masmorra
-	sala            int // sala da masmorra em que as coisas estão acontecendo; 0 é o vale
+	sala            uint32 // sala da masmorra em que as coisas estão acontecendo; 0 é o vale
 	Desafios        *Desafios
 	Falas           []Fala
 	Efeitos         []Efeito
+	Quadros         uint64
 
 	chefes          []*CriaturaViva
 	avisos          map[*CriaturaViva]bool
 	AoFalar         []func(Fala)
-	blocos          map[int][]Entidade
+	blocos          [GradeCelulas][]Entidade
 	porTipo         map[string][]*NoRecurso
 	demanda         map[string]Demanda
 	estrutura       map[string]Estrutura
@@ -225,6 +232,15 @@ type Mundo struct {
 	retidos         *[]eventoRetido
 	caixaDia        map[string][2]int64
 	proximaDeEvento int
+
+	// Estado do salvamento periódico assíncrono (executa SalvarLote fora de m.mu).
+	// Hierarquia de travas: m.mu -> saveMu (folha; nunca adquire m.mu ou banco).
+	saveMu        sync.Mutex
+	saveWg        sync.WaitGroup
+	saveEmCurso   bool
+	saveFechado   bool
+	falhaSalvoIDs map[int64]bool
+	falhaCaixaDia map[string][2]int64
 
 	// mu serializa o Tick com as chamadas do transporte. Os métodos exportados
 	// que o transporte usa travam mu por conta própria; os auxiliares internos
@@ -302,9 +318,9 @@ func juntarInstintos(padrao, atual Instintos) Instintos {
 // NewMundo monta o mundo sobre um banco, opcionalmente com relógio, sorte e semente.
 func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	m := &Mundo{
-		Banco:     banco,
-		Agora:     timeNow(),
-		sorte:     rand.Float64,
+		Banco:           banco,
+		Agora:           timeNow(),
+		sorte:           rand.Float64,
 		Jogadores:       map[int64]*Jogador{},
 		Criaturas:       []*CriaturaViva{},
 		CriaturasEvento: []*CriaturaViva{},
@@ -315,7 +331,6 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		Efeitos:         []Efeito{},
 		chefes:          []*CriaturaViva{},
 		avisos:          map[*CriaturaViva]bool{},
-		blocos:          map[int][]Entidade{},
 		porTipo:         map[string][]*NoRecurso{},
 		demanda:         map[string]Demanda{},
 		estrutura:       map[string]Estrutura{},
@@ -341,6 +356,7 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		m.Mapa = NewMapa()
 	}
 	m.seq = m.Agora
+	m.salvarEm = m.Agora + 15_000
 	m.Desafios = NewDesafios(m)
 	if o != nil && (o.Masmorras || o.Covil) {
 		x, y := m.Mapa.abrirMasmorra()
@@ -412,6 +428,9 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 			m.Entrar(id, nil)
 		}
 	}
+	if banco != nil {
+		banco.AoFechar(m.AguardarSalvamento)
+	}
 	return m
 }
 
@@ -457,7 +476,7 @@ func (m *Mundo) restaurarChefe(c *CriaturaViva, s chefeSalvo) {
 	c.RecuperaEm = m.Agora + retomarChefe
 }
 
-func (m *Mundo) salvarChefes() {
+func (m *Mundo) snapshotChefes() map[string]chefeSalvo {
 	out := make(map[string]chefeSalvo, len(m.chefes))
 	for _, c := range m.chefes {
 		danos := make([][2]float64, 0, len(c.Danos))
@@ -473,7 +492,11 @@ func (m *Mundo) salvarChefes() {
 			Luta: luta, Invocou: c.Invocou, Furioso: c.Furioso,
 		}
 	}
-	_ = m.Banco.Gravar("chefes", out)
+	return out
+}
+
+func (m *Mundo) salvarChefes() {
+	_ = m.Banco.Gravar("chefes", m.snapshotChefes())
 }
 
 // Surgir põe no vale uma criatura de evento. Ela some com Remover; nunca renasce.
@@ -481,6 +504,7 @@ func (m *Mundo) Surgir(tipo string, x, y int, evento string, vida float64) *Cria
 	m.proximaDeEvento++
 	c := m.criarCriatura("e"+strconv.Itoa(m.proximaDeEvento), tipo, x, y, vida)
 	c.Evento = evento
+	c.Mudou = MudPos | MudVida | MudMaxVidaLv
 	c.PancadaEm = m.Agora + 3000
 	c.LivreEm = m.Agora + 800
 	m.CriaturasEvento = append(m.CriaturasEvento, c)
@@ -523,7 +547,7 @@ func (m *Mundo) palcoDe(c *CriaturaViva) palco {
 		return m.Desafios
 	case c.Evento == EVENTO_COVIL:
 		if m.Masmorra != nil {
-			if cv := m.Masmorra.Salas[c.Sala]; cv != nil {
+			if cv := m.Masmorra.Salas[c.SalaID]; cv != nil {
 				return cv
 			}
 		}
@@ -549,8 +573,41 @@ func (m *Mundo) corpo(id string, x, y int) Corpo {
 	return Corpo{ID: id, X: x, Y: y, Bloco: -1, Versao: 0, JSON: ""}
 }
 
+func clampCelula(v int) int {
+	if v < 0 {
+		return 0
+	}
+	if v >= GradeLado {
+		return GradeLado - 1
+	}
+	return v
+}
+
 func (m *Mundo) blocoDe(x, y int) int {
-	return (y/BLOCO)*100 + (x / BLOCO)
+	return clampCelula(y/BlocoGrade)*GradeLado + clampCelula(x/BlocoGrade)
+}
+
+func removerDaCelula(lista []Entidade, id string) []Entidade {
+	for i, x := range lista {
+		if x.GetCorpo().ID == id {
+			last := len(lista) - 1
+			lista[i] = lista[last]
+			lista[last] = nil
+			return lista[:last]
+		}
+	}
+	return lista
+}
+
+func marcarEntidadeMudou(e Entidade, bits uint8) {
+	switch v := e.(type) {
+	case *Jogador:
+		v.Mudou |= bits
+	case *CriaturaViva:
+		v.Mudou |= bits
+	case *NoRecurso:
+		v.Mudou |= bits
+	}
 }
 
 func (m *Mundo) por(e Entidade) {
@@ -559,46 +616,78 @@ func (m *Mundo) por(e Entidade) {
 }
 
 func (m *Mundo) tirar(e Entidade) {
-	b := e.GetCorpo().Bloco
-	if lista, ok := m.blocos[b]; ok {
-		novo := make([]Entidade, 0, len(lista))
-		for _, x := range lista {
-			if x.GetCorpo().ID != e.GetCorpo().ID {
-				novo = append(novo, x)
-			}
-		}
-		m.blocos[b] = novo
+	c := e.GetCorpo()
+	if c.Bloco >= 0 && c.Bloco < GradeCelulas {
+		m.blocos[c.Bloco] = removerDaCelula(m.blocos[c.Bloco], c.ID)
+		c.Bloco = -1
 	}
-	delete(m.Entidades, e.GetCorpo().ID)
+	delete(m.Entidades, c.ID)
 }
 
 func (m *Mundo) reposicionar(e Entidade) {
 	c := e.GetCorpo()
 	b := m.blocoDe(c.X, c.Y)
 	if b != c.Bloco {
-		if lista, ok := m.blocos[c.Bloco]; ok {
-			novo := make([]Entidade, 0, len(lista))
-			for _, x := range lista {
-				if x.GetCorpo().ID != c.ID {
-					novo = append(novo, x)
-				}
-			}
-			m.blocos[c.Bloco] = novo
+		if c.Bloco >= 0 && c.Bloco < GradeCelulas {
+			m.blocos[c.Bloco] = removerDaCelula(m.blocos[c.Bloco], c.ID)
 		}
 		m.blocos[b] = append(m.blocos[b], e)
 		c.Bloco = b
 	}
+	marcarEntidadeMudou(e, MudPos)
 	m.mudou(e)
 }
 
 // Mudou marca a entidade como alterada para o próximo envio de rede.
 func (m *Mundo) Mudou(e Entidade) { m.mudou(e) }
 
+// MarcarDBSujo marca o jogador para gravação no próximo SalvarTudo.
+func (m *Mundo) MarcarDBSujo(p *Jogador) { MarcarDBSujo(p) }
+
+// MarcarEuSujo marca bits do estado pessoal do jogador (e p.Sujo/DBSujo).
+func (m *Mundo) MarcarEuSujo(p *Jogador, bits uint32) { MarcarEuSujo(p, bits) }
+
+func (m *Mundo) tocarLook(p *Jogador) {
+	if p == nil {
+		return
+	}
+	p.LookVer++
+	if p.LookVer == 0 {
+		p.LookVer = 1
+	}
+	p.Mudou |= MudLook
+	m.mudou(p)
+}
+
 func (m *Mundo) mudou(e Entidade) {
 	c := e.GetCorpo()
 	m.versoes++
 	c.Versao = m.versoes
 	c.JSON = ""
+}
+
+// VizinhosNoBuffer preenche dst com as entidades dentro de [cx-rx..cx+rx, cy-ry..cy+ry] sem alocar.
+func (m *Mundo) VizinhosNoBuffer(cx, cy, rx, ry int, dst []Entidade) []Entidade {
+	out := dst[:0]
+	if cx+rx < 0 || cy+ry < 0 {
+		return out
+	}
+	x0 := clampCelula((cx - rx) / BlocoGrade)
+	x1 := clampCelula((cx + rx) / BlocoGrade)
+	y0 := clampCelula((cy - ry) / BlocoGrade)
+	y1 := clampCelula((cy + ry) / BlocoGrade)
+	for by := y0; by <= y1; by++ {
+		base := by * GradeLado
+		for bx := x0; bx <= x1; bx++ {
+			for _, e := range m.blocos[base+bx] {
+				c := e.GetCorpo()
+				if absInt(c.X-cx) <= rx && absInt(c.Y-cy) <= ry {
+					out = append(out, e)
+				}
+			}
+		}
+	}
+	return out
 }
 
 // Vizinhos percorre as entidades perto de (x,y) dentro do alcance.
@@ -610,28 +699,7 @@ func (m *Mundo) Vizinhos(x, y int, alc ...int) []Entidade {
 	if len(alc) > 1 {
 		ay = alc[1]
 	}
-	x0 := (x - ax) / BLOCO
-	if x0 < 0 {
-		x0 = 0
-	}
-	x1 := (x + ax) / BLOCO
-	y0 := (y - ay) / BLOCO
-	if y0 < 0 {
-		y0 = 0
-	}
-	y1 := (y + ay) / BLOCO
-	out := []Entidade{}
-	for by := y0; by <= y1; by++ {
-		for bx := x0; bx <= x1; bx++ {
-			for _, e := range m.blocos[by*100+bx] {
-				c := e.GetCorpo()
-				if absInt(c.X-x) <= ax && absInt(c.Y-y) <= ay {
-					out = append(out, e)
-				}
-			}
-		}
-	}
-	return out
+	return m.VizinhosNoBuffer(x, y, ax, ay, []Entidade{})
 }
 
 type publicoR struct {
@@ -672,6 +740,25 @@ type publicoJ struct {
 	Z string    `json:"z"`
 }
 
+func (m *Mundo) acaoPublica(p *Jogador) string {
+	if p.Progresso == nil {
+		return ""
+	}
+	if p.Progresso.Tipo == "fabricar" {
+		return "oficio"
+	}
+	tipo := ""
+	if p.Foco != nil {
+		if r, ok := m.Entidades[p.Foco.ID].(*NoRecurso); ok {
+			tipo = r.Tipo
+		}
+	}
+	if rec, ok := RECURSOS[tipo]; ok {
+		return string(rec.Pericia)
+	}
+	return "coleta"
+}
+
 // Publico é o estado público (o que qualquer cliente pode ver), serializado uma só vez por mudança.
 func (m *Mundo) Publico(e Entidade) string {
 	c := e.GetCorpo()
@@ -699,24 +786,7 @@ func (m *Mundo) Publico(e Entidade) string {
 		texto = jsonString(publicoC{I: c.ID, K: "c", T: cr.Tipo, X: c.X, Y: c.Y, D: cr.Dur, V: cr.Vida, M: cr.VidaMax, EV: ev})
 	default:
 		p := e.(*Jogador)
-		z := ""
-		if p.Progresso != nil {
-			if p.Progresso.Tipo == "fabricar" {
-				z = "oficio"
-			} else {
-				tipo := ""
-				if p.Foco != nil {
-					if r, ok := m.Entidades[p.Foco.ID].(*NoRecurso); ok {
-						tipo = r.Tipo
-					}
-				}
-				if rec, ok := RECURSOS[tipo]; ok {
-					z = string(rec.Pericia)
-				} else {
-					z = "coleta"
-				}
-			}
-		}
+		z := m.acaoPublica(p)
 		texto = jsonString(publicoJ{
 			I: c.ID, K: "j", N: p.D.Nome, X: c.X, Y: c.Y, D: p.Dur,
 			V: math.Ceil(p.D.Vida), M: float64(m.VidaMaxima(p)), L: m.Nivel(p, PericiaCombate), R: m.patente(p.D),
@@ -783,6 +853,7 @@ func (m *Mundo) gastar(p *Jogador, s Slot) {
 		return
 	}
 	p.D.Desgaste[k] = depois
+	MarcarEuSujo(p, EuDesgaste)
 	if antes < DESGASTE_PESA && depois >= DESGASTE_PESA {
 		m.Evento(p, "aviso", fmt.Sprintf("Desgaste: %s já rende menos. Conserte na forja antes que quebre.", ITENS[k].Nome))
 	} else if antes < DESGASTE_CRITICO && depois >= DESGASTE_CRITICO {
@@ -824,8 +895,8 @@ func (m *Mundo) quebrar(p *Jogador, s Slot, k string) {
 		}
 		p.D.Ausencia.Avisos = avisos
 	}
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuEquipado|EuDesgaste|EuInv)
+	m.tocarLook(p)
 }
 
 // consertar: conserta as peças equipadas com ao menos `minimo`% de desgaste,
@@ -857,7 +928,7 @@ func (m *Mundo) consertar(p *Jogador, minimo float64) {
 	} else {
 		m.Evento(p, "aviso", fmt.Sprintf("Faltou ouro para o conserto (%d).", m.CustoConserto(p)))
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuDesgaste|EuOuro)
 }
 
 func (m *Mundo) precoConserto(p *Jogador, k string) int64 {
@@ -971,6 +1042,8 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
 		d.X = m.Mapa.Nascimento.X
 		d.Y = m.Mapa.Nascimento.Y
+	} else if m.Masmorra != nil && m.Masmorra.naSala(d.X, d.Y) { // saiu do jogo lá dentro: volta na entrada
+		d.X, d.Y = m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y
 	}
 	var soltaEm int64
 	if d.Plano != nil && d.Plano.Situacao == "pausado" {
@@ -987,6 +1060,10 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		Relogio:  m.Agora,
 		Balanco:  novoBalanco(m.Agora),
 		Sujo:     true,
+		DBSujo:   true,
+		LookVer:  1,
+		Mudou:    MudPos | MudVida | MudMaxVidaLv | MudAcao | MudLook,
+		EuSujo:   EuTudoMask,
 		Recentes: []Plano{},
 	}
 	p.Classe = "j"
@@ -996,6 +1073,11 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	if d.Vida <= 0 {
 		d.Vida = float64(m.VidaMaxima(p))
 	}
+	if m.Grupos != nil {
+		p.grupoID = m.Grupos.GrupoID(conta)
+	}
+	p.ultimoControle = m.Controle(p)
+	p.ultimasFlags = p.FlagsBitmask(m.Agora)
 	m.Contratos.Renovar(p)
 	m.Jogadores[conta] = p
 	m.por(p)
@@ -1009,6 +1091,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
 	if z.Aparencia != nil {
 		p.D.Aparencia = *z.Aparencia
+		m.tocarLook(p)
 	}
 	if z.Frase != nil {
 		f := strings.TrimSpace(controleChars.ReplaceAllString(*z.Frase, " "))
@@ -1017,9 +1100,11 @@ func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
 		}
 		p.D.Frase = f
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuAparencia)
 	m.mudou(p)
-	_ = m.Banco.Salvar(p.D.ID, p.D)
+	if m.Banco.Salvar(p.D.ID, p.D) == nil {
+		p.DBSujo = false
+	}
 }
 
 // Perfil é o resumo público de um personagem pelo nome da conta.
@@ -1093,7 +1178,7 @@ func (m *Mundo) Conectar(p *Jogador) *Balanco {
 	p.Conexoes++
 	p.SoltaEm = 0
 	p.D.UltimaPresenca = m.Agora
-	p.Sujo = true
+	MarcarEuSujo(p, EuTudoMask)
 	if p.Conexoes > 1 {
 		return nil
 	}
@@ -1114,7 +1199,9 @@ func (m *Mundo) Desconectar(p *Jogador) {
 	if p.Assumido || (p.D.Plano != nil && p.D.Plano.Situacao == "pausado") {
 		p.SoltaEm = m.Agora + voltaDoHumano
 	}
-	_ = m.Banco.Salvar(p.D.ID, p.D)
+	if m.Banco.Salvar(p.D.ID, p.D) == nil {
+		p.DBSujo = false
+	}
 }
 
 func (m *Mundo) soltar(p *Jogador) {
@@ -1136,7 +1223,9 @@ func (m *Mundo) Retirar(id int64) {
 		return
 	}
 	m.EncerrarPlano(p, "parado", "Deixou a estrada.")
-	_ = m.Banco.Salvar(p.D.ID, p.D)
+	if m.Banco.Salvar(p.D.ID, p.D) == nil {
+		p.DBSujo = false
+	}
 	m.tirar(p)
 	delete(m.Jogadores, id)
 	m.esquecer(p)
@@ -1157,31 +1246,396 @@ func (m *Mundo) podeSair(p *Jogador) bool {
 	return true
 }
 
-// SalvarTudo grava todos os jogadores, demanda, chefes, eventos e a medida diária de ouro.
-func (m *Mundo) SalvarTudo() {
-	medido := make(map[string][2]int64, len(m.caixaDia))
-	for k, v := range m.caixaDia {
-		medido[k] = v
+type loteSalvamento struct {
+	seq         uint64
+	dia         int64
+	ids         []int64
+	dados       []*DadosPersonagem
+	demanda     map[string]Demanda
+	chefes      map[string]chefeSalvo
+	ocorrencias []LinhaOcorrencia
+	medido      map[string][2]int64
+}
+
+func clonarPtrStr(p *string) *string {
+	if p == nil {
+		return nil
 	}
-	dia := InicioDoDia(m.Agora)
-	_ = m.Banco.Transacao(func() error {
-		for _, p := range m.Jogadores {
-			_ = m.Banco.Salvar(p.D.ID, p.D)
+	v := *p
+	return &v
+}
+
+func clonarPtrInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func clonarPtrInt64(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func clonarPlano(p Plano) Plano {
+	cp := p
+	cp.Nome = clonarPtrStr(p.Nome)
+	cp.Intencao = clonarPtrStr(p.Intencao)
+	if p.Passos != nil {
+		cp.Passos = make([]Passo, len(p.Passos))
+		for i, s := range p.Passos {
+			cp.Passos[i] = Passo{
+				Acao:       s.Acao,
+				Alvo:       clonarPtrStr(s.Alvo),
+				Item:       clonarPtrStr(s.Item),
+				Quantidade: clonarPtrInt(s.Quantidade),
+				Preco:      clonarPtrInt(s.Preco),
+				X:          clonarPtrInt(s.X),
+				Y:          clonarPtrInt(s.Y),
+				Segundos:   clonarPtrInt(s.Segundos),
+			}
 		}
-		_ = m.Banco.Gravar("demanda", m.demanda)
-		m.salvarChefes()
-		if m.Eventos != nil {
-			m.Eventos.Salvar()
+	}
+	if p.Guarda != nil {
+		g := *p.Guarda
+		if g.Regioes != nil {
+			g.Regioes = append([]string(nil), g.Regioes...)
 		}
-		for k, v := range medido {
-			partes := strings.SplitN(k, "|", 2)
-			morador := len(partes) == 2 && partes[1] == "1"
-			_ = m.Banco.SomarEconomia(dia, partes[0], morador, v[0], v[1])
+		cp.Guarda = &g
+	}
+	return cp
+}
+
+func clonarEstadoPlano(e *EstadoPlano) *EstadoPlano {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.Plano = clonarPlano(e.Plano)
+	cp.UltimaQueda = clonarPtrInt64(e.UltimaQueda)
+	cp.Prazo = clonarPtrInt64(e.Prazo)
+	cp.PrimeiroEm = clonarPtrInt64(e.PrimeiroEm)
+	cp.SemAlvoDesde = clonarPtrInt64(e.SemAlvoDesde)
+	if e.Tempos != nil {
+		cp.Tempos = make(map[Atividade]int64, len(e.Tempos))
+		for k, v := range e.Tempos {
+			cp.Tempos[k] = v
+		}
+	}
+	if e.Duracoes != nil {
+		cp.Duracoes = make([]*DuracaoPasso, len(e.Duracoes))
+		for i, d := range e.Duracoes {
+			if d != nil {
+				dd := *d
+				cp.Duracoes[i] = &dd
+			}
+		}
+	}
+	cp.Ganhos = clonarBalanco(e.Ganhos)
+	return &cp
+}
+
+// clonarDadosPersonagem cria uma cópia profunda imutável de DadosPersonagem
+// para serialização e persistência fora de m.mu sem data races.
+func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
+	if d == nil {
+		return nil
+	}
+	cp := *d
+	if d.Aparencia != nil {
+		cp.Aparencia = append(Aparencia(nil), d.Aparencia...)
+	}
+	cp.XP = clonarXP(d.XP)
+	if d.Mochila != nil {
+		cp.Mochila = make(map[string]int, len(d.Mochila))
+		for k, v := range d.Mochila {
+			cp.Mochila[k] = v
+		}
+	}
+	if d.Cofre != nil {
+		cp.Cofre = make(map[string]int, len(d.Cofre))
+		for k, v := range d.Cofre {
+			cp.Cofre[k] = v
+		}
+	}
+	if d.Equipado != nil {
+		cp.Equipado = make(map[Slot]string, len(d.Equipado))
+		for k, v := range d.Equipado {
+			cp.Equipado[k] = v
+		}
+	}
+	if d.Contratos != nil {
+		cp.Contratos = append([]Contrato(nil), d.Contratos...)
+	}
+	cp.Quadros = clonarQuadros(d.Quadros)
+	if d.Grimorio != nil {
+		cp.Grimorio = make(map[string]Plano, len(d.Grimorio))
+		for k, v := range d.Grimorio {
+			cp.Grimorio[k] = clonarPlano(v)
+		}
+	}
+	cp.Plano = clonarEstadoPlano(d.Plano)
+	cp.Interrompido = clonarEstadoPlano(d.Interrompido)
+	cp.Ausencia = clonarBalanco(d.Ausencia)
+	cp.Historia = clonarHistoria(d.Historia)
+	if d.Primeiros != nil {
+		pr := append([]string(nil), (*d.Primeiros)...)
+		cp.Primeiros = &pr
+	}
+	cp.XpModo = clonarXpModo(d.XpModo)
+	if d.Chao != nil {
+		cp.Chao = append([]Monte(nil), d.Chao...)
+	}
+	if d.Titulos != nil {
+		cp.Titulos = append([]string(nil), d.Titulos...)
+	}
+	cp.Feitos = clonarFeitos(d.Feitos)
+	if d.Folego != nil {
+		f := *d.Folego
+		cp.Folego = &f
+	}
+	if d.Desgaste != nil {
+		cp.Desgaste = make(map[string]float64, len(d.Desgaste))
+		for k, v := range d.Desgaste {
+			cp.Desgaste[k] = v
+		}
+	}
+	return &cp
+}
+
+func (m *Mundo) reaplicarFalhasSalvo() {
+	m.saveMu.Lock()
+	ids := m.falhaSalvoIDs
+	caixa := m.falhaCaixaDia
+	m.falhaSalvoIDs = nil
+	m.falhaCaixaDia = nil
+	m.saveMu.Unlock()
+
+	for id := range ids {
+		if p := m.Jogadores[id]; p != nil {
+			p.DBSujo = true
+		}
+	}
+	for k, v := range caixa {
+		cur := m.caixaDia[k]
+		cur[0] += v[0]
+		cur[1] += v[1]
+		m.caixaDia[k] = cur
+	}
+}
+
+func (m *Mundo) registrarFalhaLote(lote *loteSalvamento) {
+	if lote == nil {
+		return
+	}
+	m.saveMu.Lock()
+	if len(lote.ids) > 0 {
+		if m.falhaSalvoIDs == nil {
+			m.falhaSalvoIDs = make(map[int64]bool, len(lote.ids))
+		}
+		for _, id := range lote.ids {
+			m.falhaSalvoIDs[id] = true
+		}
+	}
+	if len(lote.medido) > 0 {
+		if m.falhaCaixaDia == nil {
+			m.falhaCaixaDia = make(map[string][2]int64, len(lote.medido))
+		}
+		for k, v := range lote.medido {
+			cur := m.falhaCaixaDia[k]
+			cur[0] += v[0]
+			cur[1] += v[1]
+			m.falhaCaixaDia[k] = cur
+		}
+	}
+	m.saveMu.Unlock()
+}
+
+func (m *Mundo) montarLoteSalvamento(todos, clonar bool) *loteSalvamento {
+	m.reaplicarFalhasSalvo()
+	lote := &loteSalvamento{
+		seq:     m.Banco.ProxSeqGravacao(),
+		dia:     InicioDoDia(m.Agora),
+		demanda: make(map[string]Demanda, len(m.demanda)),
+		chefes:  m.snapshotChefes(),
+		medido:  make(map[string][2]int64, len(m.caixaDia)),
+	}
+	for k, v := range m.demanda {
+		lote.demanda[k] = v
+	}
+	for k, v := range m.caixaDia {
+		lote.medido[k] = v
+		delete(m.caixaDia, k)
+	}
+	if m.Eventos != nil {
+		lote.ocorrencias = m.Eventos.SnapshotLinhas()
+	}
+	for _, p := range m.Jogadores {
+		if todos || p.DBSujo {
+			lote.ids = append(lote.ids, p.D.ID)
+			if clonar {
+				lote.dados = append(lote.dados, clonarDadosPersonagem(p.D))
+			} else {
+				lote.dados = append(lote.dados, p.D)
+			}
+			p.DBSujo = false
+		}
+	}
+	return lote
+}
+
+// persistirLote grava o lote numa transação só. Se ela falhar, tenta cada parte separada: uma ficha ou um
+// registro com erro não pode impedir o resto de ser salvo. Devolve o que ficou sem gravar, ou nil.
+func (m *Mundo) persistirLote(lote *loteSalvamento) *loteSalvamento {
+	if lote == nil || m.Banco == nil {
+		return nil
+	}
+	medir := func(k string, v [2]int64) error {
+		partes := strings.SplitN(k, "|", 2)
+		morador := len(partes) == 2 && partes[1] == "1"
+		return m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1])
+	}
+	err := m.Banco.Transacao(func() error {
+		if err := m.Banco.SalvarLoteComSeq(lote.dados, lote.seq); err != nil {
+			return err
+		}
+		if err := m.Banco.Gravar("demanda", lote.demanda); err != nil {
+			return err
+		}
+		if err := m.Banco.Gravar("chefes", lote.chefes); err != nil {
+			return err
+		}
+		for _, oc := range lote.ocorrencias {
+			if err := m.Banco.GravarOcorrencia(oc); err != nil {
+				return err
+			}
+		}
+		for k, v := range lote.medido {
+			if err := medir(k, v); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
-	for k := range m.caixaDia {
-		delete(m.caixaDia, k)
+	if err == nil {
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Salvamento: o lote de %d personagem(ns) falhou: %v\n", len(lote.dados), err)
+
+	// Com o banco fora do ar, tentar parte por parte só faria esperar: tudo volta no próximo salvamento.
+	ctx, cancelar := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelar()
+	if err := m.Banco.DB.PingContext(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "Salvamento: banco fora do ar, nada foi gravado: %v\n", err)
+		return lote
+	}
+
+	resto := &loteSalvamento{medido: map[string][2]int64{}}
+	m.salvarDividindo(lote.dados, lote.seq, resto)
+	// Cada parte tem a sua transação: no PostgreSQL, um erro dentro de uma transação condena o resto dela.
+	// Demanda, chefes e ocorrências não entram em resto porque todo salvamento já os grava de novo.
+	parte := func(nome string, f func() error) bool {
+		err := m.Banco.Transacao(f)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Salvamento: %s ficou sem gravar: %v\n", nome, err)
+		}
+		return err == nil
+	}
+	parte("a demanda", func() error { return m.Banco.Gravar("demanda", lote.demanda) })
+	parte("o estado dos chefes", func() error { return m.Banco.Gravar("chefes", lote.chefes) })
+	for _, oc := range lote.ocorrencias {
+		parte("a ocorrência "+oc.ID, func() error { return m.Banco.GravarOcorrencia(oc) })
+	}
+	for k, v := range lote.medido {
+		if !parte("a medida de ouro "+k, func() error { return medir(k, v) }) {
+			resto.medido[k] = v
+		}
+	}
+	return resto
+}
+
+// salvarDividindo grava as fichas partindo a lista ao meio a cada erro, até isolar as que não gravam.
+// Assim um defeito numa ficha custa poucas transações, e não uma por personagem.
+func (m *Mundo) salvarDividindo(dados []*DadosPersonagem, seq uint64, resto *loteSalvamento) {
+	if len(dados) == 0 {
+		return
+	}
+	err := m.Banco.SalvarLoteComSeq(dados, seq)
+	if err == nil {
+		return
+	}
+	if len(dados) == 1 {
+		fmt.Fprintf(os.Stderr, "Salvamento: a conta %d ficou sem gravar: %v\n", dados[0].ID, err)
+		resto.ids = append(resto.ids, dados[0].ID)
+		return
+	}
+	meio := len(dados) / 2
+	m.salvarDividindo(dados[:meio], seq, resto)
+	m.salvarDividindo(dados[meio:], seq, resto)
+}
+
+// AguardarSalvamento espera o término de qualquer gravação assíncrona em andamento.
+// Seguro chamar com ou sem m.mu tomado (a goroutine de gravação nunca adquire m.mu).
+func (m *Mundo) AguardarSalvamento() {
+	if m == nil {
+		return
+	}
+	m.saveWg.Wait()
+}
+
+// SalvarTudoAssincrono clona os jogadores com DBSujo sob m.mu (< 1 ms) e executa
+// SalvarLote em goroutine serializada fora de m.mu. Se um salvamento já estiver em curso,
+// pula este ciclo preservando DBSujo para o próximo. Chamar sob m.mu.
+func (m *Mundo) SalvarTudoAssincrono() {
+	m.saveMu.Lock()
+	if m.saveEmCurso || m.saveFechado {
+		m.saveMu.Unlock()
+		return
+	}
+	m.saveEmCurso = true
+	m.saveWg.Add(1)
+	m.saveMu.Unlock()
+
+	lote := m.montarLoteSalvamento(false, true)
+	go func() {
+		defer func() {
+			m.saveMu.Lock()
+			m.saveEmCurso = false
+			m.saveMu.Unlock()
+			m.saveWg.Done()
+		}()
+		m.registrarFalhaLote(m.persistirLote(lote))
+	}()
+}
+
+// SalvarTudo drena qualquer gravação assíncrona em curso e grava sincronamente os jogadores
+// com alterações persistentes (DBSujo), demanda, chefes, eventos e a medida diária de ouro.
+func (m *Mundo) SalvarTudo() { m.salvarMundo(false) }
+
+// SalvarAgora drena qualquer gravação assíncrona em curso e força a gravação síncrona de
+// todos os jogadores em memória (independente de DBSujo).
+func (m *Mundo) SalvarAgora() { m.salvarMundo(true) }
+
+// Fechar impede novos salvamentos assíncronos, aguarda os em curso e persiste todos os jogadores.
+func (m *Mundo) Fechar() {
+	m.Travar()
+	m.saveMu.Lock()
+	m.saveFechado = true
+	m.saveMu.Unlock()
+	m.SalvarAgora()
+	m.Destravar()
+}
+
+func (m *Mundo) salvarMundo(todos bool) {
+	m.AguardarSalvamento()
+	lote := m.montarLoteSalvamento(todos, false)
+	if resto := m.persistirLote(lote); resto != nil {
+		m.registrarFalhaLote(resto)
+		m.reaplicarFalhasSalvo()
 	}
 }
 
@@ -1280,7 +1734,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			contratos: contr, proxContr: p.D.ProximoContrato, quadros: clonarQuadros(p.D.Quadros),
 			fragmentos: p.D.Fragmentos, titulos: tits, titulo: p.D.Titulo,
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
-			feitos: clonarFeitos(p.D.Feitos),
+			feitos:  clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
 		})
 	}
@@ -1318,7 +1772,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			if r.plano != nil {
 				r.plano.Ganhos = r.ganhos
 			}
-			r.p.Sujo = true
+			MarcarEuSujo(r.p, EuTudoMask)
 			m.mudou(r.p)
 		}
 		m.caixaDia = caixaAntes
@@ -1358,12 +1812,12 @@ func (m *Mundo) Efeito(x, y int, f map[string]any) { m.efeito(x, y, f) }
 
 func (m *Mundo) efeito(x, y int, f map[string]any) {
 	sala := m.sala
-	if id, ok := f["i"].(string); ok && sala == 0 {
+	if id, ok := f["i"].(string); ok && sala == SalaMundo {
 		if e := m.Entidades[id]; e != nil {
-			sala = e.GetCorpo().Sala
+			sala = e.GetCorpo().SalaID
 		}
 	}
-	m.Efeitos = append(m.Efeitos, Efeito{X: x, Y: y, F: f, Sala: sala})
+	m.Efeitos = append(m.Efeitos, Efeito{X: x, Y: y, F: f, SalaID: sala})
 }
 
 // Primeiro marca um dos primeiros passos de quem acabou de chegar.
@@ -1379,7 +1833,7 @@ func (m *Mundo) Primeiro(p *Jogador, passo string) {
 	}
 	l = append(l, passo)
 	p.D.Primeiros = &l
-	p.Sujo = true
+	MarcarEuSujo(p, EuPrimeiros)
 	if len(l) == len(PrimeirosLista) {
 		p.D.Primeiros = nil
 		m.Evento(p, "primeiros", "Primeiros passos completos. Daqui em diante, o vale é seu.")
@@ -1432,12 +1886,20 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 	if depois > antes {
 		if per == PericiaCombate {
 			p.D.Vida = float64(m.VidaMaxima(p))
+			p.Mudou |= MudVida | MudMaxVidaLv
+			m.tocarLook(p)
+			maskSubiu := EuVitals | EuDicas
+			if m.Folego {
+				maskSubiu |= EuFolego
+			}
+			MarcarEuSujo(p, maskSubiu)
 		}
 		m.Contratos.Renovar(p) // nível novo pode preencher quadros que estavam sem pedido ao alcance
 		m.efeito(p.X, p.Y, map[string]any{"k": "nivel", "i": p.ID, "p": PERICIAS[string(per)], "n": depois})
 		m.Evento(p, "nivel", fmt.Sprintf("%s subiu para o nível %d.", PERICIAS[string(per)], depois))
 		nova := m.patente(p.D)
 		if nova != nil && (patente == nil || *nova != *patente) {
+			m.tocarLook(p)
 			m.Evento(p, "patente", fmt.Sprintf("Nova patente: %s!", PATENTES[*nova].Nome))
 		}
 		if m.Feitos != nil {
@@ -1445,7 +1907,7 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 		}
 		m.mudou(p)
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuXP)
 }
 
 // GanharOuro soma ouro ao personagem e registra a origem na medida diária.
@@ -1456,7 +1918,7 @@ func (m *Mundo) GanharOuro(p *Jogador, n int64, origemOpt ...string) {
 		if len(origemOpt) > 0 && origemOpt[0] != "" {
 			m.MedirOuro(p, origemOpt[0], n)
 		}
-		p.Sujo = true
+		MarcarEuSujo(p, EuOuro)
 	}
 }
 
@@ -1468,7 +1930,7 @@ func (m *Mundo) GastarOuro(p *Jogador, n int64, origem string) {
 		if origem != "" {
 			m.MedirOuro(p, origem, -n)
 		}
-		p.Sujo = true
+		MarcarEuSujo(p, EuOuro)
 	}
 }
 
@@ -1492,7 +1954,7 @@ func (m *Mundo) MedirOuro(p *Jogador, origem string, n int64) {
 func (m *Mundo) Guardar(p *Jogador, item string, n int) {
 	p.D.Cofre[item] += n
 	m.anotar(p, func(b *Balanco) { b.Itens[item] += n })
-	p.Sujo = true
+	MarcarEuSujo(p, EuCofre)
 }
 
 // Capacidade é quanto a mochila aguenta com os alforjes que ele tem.
@@ -1517,7 +1979,7 @@ func (m *Mundo) receber(p *Jogador, item string, n int) int {
 	cabe := minInt(n, m.Espaco(p))
 	if cabe > 0 {
 		p.D.Mochila[item] += cabe
-		p.Sujo = true
+		MarcarEuSujo(p, EuInv)
 		m.anotar(p, func(b *Balanco) { b.Itens[item] += cabe })
 		for _, r := range RECURSOS {
 			if r.Item == item {
@@ -1549,7 +2011,7 @@ func (m *Mundo) porNoChao(p *Jogador, item string, n int, x, y int, largado bool
 		if s.Item == item && s.X == x && s.Y == y && s.Largado == largado {
 			s.N += n
 			s.Ate = ate
-			p.Sujo = true
+			MarcarEuSujo(p, EuChao)
 			return
 		}
 	}
@@ -1571,7 +2033,7 @@ func (m *Mundo) porNoChao(p *Jogador, item string, n int, x, y int, largado bool
 		}
 		p.D.Chao = append(p.D.Chao[:pior], p.D.Chao[pior+1:]...)
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuChao)
 }
 
 func (m *Mundo) recolher(p *Jogador, comLargados bool) int {
@@ -1602,7 +2064,7 @@ func (m *Mundo) recolher(p *Jogador, comLargados bool) int {
 			}
 		}
 		p.D.Chao = resto
-		p.Sujo = true
+		MarcarEuSujo(p, EuInv|EuChao)
 	}
 	return total
 }
@@ -1660,8 +2122,8 @@ func (m *Mundo) assumir(p *Jogador) {
 	p.Guardando = false
 	p.EsperaAte = 0
 	m.largar(p)
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuFlags|EuPlano|EuAlvo)
+	m.tocarLook(p)
 }
 
 // Tomar é o botão "Assumir": segura o personagem sem precisar andar.
@@ -1673,7 +2135,8 @@ func (m *Mundo) Tomar(p *Jogador) {
 func (m *Mundo) largar(p *Jogador) {
 	if p.Progresso != nil {
 		p.Progresso = nil
-		p.Sujo = true
+		p.Mudou |= MudAcao
+		MarcarEuSujo(p, EuProgresso)
 		m.mudou(p)
 	}
 }
@@ -2094,8 +2557,8 @@ func (m *Mundo) IniciarPlano(p *Jogador, bruto Plano, origem string, breveOpt ..
 		texto += fmt.Sprintf(" e mais %d passo(s)", len(plano.Passos)-1)
 	}
 	m.Evento(p, "plano", texto+".")
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuPlano|EuFlags)
+	m.tocarLook(p)
 	res := Resultado{Ok: true}
 	if len(avisos) > 0 {
 		res.Avisos = avisos
@@ -2119,8 +2582,8 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	p.Fuga = false
 	p.EsperaAte = 0
 	m.largar(p)
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
+	m.tocarLook(p)
 	m.Evento(p, "plano_"+como, texto)
 	volta := p.D.Interrompido
 	if volta == nil {
@@ -2169,8 +2632,8 @@ func (m *Mundo) Retomar(p *Jogador) {
 		p.D.Interrompido.Situacao = "rodando"
 	}
 	m.Evento(p, "devolvido", "Controle devolvido ao Eco.")
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
+	m.tocarLook(p)
 }
 
 // PermitirAgente liga ou desliga o controle por agente.
@@ -2182,7 +2645,8 @@ func (m *Mundo) PermitirAgente(p *Jogador, sim bool) {
 	if !sim && p.D.Plano != nil && p.D.Plano.Origem == "agente" {
 		m.EncerrarPlano(p, "parado", "Controle por agente desligado pelo dono.")
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuFlags)
+	MarcarDBSujo(p)
 }
 
 // DispensarAgente para o plano do agente quando a chave ou o acesso é revogado.
@@ -2195,8 +2659,8 @@ func (m *Mundo) DispensarAgente(p *Jogador) {
 	}
 	p.AgenteEm = 0
 	p.Assumido = false
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuFlags|EuPlano)
+	m.tocarLook(p)
 }
 
 // SalvarNoGrimorio guarda um plano: sem plano explícito, o recente com esse nome ou o último iniciado.
@@ -2230,7 +2694,7 @@ func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultad
 	novo := *plano
 	novo.Nome = &n
 	p.D.Grimorio[n] = novo
-	p.Sujo = true
+	MarcarEuSujo(p, EuGrimorio)
 	return Resultado{Ok: true}
 }
 
@@ -2261,8 +2725,8 @@ func (m *Mundo) Equipar(p *Jogador, item string) Resultado {
 		p.D.Mochila[antes]++
 	}
 	p.D.Equipado[i.Slot] = item
-	p.Sujo = true
-	m.mudou(p)
+	MarcarEuSujo(p, EuEquipado|EuInv)
+	m.tocarLook(p)
 	return Resultado{Ok: true}
 }
 
@@ -2290,6 +2754,7 @@ func (m *Mundo) LargarItem(p *Jogador, item string, qtd *int) Resultado {
 		return Falha("Você já tem coisas demais no chão. Pegue algumas antes.")
 	}
 	m.TirarDe(p.D.Mochila, item, n)
+	MarcarEuSujo(p, EuInv)
 	m.porNoChao(p, item, n, p.X, p.Y, true)
 	return Resultado{Ok: true}
 }
@@ -2320,7 +2785,8 @@ func (m *Mundo) Comer(p *Jogador, item string) Resultado {
 		p.Veneno = nil
 	}
 	m.efeito(p.X, p.Y, map[string]any{"k": "cura", "i": p.ID, "v": i.Cura})
-	p.Sujo = true
+	p.Mudou |= MudVida
+	MarcarEuSujo(p, EuVitals|EuInv|EuFlags)
 	m.mudou(p)
 	return Resultado{Ok: true}
 }
@@ -2409,6 +2875,7 @@ func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
 	ouro, f := m.Orcar(item, n)
 	m.demanda[item] = Demanda{Fator: f, Em: m.Agora}
 	m.TirarDe(p.D.Mochila, item, n)
+	MarcarEuSujo(p, EuInv)
 	m.GanharOuro(p, ouro, "mercadora")
 	return ouro
 }
@@ -2441,7 +2908,7 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 	}
 	if p != nil {
 		m.anotar(p, contas)
-		p.Sujo = true
+		MarcarEuSujo(p, EuOuro|EuCofre)
 		if l.Aviso != "" {
 			m.Evento(p, "mercado", l.Aviso)
 		}
@@ -2466,6 +2933,7 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 // Tick avança a simulação até o instante dado.
 func (m *Mundo) Tick(agora int64) {
 	m.Agora = agora
+	m.Quadros++
 	idS := make([]int64, 0, len(m.Jogadores))
 	for id := range m.Jogadores {
 		idS = append(idS, id)
@@ -2479,11 +2947,14 @@ func (m *Mundo) Tick(agora int64) {
 		if p.SoltaEm != 0 && agora >= p.SoltaEm {
 			m.soltar(p)
 		}
-		m.sala = p.Sala
+		m.sala = p.SalaID
 		m.isolar(p.ID, func() { m.passoJogador(p) })
-		m.sala = 0
+		m.sala = SalaMundo
+		m.sincronizarEstadoJogador(p)
 		if m.podeSair(p) {
-			_ = m.Banco.Salvar(p.D.ID, p.D)
+			if m.Banco.Salvar(p.D.ID, p.D) == nil {
+				p.DBSujo = false
+			}
 			m.tirar(p)
 			delete(m.Jogadores, p.D.ID)
 			m.esquecer(p)
@@ -2513,6 +2984,7 @@ func (m *Mundo) Tick(agora int64) {
 		if r.RenasceEm != 0 && agora >= r.RenasceEm {
 			r.RenasceEm = 0
 			r.Cargas = RECURSOS[r.Tipo].Cargas
+			r.Mudou |= MudCargas
 			m.mudou(r)
 		}
 	}
@@ -2525,7 +2997,7 @@ func (m *Mundo) Tick(agora int64) {
 	}
 	if agora >= m.salvarEm {
 		m.salvarEm = agora + 15_000
-		m.SalvarTudo()
+		m.SalvarTudoAssincrono()
 	}
 }
 
@@ -2602,10 +3074,11 @@ func (m *Mundo) andar(e Entidade, dx, dy, passo, diagonal int) {
 		v.LivreEm = max64i(v.LivreEm, m.Agora-TICK) + int64(dur)
 		v.D.X = c.X
 		v.D.Y = c.Y
+		MarcarDBSujo(v)
 		if len(v.D.Chao) > 0 {
 			m.recolher(v, false)
 		}
-		if m.Feitos != nil && v.Sala == 0 {
+		if m.Feitos != nil && v.SalaID == SalaMundo {
 			m.Feitos.Pisou(v)
 		}
 	case *CriaturaViva:
@@ -2686,6 +3159,39 @@ func (m *Mundo) cronometrar(p *Jogador) {
 	e.Tempos[a] += dt
 	e.Ativo += dt
 	e.AtivoPasso += dt
+	if dt > 0 {
+		MarcarDBSujo(p)
+	}
+}
+
+// sincronizarEstadoJogador detecta transições implícitas (ex: timeout de AgenteEm, foco/flags/ação)
+// garantindo que LookVer, Mudou e EuSujo reflitam fielmente o estado atual.
+func (m *Mundo) sincronizarEstadoJogador(p *Jogador) {
+	if ctrl := m.Controle(p); ctrl != p.ultimoControle {
+		p.ultimoControle = ctrl
+		p.Mudou |= MudAcao
+		m.tocarLook(p)
+		MarcarEuSujo(p, EuFlags)
+	}
+	alvo := ""
+	if p.Foco != nil {
+		alvo = p.Foco.ID
+	}
+	if alvo != p.ultimoAlvo {
+		p.ultimoAlvo = alvo
+		p.EuSujo |= EuAlvo
+		p.Sujo = true
+	}
+	if fl := p.FlagsBitmask(m.Agora); fl != p.ultimasFlags {
+		p.ultimasFlags = fl
+		p.EuSujo |= EuFlags
+		p.Sujo = true
+	}
+	if acao := m.acaoPublica(p); acao != p.ultimaAcao {
+		p.ultimaAcao = acao
+		p.Mudou |= MudAcao
+		m.mudou(p)
+	}
 }
 
 func (m *Mundo) passoJogador(p *Jogador) {
@@ -2696,13 +3202,14 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			p.RenasceEm = 0
 			p.D.Vida = float64(m.VidaMaxima(p)) * 0.6
 			p.X, p.Y = m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y
-			if p.Sala != 0 { // caiu numa masmorra: acorda na entrada
-				p.Sala = 0
+			if p.SalaID != SalaMundo { // caiu numa masmorra: acorda na entrada
+				p.SalaID = SalaMundo
 				p.X, p.Y = m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y
 			}
 			p.D.X, p.D.Y = p.X, p.Y
 			p.Dur = 0
-			p.Sujo = true
+			p.Mudou |= MudVida
+			MarcarEuSujo(p, EuVitals|EuFlags)
 			m.reposicionar(p)
 		}
 		return
@@ -2736,13 +3243,13 @@ func (m *Mundo) passoJogador(p *Jogador) {
 					}
 				}
 				p.D.Chao = vivos
-				p.Sujo = true
+				MarcarEuSujo(p, EuChao)
 			}
 		}
 		p.RegenEm = t + 1000
 		max := m.VidaMaxima(p)
 		lugar := m.Mapa.LugarEm(p.X, p.Y)
-		if p.Sala != 0 {
+		if p.SalaID != SalaMundo {
 			lugar = nil // a sala não fica em lugar nenhum do vale
 		}
 		if p.D.Quadros == nil {
@@ -2754,7 +3261,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		if lugar != nil {
 			m.Contratos.Registrar(p, "visitar", lugar.ID)
 		}
-		if m.Feitos != nil && p.Sala == 0 {
+		if m.Feitos != nil && p.SalaID == SalaMundo {
 			m.Feitos.Permaneceu(p)
 		}
 		if p.D.Vida < float64(max) && p.Veneno == nil && t-p.CombateEm > 6000 {
@@ -2763,7 +3270,8 @@ func (m *Mundo) passoJogador(p *Jogador) {
 				reg = 0.07
 			}
 			p.D.Vida = math.Min(float64(max), p.D.Vida+float64(max)*reg)
-			p.Sujo = true
+			p.Mudou |= MudVida
+			MarcarEuSujo(p, EuVitals)
 			m.mudou(p)
 		}
 	}
@@ -2920,6 +3428,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		}
 		m.gastar(p, SlotArma)
 		m.efeito(c.X, c.Y, map[string]any{"k": "dano", "i": c.ID, "v": dano, "de": p.ID})
+		c.Mudou |= MudVida
 		m.mudou(c)
 		if pal != nil {
 			pal.AoFerir(c, p, dano)
@@ -2965,7 +3474,8 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		bonus := ITENS[ferramenta].Rapidez*est + math.Min(0.25, float64(m.Nivel(p, def.Pericia)-def.Nivel)*0.012)
 		dur := jsRound(float64(def.Tempo) * (1 - bonus))
 		p.Progresso = &Progresso{Tipo: "coletar", Item: def.Item, Fim: t + int64(dur), Dur: dur}
-		p.Sujo = true
+		p.Mudou |= MudAcao
+		MarcarEuSujo(p, EuProgresso)
 		m.mudou(p)
 		return
 	}
@@ -2973,7 +3483,10 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		return
 	}
 	p.Progresso = nil
+	p.Mudou |= MudAcao
+	MarcarEuSujo(p, EuProgresso)
 	r.Cargas--
+	r.Mudou |= MudCargas
 	if r.Cargas <= 0 {
 		r.RenasceEm = t + int64(float64(def.Renasce)*(0.8+m.sorte()*0.4))
 		m.mudou(r)
@@ -3182,6 +3695,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 	for k := range c.Danos {
 		delete(c.Danos, k)
 	}
+	c.Mudou |= MudVida
 	m.mudou(c)
 	// O abate de um chefe vai para o disco junto com o saque.
 	if def.Chefe {
@@ -3197,8 +3711,8 @@ func (m *Mundo) abater(c *CriaturaViva) {
 
 func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
 	m.anotar(j, func(b *Balanco) { b.Abates[tipo]++ })
+	MarcarDBSujo(j)
 	m.Contratos.Registrar(j, "cacar", tipo)
-	j.Sujo = true
 	ep := j.D.Plano
 	if ep == nil || ep.Situacao != "rodando" {
 		return
@@ -3223,6 +3737,7 @@ func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
 		passo := passos[ep.Indice]
 		if passo.Acao == "cacar" && passo.Alvo != nil && *passo.Alvo == tipo {
 			m.contarFeito(ep)
+			MarcarEuSujo(j, EuPlano)
 			if passo.Quantidade != nil && ep.Feito >= *passo.Quantidade {
 				m.proximoPasso(j)
 			}
@@ -3268,7 +3783,8 @@ func (m *Mundo) ferir(p *Jogador, dano float64, tipo, k, de string) {
 		f["de"] = de
 	}
 	m.efeito(p.X, p.Y, f)
-	p.Sujo = true
+	p.Mudou |= MudVida
+	MarcarEuSujo(p, EuVitals|EuFlags)
 	m.mudou(p)
 	if p.D.Vida <= 0 {
 		m.derrubar(p, tipo)
@@ -3417,7 +3933,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 		m.Feitos.Caiu(p)
 	}
 	perda := int64(math.Floor(float64(p.D.Ouro) * PERDA_MORTE))
-	if p.Sala != 0 {
+	if p.SalaID != SalaMundo {
 		perda = 0 // cair na masmorra custa só a tentativa
 	}
 	p.D.Vida = 0
@@ -3438,7 +3954,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	})
 	m.efeito(p.X, p.Y, map[string]any{"k": "queda", "i": p.ID})
 	defTipo, _ := Ficha(tipo)
-	if p.Sala != 0 {
+	if p.SalaID != SalaMundo {
 		m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Você acorda na entrada, sem perder ouro.", defTipo.Nome))
 	} else {
 		m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Perdeu %d de ouro e volta à vila.", defTipo.Nome, perda))
@@ -3472,7 +3988,8 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 			m.EncerrarPlano(p, "falhou", "Plano abandonado: caiu 2 vezes em menos de meia hora. Tente um alvo mais fraco, comida na mochila ou equipamento melhor.")
 		}
 	}
-	p.Sujo = true
+	p.Mudou |= MudVida
+	MarcarEuSujo(p, EuVitals|EuOuro|EuAlvo|EuProgresso|EuFlags)
 	m.mudou(p)
 }
 
@@ -3494,6 +4011,7 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 		for k := range c.Danos {
 			delete(c.Danos, k)
 		}
+		c.Mudou |= MudPos | MudVida
 		m.reposicionar(c)
 		return
 	}
@@ -3527,6 +4045,7 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 			for k := range c.Danos {
 				delete(c.Danos, k)
 			}
+			c.Mudou |= MudVida
 			m.mudou(c)
 			return
 		}
@@ -3542,7 +4061,7 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 		d := VISAO_CRIATURA + 1
 		for _, e := range m.Vizinhos(c.X, c.Y, VISAO_CRIATURA, VISAO_CRIATURA) {
 			p, ok := e.(*Jogador)
-			if !ok || p.RenasceEm != 0 || p.Sala != c.Sala || m.Mapa.Seguro(p.X, p.Y) || m.Masmorra.naPorta(p) {
+			if !ok || p.RenasceEm != 0 || p.SalaID != c.SalaID || m.Mapa.Seguro(p.X, p.Y) || m.Masmorra.naPorta(p) {
 				continue
 			}
 			if !def.Chefe && m.Nivel(p, PericiaCombate) >= def.Nivel+4 {
@@ -3895,7 +4414,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.Prazo = nil
 	p.Guardando = false
 	p.EsperaAte = 0
-	p.Sujo = true
+	MarcarEuSujo(p, EuPlano)
 }
 
 // naEstrutura: caminha até uma estrutura; falha o plano se não houver caminho.
@@ -3942,7 +4461,7 @@ func (m *Mundo) depositar(p *Jogador, item string, n int) int {
 		total += q
 	}
 	if total > 0 {
-		p.Sujo = true
+		MarcarEuSujo(p, EuInv|EuCofre)
 	}
 	return total
 }
@@ -3966,7 +4485,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 			m.EncerrarPlano(p, "falhou", "A última volta não rendeu nada, então o plano parou.")
 		}
 		e.Avancou = false
-		p.Sujo = true
+		MarcarEuSujo(p, EuPlano)
 		return
 	}
 	passo := e.Plano.Passos[e.Indice]
@@ -4244,6 +4763,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 		c := int64(*custo)
 		m.GastarOuro(p, c, "alforjes")
 		p.D.Alforjes++
+		MarcarEuSujo(p, EuInv)
 		e.Avancou = true
 		m.Evento(p, "melhoria", fmt.Sprintf("Mochila ampliada: agora leva %d unidades.", m.Capacidade(p)))
 		m.proximoPasso(p)
@@ -4753,7 +5273,7 @@ func (m *Mundo) abastecer(p *Jogador, e *EstadoPlano, g *Guarda) bool {
 			p.D.Mochila[k] += n
 		}
 		if tem() > antes {
-			p.Sujo = true
+			MarcarEuSujo(p, EuInv|EuCofre)
 			m.Evento(p, "reabastecer", fmt.Sprintf("Reabasteceu no cofre: %d comida(s).", tem()-antes))
 		}
 		if tem() >= g.ComidaAlvo {
@@ -4829,11 +5349,14 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 			return
 		}
 		p.Progresso = nil
+		p.Mudou |= MudAcao
+		MarcarEuSujo(p, EuProgresso)
 		m.mudou(p)
 		if temIng() {
 			for k, n := range ing {
 				m.TirarDe(p.D.Mochila, k, n)
 			}
+			MarcarEuSujo(p, EuInv)
 			if r.Ouro != 0 {
 				m.GastarOuro(p, int64(r.Ouro), "oficina")
 			}
@@ -4859,7 +5382,8 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 			return
 		}
 		p.Progresso = &Progresso{Tipo: "fabricar", Item: item, Fim: m.Agora + int64(r.Tempo), Dur: r.Tempo}
-		p.Sujo = true
+		p.Mudou |= MudAcao
+		MarcarEuSujo(p, EuProgresso)
 		m.mudou(p)
 		return
 	}
@@ -4928,7 +5452,7 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 			p.D.Mochila[k] += q
 		}
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuInv|EuCofre)
 }
 
 // lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto.

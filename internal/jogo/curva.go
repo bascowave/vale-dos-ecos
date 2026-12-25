@@ -1,6 +1,7 @@
 package jogo
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -42,12 +43,32 @@ func baratear(xp int) int {
 	return xp
 }
 
-// XpDoNivel é a experiência total que cada nível pede, na curva em vigor.
-func XpDoNivel(n int) int {
-	if curva.Load() == CURVA_DO_FOLEGO {
+func xpDoNivelNaCurva(n, c int) int {
+	if c == CURVA_DO_FOLEGO {
 		return encarecer(xpDeSempre(n))
 	}
 	return xpDeSempre(n)
+}
+
+func nivelDoXpNaCurva(xp, c int) int {
+	n := 1
+	for n < NIVEL_MAXIMO && xp >= xpDoNivelNaCurva(n+1, c) {
+		n++
+	}
+	return n
+}
+
+func somaDosNiveisNaCurva(xp map[Pericia]int, c int) int {
+	s := 0
+	for k := range PERICIAS {
+		s += nivelDoXpNaCurva(xp[Pericia(k)], c)
+	}
+	return s
+}
+
+// XpDoNivel é a experiência total que cada nível pede, na curva em vigor.
+func XpDoNivel(n int) int {
+	return xpDoNivelNaCurva(n, int(curva.Load()))
 }
 
 // converterXP troca de curva a experiência total. A de cada modo acompanha na mesma proporção: assim a parte
@@ -82,36 +103,73 @@ func acertarCurva(d *DadosPersonagem) {
 // UsarCurva escolhe a curva e converte de uma vez as fichas guardadas que estão na outra. Deve rodar antes
 // de o mundo abrir: o ranking lê a experiência direto do banco. Devolve quantas fichas mudaram.
 // Só mexe na experiência e na marca; a ficha ilegível fica como está, e Entrar já a deixa de fora.
+// Atualiza também ranking_resumo atomicamente na mesma transação (compatível com SQLite e PostgreSQL 17).
 func (b *Banco) UsarCurva(doFolego bool) (int, error) {
 	para := CURVA_DE_SEMPRE
 	if doFolego {
 		para = CURVA_DO_FOLEGO
 	}
+	type fichaConvertida struct {
+		id       int64
+		texto    string
+		salvo    int64
+		nome     string
+		soma     int
+		compacto string
+		okResumo bool
+	}
 	n := 0
 	err := b.Transacao(func() error {
-		linhas, err := b.query(`SELECT id, dados FROM personagens`)
+		ctx := context.Background()
+		linhas, err := b.query(`SELECT id, dados, salvo FROM personagens`)
 		if err != nil {
 			return err
 		}
-		defer linhas.Close()
-		novas := map[int64]string{}
+		var novas []fichaConvertida
 		for linhas.Next() {
-			var id int64
+			var id, salvo int64
 			var dados string
-			if err := linhas.Scan(&id, &dados); err != nil {
+			if err := linhas.Scan(&id, &dados, &salvo); err != nil {
+				_ = linhas.Close()
 				return err
 			}
 			if texto, ok := converterFicha(dados, para); ok {
-				novas[id] = texto
+				nome, soma, compacto, okResumo := extrairResumoRankingNaCurva(id, nil, []byte(texto), para)
+				novas = append(novas, fichaConvertida{
+					id: id, texto: texto, salvo: salvo,
+					nome: nome, soma: soma, compacto: compacto, okResumo: okResumo,
+				})
 			}
 		}
 		if err := linhas.Err(); err != nil {
+			_ = linhas.Close()
 			return err
 		}
-		linhas.Close()
-		for id, texto := range novas {
-			if _, err := b.exec(`UPDATE personagens SET dados = ? WHERE id = ?`, texto, id); err != nil {
+		if err := linhas.Close(); err != nil {
+			return err
+		}
+		if len(novas) == 0 {
+			return nil
+		}
+		stmtP, err := b.prepare(ctx, `UPDATE personagens SET dados = ? WHERE id = ?`)
+		if err != nil {
+			return err
+		}
+		defer stmtP.Close()
+		stmtR, err := b.prepare(ctx, `INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
+		if err != nil {
+			return err
+		}
+		defer stmtR.Close()
+		for _, f := range novas {
+			if _, err := stmtP.ExecContext(ctx, f.texto, f.id); err != nil {
 				return err
+			}
+			if f.okResumo {
+				if _, err := stmtR.ExecContext(ctx, f.id, f.nome, f.soma, f.compacto, f.salvo); err != nil {
+					return err
+				}
 			}
 		}
 		n = len(novas)

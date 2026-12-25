@@ -9,6 +9,8 @@
 package transporte
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +19,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,22 +54,82 @@ var versoesMCP = map[string]bool{
 	"2024-11-05": true, "2025-03-26": true, "2025-06-18": true, "2025-11-25": true,
 }
 
+const (
+	mcpMaxLote = 10
+	mcpTTLMs   = 5 * 60_000
+	mcpGzipMin = 1024
+)
+
+var mcpGzipPool = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
 // Mcp é o endpoint /mcp com estado por conta (cursores de eventos e limite de chamadas).
 type Mcp struct {
-	srv      *Servidor
-	cursores map[int64]int64 // último evento já entregue a cada personagem (sob a trava do mundo)
-	baldes   map[int64]*baldeChamadas
-	mu       sync.Mutex // protege baldes (lido fora da trava do mundo)
+	srv                *Servidor
+	cursores           map[int64]int64 // último evento já entregue a cada personagem (sob a trava do mundo)
+	cursoresEm         map[int64]int64 // timestamp da última consulta do cursor (sob a trava do mundo)
+	baldes             map[int64]*baldeChamadas
+	mu                 sync.Mutex // protege baldes (lido fora da trava do mundo)
+	toolsListSemFolego json.RawMessage
+	toolsListComFolego json.RawMessage
 }
 
 type baldeChamadas struct {
-	n  int
-	em int64
+	n       int
+	em      int64
+	vistoEm int64
 }
 
-// NewMcp cria o handler MCP.
+// NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica (TTL 5 min).
 func NewMcp(s *Servidor) *Mcp {
-	return &Mcp{srv: s, cursores: map[int64]int64{}, baldes: map[int64]*baldeChamadas{}}
+	comEv := s.mundo.Eventos != nil
+	comConq := s.mundo.Feitos != nil && s.mundo.Feitos.Mostra()
+	toolsSem, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, false)})
+	toolsCom, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, true)})
+	m := &Mcp{
+		srv:                s,
+		cursores:           map[int64]int64{},
+		cursoresEm:         map[int64]int64{},
+		baldes:             map[int64]*baldeChamadas{},
+		toolsListSemFolego: toolsSem,
+		toolsListComFolego: toolsCom,
+	}
+	go func() {
+		tk := time.NewTicker(time.Minute)
+		defer tk.Stop()
+		for {
+			select {
+			case <-s.parar:
+				return
+			case <-tk.C:
+				m.varrerExpirados(time.Now().UnixMilli())
+			}
+		}
+	}()
+	return m
+}
+
+func (m *Mcp) varrerExpirados(agora int64) {
+	m.mu.Lock()
+	for id, b := range m.baldes {
+		if agora-b.vistoEm > mcpTTLMs {
+			delete(m.baldes, id)
+		}
+	}
+	m.mu.Unlock()
+
+	m.srv.mundo.Travar()
+	for id, em := range m.cursoresEm {
+		if agora-em > mcpTTLMs {
+			delete(m.cursores, id)
+			delete(m.cursoresEm, id)
+		}
+	}
+	m.srv.mundo.Destravar()
 }
 
 // ServeHTTP atende POST /mcp (JSON-RPC 2.0, objeto único ou lote).
@@ -116,23 +179,6 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		negar(http.StatusUnauthorized, "Chave de agente ausente ou inválida. Gere uma no painel \"Eco\" do jogo e envie em Authorization: Bearer <chave>.", map[string]string{"www-authenticate": www})
 		return
 	}
-	agora := time.Now().UnixMilli()
-	m.mu.Lock()
-	b := m.baldes[conta]
-	if b == nil {
-		b = &baldeChamadas{em: agora}
-		m.baldes[conta] = b
-	}
-	if agora-b.em > 60_000 {
-		b.n = 0
-		b.em = agora
-	}
-	b.n++
-	m.mu.Unlock()
-	if b.n > 240 {
-		negar(http.StatusTooManyRequests, "Chamadas demais por minuto. Use planos maiores e aguardar.", map[string]string{"retry-after": "30"})
-		return
-	}
 	corpo, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 	if err != nil {
 		negar(http.StatusBadRequest, "Corpo ilegível.", nil)
@@ -149,10 +195,35 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			negar(http.StatusBadRequest, "Lote vazio.", nil)
 			return
 		}
+		if len(arr) > mcpMaxLote {
+			negar(http.StatusBadRequest, fmt.Sprintf("Lote excede o limite de %d pedidos.", mcpMaxLote), nil)
+			return
+		}
 		msgs = arr
 	} else {
 		msgs = []any{unico}
 	}
+	custo := len(msgs)
+	agora := time.Now().UnixMilli()
+	m.mu.Lock()
+	b := m.baldes[conta]
+	if b == nil {
+		b = &baldeChamadas{em: agora, vistoEm: agora}
+		m.baldes[conta] = b
+	}
+	if agora-b.em > 60_000 {
+		b.n = 0
+		b.em = agora
+	}
+	if b.n+custo > 240 {
+		b.vistoEm = agora
+		m.mu.Unlock()
+		negar(http.StatusTooManyRequests, "Chamadas demais por minuto. Use planos maiores e aguardar.", map[string]string{"retry-after": "30"})
+		return
+	}
+	b.n += custo
+	b.vistoEm = agora
+	m.mu.Unlock()
 	respostas := []any{}
 	for _, item := range msgs {
 		if resp := m.despachar(item, conta, escopos, req.Context()); resp != nil {
@@ -163,13 +234,29 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	w.Header().Set("content-type", "application/json")
+	var out []byte
 	if len(msgs) == 1 {
-		out, _ := json.Marshal(respostas[0])
-		_, _ = w.Write(out)
-		return
+		out, _ = json.Marshal(respostas[0])
+	} else {
+		out, _ = json.Marshal(respostas)
 	}
-	out, _ := json.Marshal(respostas)
+	w.Header().Set("content-type", "application/json")
+	w.Header().Set("vary", "Accept-Encoding")
+	if len(out) >= mcpGzipMin && aceitaGzip(req) {
+		var buf bytes.Buffer
+		gz := mcpGzipPool.Get().(*gzip.Writer)
+		gz.Reset(&buf)
+		_, werr := gz.Write(out)
+		cerr := gz.Close()
+		gz.Reset(io.Discard)
+		mcpGzipPool.Put(gz)
+		if werr == nil && cerr == nil && buf.Len() < len(out) {
+			w.Header().Set("content-encoding", "gzip")
+			w.Header().Set("content-length", strconv.Itoa(buf.Len()))
+			_, _ = w.Write(buf.Bytes())
+			return
+		}
+	}
 	_, _ = w.Write(out)
 }
 
@@ -216,7 +303,13 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, ctx cont
 	case "ping":
 		return rpcResultado(id, map[string]any{})
 	case "tools/list":
-		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil, m.srv.mundo.Feitos != nil && m.srv.mundo.Feitos.Mostra(), m.srv.mundo.Folego)})
+		m.srv.mundo.Travar()
+		comFolego := m.srv.mundo.Folego
+		m.srv.mundo.Destravar()
+		if comFolego {
+			return rpcResultado(id, m.toolsListComFolego)
+		}
+		return rpcResultado(id, m.toolsListSemFolego)
 	case "tools/call":
 		nome, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
@@ -281,11 +374,13 @@ func contemTexto(lista []string, s string) bool {
 // zerar marca o cursor de eventos e zera o balanço (plano novo). Sob a trava do mundo.
 func (m *Mcp) zerar(p *jogo.Jogador) {
 	m.cursores[p.D.ID] = ultimoSeq(p)
+	m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 	m.srv.mundo.TomarBalanco(p)
 }
 
 // novidades devolve as linhas novas do diário para o agente. Sob a trava do mundo.
 func (m *Mcp) novidades(p *jogo.Jogador) []jogo.Evento {
+	m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 	c := m.cursores[p.D.ID]
 	var novos []jogo.Evento
 	for _, e := range p.Eventos {
@@ -418,6 +513,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if c := m.conversa(p); c != "" {
 			partes = append(partes, c)
 		}
+		m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 		return comDadosMCP(strings.Join(partes, "\n"), jogo.DadosObservar(mundo, p, m.cursores[p.D.ID]))
 
 	case "guia":
@@ -465,6 +561,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			}
 			if instintos != nil {
 				fundirInstintos(&p.D.Instintos, instintos)
+				jogo.MarcarEuSujo(p, jogo.EuInstintos)
 			}
 			m.zerar(p)
 			partes := []string{m.situacao(p)}
@@ -774,7 +871,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if op == "apagar" {
 			return agir(func(p *jogo.Jogador) toolResult {
 				delete(p.D.Grimorio, nome)
-				p.Sujo = true
+				jogo.MarcarEuSujo(p, jogo.EuGrimorio)
 				return textoMCP(fmt.Sprintf("Plano %q apagado.", nome))
 			})
 		}
@@ -1049,6 +1146,7 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 			return
 		}
 		p.AgenteEm = mundo.Agora
+		m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 		cursor := m.cursores[p.D.ID]
 		for _, e := range p.Eventos {
 			if e.Seq > cursor && acorDA[e.Tipo] {

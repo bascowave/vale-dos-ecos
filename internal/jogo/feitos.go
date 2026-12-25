@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // FaseConquistas controla se conquistas estão desligadas (""), silenciosas ("contar") ou no ar ("mostrar").
@@ -272,25 +273,37 @@ type FonteOcorrencias interface {
 
 type fonteBancoOcorrencias struct {
 	db  *sql.DB
+	pg  bool
 	tem bool
 }
 
 // FonteDoBanco lê as tabelas ocorrencias e participacoes; sem elas devolve vazio.
 func FonteDoBanco(db *sql.DB) FonteOcorrencias {
-	return &fonteBancoOcorrencias{db: db}
+	return &fonteBancoOcorrencias{db: db, pg: ehDBPostgres(db)}
 }
 
 func (s *fonteBancoOcorrencias) De(conta int64) []ResultadoOcorrencia {
+	if s.db == nil {
+		return nil
+	}
 	if !s.tem {
 		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('ocorrencias', 'participacoes')`).Scan(&n); err != nil || n != 2 {
+		qExiste := `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('ocorrencias', 'participacoes')`
+		if s.pg {
+			qExiste = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('ocorrencias', 'participacoes')`
+		}
+		if err := s.db.QueryRow(qExiste).Scan(&n); err != nil || n != 2 {
 			return nil
 		}
 		s.tem = true
 	}
-	rows, err := s.db.Query(`SELECT p.ocorrencia, p.conta, p.elegivel, p.modos, o.modelo, o.categoria, o.estado, COALESCE(o.fim, o.inicio) AS em
+	q := `SELECT p.ocorrencia, p.conta, p.elegivel, p.modos, o.modelo, o.categoria, o.estado, COALESCE(o.fim, o.inicio) AS em
 		FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
-		WHERE p.conta = ? AND o.estado IN ('concluida', 'fracassada')`, conta)
+		WHERE p.conta = ? AND o.estado IN ('concluida', 'fracassada')`
+	if s.pg {
+		q = traduzirQueryPG(q)
+	}
+	rows, err := s.db.Query(q, conta)
 	if err != nil {
 		return nil
 	}
@@ -610,22 +623,26 @@ type Feitos struct {
 	aGravar     map[*Jogador]bool
 	ausentes    []ausenteFeito
 	tentarEm    int64
+	listaMu     sync.Mutex
 	lista       *listaRankingFeitos
 }
 
 // NewFeitos cria a tabela conquistas (se ausente) e inicializa o catálogo ativo.
 func NewFeitos(mundo *Mundo, banco *Banco, fase FaseConquistas) *Feitos {
 	// Ligado a "contas", nunca a "personagens": salvar um personagem troca a linha dele e levaria o histórico junto.
-	_, _ = banco.exec(`CREATE TABLE IF NOT EXISTS conquistas (
-		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-		id TEXT NOT NULL,
-		em INTEGER NOT NULL,
-		modo TEXT NOT NULL,
-		modos TEXT NOT NULL,
-		origem TEXT NOT NULL CHECK (origem IN ('jogo', 'retroativa')),
-		visto_em INTEGER,
-		PRIMARY KEY (conta, id)
-	) WITHOUT ROWID`)
+	// No PostgreSQL a tabela já é criada no prepararPostgres com tipos BIGINT.
+	if !banco.EhPostgres() {
+		_, _ = banco.exec(`CREATE TABLE IF NOT EXISTS conquistas (
+			conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+			id TEXT NOT NULL,
+			em INTEGER NOT NULL,
+			modo TEXT NOT NULL,
+			modos TEXT NOT NULL,
+			origem TEXT NOT NULL CHECK (origem IN ('jogo', 'retroativa')),
+			visto_em INTEGER,
+			PRIMARY KEY (conta, id)
+		) WITHOUT ROWID`)
+	}
 	var salvo InicioFeitos
 	temSalvo := banco.Ler("conquistas", &salvo)
 	inicio := InicioFeitos{
@@ -1045,6 +1062,7 @@ func (f *Feitos) dados(p *Jogador) *DadosFeitos {
 	if p.D.Feitos != nil && !p.D.Feitos.invalido && p.D.Feitos.V == 1 && p.D.Feitos.temN {
 		return p.D.Feitos
 	}
+	MarcarDBSujo(p)
 	return IniciarFeitos(p.D, f.mundo.Agora)
 }
 
@@ -1073,6 +1091,7 @@ func (f *Feitos) somar(p *Jogador, df *DadosFeitos, chave string, q, modo int) {
 	c := df.N[chave]
 	c[modo] += q
 	df.N[chave] = c
+	MarcarDBSujo(p)
 	if f.Mostra() {
 		f.conferir(p, chave)
 	} else if strings.HasPrefix(chave, "coleta:") || strings.HasPrefix(chave, "abate:") || strings.HasPrefix(chave, "feito:") {
@@ -1298,15 +1317,18 @@ func (f *Feitos) conferirTudo(p *Jogador) {
 		v.pendentes[c.ID] = pendenciaFeito{em: em, retro: retro}
 		f.aGravar[p] = true
 	}
-	cp := pub
-	df.Conferido = &cp
+	if primeira {
+		cp := pub
+		df.Conferido = &cp
+		MarcarDBSujo(p)
+	}
 }
 
 // ===== gravação ===========================================================
 
 func (f *Feitos) gravadas(conta int64) map[string]LinhaConquista {
 	out := map[string]LinhaConquista{}
-	rows, err := f.db.Query(`SELECT conta, id, em, modo, modos, origem, visto_em FROM conquistas WHERE conta = ?`, conta)
+	rows, err := f.banco.query(`SELECT conta, id, em, modo, modos, origem, visto_em FROM conquistas WHERE conta = ?`, conta)
 	if err != nil {
 		return out
 	}
@@ -1456,8 +1478,12 @@ func (f *Feitos) Fechar() {
 			f.anunciar(p, listaC)
 		}
 	}
-	if totalNovas > 0 && f.lista != nil {
-		f.lista.velha = true
+	if totalNovas > 0 {
+		f.listaMu.Lock()
+		if f.lista != nil {
+			f.lista.velha = true
+		}
+		f.listaMu.Unlock()
 	}
 }
 
@@ -1486,7 +1512,8 @@ func (f *Feitos) inserir(d *DadosPersonagem, id string, em int64, retro bool) (L
 		Modos:  string(modosBytes),
 		Origem: origem,
 	}
-	res, err := f.banco.exec(`INSERT OR IGNORE INTO conquistas (conta, id, em, modo, modos, origem) VALUES (?, ?, ?, ?, ?, ?)`,
+	res, err := f.banco.exec(`INSERT INTO conquistas (conta, id, em, modo, modos, origem) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (conta, id) DO NOTHING`,
 		l.Conta, l.ID, l.Em, string(l.Modo), l.Modos, l.Origem)
 	if err != nil {
 		return LinhaConquista{}, false, err
@@ -1717,8 +1744,10 @@ func (f *Feitos) Enfeitar(p *Jogador, m EnfeiteConquistas) Resultado {
 			df.Titulo = *m.Titulo
 		}
 	}
-	p.Sujo = true
-	_ = f.banco.Salvar(p.D.ID, p.D)
+	MarcarDBSujo(p)
+	if f.banco.Salvar(p.D.ID, p.D) == nil {
+		p.DBSujo = false
+	}
 	return Resultado{Ok: true}
 }
 
@@ -1766,75 +1795,57 @@ func (f *Feitos) Ficha(conta int64, d *DadosPersonagem) *FichaConquistas {
 }
 
 func (f *Feitos) contagem() *listaRankingFeitos {
-	t := f.mundo.Agora
+	return f.contagemCom(f.mundo.Agora, f.mundo.Moradores)
+}
+
+func (f *Feitos) contagemCom(t int64, fora map[int64]bool) *listaRankingFeitos {
+	f.listaMu.Lock()
 	if f.lista != nil {
 		validade := int64(30_000)
 		if f.lista.velha {
 			validade = 5000
 		}
 		if t-f.lista.em < validade {
-			return f.lista
+			c := f.lista
+			f.listaMu.Unlock()
+			return c
 		}
 	}
-	fora := f.mundo.Moradores
-	var todos []Desbloqueio
-	if rows, err := f.db.Query(`SELECT conta, id, em, modo FROM conquistas`); err == nil {
-		for rows.Next() {
-			var d Desbloqueio
-			var modo string
-			if err := rows.Scan(&d.Conta, &d.ID, &d.Em, &modo); err != nil {
-				continue
-			}
-			if fora[d.Conta] {
-				continue
-			}
-			d.Modo = ModoConquista(modo)
-			todos = append(todos, d)
-		}
-		rows.Close()
-	}
-	nomes := map[int64]string{}
-	if rows, err := f.db.Query(`SELECT id, nome FROM contas`); err == nil {
-		for rows.Next() {
-			var id int64
-			var nome string
-			if err := rows.Scan(&id, &nome); err == nil {
-				nomes[id] = nome
-			}
-		}
-		rows.Close()
-	}
-	ativos := map[int64]bool{}
-	if rows, err := f.db.Query(`SELECT id FROM personagens WHERE salvo > ?`, t-ativoMsFeitos); err == nil {
-		for rows.Next() {
-			var id int64
-			if err := rows.Scan(&id); err == nil && !fora[id] {
-				ativos[id] = true
-			}
-		}
-		rows.Close()
-	}
-	porId := map[string]int{}
-	for _, l := range todos {
-		if ativos[l.Conta] {
-			porId[l.ID]++
-		}
-	}
-	f.lista = &listaRankingFeitos{
-		em: t, velha: false, todos: todos, nomes: nomes, ativos: len(ativos),
+	f.listaMu.Unlock()
+
+	todos, nomes, ativos, porId, _ := f.banco.ContagemFeitos(t-ativoMsFeitos, fora)
+	nova := &listaRankingFeitos{
+		em: t, velha: false, todos: todos, nomes: nomes, ativos: ativos,
 		porId: porId, prontas: map[string][]PosicaoConquistas{},
 	}
-	return f.lista
+	f.listaMu.Lock()
+	f.lista = nova
+	f.listaMu.Unlock()
+	return nova
+}
+
+// AtualizarContagem aquece o cache de contagem/ranking de conquistas sem segurar m.mu.
+func (f *Feitos) AtualizarContagem(agora int64, moradores map[int64]bool) {
+	_ = f.contagemCom(agora, moradores)
 }
 
 // Ranking classifica os jogadores conforme os filtros (cacheado por 30 s, ou 5 s após desbloqueio).
 func (f *Feitos) Ranking(fl FiltroRankingConquistas, conta *int64) RespostaRankingConquistas {
-	c := f.contagem()
+	return f.RankingSemTrava(f.mundo.Agora, f.mundo.Moradores, fl, conta)
+}
+
+// RankingSemTrava classifica os jogadores usando o pool RO (ContagemFeitos) sem exigir m.mu durante o I/O.
+func (f *Feitos) RankingSemTrava(agora int64, moradores map[int64]bool, fl FiltroRankingConquistas, conta *int64) RespostaRankingConquistas {
+	c := f.contagemCom(agora, moradores)
 	chave := fmt.Sprintf("%s,%s,%s,%s", fl.Ordem, fl.Modo, fl.Familia, fl.Raridade)
+	f.listaMu.Lock()
 	l, ok := c.prontas[chave]
+	f.listaMu.Unlock()
 	if !ok {
 		l = ClassificarConquistas(c.todos, c.nomes, fl)
+		f.listaMu.Lock()
 		c.prontas[chave] = l
+		f.listaMu.Unlock()
 	}
 	limite := 20
 	if len(l) < limite {

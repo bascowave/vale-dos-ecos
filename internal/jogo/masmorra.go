@@ -1,6 +1,6 @@
 // Masmorras: a entrada no vale, uma sala para cada grupo, os companheiros que completam o time e os prêmios.
 // Todas as salas ficam no mesmo canto do mapa, cavado uma vez só. Quem está em salas diferentes não se vê nem se
-// atinge: é o campo Sala de cada corpo que separa uma da outra. A luta em si está em covil.go.
+// atinge: é o campo SalaID de cada corpo que separa uma da outra. A luta em si está em covil.go.
 
 package jogo
 
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sort"
 )
 
@@ -44,9 +45,9 @@ type Masmorra struct {
 	Teste   bool // empresta nível e equipamento a quem entra; só no computador de quem testa
 	Sala    struct{ X, Y, L, A int }
 	Entrada Ponto
-	Salas   map[int]*Covil
+	Salas   map[uint32]*Covil
 
-	proxima int
+	proxima uint32
 	proxBot int64
 	hoje    map[int64]premiosDoDia
 	aGravar []*fimDeSala
@@ -75,7 +76,7 @@ func (m *Mapa) abrirMasmorra() (int, int) {
 
 // NewMasmorra monta as salas sobre um mapa em que abrirMasmorra já passou.
 func NewMasmorra(m *Mundo, x, y int, teste bool) *Masmorra {
-	mm := &Masmorra{mundo: m, Teste: teste, Entrada: Ponto{X: ENTRADA_COVIL.X, Y: ENTRADA_COVIL.Y + 1}, Salas: map[int]*Covil{}, hoje: map[int64]premiosDoDia{}}
+	mm := &Masmorra{mundo: m, Teste: teste, Entrada: Ponto{X: ENTRADA_COVIL.X, Y: ENTRADA_COVIL.Y + 1}, Salas: map[uint32]*Covil{}, hoje: map[int64]premiosDoDia{}}
 	mm.Sala.X, mm.Sala.Y, mm.Sala.L, mm.Sala.A = x, y, SALA_LARGURA, SALA_ALTURA
 	return mm
 }
@@ -87,10 +88,10 @@ func (mm *Masmorra) naSala(x, y int) bool {
 
 // salaDe devolve a sala em que o jogador está, ou nil.
 func (m *Mundo) salaDe(p *Jogador) *Covil {
-	if m.Masmorra == nil || p.Sala == 0 {
+	if m.Masmorra == nil || p.SalaID == SalaMundo {
 		return nil
 	}
-	return m.Masmorra.Salas[p.Sala]
+	return m.Masmorra.Salas[p.SalaID]
 }
 
 // SalaDe é a versão de salaDe para o transporte. Chamar com m.mu tomado.
@@ -98,12 +99,12 @@ func (m *Mundo) SalaDe(p *Jogador) *Covil { return m.salaDe(p) }
 
 // Perto diz se o jogador está diante da entrada.
 func (mm *Masmorra) Perto(p *Jogador) bool {
-	return mm.naPorta(p) || (mm.Teste && p.Sala == 0)
+	return mm.naPorta(p) || (mm.Teste && p.SalaID == SalaMundo)
 }
 
 // naPorta: diante da entrada nenhuma criatura começa briga, para o grupo se juntar em paz.
 func (mm *Masmorra) naPorta(p *Jogador) bool {
-	return mm != nil && p.Sala == 0 && cheb(p.X, p.Y, mm.Entrada.X, mm.Entrada.Y) <= pertoDaEntrada
+	return mm != nil && p.SalaID == SalaMundo && cheb(p.X, p.Y, mm.Entrada.X, mm.Entrada.Y) <= pertoDaEntrada
 }
 
 func (mm *Masmorra) grupoDe(p *Jogador) int64 {
@@ -119,11 +120,11 @@ func (mm *Masmorra) doGrupo(p *Jogador) *Covil {
 	if g == 0 {
 		return nil
 	}
-	ids := make([]int, 0, len(mm.Salas))
+	ids := make([]uint32, 0, len(mm.Salas))
 	for id := range mm.Salas {
 		ids = append(ids, id)
 	}
-	sort.Ints(ids)
+	slices.Sort(ids)
 	for _, id := range ids {
 		if cv := mm.Salas[id]; cv.grupo == g && (cv.Estado == CovilEspera || cv.Estado == CovilLuta) {
 			return cv
@@ -140,7 +141,7 @@ func (mm *Masmorra) Entrar(p *Jogador) Resultado {
 		return Falha("Moradores não entram em masmorras.")
 	case p.RenasceEm != 0:
 		return Falha("Espere voltar à vila.")
-	case p.Sala != 0:
+	case p.SalaID != SalaMundo:
 		return Falha("Você já está na sala.")
 	case !mm.Perto(p):
 		return Falha("Vá até a entrada do Covil, ao sul da Grota da Bruma.")
@@ -197,16 +198,11 @@ func vestir(d *DadosPersonagem, nivel int) {
 // Tick avança as salas e grava os fins de luta que ainda não foram para o disco.
 func (mm *Masmorra) Tick() {
 	m := mm.mundo
-	for _, p := range m.Jogadores { // saiu do jogo lá dentro e voltou depois de a sala fechar
-		if p.RenasceEm == 0 && p.Sala == 0 && mm.naSala(p.X, p.Y) {
-			mm.levar(p, mm.Entrada.X, mm.Entrada.Y)
-		}
-	}
-	ids := make([]int, 0, len(mm.Salas))
+	ids := make([]uint32, 0, len(mm.Salas))
 	for id := range mm.Salas {
 		ids = append(ids, id)
 	}
-	sort.Ints(ids)
+	slices.Sort(ids)
 	for _, id := range ids {
 		cv := mm.Salas[id]
 		m.isolar(fmt.Sprintf("covil%d", id), cv.Tick)
@@ -236,7 +232,8 @@ func (mm *Masmorra) Tick() {
 func (mm *Masmorra) levar(p *Jogador, x, y int) {
 	p.X, p.Y, p.D.X, p.D.Y = x, y, x, y
 	p.Dur, p.Rota, p.Direcao, p.Foco, p.Agressor, p.Fuga = 0, nil, nil, nil, nil, false
-	p.Sujo = true
+	MarcarEuSujo(p, EuAlvo|EuFlags)
+	MarcarDBSujo(p)
 	mm.mundo.reposicionar(p)
 }
 
@@ -392,10 +389,11 @@ func (mm *Masmorra) daVista(p *Jogador) *Covil {
 	return nil
 }
 
-// Vista monta o que mostrar ao jogador: a sala dele, a entrada ou nada. Chamar com m.mu tomado.
-func (mm *Masmorra) Vista(p *Jogador) any {
+// Vista monta o que mostrar ao jogador: a sala dele, a entrada ou nada. A compacta omite as fases, que o cliente
+// VEP-v2 já recebeu nos dados estáticos. Chamar com m.mu tomado.
+func (mm *Masmorra) Vista(p *Jogador, compacta bool) any {
 	if cv := mm.daVista(p); cv != nil {
-		return cv.Vista(p)
+		return cv.vista(p, !compacta)
 	}
 	v := VistaMasmorra{T: "covil", Agora: mm.mundo.Agora, Estado: "longe", Nivel: COVIL_NIVEL, Teste: mm.Teste, Gente: []string{}}
 	if !mm.Perto(p) {

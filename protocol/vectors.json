@@ -1,0 +1,80 @@
+{
+  "schema_id": "vep-v2.0",
+  "version": 2,
+  "fnv32a_vectors": [
+    { "input": "", "hex": "811c9dc5" },
+    { "input": "a", "hex": "e40c292c" },
+    { "input": "foobar", "hex": "bf9cf968" }
+  ],
+  "wire_id_vectors": [
+    { "id": "", "u32": 0 },
+    { "id": "j42", "u32": 337 },
+    { "id": "c0", "u32": 2 },
+    { "id": "r10", "u32": 83 },
+    { "id": "e7", "u32": 60 },
+    { "id": "s3", "u32": 29 },
+    { "id": "j536870911", "u32": 4294967289 }
+  ],
+  "frames": [
+    {
+      "name": "resync",
+      "opcode": 5,
+      "roundtrip": true,
+      "hex": "020503002a0001"
+    },
+    {
+      "name": "visibility_hidden",
+      "opcode": 6,
+      "roundtrip": true,
+      "hex": "020601"
+    },
+    {
+      "name": "viewport",
+      "opcode": 7,
+      "roundtrip": true,
+      "hex": "0207100b"
+    },
+    {
+      "name": "hello_s",
+      "opcode": 2,
+      "roundtrip": true,
+      "hex": "02027b2270726f746f566572223a322c22736368656d6148617368223a312c226d756e646f48617368223a226162222c2276657273616f223a227631222c2265706f6368223a312c227469636b487a223a357d"
+    },
+    {
+      "name": "json_cold_plain",
+      "opcode": 16,
+      "roundtrip": true,
+      "hex": "02107b2274223a226572726f222c22746578746f223a226f6b227d"
+    },
+    {
+      "name": "keyframe_spawns_meta",
+      "opcode": 4,
+      "roundtrip": true,
+      "hex": "1204010000000700000002160129020003416e6121bc4592030100ffffff0c880100031b03012902005051146401023c020052531e3250010353000054550106025050"
+    },
+    {
+      "name": "tick_removes_deltas_ext_unknown_sec",
+      "opcode": 3,
+      "roundtrip": false,
+      "hex": "320301000100010302021d040d0229835151145f02aabb5310007f03deadbe"
+    },
+    {
+      "name": "tick_all_16_fx",
+      "opcode": 3,
+      "roundtrip": true,
+      "hex": "120301000200055d100002290a0b0f01290a0b03023c1415024c040305060a0b040a0b19050a0b010002060a0b0007070a0b08290a0b026f69090c0d0273680a1e1f0b290269720c3c077072656e646572f4010d3c02a00f0e2829b0040f84030201020304"
+    },
+    {
+      "name": "tick_eu_hot_grupo_progresso",
+      "opcode": 3,
+      "roundtrip": true,
+      "hex": "120301000300072aff012d64ac0201009601020000050100000200009a100100ffff011d323c010003f4030201c801ac0229080c0229000150640c5051310200091502030102052804313020730532206d696e040a0a01"
+    },
+    {
+      "name": "tick_progresso_inativo_e_eu_ext",
+      "opcode": 3,
+      "roundtrip": true,
+      "hex": "120301000400070701800a1402cafe090100"
+    }
+  ]
+}

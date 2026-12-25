@@ -371,7 +371,7 @@ func (c *Contratos) Renovar(p *Jogador) {
 			p.D.Contratos = novos
 			q.Ciclo = c.Ciclo()
 			q.Postos = 0
-			p.Sujo = true
+			MarcarEuSujo(p, EuContratos|EuQuadros)
 		}
 		for q.Postos < CONTRATOS_POR_QUADRO {
 			ct := c.sortear(p, id, q.Postos)
@@ -380,7 +380,7 @@ func (c *Contratos) Renovar(p *Jogador) {
 			}
 			p.D.Contratos = append(p.D.Contratos, *ct)
 			q.Postos++
-			p.Sujo = true
+			MarcarEuSujo(p, EuContratos|EuQuadros)
 		}
 	}
 }
@@ -507,7 +507,7 @@ func (c *Contratos) Aceitar(p *Jogador, id int64) Resultado {
 			return Falha(fmt.Sprintf("Você já tem %d contratos em andamento. Entregue um ou desista dele.", CONTRATOS_ACEITOS))
 		}
 		x.Aceito = true
-		p.Sujo = true
+		MarcarEuSujo(p, EuContratos)
 		c.mundo.Primeiro(p, "contrato")
 		return Resultado{Ok: true, Valor: fmt.Sprintf("Contrato aceito: %s. Entregue em %s.", DescreverPedido(PedidoVisto{Tipo: x.Tipo, Alvo: x.Alvo, Quantidade: x.Quantidade}), nomeDo(x.Quadro))}
 	}
@@ -527,7 +527,7 @@ func (c *Contratos) Desistir(p *Jogador, id int64) Resultado {
 		return Falha("Você não tem esse contrato em andamento.")
 	}
 	p.D.Contratos = append(p.D.Contratos[:n], p.D.Contratos[n+1:]...)
-	p.Sujo = true
+	MarcarEuSujo(p, EuContratos)
 	return Resultado{Ok: true, Valor: "Contrato devolvido. Nada do que você juntou se perde, mas o pedido não volta hoje."}
 }
 
@@ -603,7 +603,7 @@ func (c *Contratos) AceitarMissao(p *Jogador, id string) Resultado {
 		}
 	}
 	q.Etapa = &EtapaQuadro{N: 0, Feito: 0, Regra: REGRA_DESAFIOS}
-	p.Sujo = true
+	MarcarEuSujo(p, EuQuadros)
 	return Resultado{Ok: true, Valor: fmt.Sprintf("Missão aceita: %s. Primeira etapa: %s.", m.Nome, DescreverPedido(PedidoVisto{Tipo: m.Etapas[0].Tipo, Alvo: m.Etapas[0].Alvo, Quantidade: m.Etapas[0].Quantidade}))}
 }
 
@@ -686,7 +686,7 @@ func (c *Contratos) Registrar(p *Jogador, tipo, alvo string) {
 			if !x.Aceito || x.Tipo != "cacar" || x.Alvo != alvo || x.Feito >= x.Quantidade {
 				continue
 			}
-			p.Sujo = true
+			MarcarEuSujo(p, EuContratos)
 			x.Feito++
 			if x.Feito == x.Quantidade {
 				c.mundo.Evento(p, "contrato_pronto", fmt.Sprintf("Contrato pronto: %s. Volte a %s.", DescreverPedido(PedidoVisto{Tipo: x.Tipo, Alvo: x.Alvo, Quantidade: x.Quantidade}), nomeDo(x.Quadro)))
@@ -709,7 +709,7 @@ func (c *Contratos) Registrar(p *Jogador, tipo, alvo string) {
 		if e.Tipo != tipo || e.Alvo != alvo {
 			continue
 		}
-		p.Sujo = true
+		MarcarEuSujo(p, EuQuadros)
 		q.Etapa.Feito++
 		if q.Etapa.Feito >= e.Quantidade {
 			c.avancar(p, id)
@@ -721,7 +721,7 @@ func (c *Contratos) avancar(p *Jogador, id string) {
 	q := c.Quadro(p, id)
 	m, _ := MissaoAtual(id, q)
 	q.Etapa = &EtapaQuadro{N: q.Etapa.N + 1, Feito: 0, Regra: q.Etapa.Regra}
-	p.Sujo = true
+	MarcarEuSujo(p, EuQuadros)
 	h := Historias[id]
 	if q.Etapa.N < len(m.Etapas) {
 		e := m.Etapas[q.Etapa.N]
@@ -821,7 +821,7 @@ func (c *Contratos) tomar(p *Jogador, item string, n int) {
 	if n > daMochila {
 		c.mundo.TirarDe(p.D.Cofre, item, n-daMochila)
 	}
-	p.Sujo = true
+	MarcarEuSujo(p, EuInv|EuCofre)
 }
 
 func (c *Contratos) confiar(p *Jogador, id string, n int) {
@@ -832,7 +832,7 @@ func (c *Contratos) confiar(p *Jogador, id string, n int) {
 		c.mundo.Feitos.Confianca(p, q.Confianca-n, q.Confianca)
 	}
 	g := GrauDe(q.Confianca)
-	p.Sujo = true
+	MarcarEuSujo(p, EuQuadros|EuContratos)
 	if g > antes {
 		c.mundo.Evento(p, "missao", fmt.Sprintf("%s: agora você é “%s”. Contratos novos daqui pagam %d%% a mais.", nomeDo(id), CONFIANCA[g].Nome, jsRound(CONFIANCA[g].Bonus*100)))
 	}

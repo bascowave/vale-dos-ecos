@@ -242,7 +242,7 @@ func (pr *Premios) Pagar(p *Jogador) {
 			} else if veio > 0 {
 				w.Evento(p, "premio", fmt.Sprintf("Caixa de recompensas: %d item(ns) de %s foram para o cofre.", veio, premio.Nome))
 			}
-			p.Sujo = true
+			MarcarEuSujo(p, EuOuro|EuXP|EuCofre|EuDicas)
 			return pr.banco.Salvar(p.D.ID, p.D)
 		})
 	}
@@ -339,7 +339,7 @@ func (pr *Premios) Trocar(p *Jogador, id string) Resultado {
 			p.D.Titulos = append(p.D.Titulos, t.Titulo)
 			p.D.Titulo = t.Titulo
 		}
-		p.Sujo = true
+		MarcarEuSujo(p, EuOuro|EuInv|EuCofre|EuAparencia)
 		return pr.banco.Salvar(p.D.ID, p.D)
 	})
 	if err != nil {
