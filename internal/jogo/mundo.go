@@ -2989,6 +2989,7 @@ func (m *Mundo) Tick(agora int64) {
 		}
 	}
 	m.Mercado.Tick()
+	m.isolar("grupos", m.Grupos.Tick)
 	if m.Feitos != nil {
 		m.Feitos.Fechar()
 	}
@@ -3556,7 +3557,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 		g := m.Grupos.De(j)
 		var chave any = j.D.ID
 		if g != nil {
-			chave = g.ID
+			chave = g // o ponteiro, e não g.ID: o número do grupo pode ser igual ao de uma conta
 		}
 		ti := porChave[chave]
 		if ti == nil {

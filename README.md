@@ -208,6 +208,7 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 - **Divisão:** quem está a até 20 casas divide experiência e ouro, e os itens vão em rodízio. No chefe, cada um que causou ao menos 4% do dano sorteia o próprio saque.
 - **Mochila cheia:** o que não couber fica no chão por 10 minutos, visível só para o dono, que também pode largar itens de propósito. Ninguém pega o que é de outro: trocas passam pelo mercado.
 - **Sem carona:** quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
+- **Liderança:** se quem lidera sai do vale e não volta em 1 minuto, a liderança passa para outro membro presente.
 - O chat tem um canal só do grupo, e o grupo continua existindo se o servidor reiniciar.
 
 ## Wiki
