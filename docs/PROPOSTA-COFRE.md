@@ -19,11 +19,11 @@ Etapa 3 das masmorras, de 25/12/2026. Desligada por padrão: `MASMORRAS=1` abre 
 
 ## Quem é ela
 
-*Proposta de história, ainda sem a aprovação de quem cuida do jogo.*
+*História aprovada em 25/12/2026.*
 
-Eulália era a tesoureira de Toada. Na quinta das Sete Noites, enquanto a cidade fugia, ela se trancou no cofre para separar o que era de cada um e devolver tudo quando o fogo passasse. Os donos nunca voltaram. O gesto de contar ficou, e é a **Contadora de Cinzas**, que não protege o ouro de ninguém: só não entrega a conta sem conferir.
+Firmina era a tesoureira de Toada. Na quinta das Sete Noites, enquanto a cidade fugia, ela se trancou no cofre para separar o que era de cada um e devolver tudo quando o fogo passasse. Os donos nunca voltaram. O gesto de contar ficou, e é a **Contadora de Cinzas**, que não protege o ouro de ninguém: só não entrega a conta sem conferir.
 
-Segue a regra da história: não há vilão, e a chefe cumpre uma promessa. O nome Eulália é para quem juntar as pistas; o jogo mostra só "Contadora de Cinzas".
+Segue a regra da história: não há vilão, e a chefe cumpre uma promessa. O nome Firmina é para quem juntar as pistas; o jogo mostra só "Contadora de Cinzas".
 
 ## A luta
 
