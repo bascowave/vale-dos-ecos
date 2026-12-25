@@ -265,10 +265,11 @@ cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-ma
 web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
                        as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
                        os enfeites do chão são sorteados por região em cenario.js;
+                       as construções com desenho próprio ficam em construcoes.js;
                        itens.js é gerado por arte/itens/gerar.mjs, não edite à mão;
                        as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
 arte/                  modelos do Blender e scripts que geram esses arquivos; as folhas de cenário ficam em arte/cenario
-                       e os ícones de itens em arte/itens
+                       os ícones de itens em arte/itens e as construções em arte/construcoes
 ```
 
 ```powershell
