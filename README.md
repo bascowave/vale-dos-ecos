@@ -224,7 +224,7 @@ Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatu
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
-- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `internal/jogo/missoes.go`.
+- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. O segundo e o terceiro capítulo terminam num desafio: um inimigo com nome, só para quem está na etapa, que pede equipamento mínimo e é preciso vencer sem cair. Os textos ficam em `internal/jogo/missoes.go`.
 - **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `internal/jogo/npcs.go`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `internal/jogo/vilarejos.go`.
@@ -244,6 +244,7 @@ internal/jogo/          simulação, dados e regras (pacote único)
   objetivos.go         contratos e missões reunidos em uma rota
   contratos.go         contratos diários, progresso das missões e confiança
   missoes.go           textos, etapas e prêmios das missões
+  desafios.go          os inimigos que fecham os capítulos das missões
   npcs.go              quem atende em cada serviço da vila
   resumo.go            mundo descrito em texto
   estado.go            os mesmos dados, estruturados
@@ -260,7 +261,7 @@ internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
   rede.go              WebSocket dos navegadores
   mcp.go               ferramentas dos agentes
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
-                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos,
+                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos, simular-desafios,
                        calibrar-conquistas
 web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
                        as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;

@@ -44,6 +44,8 @@ export function carregarFolhasDoCovil() {
   });
   for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz']) carregar(FOLHAS[k]);
 }
+/** Os inimigos das missões usam o corpo de uma criatura do vale. */
+export function vestirComo(tipo, base) { if (FOLHAS[base]) FOLHAS[tipo] = FOLHAS[base]; }
 export const animacao = tipo => (Object.hasOwn(FOLHAS, tipo) && FOLHAS[tipo].img ? FOLHAS[tipo] : null);
 
 /**

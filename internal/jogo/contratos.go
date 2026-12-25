@@ -143,7 +143,7 @@ func Esforco(tipo, alvo string) float64 {
 // MinutosPara estima minutos de rotina para o que falta, sem a viagem.
 // nil quando não dá para prever: chefe depende do grupo, visita depende da distância.
 func MinutosPara(tipo, alvo string, falta int) *int {
-	if tipo == "visitar" || (tipo == "cacar" && CRIATURAS[alvo].Chefe) {
+	if tipo == "visitar" || tipo == TipoDesafio || (tipo == "cacar" && CRIATURAS[alvo].Chefe) {
 		return nil
 	}
 	if falta <= 0 {
@@ -202,7 +202,7 @@ func valor(tipo, alvo string) float64 {
 }
 
 func pedidoDaEtapa(e Etapa) (Pedido, bool) {
-	if e.Tipo == "visitar" {
+	if e.Tipo == "visitar" || e.Tipo == TipoDesafio {
 		return Pedido{}, false
 	}
 	t := "entregar"
@@ -217,6 +217,12 @@ func PremioDaMissao(m Missao) Premio {
 	ouro := 0.0
 	xp := map[Pericia]int{}
 	for _, e := range m.Etapas {
+		if e.Tipo == TipoDesafio {
+			v := DESAFIOS[e.Alvo].Valor()
+			ouro += float64(v.Ouro)
+			xp[PericiaCombate] += v.XP
+			continue
+		}
 		q, ok := pedidoDaEtapa(e)
 		if !ok {
 			ouro += 40
@@ -258,6 +264,10 @@ func exigenciasOrdenadas(m Missao) []Exigencia {
 		}
 	}
 	for _, e := range m.Etapas {
+		if e.Tipo == TipoDesafio {
+			set(PericiaCombate, DESAFIOS[e.Alvo].CombateMinimo())
+			continue
+		}
 		q, ok := pedidoDaEtapa(e)
 		if !ok {
 			continue
@@ -592,7 +602,7 @@ func (c *Contratos) AceitarMissao(p *Jogador, id string) Resultado {
 			return Falha(fmt.Sprintf("Para aceitar esta missão é preciso falar com %s, em %s. Vá até lá (passo ir com x %d e y %d) e aceite quando chegar.", e.Nome, nomeDo(id), e.X, e.Y))
 		}
 	}
-	q.Etapa = &EtapaQuadro{N: 0, Feito: 0}
+	q.Etapa = &EtapaQuadro{N: 0, Feito: 0, Regra: REGRA_DESAFIOS}
 	p.Sujo = true
 	return Resultado{Ok: true, Valor: fmt.Sprintf("Missão aceita: %s. Primeira etapa: %s.", m.Nome, DescreverPedido(PedidoVisto{Tipo: m.Etapas[0].Tipo, Alvo: m.Etapas[0].Alvo, Quantidade: m.Etapas[0].Quantidade}))}
 }
@@ -638,11 +648,10 @@ func (c *Contratos) EtapaEmCurso(p *Jogador, id string) (Etapa, int, bool) {
 	if q.Etapa == nil {
 		return Etapa{}, 0, false
 	}
-	h, ok := Historias[id]
-	if !ok || q.Missao >= len(h.Missoes) || q.Missao < 0 {
+	m, ok := MissaoAtual(id, q)
+	if !ok {
 		return Etapa{}, 0, false
 	}
-	m := h.Missoes[q.Missao]
 	if q.Etapa.N >= len(m.Etapas) || q.Etapa.N < 0 {
 		return Etapa{}, 0, false
 	}
@@ -689,11 +698,10 @@ func (c *Contratos) Registrar(p *Jogador, tipo, alvo string) {
 		if q.Etapa == nil {
 			continue
 		}
-		h, ok := Historias[id]
-		if !ok || q.Missao >= len(h.Missoes) || q.Missao < 0 {
+		m, ok := MissaoAtual(id, q)
+		if !ok {
 			continue
 		}
-		m := h.Missoes[q.Missao]
 		if q.Etapa.N >= len(m.Etapas) || q.Etapa.N < 0 {
 			continue
 		}
@@ -711,8 +719,8 @@ func (c *Contratos) Registrar(p *Jogador, tipo, alvo string) {
 
 func (c *Contratos) avancar(p *Jogador, id string) {
 	q := c.Quadro(p, id)
-	m := Historias[id].Missoes[q.Missao]
-	q.Etapa = &EtapaQuadro{N: q.Etapa.N + 1, Feito: 0}
+	m, _ := MissaoAtual(id, q)
+	q.Etapa = &EtapaQuadro{N: q.Etapa.N + 1, Feito: 0, Regra: q.Etapa.Regra}
 	p.Sujo = true
 	h := Historias[id]
 	if q.Etapa.N < len(m.Etapas) {
@@ -767,7 +775,7 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 		}
 		q := c.Quadro(p, id)
 		h := Historias[id]
-		m := h.Missoes[q.Missao]
+		m, _ := MissaoAtual(id, q)
 		g := PremioDaMissao(m)
 		q.Etapa = nil
 		q.Missao++
@@ -834,6 +842,10 @@ func (c *Contratos) confiar(p *Jogador, id string, n int) {
 func DescreverPedido(q PedidoVisto) string {
 	if q.Tipo == "visitar" {
 		return fmt.Sprintf("Ir até %s", nomeDo(q.Alvo))
+	}
+	if q.Tipo == TipoDesafio {
+		d := DESAFIOS[q.Alvo]
+		return fmt.Sprintf("Enfrentar %s, em %s", d.Nome, nomeDo(d.Lugar))
 	}
 	verbo := map[string]string{"cacar": "Caçar", "entregar": "Entregar", "fabricar": "Fabricar"}[q.Tipo]
 	nome := ITENS[q.Alvo].Nome

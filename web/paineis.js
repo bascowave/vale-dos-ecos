@@ -494,7 +494,7 @@ export function criarPaineis(J) {
   const entregarEm = id => ({ acao: 'entregar_contratos', ...(id === 'vila' ? {} : { alvo: id }) });
   const prontosEm = id => J.eu.contratos.filter(c => c.quadro === id && c.pronto).length + (J.eu.quadros[id].pronta ? 1 : 0);
   const verQuadro = id => { quadro = id; corpo.scrollTop = 0; desenhar(true); };
-  const oQuePede = q => (q.tipo === 'visitar' ? `Ir até ${lugarDoQuadro(q.alvo).nome}` : `${{ cacar: 'Caçar', entregar: 'Entregar', fabricar: 'Fabricar' }[q.tipo]} ${num(q.quantidade)}× ${q.tipo === 'cacar' ? J.mundo.criaturas[q.alvo].nome : nome(q.alvo)}`);
+  const oQuePede = q => (q.tipo === 'desafio' ? `Enfrentar ${J.mundo.criaturas[q.alvo].nome}, nível ${J.mundo.criaturas[q.alvo].nivel}, em ${lugarDoQuadro(J.mundo.desafios[q.alvo].lugar).nome}` : q.tipo === 'visitar' ? `Ir até ${lugarDoQuadro(q.alvo).nome}` : `${{ cacar: 'Caçar', entregar: 'Entregar', fabricar: 'Fabricar' }[q.tipo]} ${num(q.quantidade)}× ${q.tipo === 'cacar' ? J.mundo.criaturas[q.alvo].nome : nome(q.alvo)}`);
   const medida = (feito, total) => el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * feito) / total)}%` }));
   const tempoAte = min => (min >= 60 ? `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
   function contratos() {
@@ -542,22 +542,23 @@ export function criarPaineis(J) {
   function cartaoDeMissao(id, comLugar) {
     const h = J.mundo.historias[id], q = J.eu.quadros[id], m = h.missoes[q.missao];
     if (!m) return el('div', { class: 'cartao' }, el('strong', {}, h.nome), el('p', { class: 'fraco' }, 'História concluída.'));
-    const ativa = q.etapa !== null, e = ativa ? m.etapas[q.etapa] : null, chefe = e?.tipo === 'cacar' && J.mundo.criaturas[e.alvo].chefe;
-    const premio = [`${num(m.premio.ouro)} de ouro`, ...Object.entries(m.premio.xp).map(([k, n]) => `${num(n)} de experiência em ${J.mundo.pericias[k]}`), ...Object.entries(m.itens).map(([k, n]) => `${n}× ${nome(k)}`)].join(', ');
+    const ativa = q.etapa !== null, etapas = m.etapas.slice(0, q.etapas), e = ativa ? etapas[q.etapa] : null, desafio = etapas.find(s => s.tipo === 'desafio'), pr = q.premio ?? m.premio, chefe = e?.tipo === 'cacar' && J.mundo.criaturas[e.alvo].chefe;
+    const premio = [`${num(pr.ouro)} de ouro`, ...Object.entries(pr.xp).map(([k, n]) => `${num(n)} de experiência em ${J.mundo.pericias[k]}`), ...Object.entries(m.itens).map(([k, n]) => `${n}× ${nome(k)}`)].join(', ');
     return el('div', { class: 'cartao missao' + (q.pronta ? ' pronto' : '') },
       el('div', { class: 'linha' }, el('strong', {}, m.nome), el('span', { class: 'fraco' }, `Capítulo ${q.missao + 1} de ${h.missoes.length}`)),
       el('p', { class: 'fraco' }, comLugar ? `${h.nome} · ${h.quem}, em ${lugarDoQuadro(id).nome}` : `${h.nome} · ${h.quem}`),
       el('p', { class: 'pedido' }, `“${e ? e.texto : ativa ? 'Tudo feito? Venha contar.' : m.abertura}”`),
-      el('ol', { class: 'etapas' }, m.etapas.map((s, n) => el('li', { class: !ativa ? '' : n < q.etapa ? 'feita' : n === q.etapa ? 'agora' : '' }, oQuePede(s) + (ativa && n === q.etapa && s.quantidade > 1 ? ` · ${num(q.feito)}/${num(s.quantidade)}` : '')))),
+      el('ol', { class: 'etapas' }, etapas.map((s, n) => el('li', { class: !ativa ? '' : n < q.etapa ? 'feita' : n === q.etapa ? 'agora' : '' }, oQuePede(s) + (ativa && n === q.etapa && s.quantidade > 1 ? ` · ${num(q.feito)}/${num(s.quantidade)}` : '')))),
       e && e.quantidade > 1 ? medida(q.feito, e.quantidade) : null,
       ativa ? demora(q.minutos, 'para terminar esta etapa') : demora(m.minutos, 'somando as etapas'),
       el('p', { class: 'fraco' }, `Prêmio: ${premio}.`),
       !ativa && q.trava ? el('p', { class: 'destaque' }, q.trava) : null, chefe ? el('p', { class: 'destaque' }, 'Vá em grupo: sozinho não dá.') : null,
+      desafio && !q.pronta ? el('p', { class: e === desafio ? 'destaque' : 'fraco' }, `${J.mundo.criaturas[desafio.alvo].nome} só aparece para quem está nesta etapa. Vista ${J.mundo.desafios[desafio.alvo].exige}, e leve comida: quem cai ou se afasta recomeça a luta.`) : null,
       el('div', { class: 'acoes' },
         !ativa ? (q.trava || pertoDe(encarregado(id)) ? el('button', { class: 'fino forte', disabled: !!q.trava, onclick: () => J.enviar({ t: 'missao', quadro: id }) }, 'Aceitar missão')
           : el('button', { class: 'fino forte', title: 'Missão se aceita conversando com quem pede', onclick: () => J.falarCom(encarregado(id)) }, `Ir falar com ${encarregado(id).nome}`))
           : q.pronta ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(id)]) }, e ? 'Entregar' : 'Concluir')
-          : !chefe && el('button', { class: 'fino', onclick: () => plano(e.tipo === 'visitar' ? [{ acao: 'ir', alvo: e.alvo }] : [...cumprir({ ...e, feito: q.feito }), ...(e.tipo === 'entregar' ? [entregarEm(id)] : [])]) }, 'Mandar o Eco')));
+          : !chefe && el('button', { class: 'fino', onclick: () => plano(e.tipo === 'visitar' ? [{ acao: 'ir', alvo: e.alvo }] : e.tipo === 'desafio' ? [{ acao: 'desafio', alvo: e.alvo }] : [...cumprir({ ...e, feito: q.feito }), ...(e.tipo === 'entregar' ? [entregarEm(id)] : [])]) }, 'Mandar o Eco')));
   }
   const gerarChave = async () => { try { J.chaveNova = (await J.api('/api/chave')).chave; J.temChave = true; desenhar(true); } catch (x) { J.avisar(x.message, 'ruim'); } };
   function cartaoDeContrato(c, comLugar) {

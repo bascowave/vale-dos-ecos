@@ -1301,7 +1301,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
 	acoes := jogo.ACOES
-	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão)`
+	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão). desafio: id do inimigo que a etapa da missão mostra`
 	segDesc := "Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600"
 	if comEventos {
 		acoes = jogo.TodasAcoes()

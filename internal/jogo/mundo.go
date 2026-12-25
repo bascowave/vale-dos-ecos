@@ -201,6 +201,7 @@ type Mundo struct {
 	Premios         *Premios
 	Eventos         *Eventos
 	Covil           *Covil
+	Desafios        *Desafios
 	Falas           []Fala
 	Efeitos         []Efeito
 
@@ -338,6 +339,7 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		m.Mapa = NewMapa()
 	}
 	m.seq = m.Agora
+	m.Desafios = NewDesafios(m)
 	if o != nil && o.Covil {
 		x, y := m.Mapa.abrirSala()
 		m.Covil = NewCovil(m, x, y)
@@ -512,6 +514,8 @@ type palco interface {
 func (m *Mundo) palcoDe(c *CriaturaViva) palco {
 	switch {
 	case c.Evento == "":
+	case strings.HasPrefix(c.Evento, EVENTO_DESAFIO):
+		return m.Desafios
 	case c.Evento == EVENTO_COVIL:
 		if m.Covil != nil {
 			return m.Covil
@@ -681,6 +685,9 @@ func (m *Mundo) Publico(e Entidade) string {
 		ev := 0
 		if cr.Evento != "" {
 			ev = 1
+			if _, ok := DESAFIOS[cr.Tipo]; ok {
+				ev = 2
+			}
 		}
 		texto = jsonString(publicoC{I: c.ID, K: "c", T: cr.Tipo, X: c.X, Y: c.Y, D: cr.Dur, V: cr.Vida, M: cr.VidaMax, EV: ev})
 	default:
@@ -2473,13 +2480,14 @@ func (m *Mundo) Tick(agora int64) {
 	if m.Eventos != nil {
 		evCri := append([]*CriaturaViva(nil), m.CriaturasEvento...)
 		for _, c := range evCri {
-			if c.Evento == EVENTO_COVIL {
-				continue // quem conduz a sala é o Covil
+			if c.Evento == EVENTO_COVIL || strings.HasPrefix(c.Evento, EVENTO_DESAFIO) {
+				continue // quem conduz a sala é o Covil, e cada desafio, os Desafios
 			}
 			m.isolar(c.ID, func() { m.passoDeEvento(c) })
 		}
 		m.isolar("eventos", func() { m.Eventos.Tick() })
 	}
+	m.isolar("desafios", func() { m.Desafios.Tick() })
 	if m.Covil != nil {
 		m.isolar("covil", func() { m.Covil.Tick() })
 	}
@@ -3425,6 +3433,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	if m.Covil != nil {
 		m.Covil.AoCair(p)
 	}
+	m.Desafios.AoCair(p)
 	e := p.D.Plano
 	if e != nil && m.Agora-deref64(e.UltimaQueda) > 1_800_000 {
 		e.Mortes = 0 // rotinas longas: só quedas seguidas contam
@@ -4542,6 +4551,9 @@ func (m *Mundo) conduzir(p *Jogador) {
 		} else {
 			p.EsperaAte = t + 400
 		}
+		return
+	case "desafio":
+		m.passoDesafio(p, e, falhar)
 		return
 	case "evento":
 		m.passoEvento(p, e, falhar)

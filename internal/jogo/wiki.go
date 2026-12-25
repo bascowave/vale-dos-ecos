@@ -231,6 +231,7 @@ var COMO_JOGAR = []SecaoGuia{
 	{ID: "missoes", Titulo: "Contratos e missões", Texto: []string{
 		"Cada quadro da vila e dos vilarejos oferece até " + itoa(CONTRATOS_POR_QUADRO) + " contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter " + itoa(CONTRATOS_ACEITOS) + " aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.",
 		"Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.",
+		"O segundo e o terceiro capítulo de cada história terminam num desafio: um inimigo com nome próprio, que só aparece para quem está nessa etapa. Ele pede uma arma e uma armadura mínimas, e quem cai ou se afasta recomeça a luta do zero. Colegas de grupo que estejam na mesma etapa lutam juntos, e ele fica mais resistente a cada um que entra.",
 	}},
 	{ID: "luta", Titulo: "Luta, veneno e quedas", Texto: []string{
 		"O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Para comer na hora, aperte Q ou toque no alimento ao lado da vida. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.",

@@ -88,6 +88,7 @@ type Contrato struct {
 type EtapaQuadro struct {
 	N     int `json:"n"`
 	Feito int `json:"feito"`
+	Regra int `json:"regra,omitempty"` // REGRA_DESAFIOS em quem aceitou o capítulo já com o desafio no fim
 }
 
 // Quadro é o conjunto de contratos de um povoado num ciclo.

@@ -1,0 +1,682 @@
+package jogo
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Desafios: o miniboss que fecha um capítulo de missão. Só aparece para quem está nesta etapa, e só quem está
+// nela luta: colegas de grupo na mesma etapa entram juntos, e ninguém vence no lugar dos outros. Cair ou se
+// afastar tira a pessoa da luta, e a próxima tentativa começa do zero.
+const (
+	EVENTO_DESAFIO = "desafio:"
+
+	DESAFIO_RAIO      = 14      // casas até onde a luta vale
+	DESAFIO_CHEGADA   = 3       // casas do lugar em que ele aparece
+	DESAFIO_POR_EXTRA = 0.85    // vida somada por colega que entra
+	DESAFIO_PARADO    = 45_000  // sem levar golpe por este tempo, ele vai embora
+	DESAFIO_MINUTOS   = 15      // quanto de caça no nível dele a vitória soma ao prêmio do capítulo
+	DESAFIO_GOLPES    = 46.0    // golpes para vencer, com o equipamento mínimo
+	DESAFIO_FORCA     = 0.15    // fração da vida que um golpe comum tira, com o equipamento mínimo
+	DESAFIO_FURIA     = 100_000 // depois disso ele bate muito mais forte
+)
+
+// Desafio é o miniboss de um capítulo: um bicho conhecido do vale, com nome, lugar e nível próprios.
+type Desafio struct {
+	ID     string
+	Nome   string
+	Base   string // criatura de CRIATURAS que empresta o corpo e os truques
+	Lugar  string
+	Nivel  int
+	Inicio string
+	Furia  string
+	Queda  string
+}
+
+// ordemDesafios segue os quadros. O id vai no progresso salvo só pela posição da etapa: pode mudar de texto, não de sentido.
+var ordemDesafios = []Desafio{
+	{"rebenta_forno", "Rebenta-Forno", "goblin", "acampamento", 12, "Forno teu, brasa minha!", "Queima! Queima tudo!", "Tá... bom... era só carvão."},
+	{"surdo", "O Surdo", "golem", "minas", 22, "TOC. TOC. TOC.", "TOC TOC TOC TOC TOC!", "Toc... silêncio."},
+	{"gosma_mae", "Gosma-Mãe", "gosma", "brejo", 8, "Blob. Blob. Blob.", "BLOBLOBLOB!", "Plof."},
+	{"tres_patas", "Três-Patas", "lobo", "bosque", 13, "Rrrrr.", "Auuuuuuu!", "Uuh..."},
+	{"orelha_rasgada", "Orelha-Rasgada", "lobo", "bosque", 10, "Grrrr.", "GRRRAU!", "Ainh..."},
+	{"fiandeira", "A Fiandeira", "aranha", "bosque", 13, "Tic. Tic. Tic.", "Tictictictic!", "Tic..."},
+	{"capataz", "O Capataz", "goblin", "acampamento", 14, "Minha mina. Meu turno. Fora!", "Todo mundo cavando! AGORA!", "Então... cava você."},
+	{"primeiro_turno", "Primeiro Turno", "golem", "minas", 24, "Expediente aberto.", "Hora extra.", "Posso... parar?"},
+	{"olho_so", "Olho-Só", "arqueiro", "acampamento", 15, "Contei teus passos. Eram poucos.", "Não erro duas vezes!", "Errei a conta."},
+	{"porta_estandarte", "Porta-Estandarte", "esqueleto", "ruinas", 20, "O segundo anel não recua.", "Pela cidade!", "Recolham... a bandeira."},
+	{"tecela_do_oeste", "Tecelã do Oeste", "aranha", "brejo", 14, "Durma. Durma virado para cá.", "Acordou? Que pena.", "Shhh..."},
+	{"mensageiro", "O Mensageiro", "rondante", "grota", 21, "A estrada ainda arde.", "Vou pelo sul. SAIA DA FRENTE!", "Entregue... por mim."},
+	{"escavador", "O Escavador", "golem", "costa", 24, "Está aqui embaixo.", "Está aqui! ESTÁ AQUI!", "Mais... fundo."},
+	{"velha_couraca", "Velha Couraça", "caranguejo", "costa", 30, "Clac.", "Clac clac clac!", "Cl..."},
+	{"dono_da_trilha", "Dono da Trilha", "urso", "grota", 24, "Hrrrm.", "RRROOOAR!", "Hrm..."},
+	{"vigia_da_neve", "Vigia da Neve", "golem_gelo", "picos", 34, "Ninguém passa. Ninguém volta.", "O frio também é uma porta!", "Pode... passar."},
+}
+
+func (d Desafio) GetNome() string { return d.Nome }
+
+// DESAFIOS são os minibosses por id, e CRIATURAS_DESAFIO as fichas deles. Ficam fora de CRIATURAS para não
+// virar contrato, caça comum, ranking ou conquista.
+var DESAFIOS, CRIATURAS_DESAFIO = montarDesafios()
+
+func montarDesafios() (map[string]Desafio, map[string]Criatura) {
+	ds, cs := map[string]Desafio{}, map[string]Criatura{}
+	for _, d := range ordemDesafios {
+		ds[d.ID] = d
+		cs[d.ID] = d.ficha()
+	}
+	return ds, cs
+}
+
+// CombateMinimo é o nível de Combate que o capítulo exige por causa dele.
+func (d Desafio) CombateMinimo() int { return d.Nivel - 2 }
+
+// EquipamentoMinimo é a melhor arma e a melhor armadura que o nível exigido já deixa vestir. Vale qualquer
+// peça do mesmo nível ou acima.
+func (d Desafio) EquipamentoMinimo() (arma, armadura string) {
+	for _, k := range ordemItens {
+		it := ITENS[k]
+		if it.Nivel > d.CombateMinimo() {
+			continue
+		}
+		if it.Slot == SlotArma && (arma == "" || it.Nivel > ITENS[arma].Nivel) {
+			arma = k
+		}
+		if it.Slot == SlotArmadura && (armadura == "" || it.Nivel > ITENS[armadura].Nivel) {
+			armadura = k
+		}
+	}
+	return arma, armadura
+}
+
+// ficha calcula vida e ataque para quem chega com o mínimo exigido: assim o desafio acompanha qualquer
+// mudança nas armas e armaduras.
+func (d Desafio) ficha() Criatura {
+	c := CRIATURAS[d.Base]
+	arma, armadura := d.EquipamentoMinimo()
+	n := float64(d.CombateMinimo())
+	golpe := func(ataque, defesa float64) float64 { return ataque * 100 / (100 + defesa*4) }
+	c.Nome, c.Nivel = d.Nome, d.Nivel
+	c.Defesa = jsRound(0.6 * float64(d.Nivel))
+	c.Vida = jsRound(DESAFIO_GOLPES * golpe(4+1.1*n+float64(ITENS[arma].Ataque), float64(c.Defesa)))
+	c.Ataque = jsRound(DESAFIO_FORCA * (40 + 8*n) / golpe(1, 0.5*n+float64(ITENS[armadura].Defesa)))
+	c.Agressivo, c.Chefe, c.Bando, c.Invoca = true, false, 0, nil
+	c.XP, c.Ouro, c.Renasce, c.Saque = 0, [2]int{}, 0, []Saque{}
+	if c.Pancada == nil {
+		c.Pancada = &Pancada{Cada: 8000, Aviso: 1200, Raio: 1, Forca: 2.2, Onde: "alvo"}
+	}
+	c.Furia = &Furia{Apos: DESAFIO_FURIA, Forca: 1.8}
+	c.Troca = 7000
+	c.Falas = &Falas{Inicio: d.Inicio, Ajuda: []string{}, Furia: d.Furia, Queda: d.Queda}
+	return c
+}
+
+// Valor é o que a vitória soma ao prêmio do capítulo, com o mesmo teto da vitória cheia: um nível.
+func (d Desafio) Valor() ValorDaVitoria {
+	horas := DESAFIO_MINUTOS / 60.0
+	return ValorDaVitoria{
+		XP:   minInt(jsRound(horas*CACA_XP_POR_HORA*float64(d.Nivel)), XpDoNivel(d.Nivel+1)-XpDoNivel(d.Nivel)),
+		Ouro: int64(jsRound(horas * CACA_OURO_POR_HORA * float64(d.Nivel))),
+	}
+}
+
+// Exigencia escreve o equipamento que a luta pede.
+func (d Desafio) Exigencia() string {
+	arma, armadura := d.EquipamentoMinimo()
+	return fmt.Sprintf("arma de nível %d (%s) e armadura de nível %d (%s), ou melhores", ITENS[arma].Nivel, ITENS[arma].Nome, ITENS[armadura].Nivel, ITENS[armadura].Nome)
+}
+
+// FaltaEquipamento diz o que falta vestir para este desafio, ou "" se está pronto.
+func (d Desafio) FaltaEquipamento(vestido map[Slot]string) string {
+	arma, armadura := d.EquipamentoMinimo()
+	falta := []string{}
+	if k := vestido[SlotArma]; k == "" || ITENS[k].Nivel < ITENS[arma].Nivel {
+		falta = append(falta, fmt.Sprintf("arma de nível %d ou mais (%s)", ITENS[arma].Nivel, ITENS[arma].Nome))
+	}
+	if k := vestido[SlotArmadura]; k == "" || ITENS[k].Nivel < ITENS[armadura].Nivel {
+		falta = append(falta, fmt.Sprintf("armadura de nível %d ou mais (%s)", ITENS[armadura].Nivel, ITENS[armadura].Nome))
+	}
+	if len(falta) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Para enfrentar %s, vista %s.", d.Nome, strings.Join(falta, " e "))
+}
+
+// lutaDesafio é um desafio em curso.
+type lutaDesafio struct {
+	id      string // o que vai em CriaturaViva.Evento
+	d       Desafio
+	c       *CriaturaViva
+	ponto   Ponto
+	gente   map[int64]bool // quem está de pé na luta
+	fora    map[int64]bool // quem caiu ou se afastou: não volta a esta luta
+	golpeEm int64          // último golpe que ele levou
+}
+
+// Desafios conduz os minibosses das missões.
+type Desafios struct {
+	mundo   *Mundo
+	lutas   map[string]*lutaDesafio
+	seq     int
+	pontos  map[string]Ponto
+	avisado map[int64]string // quem já leu, neste lugar, por que não pode lutar
+	olharEm int64
+}
+
+// NewDesafios monta os desafios sobre um mundo.
+func NewDesafios(m *Mundo) *Desafios {
+	return &Desafios{mundo: m, lutas: map[string]*lutaDesafio{}, pontos: map[string]Ponto{}, avisado: map[int64]string{}}
+}
+
+// Ponto é onde o miniboss aparece: um canto aberto do lugar, longe das criaturas agressivas e com o caminho
+// mais calmo desde a vila.
+func (ds *Desafios) Ponto(d Desafio) Ponto {
+	if q, ok := ds.pontos[d.ID]; ok {
+		return q
+	}
+	m := ds.mundo
+	l := lugarPorID(d.Lugar)
+	type cand struct {
+		p    Ponto
+		nota float64
+	}
+	cs := []cand{}
+	for y := l.Y - l.Raio; y <= l.Y+l.Raio; y++ {
+	casas:
+		for x := l.X - l.Raio; x <= l.X+l.Raio; x++ {
+			if m.Mapa.Seguro(x, y) {
+				continue
+			}
+			for dy := -1; dy <= 1; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					if !m.Mapa.Livre(x+dx, y+dy) {
+						continue casas
+					}
+				}
+			}
+			longe := 12
+			for _, c := range m.Criaturas {
+				if CRIATURAS[c.Tipo].Agressivo {
+					longe = minInt(longe, cheb(x, y, c.OrigemX, c.OrigemY))
+				}
+			}
+			cs = append(cs, cand{Ponto{X: x, Y: y}, float64(longe) - 0.1*float64(cheb(x, y, l.X, l.Y))})
+		}
+	}
+	sort.SliceStable(cs, func(a, b int) bool { return cs[a].nota > cs[b].nota })
+	q, melhor := Ponto{X: l.X, Y: l.Y}, math.Inf(-1)
+	olhados := []Ponto{}
+	for _, c := range cs {
+		repetido := false
+		for _, o := range olhados {
+			repetido = repetido || cheb(o.X, o.Y, c.p.X, c.p.Y) < 5
+		}
+		if repetido {
+			continue
+		}
+		if len(olhados) == 10 {
+			break
+		}
+		olhados = append(olhados, c.p)
+		rota := m.Mapa.Caminho(m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, c.p.X, c.p.Y, 1)
+		if len(rota) == 0 {
+			continue
+		}
+		if nota := c.nota - float64(m.agressivasNaRota(rota)); nota > melhor {
+			q, melhor = c.p, nota
+		}
+	}
+	ds.pontos[d.ID] = q
+	return q
+}
+
+// agressivasNaRota conta quantas criaturas enxergariam quem fizesse este caminho.
+func (m *Mundo) agressivasNaRota(rota []int) int {
+	n := 0
+	for _, c := range m.Criaturas {
+		if !CRIATURAS[c.Tipo].Agressivo {
+			continue
+		}
+		for _, k := range rota {
+			if cheb(k%m.Mapa.Lado, k/m.Mapa.Lado, c.OrigemX, c.OrigemY) <= VISAO_CRIATURA {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+// NaEtapa diz se este desafio é a etapa atual de alguma missão do personagem.
+func (ds *Desafios) NaEtapa(p *Jogador, id string) bool {
+	for _, quadro := range QUADROS {
+		if e, _, ok := ds.mundo.Contratos.EtapaEmCurso(p, quadro); ok && e.Tipo == TipoDesafio && e.Alvo == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (ds *Desafios) atuais(p *Jogador) []Desafio {
+	out := []Desafio{}
+	for _, quadro := range QUADROS {
+		if e, _, ok := ds.mundo.Contratos.EtapaEmCurso(p, quadro); ok && e.Tipo == TipoDesafio {
+			out = append(out, DESAFIOS[e.Alvo])
+		}
+	}
+	return out
+}
+
+func (ds *Desafios) doGrupo(l *lutaDesafio, p *Jogador) bool {
+	g := ds.mundo.Grupos.De(p)
+	if g == nil {
+		return false
+	}
+	for _, q := range ds.gente(l) {
+		if o := ds.mundo.Grupos.De(q); o != nil && o.ID == g.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// recusa diz por que a pessoa não pode entrar nesta luta, ou "".
+func (ds *Desafios) recusa(l *lutaDesafio, p *Jogador) string {
+	switch {
+	case l.gente[p.D.ID]:
+		return ""
+	case !ds.NaEtapa(p, l.d.ID):
+		return fmt.Sprintf("%s é a missão de outra pessoa.", l.d.Nome)
+	case l.fora[p.D.ID]:
+		return "Você já saiu desta luta. Espere ela terminar para tentar de novo."
+	case !ds.doGrupo(l, p):
+		return "Essa luta é de outro grupo. Quando ela terminar, volte aqui para fazer a sua."
+	}
+	return l.d.FaltaEquipamento(p.D.Equipado)
+}
+
+func (ds *Desafios) entrar(l *lutaDesafio, p *Jogador) {
+	if l.gente[p.D.ID] {
+		return
+	}
+	if len(l.gente)+len(l.fora) > 0 {
+		mais := math.Round(float64(CRIATURAS_DESAFIO[l.d.ID].Vida) * DESAFIO_POR_EXTRA)
+		l.c.VidaMax += mais
+		l.c.Vida += mais
+		ds.mundo.mudou(l.c)
+	}
+	l.gente[p.D.ID] = true
+}
+
+// Comecar faz o miniboss aparecer para a pessoa, ou a põe na luta que o grupo já começou ali.
+func (ds *Desafios) Comecar(p *Jogador, d Desafio) Resultado {
+	m := ds.mundo
+	if !ds.NaEtapa(p, d.ID) {
+		return Falha(fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+	}
+	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
+		return Falha(nao)
+	}
+	if l := ds.lutaDe(p); l != nil {
+		if l.d.ID != d.ID {
+			return Falha(fmt.Sprintf("Termine primeiro a luta com %s.", l.d.Nome))
+		}
+		return Resultado{Ok: true}
+	}
+	for _, l := range ds.emOrdem() {
+		if l.d.ID == d.ID && ds.recusa(l, p) == "" {
+			ds.entrar(l, p)
+			return Resultado{Ok: true}
+		}
+	}
+	ds.seq++
+	q := ds.Ponto(d)
+	l := &lutaDesafio{id: EVENTO_DESAFIO + strconv.Itoa(ds.seq), d: d, ponto: q, gente: map[int64]bool{}, fora: map[int64]bool{}, golpeEm: m.Agora}
+	l.c = m.Surgir(d.ID, q.X, q.Y, l.id, float64(CRIATURAS_DESAFIO[d.ID].Vida))
+	ds.lutas[l.id] = l
+	ds.entrar(l, p)
+	m.Evento(p, "luta", fmt.Sprintf("%s apareceu. Vença sem cair e sem se afastar.", d.Nome))
+	return Resultado{Ok: true}
+}
+
+func (ds *Desafios) emOrdem() []*lutaDesafio {
+	out := make([]*lutaDesafio, 0, len(ds.lutas))
+	for _, l := range ds.lutas {
+		out = append(out, l)
+	}
+	sort.Slice(out, func(a, b int) bool { return out[a].c.ID < out[b].c.ID })
+	return out
+}
+
+func (ds *Desafios) lutaDe(p *Jogador) *lutaDesafio {
+	for _, l := range ds.lutas {
+		if l.gente[p.D.ID] {
+			return l
+		}
+	}
+	return nil
+}
+
+func (ds *Desafios) gente(l *lutaDesafio) []*Jogador {
+	ids := make([]int64, 0, len(l.gente))
+	for id := range l.gente {
+		ids = append(ids, id)
+	}
+	sortIDs(ids)
+	out := []*Jogador{}
+	for _, id := range ids {
+		if p := ds.mundo.Jogadores[id]; p != nil {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// ===== palco =============================================================
+
+// EntrarNaLuta: mirar no miniboss põe a pessoa na luta, se ela puder estar nela.
+func (ds *Desafios) EntrarNaLuta(p *Jogador, id string) Resultado {
+	l := ds.lutas[id]
+	if l == nil {
+		return Falha("Essa luta já acabou.")
+	}
+	if nao := ds.recusa(l, p); nao != "" {
+		return Falha(nao)
+	}
+	ds.entrar(l, p)
+	return Resultado{Ok: true}
+}
+
+// Luta diz se a pessoa pode golpear o miniboss.
+func (ds *Desafios) Luta(id string, p *Jogador) bool {
+	l := ds.lutas[id]
+	return l != nil && ds.recusa(l, p) == ""
+}
+
+// NaLuta diz se os golpes dele alcançam a pessoa.
+func (ds *Desafios) NaLuta(id string, p *Jogador) bool {
+	l := ds.lutas[id]
+	return l != nil && l.gente[p.D.ID]
+}
+
+// AjustarGolpe não muda o golpe de quem luta.
+func (ds *Desafios) AjustarGolpe(_ *CriaturaViva, dano float64) float64 { return dano }
+
+// Forca cresce na fúria.
+func (ds *Desafios) Forca(c *CriaturaViva) float64 {
+	if c.Furioso {
+		return CRIATURAS_DESAFIO[c.Tipo].Furia.Forca
+	}
+	return 1
+}
+
+// AoFerir registra o golpe e põe na luta quem veio seguindo o grupo.
+func (ds *Desafios) AoFerir(c *CriaturaViva, p *Jogador, _ float64) {
+	if l := ds.lutas[c.Evento]; l != nil {
+		l.golpeEm = ds.mundo.Agora
+		if c.Vida > 0 {
+			ds.entrar(l, p)
+		}
+	}
+}
+
+// AoSofrer não é usado.
+func (ds *Desafios) AoSofrer(*CriaturaViva, *Jogador, float64) {}
+
+// AoAbater cumpre a etapa de quem chegou de pé ao fim e lutou de verdade.
+func (ds *Desafios) AoAbater(c *CriaturaViva) {
+	m := ds.mundo
+	l := ds.lutas[c.Evento]
+	if l == nil {
+		return
+	}
+	venceram := []*Jogador{}
+	for _, p := range ds.gente(l) {
+		if c.Danos[p.D.ID]/c.VidaMax >= danoDeQuemLutou {
+			venceram = append(venceram, p)
+		} else {
+			m.Evento(p, "aviso", fmt.Sprintf("%s caiu, mas você quase não lutou: a etapa continua.", l.d.Nome))
+		}
+	}
+	m.efeito(c.X, c.Y, map[string]any{"k": "morte", "i": c.ID, "t": c.Tipo})
+	m.dizer(c, l.d.Queda)
+	ds.fechar(l)
+	for _, p := range venceram {
+		m.Evento(p, "chefe", fmt.Sprintf("Você venceu %s!", l.d.Nome))
+		m.Contratos.Registrar(p, TipoDesafio, l.d.ID)
+		if e := p.D.Plano; ds.noPasso(p, l.d.ID) {
+			e.Avancou = true
+			m.proximoPasso(p)
+		}
+	}
+}
+
+// AoCair tira da luta quem caiu.
+func (ds *Desafios) AoCair(p *Jogador) {
+	if l := ds.lutaDe(p); l != nil {
+		ds.sair(l, p, fmt.Sprintf("Você caiu e %s continua de pé. A próxima tentativa começa do zero: leve comida e confira o equipamento.", l.d.Nome))
+	}
+}
+
+// ===== andamento =========================================================
+
+func (ds *Desafios) noPasso(p *Jogador, id string) bool {
+	e := p.D.Plano
+	if e == nil || e.Situacao != "rodando" || e.Indice >= len(e.Plano.Passos) {
+		return false
+	}
+	s := e.Plano.Passos[e.Indice]
+	return s.Acao == TipoDesafio && alvoTexto(s) == id
+}
+
+// sair tira alguém da luta. Uma tentativa perdida encerra a rotina que a pediu: insistir igual daria no mesmo.
+func (ds *Desafios) sair(l *lutaDesafio, p *Jogador, texto string) {
+	delete(l.gente, p.D.ID)
+	l.fora[p.D.ID] = true
+	if p.Agressor == l.c {
+		p.Agressor = nil
+	}
+	if l.c.Alvo == p {
+		l.c.Alvo = nil
+	}
+	if ds.noPasso(p, l.d.ID) {
+		fuga := p.Fuga
+		ds.mundo.EncerrarPlano(p, "falhou", texto)
+		p.Fuga = fuga // quem recuava com pouca vida continua recuando
+	} else {
+		ds.mundo.Evento(p, "luta", texto)
+	}
+	if len(l.gente) == 0 {
+		ds.fechar(l)
+	}
+}
+
+func (ds *Desafios) fechar(l *lutaDesafio) {
+	if ds.lutas[l.id] == nil {
+		return
+	}
+	delete(ds.lutas, l.id)
+	for _, p := range ds.mundo.Jogadores {
+		if p.Agressor == l.c {
+			p.Agressor = nil
+		}
+	}
+	ds.mundo.Remover(l.c)
+}
+
+// Tick conduz as lutas em curso e chama o miniboss para quem chega ao lugar jogando à mão.
+func (ds *Desafios) Tick() {
+	m := ds.mundo
+	for _, l := range ds.emOrdem() {
+		m.isolar(l.c.ID, func() { ds.passo(l) })
+	}
+	if m.Agora < ds.olharEm {
+		return
+	}
+	ds.olharEm = m.Agora + 500
+	for _, p := range m.Jogadores {
+		ds.chegou(p)
+	}
+}
+
+func (ds *Desafios) chegou(p *Jogador) {
+	m := ds.mundo
+	if p.RenasceEm != 0 || p.Fuga || p.Conexoes == 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
+		return
+	}
+	for _, d := range ds.atuais(p) {
+		q := ds.Ponto(d)
+		if longe := cheb(p.X, p.Y, q.X, q.Y); longe > DESAFIO_CHEGADA {
+			if ds.avisado[p.D.ID] == d.ID && longe > DESAFIO_RAIO {
+				delete(ds.avisado, p.D.ID)
+			}
+			continue
+		}
+		if ds.lutaDe(p) != nil {
+			return
+		}
+		if r := ds.Comecar(p, d); !r.Ok && ds.avisado[p.D.ID] != d.ID {
+			ds.avisado[p.D.ID] = d.ID
+			m.Evento(p, "aviso", r.Erro)
+		}
+		return
+	}
+}
+
+func (ds *Desafios) passo(l *lutaDesafio) {
+	m, c, t := ds.mundo, l.c, ds.mundo.Agora
+	for id := range l.gente {
+		if m.Jogadores[id] == nil {
+			delete(l.gente, id)
+			l.fora[id] = true
+		}
+	}
+	for _, p := range ds.gente(l) {
+		if p.RenasceEm != 0 || cheb(p.X, p.Y, l.ponto.X, l.ponto.Y) > DESAFIO_RAIO || m.Mapa.Seguro(p.X, p.Y) {
+			ds.sair(l, p, fmt.Sprintf("Você se afastou e %s foi embora. A próxima tentativa começa do zero.", l.d.Nome))
+		}
+	}
+	if len(l.gente) == 0 {
+		ds.fechar(l)
+		return
+	}
+	if t-l.golpeEm > DESAFIO_PARADO {
+		for _, p := range ds.gente(l) {
+			ds.sair(l, p, fmt.Sprintf("%s cansou de esperar e foi embora.", l.d.Nome))
+		}
+		return
+	}
+	if t < c.LivreEm {
+		return
+	}
+	if c.Aviso != nil {
+		m.soltarPancada(c)
+		return
+	}
+	def := CRIATURAS_DESAFIO[l.d.ID]
+	if c.LutaDesde != 0 && !c.Furioso && t-c.LutaDesde > int64(def.Furia.Apos) {
+		c.Furioso = true
+		m.dizer(c, def.Falas.Furia)
+		for _, p := range ds.gente(l) {
+			m.Evento(p, "luta", def.Nome+" se enfureceu!")
+		}
+	}
+	p := ds.escolher(l)
+	if p.Agressor == nil {
+		p.Agressor = c
+	}
+	m.abrirLuta(c)
+	m.lutar(c, p)
+}
+
+// escolher fica com o alvo por alguns segundos e depois passa para outro, se houver.
+func (ds *Desafios) escolher(l *lutaDesafio) *Jogador {
+	m, c, gente := ds.mundo, l.c, ds.gente(l)
+	if c.Alvo != nil && l.gente[c.Alvo.D.ID] && m.Agora < c.TrocaEm {
+		return c.Alvo
+	}
+	c.TrocaEm = m.Agora + int64(CRIATURAS_DESAFIO[l.d.ID].Troca)
+	outros := []*Jogador{}
+	for _, p := range gente {
+		if p != c.Alvo {
+			outros = append(outros, p)
+		}
+	}
+	if len(outros) == 0 {
+		outros = gente
+	}
+	c.Alvo = outros[int(m.sorte()*float64(len(outros)))]
+	return c.Alvo
+}
+
+// passoDesafio é o passo de rotina "desafio": vai ao lugar, chama o miniboss e luta até o fim.
+func (m *Mundo) passoDesafio(p *Jogador, e *EstadoPlano, falhar func(string)) {
+	ds := m.Desafios
+	d, ok := DESAFIOS[alvoTexto(e.Plano.Passos[e.Indice])]
+	if !ok {
+		falhar("esse desafio não existe.")
+		return
+	}
+	if l := ds.lutaDe(p); l != nil && l.d.ID == d.ID {
+		p.Foco = &Foco{Tipo: "atacar", ID: l.c.ID}
+		return
+	}
+	if !ds.NaEtapa(p, d.ID) {
+		m.Evento(p, "aviso", fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+		m.proximoPasso(p)
+		return
+	}
+	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
+		falhar(nao)
+		return
+	}
+	q := ds.Ponto(d)
+	switch m.aproximar(p, q.X, q.Y, DESAFIO_CHEGADA) {
+	case "impossivel":
+		falhar("não há caminho até lá.")
+	case "chegou":
+		if p.Agressor == nil && p.D.Vida < 0.95*float64(m.VidaMaxima(p)) {
+			p.EsperaAte = m.Agora + 500 // chega inteiro à luta
+			return
+		}
+		if !temComida(p) {
+			falhar(fmt.Sprintf("sem comida na mochila, a luta com %s não tem como dar certo.", d.Nome))
+			return
+		}
+		if r := ds.Comecar(p, d); !r.Ok {
+			falhar(r.Erro)
+		}
+	}
+}
+
+func temComida(p *Jogador) bool {
+	for k, n := range p.D.Mochila {
+		if n > 0 && ITENS[k].Cura > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ComoVencer é a linha que explica a luta ao agente.
+func (ds *Desafios) ComoVencer(p *Jogador, d Desafio) string {
+	q := ds.Ponto(d)
+	s := fmt.Sprintf(`%s (nível %d) espera em %s, x %d, y %d. Use o passo {"acao":"desafio","alvo":"%s"} com comida na mochila. Exige vestir %s. Cair ou se afastar perde a tentativa`, d.Nome, d.Nivel, nomeDo(d.Lugar), q.X, q.Y, d.ID, d.Exigencia())
+	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
+		s += ". Falta: " + strings.TrimSuffix(nao, ".")
+	}
+	return s
+}
+
+// CatalogoDesafios é o que a tela precisa saber de cada miniboss.
+func (ds *Desafios) CatalogoDesafios() map[string]any {
+	out := map[string]any{}
+	for _, d := range ordemDesafios {
+		q := ds.Ponto(d)
+		out[d.ID] = map[string]any{"base": d.Base, "ficha": CRIATURAS_DESAFIO[d.ID], "lugar": d.Lugar, "x": q.X, "y": q.Y, "exige": d.Exigencia()}
+	}
+	return out
+}

@@ -848,7 +848,7 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 		"t": "mundo", "versao": versao, "conquistas": m.Feitos != nil && m.Feitos.Mostra(), "lado": m.Mapa.Lado, "chao": base64.StdEncoding.EncodeToString(m.Mapa.Chao),
 		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares, "cenario": m.Mapa.Cenario,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
-		"historias": historias, "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
+		"historias": historias, "desafios": m.Desafios.CatalogoDesafios(), "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
 		"tamanhos": jogo.TAMANHOS, "maxAceitos": jogo.CONTRATOS_ACEITOS,
 		"itens": jogo.ITENS, "recursos": jogo.RECURSOS, "criaturas": jogo.CRIATURAS,
 		"receitas": jogo.RECEITAS, "pericias": jogo.PERICIAS,
@@ -1314,7 +1314,17 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 			feitoEtapa = f
 			minutosEtapa = jogo.MinutosPara(eEt.Tipo, eEt.Alvo, eEt.Quantidade-f)
 		}
+		etapas := 0
+		var antigo any // quem aceitou o capítulo antes dos desafios tem menos etapas e o prêmio de então
+		if mi, ok := jogo.MissaoAtual(id, q); ok {
+			etapas = len(mi.Etapas)
+			if etapas < len(jogo.Historias[id].Missoes[q.Missao].Etapas) {
+				pr := jogo.PremioDaMissao(mi)
+				antigo = map[string]any{"ouro": pr.Ouro, "xp": pr.XP}
+			}
+		}
 		quadros[id] = map[string]any{
+			"etapas": etapas, "premio": antigo,
 			"minutos": minutosEtapa, "confianca": q.Confianca, "missao": q.Missao, "etapa": etapa,
 			"feito": feitoEtapa, "pronta": w.Contratos.MissaoPronta(p, id), "trava": w.Contratos.Trava(p, id),
 		}
