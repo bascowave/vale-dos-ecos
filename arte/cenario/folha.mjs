@@ -19,11 +19,13 @@ export const C = {
 };
 export const azar = (x, y, s = 0) => { let n = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(s + 1, 1442695041); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 
-export function criarFolha(largura, altura) {
+/** `extras`: cores a mais, só desta folha. */
+export function criarFolha(largura, altura, extras = {}) {
+  const cores = { ...C, ...extras };
   const pecas = {}, tinta = new Map();
   function peca(nome, regiao, [X, Y, l, a], desenhar, contorno = true) {
     const m = Array.from({ length: a }, () => Array(l).fill(null));
-    const p = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < l && y >= 0 && y < a) m[y][x] = c ? C[c] : null; };
+    const p = (x, y, c) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < l && y >= 0 && y < a) m[y][x] = c ? cores[c] : null; };
     const ret = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) p(x + i, y + j, c); };
     const txt = (x, y, s) => s.trim().split('\n').forEach((ln, j) => [...ln.trim()].forEach((c, i) => { if (c !== '.') p(x + i, y + j, c); }));
     const poste = (x, y, h, cs) => [...cs].forEach((c, i) => ret(x + i, y, 1, h, c)); // luz à esquerda, sombra à direita

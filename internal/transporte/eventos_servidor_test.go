@@ -86,7 +86,7 @@ func TestServidorEventosLigadoEDesligado(t *testing.T) {
 	}
 
 	// Assets novos.
-	for _, rota := range []string{"/arte/lobo_alfa.png", "/arte/espantalho.png", "/eventos.js", "/cenario.js", "/arte/cenario.png", "/arte/natureza.png"} {
+	for _, rota := range []string{"/arte/lobo_alfa.png", "/arte/espantalho.png", "/eventos.js", "/cenario.js", "/itens.js", "/arte/cenario.png", "/arte/natureza.png"} {
 		resp, err := h.Client().Get(h.URL + rota)
 		if err != nil || resp.StatusCode != 200 {
 			t.Fatalf("asset %s falhou: err=%v status=%d", rota, err, resp.StatusCode)
