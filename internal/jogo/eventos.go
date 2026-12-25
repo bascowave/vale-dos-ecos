@@ -1784,6 +1784,8 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 		nome := l.Modelo
 		if m, ok := MODELOS[ModeloId(l.Modelo)]; ok {
 			nome = m.Nome
+		} else if l.Modelo == MASMORRA_COVIL {
+			nome = "Covil das Raízes"
 		}
 		premioTxt := ""
 		if rec, ok := ev.banco.Recompensa(l.Ocorrencia, id); ok {

@@ -304,6 +304,31 @@ export const ESTRUTURA = {
 ..oBBBBBBBBBYBo.
 ...ooooooooooo..
 ................`),
+  covil: M(`
+........oooo
+......ooGGGG
+.....oGGgggg
+....oGggGggg
+...oGgggBBBB
+..oGgggBbbbb
+..oGggBbbBBB
+.oGgggBbBkkk
+.oGggBbBkkkk
+.oGggBbBkkkk
+oGgggBbBkkkk
+oGggBBbBkkkk
+oGggBbBkkkkk
+oGggBbBkkkBk
+oGgGBbBkkkbk
+oGggBbBBkkBk
+oGggBbbBkkkb
+oGgBBbBbBkkB
+oGgBbBkBbkkk
+oGgBbBkkBbkk
+oGBBbBkkkBkk
+oGBbbBkkkkkk
+oBbbBkkkkkkk
+.ooooooooooo`, { g: '#8b8494', G: '#69627a', b: '#8a5a3a', B: '#5f3a2a', k: '#160d1c' }),
   cofre: M(`
 ........
 ........

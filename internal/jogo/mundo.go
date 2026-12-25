@@ -146,7 +146,8 @@ type OpcoesMundo struct {
 	Sorte      func() float64
 	Seed       uint32
 	Eventos    bool
-	Covil      bool // sala de teste do Covil das Raízes; nunca no servidor público
+	Masmorras  bool // a entrada do Covil das Raízes no mapa
+	Covil      bool // masmorras com nível e equipamento emprestados; nunca no servidor público
 	Conquistas FaseConquistas
 	Folego     bool // horas cheias por dia; desligado, tudo rende sempre por inteiro
 }
@@ -200,7 +201,8 @@ type Mundo struct {
 	Feitos          *Feitos
 	Premios         *Premios
 	Eventos         *Eventos
-	Covil           *Covil
+	Masmorra        *Masmorra
+	sala            int // sala da masmorra em que as coisas estão acontecendo; 0 é o vale
 	Desafios        *Desafios
 	Falas           []Fala
 	Efeitos         []Efeito
@@ -340,9 +342,9 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	}
 	m.seq = m.Agora
 	m.Desafios = NewDesafios(m)
-	if o != nil && o.Covil {
-		x, y := m.Mapa.abrirSala()
-		m.Covil = NewCovil(m, x, y)
+	if o != nil && (o.Masmorras || o.Covil) {
+		x, y := m.Mapa.abrirMasmorra()
+		m.Masmorra = NewMasmorra(m, x, y, o.Covil)
 	}
 	for _, e := range m.Mapa.Estruturas {
 		if e.Quadro == "" && e.Tipo != "npc" {
@@ -393,7 +395,10 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	if m.Feitos != nil {
 		var reqs []Requisito
 		if m.Eventos != nil {
-			reqs = []Requisito{ReqEventos}
+			reqs = append(reqs, ReqEventos)
+		}
+		if m.Masmorra != nil {
+			reqs = append(reqs, ReqMasmorras)
 		}
 		m.Feitos.LigarOcorrencias(FonteDoBanco(banco.DB), reqs)
 		if m.Eventos != nil {
@@ -517,8 +522,10 @@ func (m *Mundo) palcoDe(c *CriaturaViva) palco {
 	case strings.HasPrefix(c.Evento, EVENTO_DESAFIO):
 		return m.Desafios
 	case c.Evento == EVENTO_COVIL:
-		if m.Covil != nil {
-			return m.Covil
+		if m.Masmorra != nil {
+			if cv := m.Masmorra.Salas[c.Sala]; cv != nil {
+				return cv
+			}
 		}
 	case m.Eventos != nil:
 		return m.Eventos
@@ -1350,7 +1357,13 @@ func (m *Mundo) Evento(p *Jogador, tipo, texto string) {
 func (m *Mundo) Efeito(x, y int, f map[string]any) { m.efeito(x, y, f) }
 
 func (m *Mundo) efeito(x, y int, f map[string]any) {
-	m.Efeitos = append(m.Efeitos, Efeito{X: x, Y: y, F: f})
+	sala := m.sala
+	if id, ok := f["i"].(string); ok && sala == 0 {
+		if e := m.Entidades[id]; e != nil {
+			sala = e.GetCorpo().Sala
+		}
+	}
+	m.Efeitos = append(m.Efeitos, Efeito{X: x, Y: y, F: f, Sala: sala})
 }
 
 // Primeiro marca um dos primeiros passos de quem acabou de chegar.
@@ -2466,7 +2479,9 @@ func (m *Mundo) Tick(agora int64) {
 		if p.SoltaEm != 0 && agora >= p.SoltaEm {
 			m.soltar(p)
 		}
+		m.sala = p.Sala
 		m.isolar(p.ID, func() { m.passoJogador(p) })
+		m.sala = 0
 		if m.podeSair(p) {
 			_ = m.Banco.Salvar(p.D.ID, p.D)
 			m.tirar(p)
@@ -2481,15 +2496,15 @@ func (m *Mundo) Tick(agora int64) {
 		evCri := append([]*CriaturaViva(nil), m.CriaturasEvento...)
 		for _, c := range evCri {
 			if c.Evento == EVENTO_COVIL || strings.HasPrefix(c.Evento, EVENTO_DESAFIO) {
-				continue // quem conduz a sala é o Covil, e cada desafio, os Desafios
+				continue // quem conduz cada sala é o Covil, e cada desafio, os Desafios
 			}
 			m.isolar(c.ID, func() { m.passoDeEvento(c) })
 		}
 		m.isolar("eventos", func() { m.Eventos.Tick() })
 	}
 	m.isolar("desafios", func() { m.Desafios.Tick() })
-	if m.Covil != nil {
-		m.isolar("covil", func() { m.Covil.Tick() })
+	if m.Masmorra != nil {
+		m.isolar("masmorra", func() { m.Masmorra.Tick() })
 	}
 	if m.Premios != nil {
 		m.isolar("premios", func() { m.Premios.Tick() })
@@ -2590,7 +2605,7 @@ func (m *Mundo) andar(e Entidade, dx, dy, passo, diagonal int) {
 		if len(v.D.Chao) > 0 {
 			m.recolher(v, false)
 		}
-		if m.Feitos != nil {
+		if m.Feitos != nil && v.Sala == 0 {
 			m.Feitos.Pisou(v)
 		}
 	case *CriaturaViva:
@@ -2681,6 +2696,10 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			p.RenasceEm = 0
 			p.D.Vida = float64(m.VidaMaxima(p)) * 0.6
 			p.X, p.Y = m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y
+			if p.Sala != 0 { // caiu numa masmorra: acorda na entrada
+				p.Sala = 0
+				p.X, p.Y = m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y
+			}
 			p.D.X, p.D.Y = p.X, p.Y
 			p.Dur = 0
 			p.Sujo = true
@@ -2723,6 +2742,9 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		p.RegenEm = t + 1000
 		max := m.VidaMaxima(p)
 		lugar := m.Mapa.LugarEm(p.X, p.Y)
+		if p.Sala != 0 {
+			lugar = nil // a sala não fica em lugar nenhum do vale
+		}
 		if p.D.Quadros == nil {
 			p.D.Quadros = map[string]*Quadro{}
 		}
@@ -2732,7 +2754,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		if lugar != nil {
 			m.Contratos.Registrar(p, "visitar", lugar.ID)
 		}
-		if m.Feitos != nil {
+		if m.Feitos != nil && p.Sala == 0 {
 			m.Feitos.Permaneceu(p)
 		}
 		if p.D.Vida < float64(max) && p.Veneno == nil && t-p.CombateEm > 6000 {
@@ -2751,8 +2773,8 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	if t < p.LivreEm {
 		return
 	}
-	if m.Covil.Parado(p) {
-		m.Covil.passoParado(p)
+	if cv := m.salaDe(p); cv.Parado(p) {
+		cv.passoParado(p)
 		return
 	}
 	if p.Direcao != nil {
@@ -3395,8 +3417,8 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 		m.Feitos.Caiu(p)
 	}
 	perda := int64(math.Floor(float64(p.D.Ouro) * PERDA_MORTE))
-	if m.Covil.Dentro(p) {
-		perda = 0 // sala de teste
+	if p.Sala != 0 {
+		perda = 0 // cair na masmorra custa só a tentativa
 	}
 	p.D.Vida = 0
 	p.RenasceEm = m.Agora + 4000
@@ -3416,7 +3438,11 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	})
 	m.efeito(p.X, p.Y, map[string]any{"k": "queda", "i": p.ID})
 	defTipo, _ := Ficha(tipo)
-	m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Perdeu %d de ouro e volta à vila.", defTipo.Nome, perda))
+	if p.Sala != 0 {
+		m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Você acorda na entrada, sem perder ouro.", defTipo.Nome))
+	} else {
+		m.Evento(p, "morte", fmt.Sprintf("%s derrubou você. Perdeu %d de ouro e volta à vila.", defTipo.Nome, perda))
+	}
 	for _, o := range m.Criaturas {
 		if o.Alvo == p {
 			m.trocarAlvo(o)
@@ -3430,8 +3456,8 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	if m.Eventos != nil {
 		m.Eventos.AoCair(p)
 	}
-	if m.Covil != nil {
-		m.Covil.AoCair(p)
+	if cv := m.salaDe(p); cv != nil {
+		cv.AoCair(p)
 	}
 	m.Desafios.AoCair(p)
 	e := p.D.Plano
@@ -3516,7 +3542,7 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 		d := VISAO_CRIATURA + 1
 		for _, e := range m.Vizinhos(c.X, c.Y, VISAO_CRIATURA, VISAO_CRIATURA) {
 			p, ok := e.(*Jogador)
-			if !ok || p.RenasceEm != 0 || m.Mapa.Seguro(p.X, p.Y) {
+			if !ok || p.RenasceEm != 0 || p.Sala != c.Sala || m.Mapa.Seguro(p.X, p.Y) || m.Masmorra.naPorta(p) {
 				continue
 			}
 			if !def.Chefe && m.Nivel(p, PericiaCombate) >= def.Nivel+4 {

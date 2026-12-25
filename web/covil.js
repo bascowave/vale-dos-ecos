@@ -1,12 +1,12 @@
-// Sala de teste do Covil das Raízes: poses da Escora Viva, avisos no chão e cartão da luta.
-// Só liga quando o servidor manda `covil` ao entrar (COVIL=1, no computador de quem testa).
+// Covil das Raízes: entrada, time, poses da Escora Viva, avisos no chão e cartão da luta.
+// Só liga quando o servidor manda `covil` ao entrar (MASMORRAS=1).
 import { animacao, carregarFolhasDoCovil, desenharQuadro } from './animacao.js';
 
 const CHEFE = 'escora_viva', CASULO = 'covil_casulo', RAIZ = 'covil_raiz';
 const el = (tag, props = {}, ...filhos) => { const e = Object.assign(document.createElement(tag), props); e.append(...filhos.flat().filter(Boolean)); return e; };
 
 export function criarCovil(J, { avisar, calmo }) {
-  let sala = null, v = null, relogio = 0, caixa = null, visto = '', nivel = 20;
+  let sala = null, v = null, relogio = 0, caixa = null, visto = '';
   let chao = [], abrigo = null, sobras = [];
   const poses = new Map(), pecas = new Map();
   const agora = () => Date.now() + relogio, resta = ate => Math.max(0, Math.ceil((ate - agora()) / 1000));
@@ -72,6 +72,10 @@ export function criarCovil(J, { avisar, calmo }) {
   }
   /** Pedras no ar, por cima de tudo. */
   function noAr(g, t, X, Y, Z) {
+    if (v?.dentro) { // debaixo da terra não se vê o vale: escurece tudo além das paredes
+      const s = sala.sala, a = X(s.X - 2), b = Y(s.Y - 2), c = X(s.X + s.L + 2), d = Y(s.Y + s.A + 2), { width: l, height: h } = g.canvas; g.fillStyle = '#160d1c';
+      g.fillRect(0, 0, l, Math.max(0, b)); g.fillRect(0, d, l, Math.max(0, h - d)); g.fillRect(0, 0, Math.max(0, a), h); g.fillRect(c, 0, Math.max(0, l - c), h);
+    }
     for (const p of chao) {
       if (p.k !== 'pedra' || t > p.ate) continue; const f = (t - p.t) / (p.ate - p.t), x = X(p.x), y = Y(p.y) - Math.round((1 - f * f) * 90) * Z;
       for (const [a, b, l, h, cor] of [[2, 3, 12, 11, '#2a1b33'], [4, 1, 8, 14, '#2a1b33'], [3, 4, 10, 9, '#645d73'], [5, 2, 6, 12, '#645d73'], [4, 4, 7, 6, '#8b8494'], [5, 3, 4, 3, '#c9c3cf']]) { g.fillStyle = cor; g.fillRect(x + a * Z, y + b * Z, l * Z, h * Z); }
@@ -92,20 +96,25 @@ export function criarCovil(J, { avisar, calmo }) {
     const titulo = (t, ...mais) => el('div', { className: 'linha' }, el('strong', {}, t), ...mais), p = (...x) => el('p', {}, ...x);
     const sair = el('button', { className: 'fino', onclick: () => op('sair') }, 'Sair');
     let corpo;
-    if (!v.dentro && v.estado === 'espera') {
-      const s = el('select', { onchange: e => { nivel = +e.target.value; } }, v.niveis.map(n => el('option', { value: n, selected: n === nivel }, `Nível ${n}`)));
-      corpo = [titulo('Sala de teste: Covil'), p('Lute contra a Escora Viva com nível, equipamento e comida emprestados.'), el('label', { className: 'campo' }, 'Combate', s), v.gente.length > 0 && p(`Na sala: ${v.gente.join(', ')}.`),
-        el('button', { className: 'forte', disabled: v.gente.length >= v.maximo, onclick: () => op('entrar', { nivel }) }, 'Entrar na sala')];
+    if (v.estado === 'longe') { caixa.hidden = true; return; }
+    if (v.estado === 'porta') {
+      corpo = [titulo('Covil das Raízes'), v.teste && p('Servidor de teste: nível, equipamento e comida emprestados.'),
+        p('A Escora Viva espera no fundo. Entre com seu grupo ou só: bots completam o time.'),
+        p(v.premios ? `Prêmio: uma peça de ferro e experiência. ${v.premios === 1 ? 'Resta 1 prêmio' : `Restam ${v.premios} prêmios`} hoje.` : 'Os prêmios de hoje já foram. Dá para lutar assim mesmo.'),
+        v.gente.length > 0 && p(`${v.lutando ? 'Seu grupo está lutando' : 'Seu grupo já entrou'}: ${v.gente.join(', ')}.`),
+        el('button', { className: 'forte', disabled: v.lutando, onclick: () => op('entrar') }, v.gente.length ? 'Entrar com o grupo' : 'Entrar')];
     } else if (v.estado === 'espera') {
-      corpo = [titulo('Covil das Raízes', sair), p(`Na sala (${v.gente.length} de ${v.maximo}): ${v.gente.join(', ')}.`), el('button', { className: 'forte', onclick: () => op('comecar') }, 'Começar a luta')];
+      const s = el('select', { disabled: !v.dono, onchange: e => op('time', { n: +e.target.value }) }, Array.from({ length: v.maximo - v.pessoas + 1 }, (_, i) => v.pessoas + i).map(n => { const b = n - v.pessoas; return el('option', { value: n, selected: n === v.time }, `${n}${b ? ` (${b} ${b === 1 ? 'bot' : 'bots'})` : ''}`); }));
+      corpo = [titulo('Covil das Raízes', sair), el('label', { className: 'campo' }, 'Time', s), p(`${v.gente.join(', ')}.`), p('A força da chefe acompanha o tamanho do time.'),
+        v.dono ? el('button', { className: 'forte', onclick: () => op('comecar') }, 'Começar a luta') : p(`${v.gente[0]} começa a luta.`)];
     } else if (v.estado === 'luta') {
       const f = v.fases[v.fase], d = el('span', { className: 'contagem' }); d.dataset.desde = v.inicio;
       const aviso = v.casulo ? ['Você está num casulo. ', relogioDe(v.casulos, 'Resta')] : v.escora ? ['Fique junto dela! ', relogioDe(v.escora, 'O teto cai por')] : v.preso ? ['Preso! Golpeie a raiz.'] : v.casulos ? ['Quebre os casulos! ', relogioDe(v.casulos, 'Resta')] : v.aberta && v.aberta > agora() ? ['Peito aberto: golpeie agora!'] : null;
-      corpo = [titulo('Escora Viva', d), el('div', { className: 'ponto inimigo' }, el('div', { className: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { className: 'destaque' }, ...aviso), v.dentro && sair];
+      corpo = [titulo('Escora Viva', d), el('div', { className: 'ponto inimigo' }, el('div', { className: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { className: 'destaque' }, ...aviso), v.dentro ? sair : p('Você caiu. Se o time vencer, seu prêmio vem do mesmo jeito.')];
     } else {
       const total = v.partes.reduce((s, q) => s + q.dano, 0) || 1;
-      corpo = [titulo(v.estado === 'vitoria' ? 'Vitória' : 'Derrota', el('span', {}, tempo(v.fim - v.inicio))), p(v.estado === 'vitoria' ? 'A Escora Viva pode descansar.' : 'O Covil segurou todo mundo.'),
-        ...v.partes.map(q => p(`${q.nome}: ${Math.round(100 * q.dano / total)}% do dano, ${q.comeu} ${q.comeu === 1 ? 'comida' : 'comidas'}${q.caiu ? ', caiu' : ''}.`)), el('p', {}, relogioDe(v.volta, 'Nova tentativa em')), v.dentro && sair];
+      corpo = [titulo(v.estado === 'vitoria' ? 'Vitória' : 'Derrota', el('span', {}, tempo(v.fim - v.inicio))), p(v.estado === 'vitoria' ? 'A Escora Viva pode descansar.' : 'O Covil segurou todo mundo.'), v.premio && el('p', { className: 'destaque' }, `Você ganhou: ${v.premio}. Está no cofre.`),
+        ...v.partes.map(q => p(`${q.nome}: ${Math.round(100 * q.dano / total)}% do dano, ${q.comeu} ${q.comeu === 1 ? 'comida' : 'comidas'}${q.caiu ? ', caiu' : ''}.`)), el('p', {}, relogioDe(v.volta, 'A sala fecha em')), v.dentro && sair];
     }
     caixa.replaceChildren(...corpo.filter(Boolean)); andar();
   }

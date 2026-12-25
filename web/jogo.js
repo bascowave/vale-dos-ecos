@@ -281,7 +281,7 @@ function quadro(t) {
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
-  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: 'Covil das Raízes' } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -291,7 +291,8 @@ function desenharEstrutura(s, x, y, t) {
     desenharFogueira(g, x, y, Z, t); return;
   }
   if (s.aparencia) { desenharPessoa(g, s.aparencia, {}, poseDe(t, { fase: s.x + s.y, calmo }), x, y, Z); return; }
-  const img = ESTRUTURA[s.tipo]; g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
+  const img = ESTRUTURA[s.tipo]; if (s.tipo === 'covil') { g.drawImage(img, x - 4 * Z, y - 8 * Z, img.width * Z, img.height * Z); return; } // a boca da masmorra é maior que uma casa
+  g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
 
 const NICO = [0, 5, 4, 9, 1, 3, 1, 3, 1];
@@ -407,7 +408,7 @@ function rumar(eu, t) {
 /** Anda até a pessoa e só então abre a conversa. Qualquer outro comando no meio do caminho desiste dela. */
 let aoEncontro = null;
 J.falarCom = s => { J.irPara(s.x, s.y); enviar({ t: 'ir', x: s.x, y: s.y }); marca = { x: s.x, y: s.y, t: performance.now() }; aoEncontro = s; };
-function encontrar(eu) { if (aoEncontro && eu && Math.max(Math.abs(eu.x - aoEncontro.x), Math.abs(eu.y - aoEncontro.y)) <= 1) { const s = aoEncontro; aoEncontro = null; paineis.conversar(s); } }
+function encontrar(eu) { if (aoEncontro && eu && Math.max(Math.abs(eu.x - aoEncontro.x), Math.abs(eu.y - aoEncontro.y)) <= 1) { const s = aoEncontro; aoEncontro = null; if (s.tipo !== 'covil') paineis.conversar(s); } }
 // No toque não existe "apontar": o que foi tocado mostra o nome por 4 s e, se for criatura, enquanto durar a luta.
 let tocado = null;
 function alvoTocado(t) {
@@ -431,7 +432,7 @@ cv.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !J.id || !J.mundo) return; document.activeElement?.blur(); const p = pos(e), a = achar(p.x, p.y);
   aoEncontro = null; tocado = a && e.pointerType !== 'mouse' ? { a, i: a.k ? a.i : null, ate: performance.now() + 4000 } : null;
   if (a?.tipo) { const quem = paineis.atendente(a); if (quem) J.falarCom(quem); else { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir(a.tipo); } return; }
-  if (a?.k === 'j') { paineis.verPerfil(a.n); return; }
+  if (a?.k === 'j') { if (a.i.startsWith('j-')) avisar('Um companheiro do servidor: ajuda no Covil e não ganha prêmio.'); else paineis.verPerfil(a.n); return; }
   if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const c = casaEm(p), t = performance.now(); if (c) { irAte(c); arrasto = { p, p0: p, c, t, ini: t }; }
 });

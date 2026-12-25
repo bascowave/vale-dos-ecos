@@ -34,7 +34,7 @@ const carregar = f => {
   return img.decode().then(() => { f.img = img; }, () => { /* fica o desenho parado */ });
 };
 export const folhasProntas = Promise.all(Object.values(FOLHAS).map(carregar));
-/** Sala de teste do Covil: só quem entra nela baixa estas folhas. Os quadros próprios ficam em covil.js. */
+/** Covil das Raízes: só se baixa com a masmorra aberta. Os quadros próprios ficam em covil.js. */
 export function carregarFolhasDoCovil() {
   if (FOLHAS.escora_viva) return;
   Object.assign(FOLHAS, {

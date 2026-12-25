@@ -56,7 +56,7 @@ type conexao struct {
 	grupo      string // último JSON de grupo enviado (comparação por string, como no TS)
 	andamento  string // última chave de andamento enviada
 	eventos    int    // última versão de ocorrências enviada
-	covil      int    // versão da sala do Covil já enviada
+	covil      string // o que já foi enviado da masmorra
 	chefes     string // último retrato dos chefes do mundo enviado
 	ouvinte    *jogo.Ouvinte
 	fecharOnce sync.Once
@@ -77,6 +77,7 @@ type Rede struct {
 	eventosEm  int // próximo quadro em que a tela pode receber ocorrências
 	camera     struct {
 		x, y int
+		sala int
 		id   string
 		ate  int64
 	}
@@ -651,11 +652,11 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 	case "eventos":
 	case "covil":
 		op, _ := m["op"].(string)
-		if op != "entrar" && op != "comecar" && op != "sair" {
+		if op != "entrar" && op != "time" && op != "comecar" && op != "sair" {
 			return nil, nil, false
 		}
-		if op == "entrar" {
-			if _, ok := inteiroDe(m["nivel"]); !ok {
+		if op == "time" {
+			if _, ok := inteiroDe(m["n"]); !ok {
 				return nil, nil, false
 			}
 		}
@@ -863,8 +864,8 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 			"modos":     jogo.MODOS_ECO,
 		}
 	}
-	if m.Covil != nil {
-		payload["covil"] = map[string]any{"criaturas": jogo.CRIATURAS_COVIL, "chefe": jogo.ESCORA, "sala": m.Covil.Sala}
+	if m.Masmorra != nil {
+		payload["covil"] = map[string]any{"criaturas": jogo.CRIATURAS_COVIL, "chefe": jogo.ESCORA, "sala": m.Masmorra.Sala, "entrada": m.Masmorra.Entrada, "nivel": jogo.COVIL_NIVEL}
 	}
 	b, _ := json.Marshal(payload)
 	return b
@@ -932,7 +933,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		c.grupo = ""
 		c.andamento = ""
 		c.eventos = 0
-		c.covil = 0
+		c.covil = ""
 		ini := len(w.Falas) - 20
 		if ini < 0 {
 			ini = 0
@@ -1041,17 +1042,26 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			r.enviar(c, string(out))
 		}
 	case "covil":
-		if w.Covil == nil {
-			erro(jogo.Falha("O Covil não está aberto neste servidor."))
+		if w.Masmorra == nil {
+			erro(jogo.Falha("As masmorras não estão abertas neste servidor."))
+			break
+		}
+		if str("op") == "entrar" {
+			erro(w.Masmorra.Entrar(p))
+			break
+		}
+		cv := w.SalaDe(p)
+		if cv == nil {
+			erro(jogo.Falha("Você não está na sala."))
 			break
 		}
 		switch str("op") {
-		case "entrar":
-			erro(w.Covil.Entrar(p, num("nivel")))
+		case "time":
+			erro(cv.EscolherTime(p, num("n")))
 		case "comecar":
-			erro(w.Covil.Comecar(p))
+			erro(cv.Comecar(p))
 		case "sair":
-			erro(w.Covil.Sair(p))
+			erro(cv.Sair(p))
 		}
 	case "evento":
 		if w.Eventos == nil {
@@ -1484,9 +1494,9 @@ func (r *Rede) moverCamera() {
 	}
 	if e := w.Entidades[k.id]; e != nil {
 		c2 := e.GetCorpo()
-		k.x, k.y = c2.X, c2.Y
+		k.x, k.y, k.sala = c2.X, c2.Y, c2.Sala
 	} else {
-		k.x, k.y = 80, 80
+		k.x, k.y, k.sala = 80, 80, 0
 	}
 }
 
@@ -1504,9 +1514,9 @@ func (r *Rede) transmitir() {
 		if p == nil && !c.assiste {
 			continue
 		}
-		x, y := r.camera.x, r.camera.y
+		x, y, sala := r.camera.x, r.camera.y, r.camera.sala
 		if p != nil {
-			x, y = p.X, p.Y
+			x, y, sala = p.X, p.Y, p.Sala
 		}
 		novos := []string{}
 		perto := map[string]bool{}
@@ -1515,6 +1525,9 @@ func (r *Rede) transmitir() {
 				continue // criaturas abatidas somem
 			}
 			c2 := e.GetCorpo()
+			if c2.Sala != sala {
+				continue // cada grupo só vê a própria sala
+			}
 			perto[c2.ID] = true
 			if c.visto[c2.ID] != c2.Versao {
 				c.visto[c2.ID] = c2.Versao
@@ -1531,7 +1544,7 @@ func (r *Rede) transmitir() {
 		sort.Strings(foram)
 		fx := []map[string]any{}
 		for _, f := range efeitos {
-			if absDiff(f.X, x) <= 25 && absDiff(f.Y, y) <= 17 {
+			if f.Sala == sala && absDiff(f.X, x) <= 25 && absDiff(f.Y, y) <= 17 {
 				fm := map[string]any{"x": f.X, "y": f.Y}
 				for k, v := range f.F {
 					fm[k] = v
@@ -1614,18 +1627,22 @@ func (r *Rede) chefes() {
 	}
 }
 
-// covil manda o retrato da sala de teste a quem ainda não viu a versão atual.
+// covil manda a sala da masmorra, ou a entrada, a quem ainda não viu como está.
 func (r *Rede) covil() {
-	cv := r.mundo.Covil
-	if cv == nil {
+	mm := r.mundo.Masmorra
+	if mm == nil {
 		return
 	}
 	for c := range r.conexoes {
-		if c.p == nil || c.covil == cv.Versao {
+		if c.p == nil {
 			continue
 		}
-		c.covil = cv.Versao
-		b, _ := json.Marshal(cv.Vista(c.p))
+		k := mm.Chave(c.p)
+		if c.covil == k {
+			continue
+		}
+		c.covil = k
+		b, _ := json.Marshal(mm.Vista(c.p))
 		r.enviar(c, string(b))
 	}
 }

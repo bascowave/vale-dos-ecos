@@ -625,6 +625,9 @@ func Observar(m *Mundo, p *Jogador) string {
 			continue
 		}
 		c := e.GetCorpo()
+		if c.Sala != p.Sala {
+			continue
+		}
 		d := maxInt(absInt(c.X-p.X), absInt(c.Y-p.Y))
 		if j, ok := e.(*Jogador); ok {
 			pessoas = append(pessoas, fmt.Sprintf("%s (combate %d, %s, a %d casas)", j.D.Nome, m.Nivel(j, PericiaCombate), nomeControle[m.Controle(j)], d))

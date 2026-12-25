@@ -166,6 +166,7 @@ type Corpo struct {
 	Versao int    `json:"versao"`
 	JSON   string `json:"json"`
 	Classe string `json:"classe"`
+	Sala   int    `json:"-"` // sala da masmorra; 0 é o vale. Salas diferentes não se veem
 }
 
 func (c *Corpo) GetCorpo() *Corpo { return c }
@@ -321,6 +322,8 @@ type Efeito struct {
 	X int            `json:"x"`
 	Y int            `json:"y"`
 	F map[string]any `json:"f"`
+
+	Sala int `json:"-"`
 }
 
 // Perfil é o resumo público de um personagem (para o ranking e a ficha).

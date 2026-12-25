@@ -13,15 +13,32 @@ type salaTeste struct {
 	p  []*Jogador
 }
 
+// novaSala abre uma sala só com pessoas, todas do mesmo grupo e com o nível dado.
 func novaSala(t *testing.T, seed uint32, n, nivel int) *salaTeste {
+	t.Helper()
+	s := novoVale(t, seed, n, nivel)
+	s.agrupar(s.p...)
+	for i, p := range s.p {
+		s.entrar(p)
+		if i == 0 {
+			if r := s.cv.EscolherTime(p, 1); !r.Ok {
+				t.Fatal(r.Erro)
+			}
+		}
+	}
+	return s
+}
+
+// novoVale cria pessoas diante da entrada, ainda do lado de fora.
+func novoVale(t *testing.T, seed uint32, n, nivel int) *salaTeste {
 	t.Helper()
 	banco, err := Abrir(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = banco.Fechar() })
-	m := NewMundo(banco, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(seed), Covil: true})
-	s := &salaTeste{t: t, m: m, cv: m.Covil}
+	m := NewMundo(banco, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(seed), Masmorras: true})
+	s := &salaTeste{t: t, m: m}
 	for i := 0; i < n; i++ {
 		id, ok, err := banco.CriarConta("Prova"+strconv.Itoa(i), "senha-de-teste")
 		if err != nil || !ok {
@@ -29,12 +46,33 @@ func novaSala(t *testing.T, seed uint32, n, nivel int) *salaTeste {
 		}
 		p := m.Entrar(id)
 		p.Conexoes = 1
-		if r := m.Covil.Entrar(p, nivel); !r.Ok {
-			t.Fatal(r.Erro)
-		}
+		p.D.XP[PericiaCombate] = XpDoNivel(nivel)
+		vestir(p.D, nivel)
+		p.D.Vida = float64(m.VidaMaxima(p))
+		m.Masmorra.levar(p, m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y)
 		s.p = append(s.p, p)
 	}
 	return s
+}
+
+func (s *salaTeste) agrupar(l ...*Jogador) {
+	s.t.Helper()
+	for _, q := range l[1:] {
+		if r := s.m.Grupos.Convidar(l[0], q.D.Nome); !r.Ok {
+			s.t.Fatal(r.Erro)
+		}
+		if r := s.m.Grupos.Responder(q, true); !r.Ok {
+			s.t.Fatal(r.Erro)
+		}
+	}
+}
+
+func (s *salaTeste) entrar(p *Jogador) {
+	s.t.Helper()
+	if r := s.m.Masmorra.Entrar(p); !r.Ok {
+		s.t.Fatal(r.Erro)
+	}
+	s.cv = s.m.salaDe(p)
 }
 
 func (s *salaTeste) andar(ms int64, cada func()) {
@@ -68,8 +106,8 @@ func TestCovilSoExisteLigado(t *testing.T) {
 	}
 	defer banco.Fechar()
 	m := NewMundo(banco, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(1)})
-	if m.Covil != nil {
-		t.Fatal("a sala só pode existir com a opção ligada")
+	if m.Masmorra != nil {
+		t.Fatal("a masmorra só pode existir com a opção ligada")
 	}
 	for k := range CRIATURAS_COVIL {
 		if _, tem := CRIATURAS[k]; tem {
@@ -87,8 +125,14 @@ func TestCovilSoExisteLigado(t *testing.T) {
 	}
 	for _, l := range LUGARES {
 		if !s.cv.naSala(l.X, l.Y) && m.Mapa.Livre(l.X, l.Y) != s.m.Mapa.Livre(l.X, l.Y) {
-			t.Fatalf("a sala estragou %s", l.ID)
+			t.Fatalf("a masmorra estragou %s", l.ID)
 		}
+	}
+	if a, b := len(m.Mapa.Recursos), len(s.m.Mapa.Recursos); a != b {
+		t.Fatalf("a sala tirou %d pontos de coleta do vale", a-b)
+	}
+	if e := s.m.Masmorra.Entrada; s.m.Mapa.Caminho(n.X, n.Y, e.X, e.Y) == nil {
+		t.Fatal("não dá para chegar à entrada a pé")
 	}
 	for y := 0; y < SALA_ALTURA; y++ {
 		for x := 0; x < SALA_LARGURA; x++ {
@@ -239,146 +283,43 @@ func TestCovilAbrigoSobAViga(t *testing.T) {
 	}
 }
 
-func TestCovilVitoriaDerrotaESaida(t *testing.T) {
+func TestCovilQuedaESaida(t *testing.T) {
 	s := novaSala(t, 11, 2, 20)
 	a, b := s.p[0], s.p[1]
 	a.D.Ouro = 1000
-	xp := a.D.XP[PericiaCombate]
+	if r := s.cv.Comecar(b); r.Ok {
+		t.Fatal("só quem abriu a sala começa")
+	}
 	s.m.Mirar(a, s.cv.Chefe.ID) // o primeiro golpe começa a luta
 	if s.cv.Estado != CovilLuta || s.cv.Chefe.VidaMax != 9000 {
 		t.Fatalf("estado %s, vida %v", s.cv.Estado, s.cv.Chefe.VidaMax)
 	}
-	s.cv.Fase = 2
-	s.cv.escorarEm = 1 << 60
-	s.cv.Chefe.Vida = 1
-	s.ate(8000, func() bool { return s.cv.Estado == CovilVitoria })
-	if a.D.XP[PericiaCombate] != xp || a.D.Historia.Abates[ESCORA] != 0 || a.D.Ouro != 1000 {
-		t.Fatal("a sala de teste não dá prêmio nem abate")
+	e := s.m.Masmorra.Entrada
+	if r := s.cv.Sair(b); !r.Ok || b.X != e.X || b.Y != e.Y || b.Sala != 0 {
+		t.Fatal("sair leva à entrada")
 	}
-	s.ate(covilRecomeca+500, func() bool { return s.cv.Estado == CovilEspera })
-	if s.cv.Chefe == nil || s.cv.Chefe.Vida <= 0 {
-		t.Fatal("a chefe deveria voltar para outra tentativa")
+	if r := s.m.Masmorra.Entrar(b); r.Ok {
+		t.Fatal("não se entra no meio da luta")
 	}
-	if r := s.cv.Sair(b); !r.Ok || s.cv.naSala(b.X, b.Y) {
-		t.Fatal("sair leva à vila")
-	}
-	s.cv.Comecar(a)
 	s.m.ferir(a, 9999, ESCORA, "dano", s.cv.Chefe.ID)
+	s.andar(TICK, nil)
 	if s.cv.Estado != CovilDerrota || a.D.Ouro != 1000 || s.cv.Dentro(a) {
 		t.Fatal("a queda encerra a luta sem custar ouro")
 	}
 	s.andar(covilRecomeca+500, nil)
-	if s.cv.Estado != CovilEspera || s.cv.Chefe != nil || len(s.m.CriaturasEvento) != 0 {
-		t.Fatal("vazia, a sala não deixa nada para trás")
+	if len(s.m.Masmorra.Salas) != 0 || len(s.m.CriaturasEvento) != 0 {
+		t.Fatal("a sala não deixa nada para trás")
 	}
-	if s.cv.naSala(a.X, a.Y) || a.RenasceEm != 0 {
-		t.Fatal("quem caiu volta à vila")
+	if a.Sala != 0 || a.RenasceEm != 0 || cheb(a.X, a.Y, e.X, e.Y) > 0 {
+		t.Fatal("quem caiu acorda na entrada")
 	}
+	if s.m.Masmorra.Restam(a.D.ID) != PREMIOS_DE_MASMORRA {
+		t.Fatal("derrota não gasta prêmio do dia")
+	}
+	s.entrar(a) // e dá para tentar de novo
 }
 
-// ===== robôs: medem a luta no motor de verdade ===============================
-
-type robo struct {
-	p      *Jogador
-	atento float64
-	viu    map[any]bool // decisão por golpe: percebeu ou não
-	espera int64
-	parado bool
-}
-
-func (r *robo) percebe(s *salaTeste, chave any, chance float64) bool {
-	v, ok := r.viu[chave]
-	if !ok {
-		v = s.m.sorte() < chance
-		r.viu[chave] = v
-	}
-	return v
-}
-
-func (r *robo) fugir(s *salaTeste, x, y int) {
-	melhor, nota := [2]int{}, -1.0
-	for dx := -1; dx <= 1; dx++ {
-		for dy := -1; dy <= 1; dy++ {
-			if (dx == 0 && dy == 0) || !s.m.Mapa.PodePasso(r.p.X, r.p.Y, dx, dy) {
-				continue
-			}
-			n := float64(cheb(r.p.X+dx, r.p.Y+dy, x, y))
-			if dx != 0 && dy != 0 {
-				n -= 0.5
-			}
-			if n > nota {
-				melhor, nota = [2]int{dx, dy}, n
-			}
-		}
-	}
-	s.m.Mover(r.p, melhor[0], melhor[1])
-}
-
-func (r *robo) jogar(s *salaTeste) {
-	p, cv, m := r.p, s.cv, s.m
-	if !cv.Dentro(p) || cv.Estado != CovilLuta {
-		return
-	}
-	if p.D.Vida < float64(m.VidaMaxima(p))*0.55 {
-		for _, k := range []string{"dourado_assado", "pocao_vida"} {
-			if p.D.Mochila[k] > 0 {
-				m.Comer(p, k)
-			}
-		}
-	}
-	if m.Agora < r.espera || cv.guardados[p] != nil {
-		return
-	}
-	r.espera = m.Agora + 100
-	mirar := func(id string) {
-		if p.Direcao != nil {
-			m.Mover(p, 0, 0)
-		}
-		if p.Foco == nil || p.Foco.ID != id {
-			m.Mirar(p, id)
-		}
-	}
-	c := cv.Chefe
-	if cv.presos[p] != nil {
-		if p.Foco == nil {
-			mirar(cv.presos[p].ID)
-		}
-		return
-	}
-	if cv.escorandoAt != 0 {
-		if r.percebe(s, cv.escorandoAt, r.atento+0.08) || cheb(p.X, p.Y, c.X, c.Y) <= 1 {
-			mirar(c.ID)
-			return
-		}
-	}
-	if a := c.Aviso; a != nil && m.Agora >= a.Desde+REACAO && cheb(p.X, p.Y, a.X, a.Y) <= a.Raio && r.percebe(s, a.Desde, r.atento) {
-		p.Foco = nil
-		r.fugir(s, a.X, a.Y)
-		return
-	}
-	for _, a := range cv.chao {
-		if a.x == p.X && a.y == p.Y && m.Agora >= a.em-raizAviso+REACAO && r.percebe(s, a.em, r.atento*0.8) {
-			p.Foco = nil
-			r.fugir(s, a.x, a.y)
-			return
-		}
-	}
-	if a := c.Aviso; a != nil && cheb(p.X, p.Y, a.X, a.Y) <= a.Raio+1 && r.viu[a.Desde] { // já fora: espera cair
-		m.Mover(p, 0, 0)
-		return
-	}
-	for _, q := range s.p {
-		if x := cv.presos[q]; x != nil && r.percebe(s, x.ID, 0.6) {
-			mirar(x.ID)
-			return
-		}
-	}
-	if len(cv.casulos) > 0 {
-		mirar(cv.casulos[0].ID)
-		return
-	}
-	mirar(c.ID)
-}
+// ===== medição: a luta inteira, jogada por companheiros no motor de verdade ===
 
 type medida struct {
 	vence, quedas, comidas int
@@ -389,15 +330,15 @@ func medirCovil(t *testing.T, n, nivel int, atento float64, lutas int) medida {
 	var r medida
 	for k := 0; k < lutas; k++ {
 		s := novaSala(t, uint32(1000*n+10*nivel+k+1), n, nivel)
-		bots := []*robo{}
+		bots := []*companheiro{}
 		for _, p := range s.p {
-			bots = append(bots, &robo{p: p, atento: atento, viu: map[any]bool{}})
+			bots = append(bots, &companheiro{p: p, atento: atento, viu: map[any]bool{}})
 		}
 		s.cv.Comecar(s.p[0])
 		for s.cv.Estado == CovilLuta && s.m.Agora-s.cv.Inicio < 12*60_000 {
 			s.andar(TICK, func() {
 				for _, b := range bots {
-					b.jogar(s)
+					b.jogar(s.cv)
 				}
 			})
 		}
@@ -430,7 +371,7 @@ func TestCovilMedicao(t *testing.T) {
 					t.Parallel()
 					r := medirCovil(t, n, nivel, atento, lutas)
 					v := max(r.vence, 1)
-					t.Logf("vence %3d%%  %.1f min  comidas %.0f  quedas por luta %.1f", 100*r.vence/lutas, float64(r.ms)/float64(v)/60_000, float64(r.comidas)/float64(v*n), float64(r.quedas)/float64(lutas))
+					t.Logf("%s vence %3d%%  %.1f min  comidas %.0f  quedas por luta %.1f", t.Name(), 100*r.vence/lutas, float64(r.ms)/float64(v)/60_000, float64(r.comidas)/float64(v*n), float64(r.quedas)/float64(lutas))
 				})
 			}
 		}
