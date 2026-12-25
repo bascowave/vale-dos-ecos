@@ -255,8 +255,9 @@ src/banco.ts      SQLite                       src/moradores.ts  personagens do 
 src/aparencia.ts  opções de visual             src/falas.ts   falas dos moradores e sussurros
 web/              cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
                   as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
+                  os enfeites do chão são sorteados por região em cenario.js;
                   as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
-arte/             modelos do Blender e scripts que geram esses arquivos
+arte/             modelos do Blender e scripts que geram esses arquivos; as folhas de cenário ficam em arte/cenario
 ```
 
 ```powershell

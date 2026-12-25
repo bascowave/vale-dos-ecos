@@ -2,6 +2,7 @@
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
+import { carregarFolhas, desenharEnfeite, espalharEnfeites, rasa } from './cenario.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
@@ -16,7 +17,7 @@ export const J = {
 };
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
-let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,7 +55,7 @@ function receber(m) {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
       if (m.eventos) { for (const [k, c] of Object.entries(m.eventos.criaturas)) Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true } }); paineis.ligarEventos(); } // fora das listas do jogo comum: não viram opção de caça nem de ranking
       J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); blocos.clear();
-      casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); fazerMinimapa(); break;
+      casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); enfeites = espalharEnfeites(m, chao, azar); fazerMinimapa(); break;
     }
     case 'entrou':
       recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
@@ -198,6 +199,12 @@ function quadro(t) {
     if (chao[y * n + x] !== 4) continue; const f = (t / 2600 + azar(x, y, 21) * 5) % 5; if (f > 1) continue;
     const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
   }
+  // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
+  const cena = [], comRecurso = new Set(); for (const e of J.ent.values()) if (e.k === 'r') comRecurso.add(e.y * n + e.x);
+  for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
+    const nome = enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
+    if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else cena.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
+  }
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
   // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
@@ -212,7 +219,6 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  const cena = [];
   for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 2 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z) });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) cena.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
@@ -461,5 +467,5 @@ async function vivos() {
   if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
 if (J.dentro) document.body.classList.remove('fora');
-faixa(); setInterval(vivos, 5000); vivos(); conectar(); requestAnimationFrame(quadro);
+faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); conectar(); requestAnimationFrame(quadro);
 window.J = J; // facilita depurar pelo console

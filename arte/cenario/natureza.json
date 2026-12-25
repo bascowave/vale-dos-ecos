@@ -1,0 +1,226 @@
+{
+ "macieira": {
+  "x": 0,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Prado das Ervas"
+ },
+ "betula": {
+  "x": 32,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Bosque Antigo"
+ },
+ "salgueiro": {
+  "x": 64,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Brejo Sussurrante"
+ },
+ "carvalho_anciao": {
+  "x": 96,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Bosque Antigo"
+ },
+ "arvore_seca": {
+  "x": 128,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Ruínas de Cinza"
+ },
+ "ipe_rosa": {
+  "x": 160,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Vila do Eco"
+ },
+ "pinheiro_alto": {
+  "x": 192,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Pinheiral"
+ },
+ "coqueiro": {
+  "x": 224,
+  "y": 0,
+  "l": 32,
+  "a": 40,
+  "regiao": "Costa Partida"
+ },
+ "pedregulho": {
+  "x": 0,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pedreira"
+ },
+ "tronco_caido": {
+  "x": 32,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Bosque Antigo"
+ },
+ "poco": {
+  "x": 64,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Vila do Eco"
+ },
+ "barraca": {
+  "x": 96,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pinheiral"
+ },
+ "barco": {
+  "x": 128,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Costa Partida"
+ },
+ "arco_ruina": {
+  "x": 160,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "cristais_estelita": {
+  "x": 192,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "monte_feno": {
+  "x": 224,
+  "y": 40,
+  "l": 32,
+  "a": 32,
+  "regiao": "Prado das Ervas"
+ },
+ "barril": {
+  "x": 0,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
+ "caixote": {
+  "x": 16,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
+ "saco_graos": {
+  "x": 32,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
+ "placa": {
+  "x": 48,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
+ "balde": {
+  "x": 64,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
+ "vaso_quebrado": {
+  "x": 80,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ruínas de Cinza"
+ },
+ "abobora": {
+  "x": 96,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "colmeia": {
+  "x": 112,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "samambaia": {
+  "x": 128,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Bosque Antigo"
+ },
+ "moita_flores": {
+  "x": 144,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "vitoria_regia": {
+  "x": 160,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
+ },
+ "estrela_mar": {
+  "x": 176,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Costa Partida"
+ },
+ "lapide": {
+  "x": 192,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ruínas de Cinza"
+ },
+ "boneco_neve": {
+  "x": 208,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Picos do Inverno"
+ },
+ "fogueira_apagada": {
+  "x": 224,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pinheiral"
+ },
+ "toco_machado": {
+  "x": 240,
+  "y": 72,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pinheiral"
+ }
+}

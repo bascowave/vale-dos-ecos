@@ -1,0 +1,114 @@
+{
+ "cerca_quebrada": {
+  "x": 0,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "feixe_trigo": {
+  "x": 16,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "pilha_lenha": {
+  "x": 32,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pinheiral"
+ },
+ "cogumelos": {
+  "x": 48,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Bosque Antigo"
+ },
+ "carrinho_mina": {
+  "x": 64,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Minas Altas"
+ },
+ "trilho_mina": {
+  "x": 80,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Minas Altas"
+ },
+ "ancora": {
+  "x": 96,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Costa Partida"
+ },
+ "arbusto_nevado": {
+  "x": 112,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Picos do Inverno"
+ },
+ "juncos": {
+  "x": 0,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "coluna": {
+  "x": 16,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "coluna_quebrada": {
+  "x": 32,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte": {
+  "x": 48,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "tocha": {
+  "x": 64,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "lampiao": {
+  "x": 80,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Vila do Eco"
+ },
+ "mastro_partido": {
+  "x": 96,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Costa Partida"
+ },
+ "pinheiro_nevado": {
+  "x": 112,
+  "y": 16,
+  "l": 16,
+  "a": 32,
+  "regiao": "Picos do Inverno"
+ }
+}
