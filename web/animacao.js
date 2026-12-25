@@ -29,10 +29,21 @@ const FOLHAS = {
 const IMPACTO = 160, VOLTA = 420; // ms depois do golpe
 
 /** Resolve quando todas as folhas carregaram ou falharam. */
-export const folhasProntas = Promise.all(Object.values(FOLHAS).map(f => {
+const carregar = f => {
   const img = new Image(); img.src = `/arte/${f.arquivo}`;
   return img.decode().then(() => { f.img = img; }, () => { /* fica o desenho parado */ });
-}));
+};
+export const folhasProntas = Promise.all(Object.values(FOLHAS).map(carregar));
+/** Sala de teste do Covil: só quem entra nela baixa estas folhas. Os quadros próprios ficam em covil.js. */
+export function carregarFolhasDoCovil() {
+  if (FOLHAS.escora_viva) return;
+  Object.assign(FOLHAS, {
+    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 54, sombra: 24 },
+    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 24, sombra: 13 },
+    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 12, sombra: 12 },
+  });
+  for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz']) carregar(FOLHAS[k]);
+}
 export const animacao = tipo => (Object.hasOwn(FOLHAS, tipo) && FOLHAS[tipo].img ? FOLHAS[tipo] : null);
 
 /**

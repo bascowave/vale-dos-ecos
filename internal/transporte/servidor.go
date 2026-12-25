@@ -193,6 +193,7 @@ func montarPublicos() map[string]string {
 		"/paineis.js":              "paineis.js",
 		"/conquistas.js":           "conquistas.js",
 		"/eventos.js":              "eventos.js",
+		"/covil.js":                "covil.js",
 		"/cenario.js":              "cenario.js",
 		"/itens.js":                "itens.js",
 		"/construcoes.js":          "construcoes.js",
@@ -215,6 +216,9 @@ func montarPublicos() map[string]string {
 		m["/arte/"+c+".png"] = "arte/" + c + ".png"
 	}
 	for c := range jogo.CRIATURAS_EVENTO {
+		m["/arte/"+c+".png"] = "arte/" + c + ".png"
+	}
+	for c := range jogo.CRIATURAS_COVIL {
 		m["/arte/"+c+".png"] = "arte/" + c + ".png"
 	}
 	return m

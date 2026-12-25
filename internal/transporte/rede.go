@@ -56,6 +56,7 @@ type conexao struct {
 	grupo      string // último JSON de grupo enviado (comparação por string, como no TS)
 	andamento  string // última chave de andamento enviada
 	eventos    int    // última versão de ocorrências enviada
+	covil      int    // versão da sala do Covil já enviada
 	ouvinte    *jogo.Ouvinte
 	fecharOnce sync.Once
 	vivo       atomic.Bool
@@ -643,6 +644,16 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 			}
 		}
 	case "eventos":
+	case "covil":
+		op, _ := m["op"].(string)
+		if op != "entrar" && op != "comecar" && op != "sair" {
+			return nil, nil, false
+		}
+		if op == "entrar" {
+			if _, ok := inteiroDe(m["nivel"]); !ok {
+				return nil, nil, false
+			}
+		}
 	case "evento":
 		op, _ := m["op"].(string)
 		if op != "participar" && op != "sair" {
@@ -847,6 +858,9 @@ func boasVindasJSON(m *jogo.Mundo, versao string) []byte {
 			"modos":     jogo.MODOS_ECO,
 		}
 	}
+	if m.Covil != nil {
+		payload["covil"] = map[string]any{"criaturas": jogo.CRIATURAS_COVIL, "chefe": jogo.ESCORA, "sala": m.Covil.Sala}
+	}
 	b, _ := json.Marshal(payload)
 	return b
 }
@@ -913,6 +927,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		c.grupo = ""
 		c.andamento = ""
 		c.eventos = 0
+		c.covil = 0
 		ini := len(w.Falas) - 20
 		if ini < 0 {
 			ini = 0
@@ -1019,6 +1034,19 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			mm["t"] = "eventos"
 			out, _ := json.Marshal(mm)
 			r.enviar(c, string(out))
+		}
+	case "covil":
+		if w.Covil == nil {
+			erro(jogo.Falha("O Covil não está aberto neste servidor."))
+			break
+		}
+		switch str("op") {
+		case "entrar":
+			erro(w.Covil.Entrar(p, num("nivel")))
+		case "comecar":
+			erro(w.Covil.Comecar(p))
+		case "sair":
+			erro(w.Covil.Sair(p))
 		}
 	case "evento":
 		if w.Eventos == nil {
@@ -1518,6 +1546,7 @@ func (r *Rede) transmitir() {
 		}
 	}
 	r.ocorrencias()
+	r.covil()
 	for _, p := range w.Jogadores {
 		p.Sujo = false
 	}
@@ -1547,6 +1576,22 @@ func (r *Rede) ocorrencias() {
 	}
 	if lista != "" {
 		r.eventosEm = r.quadros + 20
+	}
+}
+
+// covil manda o retrato da sala de teste a quem ainda não viu a versão atual.
+func (r *Rede) covil() {
+	cv := r.mundo.Covil
+	if cv == nil {
+		return
+	}
+	for c := range r.conexoes {
+		if c.p == nil || c.covil == cv.Versao {
+			continue
+		}
+		c.covil = cv.Versao
+		b, _ := json.Marshal(cv.Vista(c.p))
+		r.enviar(c, string(b))
 	}
 }
 

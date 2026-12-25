@@ -41,7 +41,10 @@ func Ficha(tipo string) (Criatura, bool) {
 	if c, ok := CRIATURAS[tipo]; ok {
 		return c, true
 	}
-	c, ok := CRIATURAS_EVENTO[tipo]
+	if c, ok := CRIATURAS_EVENTO[tipo]; ok {
+		return c, true
+	}
+	c, ok := CRIATURAS_COVIL[tipo]
 	return c, ok
 }
 

@@ -4,6 +4,7 @@ import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, quadroGrande, rasa } from './cenario.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
+import { criarCovil } from './covil.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
@@ -22,6 +23,7 @@ let ws, tentativas = 0, chao = null, chaoVisto = null, blocos = new Map(), casas
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const covil = criarCovil(J, { avisar, calmo });
 
 // ---------- rede ----------
 /** Devolve se a mensagem saiu. Sem conexão, avisa que nada foi feito. */
@@ -55,7 +57,7 @@ function receber(m) {
     case 'mundo': {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
       if (m.eventos) { for (const [k, c] of Object.entries(m.eventos.criaturas)) Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true } }); paineis.ligarEventos(); } // fora das listas do jogo comum: não viram opção de caça nem de ranking
-      J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, m.lado, m.casas); blocos.clear();
+      J.mundo = m; if (m.covil) covil.ligar(m.covil); chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, m.lado, m.casas); blocos.clear();
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); enfeites = espalharEnfeites(m, chao, azar); fazerMinimapa(); break;
     }
     case 'entrou':
@@ -89,6 +91,7 @@ function receber(m) {
     case 'progresso': J.progresso = m.p; paineis.andou(); break;
     case 'rota': J.rota = m; paineis.rotaChegou(); break;
     case 'ocorrencias': paineis.ev.chegou(m); break;
+    case 'covil': covil.chegou(m); break;
     case 'eventos': paineis.ev.pessoal(m); break;
     case 'resultado': paineis.ev.resultado(m); break;
     case 'erro': avisar(m.texto, 'ruim'); break;
@@ -112,6 +115,7 @@ function efeito(f, t) {
   else if (f.k === 'sussurro') sussurros.push({ x: f.x, y: f.y, s: f.s, t });
   else if (f.k === 'ponto') apanhou.set(f.x + ',' + f.y, t);
   else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
+  else covil.efeito(f, t);
   if (flutuantes.length > 80) flutuantes.shift();
 }
 
@@ -217,6 +221,7 @@ function quadro(t) {
     g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(x + Z / 2, y + Z / 2, l - Z, l - Z);
   }
 
+  covil.noChao(g, t, X, Y, Z);
   for (const o of paineis.ev.minhas()) { // até onde vale a luta de que se participa
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
@@ -226,8 +231,8 @@ function quadro(t) {
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) cena.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
   for (const s of montes()) cena.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
-  for (const e of J.ent.values()) cena.push({ z: e.py + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
-  cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f();
+  for (const e of J.ent.values()) cena.push({ z: e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  cena.sort((a, b) => a.z - b.z); for (const c of cena) c.f(); covil.noAr(g, t, X, Y, Z);
   luz(t, X, Y);
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0) ondas(X(e.px), Y(e.py), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
@@ -330,9 +335,10 @@ function desenharEntidade(e, x, y, t) {
   if (folha) {
     const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
     sombra(x + 8 * Z, y + 14.5 * Z, folha.sombra); g.save(); if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
-    desenharQuadro(g, folha, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore(); return;
+    desenharQuadro(g, folha, covil.quadro(e, t, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo })), x, y, Z, e.dir < 0); g.restore(); return;
   }
   if (e.k === 'j') {
+    if (covil.dentro() && covil.guardado(e)) return; // dentro do casulo
     const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
     sombra(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6); g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
     desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, ferido, acao: e.z, morto, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore();
@@ -446,8 +452,9 @@ addEventListener('keydown', e => {
 let pulados = new Set(), agiuEm = 0;
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
-  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
+  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
   let perto = [...[...J.ent.values()].filter(serve), ...montes()].filter(a => longe(a) <= 12).sort((a, b) => longe(a) - longe(b)); if (perto.some(a => a.ev)) perto = perto.filter(a => a.ev); // no meio de um evento, só os inimigos dele
+  if (covil.dentro()) perto.sort((a, b) => !!J.mundo.criaturas[a.t]?.chefe - !!J.mundo.criaturas[b.t]?.chefe); // primeiro raízes e casulos
   if (!perto.length) { avisar('Nada para coletar ou atacar por perto.'); return; }
   let a = perto.find(q => !pulados.has(q.i)); if (!a) { pulados.clear(); a = perto[0]; } pulados.add(a.i); agiuEm = t;
   aoEncontro = null; if (!enviar({ t: 'alvo', id: a.i })) return; marca = { x: a.x, y: a.y, t }; tocado = { a, i: a.k ? a.i : null, ate: t + 4000 };
@@ -459,7 +466,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { paineis.ev.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { paineis.ev.sair(); covil.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { ws.onmessage = null; try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); guardarDentro(true); recemEntrou = true; reconectar(); }
