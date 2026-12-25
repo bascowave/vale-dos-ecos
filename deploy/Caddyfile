@@ -1,0 +1,24 @@
+# Vale dos Ecos — Caddy 2 reverse proxy (TLS 1.3 + HTTP/2 + WebSocket)
+# Compressão gzip/ETag/Cache-Control dos ativos estáticos é servida pré-comprimida
+# diretamente pelo servidor Go (preservando /arte/pessoa.bin sem dupla compressão).
+
+{$DOMINIO} {
+	tls {
+		protocols tls1.2 tls1.3
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy vale-dos-ecos:3737 {
+		header_up Host {host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		flush_interval -1
+	}
+}

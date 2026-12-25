@@ -1,0 +1,101 @@
+# Vale dos Ecos — stack de produção na mesma VPS (2 vCPU / 12 GB RAM / 100 GB disco)
+#
+# Pré-requisitos (.env em deploy/.env):
+#   POSTGRES_PASSWORD=troque-por-uma-senha-forte
+#   DOMINIO=vale.exemplo.com
+#   URL_PUBLICA=https://vale.exemplo.com
+#
+# Subir:
+#   docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env up -d --build
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    mem_limit: 4g
+    shm_size: 256m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vale}
+      POSTGRES_USER: ${POSTGRES_USER:-vale}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
+    networks:
+      - vale_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vale} -d ${POSTGRES_DB:-vale}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    logging: *default-logging
+
+  vale-dos-ecos:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 2g
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3737"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-vale}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-vale}?sslmode=disable"
+      ARGON_CONCORRENCIA: "1"
+      PROXY: "1"
+      URL_PUBLICA: "${URL_PUBLICA:?Defina URL_PUBLICA no .env}"
+      MORADORES: "${MORADORES:-10}"
+      LIMITE_CONTAS: "${LIMITE_CONTAS:-20}"
+      EVENTOS: "${EVENTOS:-1}"
+      CONQUISTAS: "${CONQUISTAS:-1}"
+      SENHA_SCRYPT: "${SENHA_SCRYPT:-manter}"
+      CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
+      OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
+    networks:
+      - vale_net
+    logging: *default-logging
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      vale-dos-ecos:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: "${DOMINIO:?Defina DOMINIO no .env}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - vale_net
+    logging: *default-logging
+
+networks:
+  vale_net:
+    driver: bridge
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

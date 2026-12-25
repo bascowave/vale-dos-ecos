@@ -21,3 +21,29 @@ jobs:
       - run: go build ./...
       - run: go test -race -count=1 ./...
       - run: node protocol/test_parity.mjs
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vale
+          POSTGRES_PASSWORD: vale
+          POSTGRES_DB: vale_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U vale -d vale_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Testes Go com PostgreSQL 17
+        env:
+          TEST_DATABASE_URL: postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable
+        run: go test -race -count=1 ./internal/jogo/...

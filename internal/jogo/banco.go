@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -117,11 +118,14 @@ type Banco struct {
 	// quando houver mais de uma goroutine.
 	MSGravando float64
 
+	pg           bool
 	mu           sync.Mutex // protege medindo, MSGravando e emTx
 	medindo      bool
 	emTx         bool
-	txMu         sync.Mutex // serializa transações de fora
-	sessoesCache sync.Map   // hash(token) -> sessaoCacheEntry
+	tx           *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
+	txOwner      atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
+	txMu         sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
+	sessoesCache sync.Map      // hash(token) -> sessaoCacheEntry
 	manterScrypt bool
 	antesSalvar  func(id int64) error // gancho de teste para simular falha de disco
 }
@@ -156,7 +160,11 @@ func Abrir(arquivo string) (*Banco, error) {
 }
 
 // AbrirOpcoes abre (ou cria) o banco com controle de retenção dos hashes scrypt antigos.
+// Quando arquivo começa com "postgres://" ou "postgresql://", conecta no PostgreSQL.
 func AbrirOpcoes(arquivo string, manterScrypt bool) (*Banco, error) {
+	if EhPostgres(arquivo) {
+		return abrirPostgres(arquivo, manterScrypt)
+	}
 	db, err := sql.Open("sqlite", arquivo)
 	if err != nil {
 		return nil, fmt.Errorf("banco: abrir %s: %w", arquivo, err)
@@ -200,8 +208,12 @@ func (b *Banco) DBLeitura() *sql.DB {
 	return b.DB
 }
 
-// comLeitura executa fn no pool RO sem txMu para bancos em disco, ou sob txMu para :memory:.
+// comLeitura executa fn no pool de leitura sem txMu (PostgreSQL ou pool RO do SQLite em disco),
+// ou sob txMu para SQLite :memory:.
 func (b *Banco) comLeitura(fn func(db *sql.DB) error) error {
+	if b.pg {
+		return fn(b.DB)
+	}
 	if b.dbLeitura != nil && b.dbLeitura != b.DB {
 		return fn(b.dbLeitura)
 	}
@@ -226,15 +238,35 @@ func (b *Banco) Fechar() error {
 }
 
 func (b *Banco) exec(query string, args ...any) (sql.Result, error) {
-	return b.DB.ExecContext(context.Background(), query, args...)
+	q := b.q(query)
+	if tx := b.txAtual(); tx != nil {
+		return tx.ExecContext(context.Background(), q, args...)
+	}
+	return b.DB.ExecContext(context.Background(), q, args...)
 }
 
 func (b *Banco) query(query string, args ...any) (*sql.Rows, error) {
-	return b.DB.QueryContext(context.Background(), query, args...)
+	q := b.q(query)
+	if tx := b.txAtual(); tx != nil {
+		return tx.QueryContext(context.Background(), q, args...)
+	}
+	return b.DB.QueryContext(context.Background(), q, args...)
 }
 
 func (b *Banco) queryRow(query string, args ...any) *sql.Row {
-	return b.DB.QueryRowContext(context.Background(), query, args...)
+	q := b.q(query)
+	if tx := b.txAtual(); tx != nil {
+		return tx.QueryRowContext(context.Background(), q, args...)
+	}
+	return b.DB.QueryRowContext(context.Background(), q, args...)
+}
+
+func (b *Banco) prepare(ctx context.Context, query string) (*sql.Stmt, error) {
+	q := b.q(query)
+	if tx := b.txAtual(); tx != nil {
+		return tx.PrepareContext(ctx, q)
+	}
+	return b.DB.PrepareContext(ctx, q)
 }
 
 var esquema = []string{
@@ -350,35 +382,8 @@ func (b *Banco) preparar(ctx context.Context) error {
 		}
 	}
 	if !b.manterScrypt {
-		err := b.Transacao(func() error {
-			linhas, err := b.query(`SELECT id FROM contas WHERE argon IS NOT NULL AND sal <> ''`)
-			if err != nil {
-				return err
-			}
-			ids := []int64{}
-			for linhas.Next() {
-				var id int64
-				if err := linhas.Scan(&id); err != nil {
-					linhas.Close()
-					return err
-				}
-				ids = append(ids, id)
-			}
-			if err := linhas.Close(); err != nil {
-				return err
-			}
-			if err := linhas.Err(); err != nil {
-				return err
-			}
-			for _, id := range ids {
-				if err := b.aposentar(id); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			return fmt.Errorf("banco: aposentar scrypt: %w", err)
+		if err := b.aposentarScryptPendentes(); err != nil {
+			return err
 		}
 	}
 
@@ -389,6 +394,40 @@ func (b *Banco) preparar(ctx context.Context) error {
 	}
 	if err := b.popularRankingResumo(ctx); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (b *Banco) aposentarScryptPendentes() error {
+	err := b.Transacao(func() error {
+		linhas, err := b.query(`SELECT id FROM contas WHERE argon IS NOT NULL AND sal <> ''`)
+		if err != nil {
+			return err
+		}
+		ids := []int64{}
+		for linhas.Next() {
+			var id int64
+			if err := linhas.Scan(&id); err != nil {
+				linhas.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := linhas.Close(); err != nil {
+			return err
+		}
+		if err := linhas.Err(); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := b.aposentar(id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("banco: aposentar scrypt: %w", err)
 	}
 	return nil
 }
@@ -438,7 +477,8 @@ func (b *Banco) popularRankingResumo(ctx context.Context) error {
 		return nil
 	}
 	return b.Transacao(func() error {
-		stmt, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`)
+		stmt, err := b.prepare(ctx, `INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
 		if err != nil {
 			return err
 		}
@@ -452,9 +492,21 @@ func (b *Banco) popularRankingResumo(ctx context.Context) error {
 	})
 }
 
-// temColuna diz se a tabela já tem a coluna. Lê PRAGMA table_info e fecha as
-// linhas antes de devolver (a conexão é única).
+// temColuna diz se a tabela já tem a coluna (usa information_schema no PostgreSQL e pragma_table_info no SQLite).
 func (b *Banco) temColuna(ctx context.Context, tabela, coluna string) (bool, error) {
+	if b.pg {
+		var um int
+		err := b.DB.QueryRowContext(ctx,
+			`SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2 LIMIT 1`,
+			tabela, coluna).Scan(&um)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("banco: information_schema(%s.%s): %w", tabela, coluna, err)
+		}
+		return true, nil
+	}
 	linhas, err := b.DB.QueryContext(ctx, `SELECT name FROM pragma_table_info(?)`, tabela)
 	if err != nil {
 		return false, fmt.Errorf("banco: table_info(%s): %w", tabela, err)
@@ -513,22 +565,15 @@ func (b *Banco) Transacao(fn func() error) error {
 		return errors.New("banco: Transacao exige uma função")
 	}
 
-	b.mu.Lock()
-	if b.emTx {
-		b.mu.Unlock()
-		return b.medir(fn) // já estamos dentro de uma transação: participa dela
+	gid := goroutineID()
+	if gid != 0 && b.txOwner.Load() == gid {
+		return b.medir(fn) // já estamos dentro de uma transação nesta goroutine: participa dela
 	}
-	b.mu.Unlock()
 
 	b.txMu.Lock()
 	defer b.txMu.Unlock()
 
-	// Outra goroutine pode ter aberto a transação enquanto esperávamos o mutex.
 	b.mu.Lock()
-	if b.emTx {
-		b.mu.Unlock()
-		return b.medir(fn)
-	}
 	b.emTx = true
 	b.mu.Unlock()
 	defer func() {
@@ -537,10 +582,36 @@ func (b *Banco) Transacao(fn func() error) error {
 		b.mu.Unlock()
 	}()
 
+	if b.pg {
+		return b.medir(func() error {
+			tx, err := b.DB.BeginTx(context.Background(), nil)
+			if err != nil {
+				return fmt.Errorf("banco: BEGIN: %w", err)
+			}
+			b.tx = tx
+			b.txOwner.Store(gid)
+			defer func() {
+				b.txOwner.Store(0)
+				b.tx = nil
+			}()
+			if err := semPanico(fn); err != nil {
+				_ = tx.Rollback()
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				_ = tx.Rollback()
+				return fmt.Errorf("banco: COMMIT: %w", err)
+			}
+			return nil
+		})
+	}
+
 	return b.medir(func() error {
 		if _, err := b.exec(`BEGIN`); err != nil {
 			return fmt.Errorf("banco: BEGIN: %w", err)
 		}
+		b.txOwner.Store(gid)
+		defer b.txOwner.Store(0)
 		if err := semPanico(fn); err != nil {
 			_, _ = b.exec(`ROLLBACK`)
 			return err
@@ -602,11 +673,26 @@ func ladoValido(l Lado) bool { return l == LadoVenda || l == LadoCompra }
 // +======+ contas +============================================================
 
 func (b *Banco) gravarConta(nome string, s senhasConta) (int64, bool, error) {
+	if b.pg {
+		var id int64
+		err := b.queryRow(`INSERT INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING RETURNING id`,
+			nome, s.antiga, s.sal, s.argon, agora()).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) || ehErroUnique(err) {
+			return 0, false, nil
+		}
+		if err != nil {
+			return 0, false, fmt.Errorf("banco: criar conta: %w", err)
+		}
+		return id, true, nil
+	}
 	b.txMu.Lock()
 	defer b.txMu.Unlock()
-	res, err := b.exec(`INSERT OR IGNORE INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?)`,
+	res, err := b.exec(`INSERT INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		nome, s.antiga, s.sal, s.argon, agora())
 	if err != nil {
+		if ehErroUnique(err) {
+			return 0, false, nil
+		}
 		return 0, false, fmt.Errorf("banco: criar conta: %w", err)
 	}
 	mudou, err := res.RowsAffected()
@@ -662,21 +748,23 @@ func (b *Banco) Cadastrar(nome, senha string) (int64, bool, error) {
 
 // SenhasAntigas conta quantas contas ainda não migraram para Argon2id.
 func (b *Banco) SenhasAntigas() int {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var n int
 	_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&n)
 	return n
 }
 
 func (b *Banco) migrarArgon(id int64, de sql.NullString, para string) error {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
-	var deVal any
+	b.travaSQLite()
+	defer b.destravaSQLite()
+	var res sql.Result
+	var err error
 	if de.Valid {
-		deVal = de.String
+		res, err = b.exec(`UPDATE contas SET argon = ? WHERE id = ? AND argon = ?`, para, id, de.String)
+	} else {
+		res, err = b.exec(`UPDATE contas SET argon = ? WHERE id = ? AND argon IS NULL`, para, id)
 	}
-	res, err := b.exec(`UPDATE contas SET argon = ? WHERE id = ? AND argon IS ?`, para, id, deVal)
 	if err != nil {
 		return err
 	}
@@ -704,10 +792,14 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		var guardado, sal string
 		var argon sql.NullString
 		var antigas int
-		b.txMu.Lock()
-		qErr := b.queryRow(`SELECT id, senha, sal, argon FROM contas WHERE nome = ?`, nome).Scan(&id, &guardado, &sal, &argon)
+		qConta := `SELECT id, senha, sal, argon FROM contas WHERE nome = ?`
+		if b.pg {
+			qConta = `SELECT id, senha, sal, argon FROM contas WHERE LOWER(nome) = LOWER(?)`
+		}
+		b.travaSQLite()
+		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon)
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
-		b.txMu.Unlock()
+		b.destravaSQLite()
 		existe := qErr == nil
 		antiga := existe && !argon.Valid
 
@@ -758,10 +850,14 @@ func (b *Banco) Login(nome, senha string) (int64, bool) {
 
 // ContaPorNome devolve o id da conta com esse nome.
 func (b *Banco) ContaPorNome(nome string) (int64, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
+	q := `SELECT id FROM contas WHERE nome = ?`
+	if b.pg {
+		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
+	}
 	var id int64
-	if err := b.queryRow(`SELECT id FROM contas WHERE nome = ?`, nome).Scan(&id); err != nil {
+	if err := b.queryRow(q, nome).Scan(&id); err != nil {
 		return 0, false
 	}
 	return id, true
@@ -769,8 +865,8 @@ func (b *Banco) ContaPorNome(nome string) (int64, bool) {
 
 // NomeDaConta devolve o nome da conta.
 func (b *Banco) NomeDaConta(id int64) (string, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var nome string
 	if err := b.queryRow(`SELECT nome FROM contas WHERE id = ?`, id).Scan(&nome); err != nil {
 		return "", false
@@ -790,17 +886,17 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 	now := agora()
 	expira := now + DiasSessao*msPorDia
 	hash := resumo(token)
-	b.txMu.Lock()
+	b.travaSQLite()
 	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
-		b.txMu.Unlock()
+		b.destravaSQLite()
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
 		hash, conta, expira); err != nil {
-		b.txMu.Unlock()
+		b.destravaSQLite()
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
-	b.txMu.Unlock()
+	b.destravaSQLite()
 	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
 	return token, nil
 }
@@ -823,7 +919,7 @@ func (b *Banco) ContaDaSessao(token string) (int64, bool) {
 	}
 	var conta, expira int64
 	err := b.comLeitura(func(db *sql.DB) error {
-		return db.QueryRowContext(context.Background(), `SELECT conta, expira FROM sessoes WHERE token = ? AND expira > ?`, hash, now).Scan(&conta, &expira)
+		return db.QueryRowContext(context.Background(), b.q(`SELECT conta, expira FROM sessoes WHERE token = ? AND expira > ?`), hash, now).Scan(&conta, &expira)
 	})
 	if err != nil {
 		return 0, false
@@ -850,20 +946,20 @@ func (b *Banco) evictSessoesDaConta(conta int64) {
 func (b *Banco) EncerrarSessao(token string) error {
 	hash := resumo(token)
 	b.sessoesCache.Delete(hash)
-	b.txMu.Lock()
+	b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, hash)
 	b.sessoesCache.Delete(hash)
-	b.txMu.Unlock()
+	b.destravaSQLite()
 	return err
 }
 
 // EncerrarSessoesDaConta apaga todas as sessões de uma conta e limpa o cache em memória.
 func (b *Banco) EncerrarSessoesDaConta(conta int64) error {
 	b.evictSessoesDaConta(conta)
-	b.txMu.Lock()
+	b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta)
 	b.evictSessoesDaConta(conta)
-	b.txMu.Unlock()
+	b.destravaSQLite()
 	return err
 }
 
@@ -874,8 +970,8 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 		return err
 	}
 	b.evictSessoesDaConta(conta)
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
 		return fmt.Errorf("banco: alterar senha: %w", err)
 	}
@@ -887,8 +983,8 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 // RemoverConta apaga a conta (e dados em cascata) e limpa sincronamente suas sessões em cache.
 func (b *Banco) RemoverConta(conta int64) error {
 	b.evictSessoesDaConta(conta)
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	_, err := b.exec(`DELETE FROM contas WHERE id = ?`, conta)
 	b.evictSessoesDaConta(conta)
 	return err
@@ -904,9 +1000,10 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 		return "", err
 	}
 	chave := "eco_" + sufixo
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
-	_, err = b.exec(`INSERT OR REPLACE INTO chaves (conta, chave, criado) VALUES (?, ?, ?)`,
+	b.travaSQLite()
+	defer b.destravaSQLite()
+	_, err = b.exec(`INSERT INTO chaves (conta, chave, criado) VALUES (?, ?, ?)
+		ON CONFLICT (conta) DO UPDATE SET chave = excluded.chave, criado = excluded.criado`,
 		conta, resumo(chave), agora())
 	if err != nil {
 		return "", fmt.Errorf("banco: gerar chave: %w", err)
@@ -916,16 +1013,16 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 
 // RevogarChave apaga a chave de agente da conta.
 func (b *Banco) RevogarChave(conta int64) error {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	_, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta)
 	return err
 }
 
 // TemChave diz se a conta tem chave de agente.
 func (b *Banco) TemChave(conta int64) bool {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var um int
 	if err := b.queryRow(`SELECT 1 FROM chaves WHERE conta = ?`, conta).Scan(&um); err != nil {
 		return false
@@ -935,8 +1032,8 @@ func (b *Banco) TemChave(conta int64) bool {
 
 // ContaDaChave devolve a conta dona da chave, se existir.
 func (b *Banco) ContaDaChave(chave string) (int64, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var conta int64
 	if err := b.queryRow(`SELECT conta FROM chaves WHERE chave = ?`, resumo(chave)).Scan(&conta); err != nil {
 		return 0, false
@@ -974,8 +1071,8 @@ type TokenOAuthRow struct {
 
 // CriarClienteOAuth registra um aplicativo público se não atingir o teto de 20.000.
 func (b *Banco) CriarClienteOAuth(id, nome string, redirects []string, agoraMs int64) bool {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var n int
 	if err := b.queryRow(`SELECT COUNT(*) FROM oauth_clientes`).Scan(&n); err != nil || n >= 20_000 {
 		return false
@@ -990,8 +1087,8 @@ func (b *Banco) CriarClienteOAuth(id, nome string, redirects []string, agoraMs i
 
 // ClienteOAuth busca um cliente registrado pelo id.
 func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var c ClienteOAuth
 	var raw string
 	if err := b.queryRow(`SELECT id, nome, redirects FROM oauth_clientes WHERE id = ?`, id).Scan(&c.ID, &c.Nome, &raw); err != nil {
@@ -1005,23 +1102,19 @@ func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
 
 // CriarAutorizacao cria uma nova autorização para a conta e atualiza oauth_clientes.usado.
 func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, agoraMs int64) (int64, error) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	if _, err := b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id = ?`, agoraMs, cliente); err != nil {
 		return 0, err
 	}
-	res, err := b.exec(`INSERT INTO oauth_autorizacoes (conta, cliente, escopos, recurso, criado) VALUES (?, ?, ?, ?, ?)`,
+	return b.inserirRetornandoID(`INSERT INTO oauth_autorizacoes (conta, cliente, escopos, recurso, criado) VALUES (?, ?, ?, ?, ?)`,
 		conta, cliente, escopos, recurso, agoraMs)
-	if err != nil {
-		return 0, err
-	}
-	return res.LastInsertId()
 }
 
 // ApagarAutorizacao remove a autorização (e seus tokens em cascata) e devolve a conta afetada.
 func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var conta int64
 	if err := b.queryRow(`DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta`, id).Scan(&conta); err != nil {
 		return 0, false
@@ -1031,8 +1124,8 @@ func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
 
 // Autorizacoes lista as autorizações ativas de uma conta.
 func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	linhas, err := b.query(`SELECT a.id, c.nome, a.escopos, a.criado FROM oauth_autorizacoes a JOIN oauth_clientes c ON c.id = a.cliente WHERE a.conta = ? ORDER BY a.id DESC`, conta)
 	if err != nil {
 		return []AutorizacaoOAuth{}
@@ -1050,8 +1143,8 @@ func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
 
 // GuardarTokenOAuth salva o hash de um token de acesso ou renovação.
 func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos string, expira int64) error {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	_, err := b.exec(`INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)`,
 		resumo(token), tipo, autorizacao, escopos, expira)
 	return err
@@ -1059,8 +1152,8 @@ func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos
 
 // TokenOAuth busca um token de acesso ou renovação pelo valor em claro.
 func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	var r TokenOAuthRow
 	err := b.queryRow(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
 		resumo(token), tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
@@ -1072,16 +1165,16 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 
 // GastarTokenOAuth marca um refresh token como já utilizado.
 func (b *Banco) GastarTokenOAuth(token string) error {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	_, err := b.exec(`UPDATE oauth_tokens SET usado = 1 WHERE token = ?`, resumo(token))
 	return err
 }
 
 // LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
 func (b *Banco) LimparOAuth(agoraMs int64) {
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	b.travaSQLite()
+	defer b.destravaSQLite()
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
 	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE id NOT IN (SELECT autorizacao FROM oauth_tokens)`)
 	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)
@@ -1230,12 +1323,14 @@ func (b *Banco) Salvar(id int64, dados any) error {
 	nome, soma, compacto, okResumo := extrairResumoRanking(id, dados, texto)
 	now := agora()
 	return b.Transacao(func() error {
-		if _, err := b.exec(`INSERT OR REPLACE INTO personagens (id, dados, salvo) VALUES (?, ?, ?)`,
+		if _, err := b.exec(`INSERT INTO personagens (id, dados, salvo) VALUES (?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo`,
 			id, string(texto), now); err != nil {
 			return fmt.Errorf("banco: salvar personagem %d: %w", id, err)
 		}
 		if okResumo {
-			if _, err := b.exec(`INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`,
+			if _, err := b.exec(`INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`,
 				id, nome, soma, compacto, now); err != nil {
 				return fmt.Errorf("banco: salvar ranking_resumo %d: %w", id, err)
 			}
@@ -1287,12 +1382,14 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 	now := agora()
 	return b.Transacao(func() error {
 		ctx := context.Background()
-		stmtP, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO personagens (id, dados, salvo) VALUES (?, ?, ?)`)
+		stmtP, err := b.prepare(ctx, `INSERT INTO personagens (id, dados, salvo) VALUES (?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo`)
 		if err != nil {
 			return err
 		}
 		defer stmtP.Close()
-		stmtR, err := b.DB.PrepareContext(ctx, `INSERT OR REPLACE INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)`)
+		stmtR, err := b.prepare(ctx, `INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
 		if err != nil {
 			return err
 		}
@@ -1314,7 +1411,11 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 // ComPlanoAtivo devolve os ids dos personagens que têm plano ativo
 // (json "plano" não nulo).
 func (b *Banco) ComPlanoAtivo() ([]int64, error) {
-	linhas, err := b.query(`SELECT id FROM personagens WHERE json_extract(dados, '$.plano') IS NOT NULL`)
+	q := `SELECT id FROM personagens WHERE json_extract(dados, '$.plano') IS NOT NULL`
+	if b.pg {
+		q = `SELECT id FROM personagens WHERE jsonb_typeof(dados::jsonb -> 'plano') IS NOT NULL AND jsonb_typeof(dados::jsonb -> 'plano') <> 'null'`
+	}
+	linhas, err := b.query(q)
 	if err != nil {
 		return nil, fmt.Errorf("banco: plano ativo: %w", err)
 	}
@@ -1427,7 +1528,7 @@ func (b *Banco) ContagemFeitos(desde int64, moradores map[int64]bool) (todos []D
 			rows.Close()
 		}
 		ativosMap := map[int64]bool{}
-		if rows, qErr := db.QueryContext(ctx, `SELECT id FROM personagens WHERE salvo > ?`, desde); qErr == nil {
+		if rows, qErr := db.QueryContext(ctx, b.q(`SELECT id FROM personagens WHERE salvo > ?`), desde); qErr == nil {
 			for rows.Next() {
 				var id int64
 				if err := rows.Scan(&id); err == nil && !moradores[id] {
@@ -1489,14 +1590,19 @@ func (b *Banco) Ofertas(item string, porLado int) ([]Oferta, error) {
 	if porLado <= 0 {
 		porLado = 8
 	}
-	var filtro any // nil vira NULL, e "? IS NULL" casa com tudo
-	if item != "" {
-		filtro = item
-	}
-	ofertas, err := b.lerOfertas(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
+	var ofertas []Oferta
+	var err error
+	if item == "" {
+		ofertas, err = b.lerOfertas(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
 			SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
-			FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE ? IS NULL OR o.item = ?) 
-		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, filtro, filtro, porLado)
+			FROM ofertas o JOIN contas c ON c.id = o.vendedor) AS sub
+		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, porLado)
+	} else {
+		ofertas, err = b.lerOfertas(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
+			SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
+			FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ?) AS sub
+		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, item, porLado)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("banco: ofertas: %w", err)
 	}
@@ -1559,14 +1665,10 @@ func (b *Banco) CriarOferta(lado Lado, dono int64, item string, quantidade, prec
 	if !ladoValido(lado) {
 		return 0, fmt.Errorf("banco: lado inválido %q", lado)
 	}
-	res, err := b.exec(`INSERT INTO ofertas (lado, vendedor, item, quantidade, preco, criado, vence) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+	id, err := b.inserirRetornandoID(`INSERT INTO ofertas (lado, vendedor, item, quantidade, preco, criado, vence) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		string(lado), dono, item, quantidade, preco, criado, vence)
 	if err != nil {
 		return 0, fmt.Errorf("banco: criar oferta: %w", err)
-	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return 0, err
 	}
 	return id, nil
 }
@@ -1619,7 +1721,7 @@ func (b *Banco) RegistrarNegocio(item string, quantidade, preco, comprador, em i
 // (em ms, estritamente depois).
 func (b *Banco) CompradoDesde(conta int64, item string, desde int64) (int64, error) {
 	var n int64
-	err := b.queryRow(`SELECT COALESCE(SUM(quantidade), 0) FROM negocios WHERE comprador = ? AND item = ? AND em > ?`,
+	err := b.queryRow(`SELECT CAST(COALESCE(SUM(quantidade), 0) AS BIGINT) FROM negocios WHERE comprador = ? AND item = ? AND em > ?`,
 		conta, item, desde).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("banco: comprado desde: %w", err)
@@ -1630,9 +1732,10 @@ func (b *Banco) CompradoDesde(conta int64, item string, desde int64) (int64, err
 // Historico resume, por item, os negócios desde um instante: volume total,
 // preço médio ponderado e o preço do último negócio.
 func (b *Banco) Historico(desde int64) ([]ResumoNegocio, error) {
-	linhas, err := b.query(`SELECT item, SUM(quantidade) AS volume, 1.0 * SUM(quantidade * preco) / SUM(quantidade) AS media,
+	linhas, err := b.query(`SELECT n.item, CAST(SUM(n.quantidade) AS BIGINT) AS volume,
+			CAST(SUM(n.quantidade * n.preco) AS DOUBLE PRECISION) / CAST(SUM(n.quantidade) AS DOUBLE PRECISION) AS media,
 			(SELECT preco FROM negocios u WHERE u.item = n.item ORDER BY u.id DESC LIMIT 1) AS ultimo
-		FROM negocios n WHERE em > ? GROUP BY item ORDER BY item`, desde)
+		FROM negocios n WHERE n.em > ? GROUP BY n.item ORDER BY n.item`, desde)
 	if err != nil {
 		return nil, fmt.Errorf("banco: histórico: %w", err)
 	}
@@ -1717,7 +1820,7 @@ func (b *Banco) SomarEconomia(dia int64, origem string, morador bool, criado, de
 		m = 1
 	}
 	_, err := b.exec(`INSERT INTO economia (dia, origem, morador, criado, destruido) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (dia, origem, morador) DO UPDATE SET criado = criado + excluded.criado, destruido = destruido + excluded.destruido`,
+		ON CONFLICT (dia, origem, morador) DO UPDATE SET criado = economia.criado + excluded.criado, destruido = economia.destruido + excluded.destruido`,
 		dia, origem, m, criado, destruido)
 	return err
 }
@@ -1749,7 +1852,7 @@ func (b *Banco) GravarOcorrencia(o LinhaOcorrencia) error {
 	return b.medir(func() error {
 		_, err := b.exec(`INSERT INTO ocorrencias (id, modelo, categoria, inicio, fim, estado, fase, semana, dados, salvo)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET fim = excluded.fim, estado = excluded.estado, fase = excluded.fase, dados = excluded.dados, salvo = excluded.salvo WHERE fim IS NULL`,
+			ON CONFLICT (id) DO UPDATE SET fim = excluded.fim, estado = excluded.estado, fase = excluded.fase, dados = excluded.dados, salvo = excluded.salvo WHERE ocorrencias.fim IS NULL`,
 			o.ID, o.Modelo, o.Categoria, o.Inicio, fim, o.Estado, o.Fase, o.Semana, o.Dados, o.Salvo)
 		return err
 	})
@@ -1827,11 +1930,13 @@ func lerParticipacoes(linhas *sql.Rows) ([]LinhaParticipacao, error) {
 
 // ParticipacoesDaSemana devolve as participações da semana (opcionalmente filtradas por conta).
 func (b *Banco) ParticipacoesDaSemana(semana int, conta *int64) ([]LinhaParticipacao, error) {
-	var c any
-	if conta != nil {
-		c = *conta
+	var linhas *sql.Rows
+	var err error
+	if conta == nil {
+		linhas, err = b.query(selectParticipacao+` WHERE o.semana = ? ORDER BY o.inicio`, semana)
+	} else {
+		linhas, err = b.query(selectParticipacao+` WHERE o.semana = ? AND p.conta = ? ORDER BY o.inicio`, semana, *conta)
 	}
-	linhas, err := b.query(selectParticipacao+` WHERE o.semana = ? AND (? IS NULL OR p.conta = ?) ORDER BY o.inicio`, semana, c, c)
 	if err != nil {
 		return nil, err
 	}
@@ -1877,9 +1982,13 @@ func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {
 
 // CriarRecompensa insere uma recompensa única por (origem, conta). Devolve false, sem erro, se já existia.
 func (b *Banco) CriarRecompensa(origem string, conta int64, premio, itens string, agoraMs int64) (bool, error) {
-	res, err := b.exec(`INSERT OR IGNORE INTO recompensas (origem, conta, premio, resta, criado) VALUES (?, ?, ?, ?, ?)`,
+	res, err := b.exec(`INSERT INTO recompensas (origem, conta, premio, resta, criado) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (origem, conta) DO NOTHING`,
 		origem, conta, premio, itens, agoraMs)
 	if err != nil {
+		if ehErroUnique(err) {
+			return false, nil
+		}
 		return false, err
 	}
 	n, err := res.RowsAffected()
@@ -1974,7 +2083,8 @@ func (b *Banco) Gravar(chave string, valor any) error {
 		return fmt.Errorf("banco: gravar %q: %w", chave, err)
 	}
 	return b.medir(func() error {
-		if _, err := b.exec(`INSERT OR REPLACE INTO mundo (chave, valor) VALUES (?, ?)`, chave, string(texto)); err != nil {
+		if _, err := b.exec(`INSERT INTO mundo (chave, valor) VALUES (?, ?)
+			ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor`, chave, string(texto)); err != nil {
 			return fmt.Errorf("banco: gravar %q: %w", chave, err)
 		}
 		return nil
