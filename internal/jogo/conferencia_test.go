@@ -67,7 +67,7 @@ func TestConferirSequenciaPreRequisitos(t *testing.T) {
 
 	// Encomenda aberta libera item condicional para fabricar.
 	dEnc := partidaBase()
-	dEnc.Encomendas["tora"] = true
+	dEnc.Encomendas["minerio_cobre"] = true
 	res = ConferirSequencia(semMat, dEnc)
 	if temTipoAviso(res, AvisoImpossivel) {
 		t.Fatalf("com encomenda aberta não deveria ser impossivel: %+v", res)
@@ -84,8 +84,8 @@ func TestConferirSequenciaPreRequisitos(t *testing.T) {
 	}
 
 	// Guardavel separa recursos/materiais de comidas/equipamentos.
-	if !Guardavel("tora") {
-		t.Error("tora deveria ser guardável")
+	if !Guardavel("madeira_pinho") {
+		t.Error("madeira_pinho deveria ser guardável")
 	}
 	if Guardavel("pao") {
 		t.Error("pao não deveria ser guardável")
