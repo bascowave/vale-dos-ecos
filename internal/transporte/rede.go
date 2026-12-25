@@ -34,25 +34,26 @@ import (
 )
 
 const (
-	maxConexoes      = 1000
-	maxPayload       = 16 * 1024
-	pingCada         = 30 * time.Second
-	fichasMax        = 60.0
-	fichasPorMs      = 0.03
-	grupoCada        = 8  // quadros entre atualizações de vitais/grupo
-	andamentoCada    = 40 // quadros entre atualizações de andamento (2 s)
-	janelaGrupo      = 20_000
-	vpMinX           = 11
-	vpMaxX           = 22
-	vpPadraoX        = 16
-	vpMinY           = 11
-	vpMaxY           = 17
-	vpPadraoY        = 12
-	resyncCooldownMs = 1000
-	limiteMultidao   = 30
-	capFxEstranhos   = 12
-	maxPendFX        = 256
-	minConnsParalelo = 16
+	maxConexoes       = 1000
+	maxPayload        = 16 * 1024
+	pingCada          = 30 * time.Second
+	fichasMax         = 60.0
+	fichasPorMs       = 0.03
+	grupoCada         = 8                 // quadros entre atualizações de vitais/grupo
+	andamentoCada     = 40                // quadros entre atualizações de andamento (2 s)
+	andamentoFullCada = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
+	janelaGrupo       = 20_000
+	vpMinX            = 11
+	vpMaxX            = 22
+	vpPadraoX         = 16
+	vpMinY            = 11
+	vpMaxY            = 17
+	vpPadraoY         = 12
+	resyncCooldownMs  = 1000
+	limiteMultidao    = 30
+	capFxEstranhos    = 12
+	maxPendFX         = 256
+	minConnsParalelo  = 16
 )
 
 var upgrader = websocket.Upgrader{
@@ -94,39 +95,41 @@ type conexao struct {
 	ouvinte *jogo.Ouvinte
 
 	// Estado de protocolo e sessão (protegido por stMu, Nível 3).
-	stMu                sync.Mutex
-	sessao              string
-	assiste             bool
-	helloFeito          bool
-	epoch               uint16
-	seq                 uint16
-	teveKeyframe        bool
-	precisaKeyframe     bool
-	precisaEuColdFull   bool
-	hidden              bool
-	rx, ry              int
-	seenLook            map[uint32]uint16
-	entVistas           map[uint32]entVista
-	salaVista           uint32
-	ultimoFlushTick     uint64
-	ultimoResyncMs      int64
-	covilDentro         bool
-	covilInscrito       bool
-	euInitEnviado       bool
-	ultimoProgressoTick uint64
-	ultimoGrupoVer      uint64
-	ultimoGrupoVitals   []protocolo.GrupoMembroVital
-	camX, camY          int
+	stMu                  sync.Mutex
+	sessao                string
+	assiste               bool
+	helloFeito            bool
+	epoch                 uint16
+	seq                   uint16
+	teveKeyframe          bool
+	precisaKeyframe       bool
+	precisaEuColdFull     bool
+	hidden                bool
+	rx, ry                int
+	seenLook              map[uint32]uint16
+	entVistas             map[uint32]entVista
+	salaVista             uint32
+	ultimoFlushTick       uint64
+	ultimoResyncMs        int64
+	covilDentro           bool
+	covilInscrito         bool
+	euInitEnviado         bool
+	ultimoProgressoTick   uint64
+	ultimoGrupoVer        uint64
+	ultimoGrupoVitals     []protocolo.GrupoMembroVital
+	ultimoGrupoVitalsTick uint64
+	camX, camY            int
 
 	// Acumuladores entre ticks sem flush (garantem zero perda de eventos/deltas em 10/5/1 Hz).
-	pendFX        []jogo.EfeitoSnap
-	pendUrgent    bool
-	pendEuHotMask uint32
-	pendEu        jogo.JogadorSnap
-	ultimaVidaEu  int
-	euXPPrev      map[jogo.Pericia]int
-	euInvPrev     map[string]int
-	euDesgPrev    map[string]uint16
+	pendFX         []jogo.EfeitoSnap
+	pendUrgent     bool
+	pendEuHotMask  uint32
+	pendEu         jogo.JogadorSnap
+	ultimaVidaEu   int
+	ultimoConserto int64
+	euXPPrev       map[jogo.Pericia]int
+	euInvPrev      map[string]int
+	euDesgPrev     map[string]uint16
 
 	// Estado legado vale-v1 e versionamento de mensagens frias.
 	visto     map[string]int // id da entidade -> última versão enviada (vale-v1)
@@ -973,22 +976,23 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 	}
 	ehV2 := ws.Subprotocol() == protocolo.SubprotocoloV2
 	c := &conexao{
-		ws:         ws,
-		envio:      novoEnvio(ws),
-		cookie:     cookie,
-		fichas:     fichasMax,
-		em:         time.Now().UnixMilli(),
-		epoch:      1,
-		rx:         vpPadraoX,
-		ry:         vpPadraoY,
-		camX:       -1,
-		camY:       -1,
-		seenLook:   map[uint32]uint16{},
-		entVistas:  map[uint32]entVista{},
-		visto:      map[string]int{},
-		euXPPrev:   map[jogo.Pericia]int{},
-		euInvPrev:  map[string]int{},
-		euDesgPrev: map[string]uint16{},
+		ws:             ws,
+		envio:          novoEnvio(ws),
+		cookie:         cookie,
+		fichas:         fichasMax,
+		em:             time.Now().UnixMilli(),
+		epoch:          1,
+		rx:             vpPadraoX,
+		ry:             vpPadraoY,
+		camX:           -1,
+		camY:           -1,
+		ultimoConserto: -1,
+		seenLook:       map[uint32]uint16{},
+		entVistas:      map[uint32]entVista{},
+		visto:          map[string]int{},
+		euXPPrev:       map[jogo.Pericia]int{},
+		euInvPrev:      map[string]int{},
+		euDesgPrev:     map[string]uint16{},
 	}
 	c.vivo.Store(true)
 	c.protoV2.Store(ehV2)
@@ -1142,6 +1146,8 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 		clear(c.seenLook)
 		c.ultimoGrupoVer = 0
 		c.ultimoGrupoVitals = nil
+		c.ultimoGrupoVitalsTick = 0
+		c.ultimoConserto = -1
 		c.precisaKeyframe = true
 		c.precisaEuColdFull = true
 		c.pendUrgent = true
@@ -1498,7 +1504,9 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		c.camX, c.camY = -1, -1
 		c.salaVista = p.SalaID
 		c.ultimaVidaEu = int(math.Ceil(p.D.Vida))
+		c.ultimoConserto = w.CustoConserto(p)
 		c.ultimoGrupoVitals = nil
+		c.ultimoGrupoVitalsTick = 0
 		c.ultimoProgressoTick = 0
 		clear(c.euXPPrev)
 		for pk, xv := range p.D.XP {
@@ -1673,23 +1681,23 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		case "comecar":
 			erro(w.Covil.Comecar(p))
 		case "sair":
-			c.stMu.Lock()
-			c.covilInscrito = false
-			c.stMu.Unlock()
 			erro(w.Covil.Sair(p))
 		case "assinar":
-			var b []byte
-			if c.protoV2.Load() {
-				b, _ = json.Marshal(w.Covil.VistaCompacta(p))
-			} else {
-				b, _ = json.Marshal(w.Covil.Vista(p))
-			}
 			c.stMu.Lock()
+			precisaEnviar := c.covil != w.Covil.Versao
 			c.covil = w.Covil.Versao
 			c.covilDentro = w.Covil.Dentro(p)
 			c.covilInscrito = true
 			c.stMu.Unlock()
-			r.enviarFrioBytes(c, b)
+			if precisaEnviar {
+				var b []byte
+				if c.protoV2.Load() {
+					b, _ = json.Marshal(w.Covil.VistaCompacta(p))
+				} else {
+					b, _ = json.Marshal(w.Covil.Vista(p))
+				}
+				r.enviarFrioBytes(c, b)
+			}
 		case "desassinar":
 			c.stMu.Lock()
 			c.covilInscrito = false
@@ -2302,6 +2310,7 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		cCovilInsc := c.covilInscrito
 		cGrupoVer := c.ultimoGrupoVer
 		cEuColdFull := c.precisaEuColdFull
+		cUltConserto := c.ultimoConserto
 		c.stMu.Unlock()
 
 		if v2 && !helloFeito {
@@ -2322,8 +2331,10 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			}
 		} else if cEuColdFull {
 			snap.euColdV2[conta] = codificarCold(r.euColdInicialBytes(p))
+			consertoAtual := w.CustoConserto(p)
 			c.stMu.Lock()
 			c.precisaEuColdFull = false
+			c.ultimoConserto = consertoAtual
 			clear(c.euXPPrev)
 			for pk, xv := range p.D.XP {
 				c.euXPPrev[pk] = xv
@@ -2339,9 +2350,25 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 				c.euDesgPrev[dk] = protocolo.DesgasteParaU16(dv)
 			}
 			c.stMu.Unlock()
-		} else if p.EuSujo&(jogo.EuColdMask|jogo.EuInv|jogo.EuDesgaste) != 0 && snap.euColdV2[conta] == nil {
-			if raw := r.euColdParcialBytes(p, p.EuSujo); raw != nil {
-				snap.euColdV2[conta] = codificarCold(raw)
+		} else if maskCold := p.EuSujo & (jogo.EuColdMask | jogo.EuInv | jogo.EuDesgaste); maskCold != 0 {
+			var consertoAtual int64 = -1
+			if maskCold&(jogo.EuDesgaste|jogo.EuEquipado|jogo.EuDicas) != 0 {
+				consertoAtual = w.CustoConserto(p)
+			}
+			if maskCold == jogo.EuDesgaste && cUltConserto >= 0 && consertoAtual == cUltConserto {
+				maskCold = 0
+			}
+			if maskCold != 0 {
+				if snap.euColdV2[conta] == nil {
+					if raw := r.euColdParcialBytes(p, maskCold); raw != nil {
+						snap.euColdV2[conta] = codificarCold(raw)
+					}
+				}
+				if consertoAtual >= 0 {
+					c.stMu.Lock()
+					c.ultimoConserto = consertoAtual
+					c.stMu.Unlock()
+				}
 			}
 		}
 
@@ -2365,6 +2392,10 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			if !v2 {
 				if snap.progFullV1[conta] == nil {
 					snap.progFullV1[conta] = r.progressoJSON(g)
+				}
+			} else if r.quadros%andamentoFullCada == 0 {
+				if snap.progFullV2[conta] == nil {
+					snap.progFullV2[conta] = codificarCold(r.progressoJSON(g))
 				}
 			} else if snap.progTickV2[conta] == nil {
 				snap.progTickV2[conta] = r.progressoTickBinario(g)
@@ -2599,7 +2630,7 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 		if ef.SalaID != curSala {
 			continue
 		}
-		if absDiff(ef.X, cx) > rx+2 || absDiff(ef.Y, cy) > ry+2 {
+		if curSala != jogo.SalaCovil && (absDiff(ef.X, cx) > rx+2 || absDiff(ef.Y, cy) > ry+2) {
 			continue
 		}
 		if ehFxUrgente(ef, euID) {
@@ -2627,12 +2658,16 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 			if raw := snap.grupoColdV2[conta]; raw != nil {
 				c.ultimoGrupoVer = q.GrupoVer
 				c.ultimoGrupoVitals = nil
+				c.ultimoGrupoVitalsTick = 0
 				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
 			}
 		}
-		if ch, ok := snap.progChave[conta]; ok && ch != c.andamento {
-			c.andamento = ch
-			if raw := snap.progFullV2[conta]; raw != nil {
+		if ch, ok := snap.progChave[conta]; ok {
+			mudou := ch != c.andamento
+			if mudou {
+				c.andamento = ch
+			}
+			if raw := snap.progFullV2[conta]; raw != nil && (mudou || (!c.hidden && snap.tickSeq%andamentoFullCada == 0)) {
 				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
 			}
 		}
@@ -2883,7 +2918,8 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 
 	// SecGrupoVitals
 	hasGrupoVitals := false
-	if temJS && gid != 0 && (isKF || snap.tickSeq%grupoCada == 0) {
+	if temJS && gid != 0 && (isKF || c.ultimoGrupoVitalsTick == 0 || snap.tickSeq-c.ultimoGrupoVitalsTick >= grupoCada) {
+		c.ultimoGrupoVitalsTick = snap.tickSeq
 		if membros := q.Grupos[gid]; len(membros) > 0 {
 			for i := range membros {
 				mb := &membros[i]
@@ -3035,7 +3071,7 @@ func (r *Rede) processarV1(snap *quadroRede, c *conexao, sc *workerScratch) {
 		if ef.SalaID != curSala {
 			continue
 		}
-		if absDiff(ef.X, cx) <= jogo.ALCANCE_X && absDiff(ef.Y, cy) <= jogo.ALCANCE_Y {
+		if curSala == jogo.SalaCovil || (absDiff(ef.X, cx) <= jogo.ALCANCE_X && absDiff(ef.Y, cy) <= jogo.ALCANCE_Y) {
 			fm := make(map[string]any, len(ef.F)+2)
 			fm["x"] = ef.X
 			fm["y"] = ef.Y

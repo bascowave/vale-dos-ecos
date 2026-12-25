@@ -148,7 +148,7 @@ func (g *Grupos) Perto(gr *Grupo, onde Ponto, dist ...int) []*Jogador {
 func (g *Grupos) avisar(gr *Grupo, tipo, texto string) {
 	for _, p := range g.Presentes(gr) {
 		g.Mundo.Evento(p, tipo, texto)
-		p.Sujo = true
+		MarcarEuSujo(p, EuDicas)
 	}
 }
 

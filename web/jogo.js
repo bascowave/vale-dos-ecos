@@ -42,7 +42,8 @@ function limparEntidades() {
 /** Devolve se a mensagem saiu. Sem conexão, avisa que nada foi feito. */
 function enviar(m) {
   if (!caiu && rede.enviar(m)) return true;
-  if (J.id && !(m.t === 'dir' && !m.x && !m.y) && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
+  const silencioso = (m.t === 'dir' && !m.x && !m.y) || (m.t === 'covil' && (m.op === 'assinar' || m.op === 'desassinar'));
+  if (J.id && !silencioso && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
   return false;
 }
 let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, semSessao = false, recemEntrou = false;
@@ -131,7 +132,7 @@ function receber(m) {
     }
     case 'entrou':
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
-      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); break;
+      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); covil.entrou(); break;
     case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
     case 'q':

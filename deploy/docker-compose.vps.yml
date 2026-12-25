@@ -1,7 +1,7 @@
 # Vale dos Ecos — stack de produção na mesma VPS (2 vCPU / 12 GB RAM / 100 GB disco)
 #
 # Pré-requisitos (.env em deploy/.env):
-#   POSTGRES_PASSWORD=troque-por-uma-senha-forte
+#   POSTGRES_PASSWORD=troque-por-uma-senha-forte   # use caracteres URL-safe (evite @ # / % ? :)
 #   DOMINIO=vale.exemplo.com
 #   URL_PUBLICA=https://vale.exemplo.com
 #
@@ -55,6 +55,7 @@ services:
     environment:
       HOST: "0.0.0.0"
       PORT: "3737"
+      # Use caracteres URL-safe em POSTGRES_PASSWORD (ou percent-encoded) pois é interpolada na URI:
       DATABASE_URL: "postgres://${POSTGRES_USER:-vale}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-vale}?sslmode=disable"
       ARGON_CONCORRENCIA: "1"
       PROXY: "1"

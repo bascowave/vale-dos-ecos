@@ -1741,9 +1741,10 @@ func (f *Feitos) Enfeitar(p *Jogador, m EnfeiteConquistas) Resultado {
 			df.Titulo = *m.Titulo
 		}
 	}
-	p.Sujo = true
 	MarcarDBSujo(p)
-	_ = f.banco.Salvar(p.D.ID, p.D)
+	if f.banco.Salvar(p.D.ID, p.D) == nil {
+		p.DBSujo = false
+	}
 	return Resultado{Ok: true}
 }
 

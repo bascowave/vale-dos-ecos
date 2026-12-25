@@ -217,8 +217,8 @@ func (b *Banco) comLeitura(fn func(db *sql.DB) error) error {
 	if b.dbLeitura != nil && b.dbLeitura != b.DB {
 		return fn(b.dbLeitura)
 	}
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	return fn(b.DB)
 }
 
@@ -685,8 +685,8 @@ func (b *Banco) gravarConta(nome string, s senhasConta) (int64, bool, error) {
 		}
 		return id, true, nil
 	}
-	b.txMu.Lock()
-	defer b.txMu.Unlock()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	res, err := b.exec(`INSERT INTO contas (nome, senha, sal, argon, criado) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		nome, s.antiga, s.sal, s.argon, agora())
 	if err != nil {
@@ -748,16 +748,16 @@ func (b *Banco) Cadastrar(nome, senha string) (int64, bool, error) {
 
 // SenhasAntigas conta quantas contas ainda não migraram para Argon2id.
 func (b *Banco) SenhasAntigas() int {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var n int
 	_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&n)
 	return n
 }
 
 func (b *Banco) migrarArgon(id int64, de sql.NullString, para string) error {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var res sql.Result
 	var err error
 	if de.Valid {
@@ -796,10 +796,10 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		if b.pg {
 			qConta = `SELECT id, senha, sal, argon FROM contas WHERE LOWER(nome) = LOWER(?)`
 		}
-		b.travaSQLite()
+		travou := b.travaSQLite()
 		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon)
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
-		b.destravaSQLite()
+		b.destravaSQLite(travou)
 		existe := qErr == nil
 		antiga := existe && !argon.Valid
 
@@ -850,8 +850,8 @@ func (b *Banco) Login(nome, senha string) (int64, bool) {
 
 // ContaPorNome devolve o id da conta com esse nome.
 func (b *Banco) ContaPorNome(nome string) (int64, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	q := `SELECT id FROM contas WHERE nome = ?`
 	if b.pg {
 		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
@@ -865,8 +865,8 @@ func (b *Banco) ContaPorNome(nome string) (int64, bool) {
 
 // NomeDaConta devolve o nome da conta.
 func (b *Banco) NomeDaConta(id int64) (string, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var nome string
 	if err := b.queryRow(`SELECT nome FROM contas WHERE id = ?`, id).Scan(&nome); err != nil {
 		return "", false
@@ -886,17 +886,17 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 	now := agora()
 	expira := now + DiasSessao*msPorDia
 	hash := resumo(token)
-	b.travaSQLite()
+	travou := b.travaSQLite()
 	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
-		b.destravaSQLite()
+		b.destravaSQLite(travou)
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
 		hash, conta, expira); err != nil {
-		b.destravaSQLite()
+		b.destravaSQLite(travou)
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
-	b.destravaSQLite()
+	b.destravaSQLite(travou)
 	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
 	return token, nil
 }
@@ -946,20 +946,20 @@ func (b *Banco) evictSessoesDaConta(conta int64) {
 func (b *Banco) EncerrarSessao(token string) error {
 	hash := resumo(token)
 	b.sessoesCache.Delete(hash)
-	b.travaSQLite()
+	travou := b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, hash)
 	b.sessoesCache.Delete(hash)
-	b.destravaSQLite()
+	b.destravaSQLite(travou)
 	return err
 }
 
 // EncerrarSessoesDaConta apaga todas as sessões de uma conta e limpa o cache em memória.
 func (b *Banco) EncerrarSessoesDaConta(conta int64) error {
 	b.evictSessoesDaConta(conta)
-	b.travaSQLite()
+	travou := b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta)
 	b.evictSessoesDaConta(conta)
-	b.destravaSQLite()
+	b.destravaSQLite(travou)
 	return err
 }
 
@@ -970,8 +970,8 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 		return err
 	}
 	b.evictSessoesDaConta(conta)
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
 		return fmt.Errorf("banco: alterar senha: %w", err)
 	}
@@ -983,8 +983,8 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 // RemoverConta apaga a conta (e dados em cascata) e limpa sincronamente suas sessões em cache.
 func (b *Banco) RemoverConta(conta int64) error {
 	b.evictSessoesDaConta(conta)
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, err := b.exec(`DELETE FROM contas WHERE id = ?`, conta)
 	b.evictSessoesDaConta(conta)
 	return err
@@ -1000,8 +1000,8 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 		return "", err
 	}
 	chave := "eco_" + sufixo
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, err = b.exec(`INSERT INTO chaves (conta, chave, criado) VALUES (?, ?, ?)
 		ON CONFLICT (conta) DO UPDATE SET chave = excluded.chave, criado = excluded.criado`,
 		conta, resumo(chave), agora())
@@ -1013,16 +1013,16 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 
 // RevogarChave apaga a chave de agente da conta.
 func (b *Banco) RevogarChave(conta int64) error {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta)
 	return err
 }
 
 // TemChave diz se a conta tem chave de agente.
 func (b *Banco) TemChave(conta int64) bool {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var um int
 	if err := b.queryRow(`SELECT 1 FROM chaves WHERE conta = ?`, conta).Scan(&um); err != nil {
 		return false
@@ -1032,8 +1032,8 @@ func (b *Banco) TemChave(conta int64) bool {
 
 // ContaDaChave devolve a conta dona da chave, se existir.
 func (b *Banco) ContaDaChave(chave string) (int64, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var conta int64
 	if err := b.queryRow(`SELECT conta FROM chaves WHERE chave = ?`, resumo(chave)).Scan(&conta); err != nil {
 		return 0, false
@@ -1071,8 +1071,8 @@ type TokenOAuthRow struct {
 
 // CriarClienteOAuth registra um aplicativo público se não atingir o teto de 20.000.
 func (b *Banco) CriarClienteOAuth(id, nome string, redirects []string, agoraMs int64) bool {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var n int
 	if err := b.queryRow(`SELECT COUNT(*) FROM oauth_clientes`).Scan(&n); err != nil || n >= 20_000 {
 		return false
@@ -1087,8 +1087,8 @@ func (b *Banco) CriarClienteOAuth(id, nome string, redirects []string, agoraMs i
 
 // ClienteOAuth busca um cliente registrado pelo id.
 func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var c ClienteOAuth
 	var raw string
 	if err := b.queryRow(`SELECT id, nome, redirects FROM oauth_clientes WHERE id = ?`, id).Scan(&c.ID, &c.Nome, &raw); err != nil {
@@ -1102,8 +1102,8 @@ func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
 
 // CriarAutorizacao cria uma nova autorização para a conta e atualiza oauth_clientes.usado.
 func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, agoraMs int64) (int64, error) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	if _, err := b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id = ?`, agoraMs, cliente); err != nil {
 		return 0, err
 	}
@@ -1113,8 +1113,8 @@ func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, 
 
 // ApagarAutorizacao remove a autorização (e seus tokens em cascata) e devolve a conta afetada.
 func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var conta int64
 	if err := b.queryRow(`DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta`, id).Scan(&conta); err != nil {
 		return 0, false
@@ -1124,8 +1124,8 @@ func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
 
 // Autorizacoes lista as autorizações ativas de uma conta.
 func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	linhas, err := b.query(`SELECT a.id, c.nome, a.escopos, a.criado FROM oauth_autorizacoes a JOIN oauth_clientes c ON c.id = a.cliente WHERE a.conta = ? ORDER BY a.id DESC`, conta)
 	if err != nil {
 		return []AutorizacaoOAuth{}
@@ -1143,8 +1143,8 @@ func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
 
 // GuardarTokenOAuth salva o hash de um token de acesso ou renovação.
 func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos string, expira int64) error {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, err := b.exec(`INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)`,
 		resumo(token), tipo, autorizacao, escopos, expira)
 	return err
@@ -1152,8 +1152,8 @@ func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos
 
 // TokenOAuth busca um token de acesso ou renovação pelo valor em claro.
 func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	var r TokenOAuthRow
 	err := b.queryRow(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
 		resumo(token), tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
@@ -1165,16 +1165,16 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 
 // GastarTokenOAuth marca um refresh token como já utilizado.
 func (b *Banco) GastarTokenOAuth(token string) error {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, err := b.exec(`UPDATE oauth_tokens SET usado = 1 WHERE token = ?`, resumo(token))
 	return err
 }
 
 // LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
 func (b *Banco) LimparOAuth(agoraMs int64) {
-	b.travaSQLite()
-	defer b.destravaSQLite()
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
 	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE id NOT IN (SELECT autorizacao FROM oauth_tokens)`)
 	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)

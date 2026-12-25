@@ -401,16 +401,22 @@ func (b *Banco) inserirRetornandoID(query string, args ...any) (int64, error) {
 	return res.LastInsertId()
 }
 
-// travaSQLite serializa acessos à conexão única no SQLite; no PostgreSQL é no-op.
-func (b *Banco) travaSQLite() {
-	if !b.pg {
-		b.txMu.Lock()
+// travaSQLite serializa acessos à conexão única no SQLite de forma reentrante
+// (se a goroutine atual já detém a Transacao, não trava de novo); no PostgreSQL é no-op.
+func (b *Banco) travaSQLite() bool {
+	if b.pg {
+		return false
 	}
+	if owner := b.txOwner.Load(); owner != 0 && owner == goroutineID() {
+		return false
+	}
+	b.txMu.Lock()
+	return true
 }
 
-// destravaSQLite libera travaSQLite; no PostgreSQL é no-op.
-func (b *Banco) destravaSQLite() {
-	if !b.pg {
+// destravaSQLite libera o lock adquirido por travaSQLite.
+func (b *Banco) destravaSQLite(travou bool) {
+	if travou {
 		b.txMu.Unlock()
 	}
 }

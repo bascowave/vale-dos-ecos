@@ -8,7 +8,7 @@ const MAX_CHAO = 256;
 const chaveCasa = (x, y) => ((y & 0xffff) << 16) | (x & 0xffff);
 
 export function criarCovil(J, { avisar, calmo }) {
-  let sala = null, v = null, caixa = null, visto = '', nivel = 20;
+  let sala = null, v = null, caixa = null, visto = '', nivel = 20, inscrito = false;
   let chao = [], abrigo = null, sobras = [], folhasCarregadas = false, temporizador = 0, casulosQuadro = -1;
   const poses = new Map(), pecas = new Map(), casulos = new Set();
   J.relogio ??= 0;
@@ -20,6 +20,12 @@ export function criarCovil(J, { avisar, calmo }) {
     const ativo = !document.hidden && !!v && !!J.id && !!caixa && !caixa.hidden && v.estado !== 'espera';
     if (ativo && !temporizador) temporizador = setInterval(andar, 250);
     else if (!ativo) pararTemporizador();
+  }
+
+  function sincronizarAssinatura() {
+    const quer = !!sala && !!J.id && !!caixa && !caixa.hidden && !document.hidden;
+    if (quer === inscrito) return;
+    if (J.enviar({ t: 'covil', op: quer ? 'assinar' : 'desassinar' })) inscrito = quer;
   }
 
   function ligar(m) {
@@ -34,6 +40,7 @@ export function criarCovil(J, { avisar, calmo }) {
       caixa = el('section', { id: 'covil', ariaLabel: 'Covil das Raízes', hidden: true });
       document.querySelector('#evento')?.after(caixa);
     }
+    sincronizarAssinatura();
   }
 
   function podar(t = performance.now()) {
@@ -141,8 +148,8 @@ export function criarCovil(J, { avisar, calmo }) {
     const c = v && J.ent.get(v.chefe), b = caixa.querySelector('.barra'); if (c && b) { b.firstChild.style.width = `${100 * Math.max(0, c.v) / c.m}%`; b.setAttribute('aria-label', `Escora Viva: ${Math.max(0, c.v)} de ${c.m}`); }
   }
   function cartao() {
-    if (!caixa) return; if (!v || !J.id) { caixa.hidden = true; visto = ''; pararTemporizador(); return; }
-    caixa.hidden = false; atualizarTemporizador();
+    if (!caixa) return; if (!v || !J.id) { caixa.hidden = true; visto = ''; pararTemporizador(); sincronizarAssinatura(); return; }
+    caixa.hidden = false; atualizarTemporizador(); sincronizarAssinatura();
     const k = JSON.stringify({ ...v, agora: 0 }); if (k === visto) return; visto = k;
     const titulo = (t, ...mais) => el('div', { class: 'linha' }, el('strong', {}, t), ...mais), p = (...x) => el('p', {}, ...x);
     const sair = el('button', { class: 'fino', onclick: () => op('sair') }, 'Sair');
@@ -170,11 +177,12 @@ export function criarCovil(J, { avisar, calmo }) {
 
   function aoVoltarFoco() {
     podar();
-    if (document.hidden) { pararTemporizador(); return; }
-    cartao(); andar(); atualizarTemporizador();
+    if (document.hidden) { pararTemporizador(); sincronizarAssinatura(); return; }
+    cartao(); andar(); atualizarTemporizador(); sincronizarAssinatura();
   }
   document.addEventListener('visibilitychange', aoVoltarFoco);
 
   return { ligar, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
-    dentro: () => !!v?.dentro, ligado: () => !!sala, sair: () => { v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
+    entrou: () => { inscrito = false; sincronizarAssinatura(); },
+    dentro: () => !!v?.dentro, ligado: () => !!sala, sair: () => { if (inscrito && J.id) J.enviar({ t: 'covil', op: 'desassinar' }); inscrito = false; v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
 }
