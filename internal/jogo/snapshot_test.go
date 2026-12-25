@@ -1,9 +1,11 @@
 package jogo
 
 import (
+	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestDBSujoESalvarTudoApenasSujos(t *testing.T) {
@@ -229,5 +231,90 @@ func TestFeitosRankingSemTravaPoolRO(t *testing.T) {
 	r := w.mundo.Feitos.RankingSemTrava(agora, moradores, FiltroRankingConquistas{}, &p.D.ID)
 	if r.Total != 1 || r.Voce == nil || r.Voce.Conta != p.D.ID {
 		t.Fatalf("RankingSemTrava inesperado: %+v", r)
+	}
+}
+
+func TestSalvarTudoAssincronoForaDaTrava(t *testing.T) {
+	w := novoMundo(t)
+	ana := w.jogador("AsyncAna")
+	bia := w.jogador("AsyncBia")
+
+	entrou := make(chan struct{}, 1)
+	liberar := make(chan struct{})
+	var mu sync.Mutex
+	falhar := false
+	w.banco.antesSalvar = func(id int64) error {
+		mu.Lock()
+		deveFalhar := falhar
+		mu.Unlock()
+		if deveFalhar {
+			return errors.New("falha simulada")
+		}
+		select {
+		case entrou <- struct{}{}:
+			<-liberar
+		default:
+		}
+		return nil
+	}
+
+	// Dispara autosave assíncrono sob m.mu e confirma retorno imediato sem bloquear m.mu.
+	t0 := time.Now()
+	w.mundo.Travar()
+	w.mundo.SalvarTudoAssincrono()
+	w.mundo.Destravar()
+	if dur := time.Since(t0); dur > 500*time.Millisecond {
+		t.Fatalf("SalvarTudoAssincrono bloqueou m.mu por %v", dur)
+	}
+
+	// Aguarda a goroutine de salvamento entrar em SalvarLote (bloqueada em <-liberar).
+	select {
+	case <-entrou:
+	case <-time.After(2 * time.Second):
+		t.Fatal("goroutine assíncrona não iniciou SalvarLote")
+	}
+
+	// Enquanto SalvarLote está bloqueado fora de m.mu, m.mu segue livre para mutações e ticks (-race).
+	w.mundo.Travar()
+	w.mundo.GanharOuro(ana, 777, "teste")
+	// Um segundo SalvarTudoAssincrono enquanto o primeiro ainda roda deve pular sem perder DBSujo.
+	w.mundo.SalvarTudoAssincrono()
+	if !ana.DBSujo {
+		w.mundo.Destravar()
+		t.Fatal("DBSujo da Ana deveria continuar true enquanto salvamento anterior está em curso")
+	}
+	w.mundo.Destravar()
+
+	close(liberar)
+	w.mundo.AguardarSalvamento()
+
+	// Próximo SalvarAgora drena e persiste o ouro ganho durante o autosave.
+	w.mundo.Travar()
+	w.mundo.SalvarAgora()
+	w.mundo.Destravar()
+	dAna, err := w.banco.CarregarPersonagem(ana.D.ID)
+	if err != nil || dAna == nil || dAna.Ouro < 777 {
+		t.Fatalf("ouro da Ana após SalvarAgora: %+v err=%v", dAna, err)
+	}
+
+	// Falha no autosave assíncrono deve restaurar DBSujo na próxima rodada sem perda de dados.
+	mu.Lock()
+	falhar = true
+	mu.Unlock()
+	w.mundo.Travar()
+	w.mundo.GanharOuro(bia, 333, "teste")
+	w.mundo.SalvarTudoAssincrono()
+	w.mundo.Destravar()
+	w.mundo.AguardarSalvamento()
+
+	mu.Lock()
+	falhar = false
+	mu.Unlock()
+	w.mundo.Travar()
+	w.mundo.SalvarTudo()
+	w.mundo.Destravar()
+	dBia, err := w.banco.CarregarPersonagem(bia.D.ID)
+	if err != nil || dBia == nil || dBia.Ouro < 333 {
+		t.Fatalf("recuperação após falha assíncrona da Bia falhou: %+v err=%v", dBia, err)
 	}
 }

@@ -1177,9 +1177,7 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	// Encerrar: para os laços, fecha conexões e grava tudo.
 	s.Parar()
 	s.rede.Fechar()
-	s.mundo.Travar()
-	s.mundo.SalvarTudo()
-	s.mundo.Destravar()
+	s.mundo.Fechar()
 	_ = s.banco.Fechar()
 	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

@@ -231,6 +231,15 @@ type Mundo struct {
 	caixaDia        map[string][2]int64
 	proximaDeEvento int
 
+	// Estado do salvamento periódico assíncrono (executa SalvarLote fora de m.mu).
+	// Hierarquia de travas: m.mu -> saveMu (folha; nunca adquire m.mu ou banco).
+	saveMu        sync.Mutex
+	saveWg        sync.WaitGroup
+	saveEmCurso   bool
+	saveFechado   bool
+	falhaSalvoIDs map[int64]bool
+	falhaCaixaDia map[string][2]int64
+
 	// mu serializa o Tick com as chamadas do transporte. Os métodos exportados
 	// que o transporte usa travam mu por conta própria; os auxiliares internos
 	// (e os métodos chamados por Grupos/Mercado/Contratos) assumem que quem
@@ -414,6 +423,9 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 			m.Entrar(id, nil)
 		}
 	}
+	if banco != nil {
+		banco.AoFechar(m.AguardarSalvamento)
+	}
 	return m
 }
 
@@ -459,7 +471,7 @@ func (m *Mundo) restaurarChefe(c *CriaturaViva, s chefeSalvo) {
 	c.RecuperaEm = m.Agora + retomarChefe
 }
 
-func (m *Mundo) salvarChefes() {
+func (m *Mundo) snapshotChefes() map[string]chefeSalvo {
 	out := make(map[string]chefeSalvo, len(m.chefes))
 	for _, c := range m.chefes {
 		danos := make([][2]float64, 0, len(c.Danos))
@@ -475,7 +487,11 @@ func (m *Mundo) salvarChefes() {
 			Luta: luta, Invocou: c.Invocou, Furioso: c.Furioso,
 		}
 	}
-	_ = m.Banco.Gravar("chefes", out)
+	return out
+}
+
+func (m *Mundo) salvarChefes() {
+	_ = m.Banco.Gravar("chefes", m.snapshotChefes())
 }
 
 // Surgir põe no vale uma criatura de evento. Ela some com Remover; nunca renasce.
@@ -1238,52 +1254,332 @@ func (m *Mundo) podeSair(p *Jogador) bool {
 	return true
 }
 
-// SalvarTudo grava os jogadores com alterações persistentes (DBSujo), demanda, chefes,
-// eventos e a medida diária de ouro. Após o commit, limpa DBSujo dos gravados.
-func (m *Mundo) SalvarTudo() { m.salvarMundo(false) }
+type loteSalvamento struct {
+	seq         uint64
+	dia         int64
+	ids         []int64
+	dados       []*DadosPersonagem
+	demanda     map[string]Demanda
+	chefes      map[string]chefeSalvo
+	ocorrencias []LinhaOcorrencia
+	medido      map[string][2]int64
+}
 
-// SalvarAgora força a gravação de todos os jogadores em memória (independente de DBSujo).
-func (m *Mundo) SalvarAgora() { m.salvarMundo(true) }
-
-func (m *Mundo) salvarMundo(todos bool) {
-	medido := make(map[string][2]int64, len(m.caixaDia))
-	for k, v := range m.caixaDia {
-		medido[k] = v
+func clonarPtrStr(p *string) *string {
+	if p == nil {
+		return nil
 	}
-	dia := InicioDoDia(m.Agora)
-	gravados := make([]*Jogador, 0, len(m.Jogadores))
-	dadosLote := make([]*DadosPersonagem, 0, len(m.Jogadores))
-	for _, p := range m.Jogadores {
-		if todos || p.DBSujo {
-			gravados = append(gravados, p)
-			dadosLote = append(dadosLote, p.D)
+	v := *p
+	return &v
+}
+
+func clonarPtrInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func clonarPtrInt64(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func clonarPlano(p Plano) Plano {
+	cp := p
+	cp.Nome = clonarPtrStr(p.Nome)
+	cp.Intencao = clonarPtrStr(p.Intencao)
+	if p.Passos != nil {
+		cp.Passos = make([]Passo, len(p.Passos))
+		for i, s := range p.Passos {
+			cp.Passos[i] = Passo{
+				Acao:       s.Acao,
+				Alvo:       clonarPtrStr(s.Alvo),
+				Item:       clonarPtrStr(s.Item),
+				Quantidade: clonarPtrInt(s.Quantidade),
+				Preco:      clonarPtrInt(s.Preco),
+				X:          clonarPtrInt(s.X),
+				Y:          clonarPtrInt(s.Y),
+				Segundos:   clonarPtrInt(s.Segundos),
+			}
 		}
 	}
-	err := m.Banco.Transacao(func() error {
-		if len(dadosLote) > 0 {
-			if err := m.Banco.SalvarLote(dadosLote); err != nil {
+	if p.Guarda != nil {
+		g := *p.Guarda
+		if g.Regioes != nil {
+			g.Regioes = append([]string(nil), g.Regioes...)
+		}
+		cp.Guarda = &g
+	}
+	return cp
+}
+
+func clonarEstadoPlano(e *EstadoPlano) *EstadoPlano {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	cp.Plano = clonarPlano(e.Plano)
+	cp.UltimaQueda = clonarPtrInt64(e.UltimaQueda)
+	cp.Prazo = clonarPtrInt64(e.Prazo)
+	cp.PrimeiroEm = clonarPtrInt64(e.PrimeiroEm)
+	cp.SemAlvoDesde = clonarPtrInt64(e.SemAlvoDesde)
+	if e.Tempos != nil {
+		cp.Tempos = make(map[Atividade]int64, len(e.Tempos))
+		for k, v := range e.Tempos {
+			cp.Tempos[k] = v
+		}
+	}
+	if e.Duracoes != nil {
+		cp.Duracoes = make([]*DuracaoPasso, len(e.Duracoes))
+		for i, d := range e.Duracoes {
+			if d != nil {
+				dd := *d
+				cp.Duracoes[i] = &dd
+			}
+		}
+	}
+	cp.Ganhos = clonarBalanco(e.Ganhos)
+	return &cp
+}
+
+// clonarDadosPersonagem cria uma cópia profunda imutável de DadosPersonagem
+// para serialização e persistência fora de m.mu sem data races.
+func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
+	if d == nil {
+		return nil
+	}
+	cp := *d
+	if d.Aparencia != nil {
+		cp.Aparencia = append(Aparencia(nil), d.Aparencia...)
+	}
+	cp.XP = clonarXP(d.XP)
+	if d.Mochila != nil {
+		cp.Mochila = make(map[string]int, len(d.Mochila))
+		for k, v := range d.Mochila {
+			cp.Mochila[k] = v
+		}
+	}
+	if d.Cofre != nil {
+		cp.Cofre = make(map[string]int, len(d.Cofre))
+		for k, v := range d.Cofre {
+			cp.Cofre[k] = v
+		}
+	}
+	if d.Equipado != nil {
+		cp.Equipado = make(map[Slot]string, len(d.Equipado))
+		for k, v := range d.Equipado {
+			cp.Equipado[k] = v
+		}
+	}
+	if d.Contratos != nil {
+		cp.Contratos = append([]Contrato(nil), d.Contratos...)
+	}
+	cp.Quadros = clonarQuadros(d.Quadros)
+	if d.Grimorio != nil {
+		cp.Grimorio = make(map[string]Plano, len(d.Grimorio))
+		for k, v := range d.Grimorio {
+			cp.Grimorio[k] = clonarPlano(v)
+		}
+	}
+	cp.Plano = clonarEstadoPlano(d.Plano)
+	cp.Interrompido = clonarEstadoPlano(d.Interrompido)
+	cp.Ausencia = clonarBalanco(d.Ausencia)
+	cp.Historia = clonarHistoria(d.Historia)
+	if d.Primeiros != nil {
+		pr := append([]string(nil), (*d.Primeiros)...)
+		cp.Primeiros = &pr
+	}
+	cp.XpModo = clonarXpModo(d.XpModo)
+	if d.Chao != nil {
+		cp.Chao = append([]Monte(nil), d.Chao...)
+	}
+	if d.Titulos != nil {
+		cp.Titulos = append([]string(nil), d.Titulos...)
+	}
+	cp.Feitos = clonarFeitos(d.Feitos)
+	if d.Folego != nil {
+		f := *d.Folego
+		cp.Folego = &f
+	}
+	if d.Desgaste != nil {
+		cp.Desgaste = make(map[string]float64, len(d.Desgaste))
+		for k, v := range d.Desgaste {
+			cp.Desgaste[k] = v
+		}
+	}
+	return &cp
+}
+
+func (m *Mundo) reaplicarFalhasSalvo() {
+	m.saveMu.Lock()
+	ids := m.falhaSalvoIDs
+	caixa := m.falhaCaixaDia
+	m.falhaSalvoIDs = nil
+	m.falhaCaixaDia = nil
+	m.saveMu.Unlock()
+
+	for id := range ids {
+		if p := m.Jogadores[id]; p != nil {
+			p.DBSujo = true
+		}
+	}
+	for k, v := range caixa {
+		cur := m.caixaDia[k]
+		cur[0] += v[0]
+		cur[1] += v[1]
+		m.caixaDia[k] = cur
+	}
+}
+
+func (m *Mundo) registrarFalhaLote(lote *loteSalvamento) {
+	if lote == nil {
+		return
+	}
+	m.saveMu.Lock()
+	if len(lote.ids) > 0 {
+		if m.falhaSalvoIDs == nil {
+			m.falhaSalvoIDs = make(map[int64]bool, len(lote.ids))
+		}
+		for _, id := range lote.ids {
+			m.falhaSalvoIDs[id] = true
+		}
+	}
+	if len(lote.medido) > 0 {
+		if m.falhaCaixaDia == nil {
+			m.falhaCaixaDia = make(map[string][2]int64, len(lote.medido))
+		}
+		for k, v := range lote.medido {
+			cur := m.falhaCaixaDia[k]
+			cur[0] += v[0]
+			cur[1] += v[1]
+			m.falhaCaixaDia[k] = cur
+		}
+	}
+	m.saveMu.Unlock()
+}
+
+func (m *Mundo) montarLoteSalvamento(todos, clonar bool) *loteSalvamento {
+	m.reaplicarFalhasSalvo()
+	lote := &loteSalvamento{
+		seq:     m.Banco.ProxSeqGravacao(),
+		dia:     InicioDoDia(m.Agora),
+		demanda: make(map[string]Demanda, len(m.demanda)),
+		chefes:  m.snapshotChefes(),
+		medido:  make(map[string][2]int64, len(m.caixaDia)),
+	}
+	for k, v := range m.demanda {
+		lote.demanda[k] = v
+	}
+	for k, v := range m.caixaDia {
+		lote.medido[k] = v
+		delete(m.caixaDia, k)
+	}
+	if m.Eventos != nil {
+		lote.ocorrencias = m.Eventos.SnapshotLinhas()
+	}
+	for _, p := range m.Jogadores {
+		if todos || p.DBSujo {
+			lote.ids = append(lote.ids, p.D.ID)
+			if clonar {
+				lote.dados = append(lote.dados, clonarDadosPersonagem(p.D))
+			} else {
+				lote.dados = append(lote.dados, p.D)
+			}
+			p.DBSujo = false
+		}
+	}
+	return lote
+}
+
+func (m *Mundo) persistirLote(lote *loteSalvamento) error {
+	if lote == nil || m.Banco == nil {
+		return nil
+	}
+	return m.Banco.Transacao(func() error {
+		if len(lote.dados) > 0 {
+			if err := m.Banco.SalvarLoteComSeq(lote.dados, lote.seq); err != nil {
 				return err
 			}
 		}
-		_ = m.Banco.Gravar("demanda", m.demanda)
-		m.salvarChefes()
-		if m.Eventos != nil {
-			m.Eventos.Salvar()
+		_ = m.Banco.Gravar("demanda", lote.demanda)
+		_ = m.Banco.Gravar("chefes", lote.chefes)
+		for _, oc := range lote.ocorrencias {
+			_ = m.Banco.GravarOcorrencia(oc)
 		}
-		for k, v := range medido {
+		for k, v := range lote.medido {
 			partes := strings.SplitN(k, "|", 2)
 			morador := len(partes) == 2 && partes[1] == "1"
-			_ = m.Banco.SomarEconomia(dia, partes[0], morador, v[0], v[1])
+			_ = m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1])
 		}
 		return nil
 	})
-	if err == nil {
-		for _, p := range gravados {
-			p.DBSujo = false
+}
+
+// AguardarSalvamento espera o término de qualquer gravação assíncrona em andamento.
+// Seguro chamar com ou sem m.mu tomado (a goroutine de gravação nunca adquire m.mu).
+func (m *Mundo) AguardarSalvamento() {
+	if m == nil {
+		return
+	}
+	m.saveWg.Wait()
+}
+
+// SalvarTudoAssincrono clona os jogadores com DBSujo sob m.mu (< 1 ms) e executa
+// SalvarLote em goroutine serializada fora de m.mu. Se um salvamento já estiver em curso,
+// pula este ciclo preservando DBSujo para o próximo. Chamar sob m.mu.
+func (m *Mundo) SalvarTudoAssincrono() {
+	m.saveMu.Lock()
+	if m.saveEmCurso || m.saveFechado {
+		m.saveMu.Unlock()
+		return
+	}
+	m.saveEmCurso = true
+	m.saveWg.Add(1)
+	m.saveMu.Unlock()
+
+	lote := m.montarLoteSalvamento(false, true)
+	go func() {
+		defer func() {
+			m.saveMu.Lock()
+			m.saveEmCurso = false
+			m.saveMu.Unlock()
+			m.saveWg.Done()
+		}()
+		if err := m.persistirLote(lote); err != nil {
+			m.registrarFalhaLote(lote)
 		}
-		for k := range m.caixaDia {
-			delete(m.caixaDia, k)
-		}
+	}()
+}
+
+// SalvarTudo drena qualquer gravação assíncrona em curso e grava sincronamente os jogadores
+// com alterações persistentes (DBSujo), demanda, chefes, eventos e a medida diária de ouro.
+func (m *Mundo) SalvarTudo() { m.salvarMundo(false) }
+
+// SalvarAgora drena qualquer gravação assíncrona em curso e força a gravação síncrona de
+// todos os jogadores em memória (independente de DBSujo).
+func (m *Mundo) SalvarAgora() { m.salvarMundo(true) }
+
+// Fechar impede novos salvamentos assíncronos, aguarda os em curso e persiste todos os jogadores.
+func (m *Mundo) Fechar() {
+	m.Travar()
+	m.saveMu.Lock()
+	m.saveFechado = true
+	m.saveMu.Unlock()
+	m.SalvarAgora()
+	m.Destravar()
+}
+
+func (m *Mundo) salvarMundo(todos bool) {
+	m.AguardarSalvamento()
+	lote := m.montarLoteSalvamento(todos, false)
+	if err := m.persistirLote(lote); err != nil {
+		m.registrarFalhaLote(lote)
+		m.reaplicarFalhasSalvo()
 	}
 }
 
@@ -2645,7 +2941,7 @@ func (m *Mundo) Tick(agora int64) {
 	}
 	if agora >= m.salvarEm {
 		m.salvarEm = agora + 15_000
-		m.SalvarTudo()
+		m.SalvarTudoAssincrono()
 	}
 }
 
