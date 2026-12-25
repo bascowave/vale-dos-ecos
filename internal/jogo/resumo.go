@@ -706,6 +706,9 @@ func Observar(m *Mundo, p *Jogador) string {
 		fmt.Sprintf("Mochila (%d/%d): %s.", Contar(p.D.Mochila), m.Capacidade(p), lista(p.D.Mochila)),
 		"Cofre: " + lista(p.D.Cofre) + ".",
 	}
+	if f := LinhaDoFolego(m, p); f != "" {
+		l2 = append(l2, f)
+	}
 	if len(p.D.Chao) > 0 {
 		partes := make([]string, 0, len(p.D.Chao))
 		for _, s := range p.D.Chao {
@@ -758,8 +761,18 @@ func instintosJSON(i Instintos) string {
 		i.CurarAbaixo, i.FugirAbaixo, i.MochilaCheia, i.Revidar, i.Esquivar)
 }
 
-// Guia responde às perguntas do tema.
+// Guia responde às perguntas do tema, com o fôlego quando o servidor o usa.
 func Guia(m *Mundo, p *Jogador, tema string) string {
+	txt := guiaDoTema(m, p, tema)
+	if m.Folego && tema == "geral" {
+		txt += guiaFolego()
+	} else if m.Folego && tema == "planos" {
+		txt += guiaPlanosFolego
+	}
+	return txt
+}
+
+func guiaDoTema(m *Mundo, p *Jogador, tema string) string {
 	switch tema {
 	case "geral":
 		return fmt.Sprintf(`Vale dos Ecos é um MMO-RPG persistente: humanos e agentes de IA jogam com as mesmas regras, tempos e limites.

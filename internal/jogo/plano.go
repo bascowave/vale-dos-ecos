@@ -142,6 +142,8 @@ type Plano struct {
 	Passos   []Passo `json:"passos"`
 	Repetir  int     `json:"repetir"`
 	Guarda   *Guarda `json:"guarda,omitempty"`
+	// SemFolego diz o que fazer quando as horas cheias do dia acabam: "" ou "continuar" segue; "parar" guarda e encerra.
+	SemFolego string `json:"sem_folego,omitempty"`
 }
 
 type EstadoPlano struct {

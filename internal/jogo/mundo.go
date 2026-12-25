@@ -148,6 +148,7 @@ type OpcoesMundo struct {
 	Eventos    bool
 	Covil      bool // sala de teste do Covil das Raízes; nunca no servidor público
 	Conquistas FaseConquistas
+	Folego     bool // horas cheias por dia; desligado, tudo rende sempre por inteiro
 }
 
 type chefeSalvo struct {
@@ -189,6 +190,7 @@ type Mundo struct {
 	Jogadores       map[int64]*Jogador
 	Criaturas       []*CriaturaViva
 	CriaturasEvento []*CriaturaViva
+	Folego          bool // há horas cheias por dia (veja folego.go)
 	Recursos        map[string]*NoRecurso
 	Entidades       map[string]Entidade
 	Moradores       map[int64]bool
@@ -326,6 +328,7 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		if o.Sorte != nil {
 			m.sorte = o.Sorte
 		}
+		m.Folego = o.Folego
 		if o.Seed != 0 {
 			m.Mapa = NewMapa(o.Seed)
 		} else {
@@ -2648,6 +2651,7 @@ func (m *Mundo) cronometrar(p *Jogador) {
 		dt = 1000
 	}
 	p.Relogio = m.Agora
+	m.respirar(p, dt)
 	if e == nil || e.Situacao != "rodando" {
 		return
 	}
@@ -2946,14 +2950,19 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 	if temSlot {
 		m.gastar(p, slot)
 	}
-	if m.Feitos != nil {
-		m.Feitos.Coletou(p, r.Tipo, 1, r.X, r.Y)
+	rende := m.rendimento(p)
+	veio := m.veioItem(rende)
+	if veio {
+		if m.Feitos != nil {
+			m.Feitos.Coletou(p, r.Tipo, 1, r.X, r.Y)
+		}
+		if m.receberOuDeixar(p, def.Item, 1, p.X, p.Y) > 0 {
+			m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": def.Item, "q": 1})
+		}
 	}
-	if m.receberOuDeixar(p, def.Item, 1, p.X, p.Y) > 0 {
-		m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": def.Item, "q": 1})
-	}
-	m.GanharXp(p, def.Pericia, def.XP)
-	if ep := p.D.Plano; ep != nil && ep.Situacao == "rodando" && ep.Indice < len(ep.Plano.Passos) {
+	m.GanharXp(p, def.Pericia, m.parcial(float64(def.XP), rende.XP))
+	// O plano conta itens, não tentativas: o passo seguinte conta com o que este juntou.
+	if ep := p.D.Plano; veio && ep != nil && ep.Situacao == "rodando" && ep.Indice < len(ep.Plano.Passos) {
 		passo := ep.Plano.Passos[ep.Indice]
 		if passo.Acao == "coletar" && passo.Alvo != nil && *passo.Alvo == r.Tipo {
 			m.contarFeito(ep)
@@ -3027,6 +3036,12 @@ func (m *Mundo) abater(c *CriaturaViva) {
 		ti.dano += dano
 	}
 	sort.SliceStable(times, func(a, b int) bool { return times[a].dano > times[b].dano })
+	rende := func(j *Jogador) Rendimento {
+		if def.Chefe {
+			return m.rendimentoNoChefe(j, c.Danos[j.D.ID]/c.VidaMax)
+		}
+		return m.rendimento(j)
+	}
 	for n, ti := range times {
 		parte := ti.dano / c.VidaMax
 		k := len(ti.membros)
@@ -3038,7 +3053,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 			if k > 1 {
 				q = xp * math.Min(1, float64(m.Nivel(j, PericiaCombate)+8)/float64(def.Nivel))
 			}
-			m.GanharXp(j, PericiaCombate, jsRound(q))
+			m.GanharXp(j, PericiaCombate, m.parcial(q, rende(j).XP))
 		}
 		if parte < 0.15 && n > 0 && !def.Chefe {
 			continue
@@ -3058,12 +3073,13 @@ func (m *Mundo) abater(c *CriaturaViva) {
 		if def.Chefe {
 			// chefe: cada um que causou ao menos 4% do dano sorteia o próprio saque
 			for _, j := range ti.membros {
-				if c.Danos[j.D.ID]/c.VidaMax >= 0.04 {
-					moedas := int64(jsRound(ouro() * math.Max(0.35, parte/float64(k))))
+				if c.Danos[j.D.ID]/c.VidaMax >= danoDeQuemLutou {
+					ganho := rende(j).Saque
+					moedas := int64(m.parcial(ouro()*math.Max(0.35, parte/float64(k)), ganho))
 					veio := []string{fmt.Sprintf("%d de ouro", moedas)}
 					m.GanharOuro(j, moedas, "chefes")
 					for _, s := range def.Saque {
-						if m.sorte() < s.Chance {
+						if m.sorte() < s.Chance*ganho {
 							q := s.Min + int(m.sorte()*float64(s.Max-s.Min+1))
 							r := dar(j, s.Item, q)
 							suf := ""
@@ -3074,6 +3090,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 						}
 					}
 					partilha = append(partilha, fmt.Sprintf("%s: %s", j.D.Nome, strings.Join(veio, ", ")))
+					m.venceuChefe(j)
 				}
 			}
 		} else if n == 0 {
@@ -3089,7 +3106,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 				if (z+vez)%k < total%k {
 					extra = 1
 				}
-				m.GanharOuro(j, int64(total/k+extra), "caca")
+				m.GanharOuro(j, int64(m.parcial(float64(total/k+extra), rende(j).Saque)), "caca")
 			}
 			for _, s := range def.Saque {
 				if m.sorte() < s.Chance {
@@ -3098,7 +3115,9 @@ func (m *Mundo) abater(c *CriaturaViva) {
 					for z := 0; z < k && m.Espaco(quem) < q; z++ {
 						quem = ti.membros[(vez+z)%k]
 					}
-					dar(quem, s.Item, q)
+					if m.veioItem(rende(quem)) {
+						dar(quem, s.Item, q)
+					}
 				}
 			}
 		}
@@ -3911,6 +3930,9 @@ func (m *Mundo) conduzir(p *Jogador) {
 		if m.Mapa.Seguro(p.X, p.Y) || m.aproximar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, 3) != "indo" {
 			m.EncerrarPlano(p, "falhou", "Plano encerrado pela guarda, em segurança: "+e.Recolher)
 		}
+		return
+	}
+	if m.pararSemFolego(p, e, passo) {
 		return
 	}
 	if p.Guardando { // mochila cheia no meio da coleta
@@ -4766,7 +4788,7 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 				m.GastarOuro(p, int64(r.Ouro), "oficina")
 			}
 			m.receber(p, item, 1)
-			m.GanharXp(p, PericiaOficio, r.XP)
+			m.GanharXp(p, PericiaOficio, m.parcial(float64(r.XP), m.rendimento(p).XP)) // a peça sai inteira: o material já foi gasto
 			m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": item, "q": 1})
 			m.Contratos.Registrar(p, "fabricar", item)
 			if m.Feitos != nil {

@@ -216,7 +216,7 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, ctx cont
 	case "ping":
 		return rpcResultado(id, map[string]any{})
 	case "tools/list":
-		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil, m.srv.mundo.Feitos != nil && m.srv.mundo.Feitos.Mostra())})
+		return rpcResultado(id, map[string]any{"tools": ferramentasMCP(m.srv.mundo.Eventos != nil, m.srv.mundo.Feitos != nil && m.srv.mundo.Feitos.Mostra(), m.srv.mundo.Folego)})
 	case "tools/call":
 		nome, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
@@ -345,8 +345,12 @@ func (m *Mcp) andamento(p *jogo.Jogador) string {
 // situacao resume plano e sinais vitais. Sob a trava do mundo.
 func (m *Mcp) situacao(p *jogo.Jogador) string {
 	mundo := m.srv.mundo
+	folego := jogo.LinhaDoFolego(mundo, p)
+	if folego != "" {
+		folego = "\n" + folego
+	}
 	return fmt.Sprintf("%s%s\nVida %d/%d, ouro %d, mochila %d espaço(s) livre(s), em (%d,%d).",
-		jogo.ResumirPlano(p), m.andamento(p), int(math.Ceil(p.D.Vida)), mundo.VidaMaxima(p), p.D.Ouro, mundo.Espaco(p), p.X, p.Y)
+		jogo.ResumirPlano(p), m.andamento(p), int(math.Ceil(p.D.Vida)), mundo.VidaMaxima(p), p.D.Ouro, mundo.Espaco(p), p.X, p.Y) + folego
 }
 
 // errSemPersonagem interrompe a ferramenta quando a ficha da conta não abre.
@@ -1207,6 +1211,16 @@ func parsePlanoConferir(args map[string]any) (*jogo.Plano, string) {
 		}
 		pl.Guarda = g
 	}
+	if v, tem := args["sem_folego"]; tem && v != nil {
+		s, ok := v.(string)
+		if !ok {
+			return nil, "sem_folego deve ser texto."
+		}
+		if err := jogo.ValidarSemFolego(s); err != nil {
+			return nil, err.Error()
+		}
+		pl.SemFolego = s
+	}
 	return pl, ""
 }
 
@@ -1274,7 +1288,7 @@ func parsePlanoAgente(args map[string]any) (*jogo.Plano, *instintosParcial, stri
 }
 
 // ferramentasMCP é a lista de tools/list (inputSchema no formato JSON Schema).
-func ferramentasMCP(comEventos, comConquistas bool) []map[string]any {
+func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any {
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
 	acoes := jogo.ACOES
@@ -1517,6 +1531,20 @@ func ferramentasMCP(comEventos, comConquistas bool) []map[string]any {
 			"_meta":       metaLer,
 			"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
 		})
+	}
+	if comFolego {
+		num := map[string]any{"type": "number"}
+		saida := map[string]any{"type": "object", "properties": map[string]any{
+			"rendimento": num, "resta_minutos": num, "faixa_minutos": num, "descanso_minutos": num, "chefes_inteiros": num, "renova_minutos": num,
+		}}
+		for _, t := range tools {
+			switch t["name"] {
+			case "conferir_plano", "executar_plano":
+				t["inputSchema"].(map[string]any)["properties"].(map[string]any)["sem_folego"] = map[string]any{"type": "string", "enum": []string{"continuar", "parar"}, "default": "continuar", "description": "Quando as horas cheias do dia acabam: parar guarda tudo no cofre e encerra; continuar segue com rendimento menor"}
+			case "observar", "aguardar":
+				t["outputSchema"].(map[string]any)["properties"].(map[string]any)["folego"] = saida
+			}
+		}
 	}
 	return tools
 }

@@ -151,6 +151,7 @@ type DadosPersonagem struct {
 	Titulos         []string           `json:"titulos,omitempty"`
 	Titulo          string             `json:"titulo,omitempty"`
 	Feitos          *DadosFeitos       `json:"feitos,omitempty"`
+	Folego          *Folego            `json:"folego,omitempty"`
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
 }
 

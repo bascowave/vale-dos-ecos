@@ -101,6 +101,7 @@ func main() {
 		Eventos:    os.Getenv("EVENTOS") == "1",
 		Covil:      covil,
 		Conquistas: faseConq,
+		Folego:     os.Getenv("FOLEGO") == "1",
 	})
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 

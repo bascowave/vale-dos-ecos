@@ -350,8 +350,12 @@ func parsePlanoJSON(v any) (*jogo.Plano, bool) {
 		Passos   []jogo.Passo `json:"passos"`
 		Repetir  *int         `json:"repetir"`
 		Guarda   *jogo.Guarda `json:"guarda"`
+		SemFolego string      `json:"sem_folego"`
 	}
 	if err := json.Unmarshal(b, &fio); err != nil {
+		return nil, false
+	}
+	if jogo.ValidarSemFolego(fio.SemFolego) != nil {
 		return nil, false
 	}
 	if fio.Guarda != nil {
@@ -388,7 +392,7 @@ func parsePlanoJSON(v any) (*jogo.Plano, bool) {
 	if repetir < 0 || repetir > 1000 {
 		return nil, false
 	}
-	return &jogo.Plano{Nome: fio.Nome, Intencao: fio.Intencao, Passos: fio.Passos, Repetir: repetir, Guarda: fio.Guarda}, true
+	return &jogo.Plano{Nome: fio.Nome, Intencao: fio.Intencao, Passos: fio.Passos, Repetir: repetir, Guarda: fio.Guarda, SemFolego: fio.SemFolego}, true
 }
 
 // parseInstintosJSON valida o esquemaInstintos completo (todos os campos).
@@ -1377,6 +1381,9 @@ func (r *Rede) eu(p *jogo.Jogador) string {
 		"fuga": p.Fuga, "chao": chao, "progresso": progresso, "alvo": alvo,
 		"contratos": contratos, "renova": int(math.Ceil(float64(renoEm) / 60_000)),
 		"quadros": quadros, "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
+	}
+	if f := jogo.DadosFolego(w, p); f != nil {
+		mm["folego"] = f
 	}
 	b, _ := json.Marshal(mm)
 	return string(b)
