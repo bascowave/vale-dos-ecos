@@ -39,9 +39,9 @@ export function criarAgenda(J, f) {
   }
   function masmorra(c) {
     const fraco = f.nivelEm('combate') < c.dificuldades[0].nivel, ir = () => { if (J.enviar({ t: 'ir', ...c.entrada })) { J.irPara(c.entrada.x, c.entrada.y); partiu(); } };
-    const niveis = c.dificuldades.map(q => q.nivel).join(', ').replace(/, (\d+)$/, ' ou $1'), premio = c.dificuldades[0].ouro ? 'ouro, mais' : 'equipamento, melhor';
+    const niveis = c.dificuldades.map(q => q.nivel).join(', ').replace(/, (\d+)$/, ' ou $1'), d = c.dificuldades[0], premio = d.ouro ? 'ouro, mais' : d.recursos ? 'recursos raros, melhores' : 'equipamento, melhor';
     return linha('coroa', c.nome, ['Aberto'], `1 a 5 no time, com bots nas vagas livres. Exige combate ${niveis}${fraco ? ', e o caminho é perigoso para o seu nível' : ''}. Prêmio: ${premio} nas dificuldades maiores.`,
-      [fraco ? f.confirma(c.id, 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: `Ir até o ${c.nome}`, onclick: ir }, 'Ir até lá')]);
+      [fraco ? f.confirma(c.id, 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: `Ir até ${c.artigo} ${c.nome}`, onclick: ir }, 'Ir até lá')]);
   }
   const masmorras = () => J.mundo.covil?.masmorras.map(masmorra) ?? [linha('coroa', 'Covil das Raízes', ['Em preparação'], 'Ainda não dá para entrar.', [], 'longe')];
   const secao = (titulo, itens) => itens.length ? [el('h3', {}, titulo), el('ul', {}, itens)] : [];

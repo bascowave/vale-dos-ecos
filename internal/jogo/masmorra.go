@@ -1,6 +1,6 @@
 // Masmorras: as entradas no vale, uma sala para cada grupo, os companheiros que completam o time e os prêmios.
 // As salas de cada masmorra ficam no mesmo canto do mapa, cavado uma vez só. Quem está em salas diferentes não se vê nem se
-// atinge: é o campo SalaID de cada corpo que separa uma da outra. As lutas estão em covil.go e cofre.go.
+// atinge: é o campo SalaID de cada corpo que separa uma da outra. As lutas estão em covil.go, cofre.go e mina.go.
 
 package jogo
 
@@ -17,6 +17,7 @@ import (
 const (
 	MASMORRA_COVIL = "covil_raizes" // os mesmos nomes que as conquistas usam
 	MASMORRA_COFRE = "cofre_cinzas"
+	MASMORRA_MINA  = "mina_congelada"
 
 	COVIL_NIVEL     = 16
 	COVIL_TIME      = 3   // tamanho do time quando ninguém escolhe outro
@@ -32,6 +33,7 @@ const (
 // ModeloMasmorra é o que muda de uma masmorra para outra.
 type ModeloMasmorra struct {
 	ID, Nome     string
+	Artigo       string // "o" ou "a"
 	Onde         string // para quem ainda não chegou lá
 	Tipo         string // desenho da entrada
 	Boca         Ponto  // a entrada; para-se uma casa abaixo dela
@@ -44,10 +46,12 @@ type ModeloMasmorra struct {
 
 // MASMORRAS, na ordem em que a tela mostra.
 var MASMORRAS = []*ModeloMasmorra{
-	{ID: MASMORRA_COVIL, Nome: "Covil das Raízes", Onde: "ao sul da Grota da Bruma", Tipo: "covil", Boca: Ponto{X: 22, Y: 104},
+	{ID: MASMORRA_COVIL, Nome: "Covil das Raízes", Artigo: "o", Onde: "ao sul da Grota da Bruma", Tipo: "covil", Boca: Ponto{X: 22, Y: 104},
 		Chefe: ESCORA, Chao: T.Terra, Fases: FASES_COVIL, Dificuldades: DIFICULDADES_COVIL},
-	{ID: MASMORRA_COFRE, Nome: "Cofre das Cinzas", Onde: "no muro a noroeste das Ruínas de Cinza", Tipo: "cofre_cinzas", Boca: Ponto{X: 127, Y: 119},
+	{ID: MASMORRA_COFRE, Nome: "Cofre das Cinzas", Artigo: "o", Onde: "no muro a noroeste das Ruínas de Cinza", Tipo: "cofre_cinzas", Boca: Ponto{X: 127, Y: 119},
 		Chefe: CONTADORA, Chao: T.Ruina, Fases: FASES_COFRE, Dificuldades: DIFICULDADES_COFRE, luta: novaLutaCofre},
+	{ID: MASMORRA_MINA, Nome: "Mina Congelada", Artigo: "a", Onde: "no paredão a oeste das Minas Altas", Tipo: "mina_congelada", Boca: Ponto{X: 90, Y: 28},
+		Chefe: LANTERNEIRA, Chao: T.Neve, Fases: FASES_MINA, Dificuldades: DIFICULDADES_MINA, luta: novaLutaMina},
 }
 
 // masmorraDe acha o modelo pelo nome, ou nil.
@@ -69,10 +73,26 @@ type DificuldadeCovil struct {
 	sufixo   string                // o mesmo, nos nomes dos itens
 	XP       float64               // experiência da vitória
 	Ouro     int64                 // ouro da vitória, no lugar da peça
+	Recursos []QuantiaDeItem       // recursos da vitória, no lugar da peça
 	Vida     float64               // quanto multiplica a vida da chefe e dos casulos
 	Ataque   [COVIL_MAXIMO]float64 // ataque da chefe por tamanho do time
 	Ritmo    float64               // quanto encurta a espera entre raízes e entre casulos
-	Raizes   int                   // raízes a mais por vez; no Cofre, moedas
+	Raizes   int                   // raízes a mais por vez; no Cofre, moedas; na Mina, vezes que o gelo racha
+}
+
+// QuantiaDeItem é um item e quantos dele.
+type QuantiaDeItem struct {
+	Item string
+	N    int
+}
+
+// recursos descreve o prêmio em recursos, ou "" se ele é outro.
+func (d *DificuldadeCovil) recursos() string {
+	partes := []string{}
+	for _, q := range d.Recursos {
+		partes = append(partes, fmt.Sprintf("%d× %s", q.N, ITENS[q.Item].Nome))
+	}
+	return strings.Join(partes, ", ")
 }
 
 // DIFICULDADES_COVIL, da mais fácil à mais difícil. Medidas com TestMasmorraMedicao: com ataque muito maior, um golpe
@@ -94,6 +114,20 @@ var DIFICULDADES_COFRE = []DificuldadeCovil{
 		Vida: 1.5, Ataque: [COVIL_MAXIMO]float64{72, 78, 82, 74, 72}, Ritmo: 0.85, Raizes: 1},
 	{ID: "pesadelo", Nome: "Pesadelo", Nivel: 34, Chefe: 38, Material: "ouro", XP: 12000, Ouro: 2400,
 		Vida: 2.1, Ataque: [COVIL_MAXIMO]float64{142, 142, 138, 122, 118}, Ritmo: 0.7, Raizes: 1},
+}
+
+// DIFICULDADES_MINA pagam em recursos: os que as peças do nível seguinte pedem e que mais demoram a juntar. Na loja
+// valem menos que o ouro do Cofre; quem ganha é quem forja.
+var DIFICULDADES_MINA = []DificuldadeCovil{
+	{ID: "normal", Nome: "Normal", Nivel: COVIL_NIVEL, Chefe: 20, Material: "recursos", XP: 3000,
+		Recursos: []QuantiaDeItem{{"barra_aco", 6}, {"minerio_lua", 10}, {"nucleo", 3}},
+		Vida:     1.05, Ataque: [COVIL_MAXIMO]float64{34, 49, 53, 54, 55}, Ritmo: 1},
+	{ID: "dificil", Nome: "Difícil", Nivel: 24, Chefe: 28, Material: "recursos", XP: 6000,
+		Recursos: []QuantiaDeItem{{"barra_lua", 10}, {"madeira_brasa", 10}, {"nucleo", 6}, {"minerio_estelar", 4}},
+		Vida:     1.6, Ataque: [COVIL_MAXIMO]float64{72, 94, 102, 102, 104}, Ritmo: 0.85, Raizes: 1},
+	{ID: "pesadelo", Nome: "Pesadelo", Nivel: 34, Chefe: 38, Material: "recursos", XP: 12000,
+		Recursos: []QuantiaDeItem{{"barra_estelar", 8}, {"madeira_cedro", 10}, {"nucleo_gelo", 4}, {"pele_branca", 4}, {"carapaca", 4}},
+		Vida:     2.4, Ataque: [COVIL_MAXIMO]float64{138, 176, 184, 184, 182}, Ritmo: 0.7, Raizes: 1},
 }
 
 // PREMIO_COVIL são os tipos de peça que a vitória sorteia, no material da dificuldade. O peso é a chance relativa.
@@ -255,11 +289,11 @@ func (mm *Masmorra) Entrar(p *Jogador, qual ...string) Resultado {
 	case po == nil:
 		onde := []string{}
 		for _, q := range mm.Portas {
-			onde = append(onde, "a do "+q.modelo.Nome+" fica "+q.modelo.Onde)
+			onde = append(onde, "a d"+q.modelo.Artigo+" "+q.modelo.Nome+" fica "+q.modelo.Onde)
 		}
 		return Falha("Vá até a entrada: " + strings.Join(onde, "; ") + ".")
 	case !mm.Teste && m.Nivel(p, PericiaCombate) < po.modelo.Dificuldades[0].Nivel:
-		return Falha(fmt.Sprintf("O %s exige combate %d; o seu é %d.", po.modelo.Nome, po.modelo.Dificuldades[0].Nivel, m.Nivel(p, PericiaCombate)))
+		return Falha(fmt.Sprintf("%s %s exige combate %d; o seu é %d.", strings.ToUpper(po.modelo.Artigo), po.modelo.Nome, po.modelo.Dificuldades[0].Nivel, m.Nivel(p, PericiaCombate)))
 	case p.CombateEm != 0 && m.Agora-p.CombateEm < calmaParaEntrar:
 		return Falha("Termine a luta antes de entrar.")
 	}
@@ -443,9 +477,16 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 		default:
 			pr := PremioEvento{Nome: nome, Modo: maior, Ouro: d.Ouro, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
-			if d.Ouro > 0 {
+			switch {
+			case d.Ouro > 0:
 				q.Premio = fmt.Sprintf("%d de ouro", d.Ouro)
-			} else {
+			case len(d.Recursos) > 0:
+				pr.Itens = map[string]int{}
+				for _, r := range d.Recursos {
+					pr.Itens[r.Item] = r.N
+				}
+				q.Premio = d.recursos() + ", no cofre da vila"
+			default:
 				peca := mm.sortearPeca(d)
 				pr.Itens = map[string]int{peca: 1}
 				q.Premio = ITENS[peca].Nome + ", no cofre da vila"
@@ -484,6 +525,7 @@ type DificuldadeVista struct {
 	Chefe    int    `json:"chefe"`
 	Material string `json:"material"`
 	Ouro     int64  `json:"ouro,omitempty"`
+	Recursos string `json:"recursos,omitempty"`
 	XP       int    `json:"xp"`
 }
 
@@ -491,6 +533,7 @@ type DificuldadeVista struct {
 type PortaVista struct {
 	ID           string             `json:"id"`
 	Nome         string             `json:"nome"`
+	Artigo       string             `json:"artigo"`
 	Chefe        string             `json:"chefe"`
 	Sala         any                `json:"sala"`
 	Entrada      Ponto              `json:"entrada"`
@@ -503,9 +546,9 @@ func (mm *Masmorra) VistaPortas() []PortaVista {
 	out := []PortaVista{}
 	for _, po := range mm.Portas {
 		q := po.modelo
-		v := PortaVista{ID: q.ID, Nome: q.Nome, Chefe: q.Chefe, Sala: po.Sala, Entrada: po.Entrada, Fases: q.Fases}
+		v := PortaVista{ID: q.ID, Nome: q.Nome, Artigo: q.Artigo, Chefe: q.Chefe, Sala: po.Sala, Entrada: po.Entrada, Fases: q.Fases}
 		for _, d := range q.Dificuldades {
-			v.Dificuldades = append(v.Dificuldades, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, Ouro: d.Ouro, XP: int(d.XP)})
+			v.Dificuldades = append(v.Dificuldades, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, Ouro: d.Ouro, Recursos: d.recursos(), XP: int(d.XP)})
 		}
 		out = append(out, v)
 	}

@@ -4,7 +4,10 @@
 
 package jogo
 
-import "strconv"
+import (
+	"math"
+	"strconv"
+)
 
 const (
 	companheiroAtento = 0.75 // chance de perceber cada golpe anunciado
@@ -90,6 +93,54 @@ func (r *companheiro) mirar(m *Mundo, id string) {
 func (r *companheiro) rumo(m *Mundo, x, y int) {
 	r.p.Foco, r.p.Rota = nil, nil
 	m.Mover(r.p, x-r.p.X, y-r.p.Y)
+}
+
+// desviar tira o companheiro do chão marcado e da pancada. Devolve as casas que ele viu em perigo e se já agiu.
+func (r *companheiro) desviar(cv *Covil) (map[[2]int]bool, bool) {
+	m, p, c := cv.mundo, r.p, cv.Chefe
+	perigo := map[[2]int]bool{}
+	for _, a := range cv.chao {
+		if m.Agora >= a.desde+companheiroReage && r.percebe(m, [1]int64{a.desde}, r.atento) {
+			perigo[[2]int{a.x, a.y}] = true
+		}
+	}
+	if perigo[[2]int{p.X, p.Y}] {
+		x, y, perto := p.X, p.Y, math.MaxInt
+		for i := cv.Sala.X; i < cv.Sala.X+cv.Sala.L; i++ {
+			for j := cv.Sala.Y; j < cv.Sala.Y+cv.Sala.A; j++ {
+				if d := cheb(p.X, p.Y, i, j)*2 + absInt(p.X-i) + absInt(p.Y-j); !perigo[[2]int{i, j}] && d < perto {
+					x, y, perto = i, j, d
+				}
+			}
+		}
+		r.rumo(m, x, y)
+		return perigo, true
+	}
+	if a := c.Aviso; a != nil && m.Agora >= a.Desde+companheiroReage && cheb(p.X, p.Y, a.X, a.Y) <= a.Raio+1 && r.percebe(m, a.Desde, r.atento) {
+		if cheb(p.X, p.Y, a.X, a.Y) <= a.Raio {
+			p.Foco = nil
+			r.fugir(m, a.X, a.Y)
+		} else {
+			m.Mover(p, 0, 0)
+		}
+		return perigo, true
+	}
+	return perigo, false
+}
+
+// avancar golpeia a chefe, sem atravessar o perigo que viu.
+func (r *companheiro) avancar(cv *Covil, perigo map[[2]int]bool) {
+	m, p, c := cv.mundo, r.p, cv.Chefe
+	if cheb(p.X, p.Y, c.X, c.Y) > 1 {
+		for q := range perigo {
+			if cheb(q[0], q[1], p.X, p.Y) <= 1 {
+				p.Foco = nil
+				m.Mover(p, 0, 0)
+				return
+			}
+		}
+	}
+	r.mirar(m, c.ID)
 }
 
 // jogar decide o próximo gesto: comer, desviar, socorrer, quebrar casulo ou golpear a chefe.

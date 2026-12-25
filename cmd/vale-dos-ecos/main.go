@@ -6,7 +6,7 @@
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
-// MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes e Cofre das Cinzas),
+// MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // CODIGO_FONTE (endereço para /codigo, exigido pela AGPL).
 package main

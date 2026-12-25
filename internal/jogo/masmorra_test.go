@@ -254,8 +254,11 @@ func TestMasmorraMedicao(t *testing.T) {
 		t.Skip("defina COVIL_MEDIR=20 para medir")
 	}
 	porta := 0
-	if os.Getenv("COVIL_QUAL") == "cofre" {
+	switch os.Getenv("COVIL_QUAL") {
+	case "cofre":
 		porta = 1
+	case "mina":
+		porta = 2
 	}
 	for _, caso := range [][2]int{{0, 16}, {0, 20}, {1, 24}, {1, 28}, {2, 34}, {2, 38}} {
 		nivel := caso[1]

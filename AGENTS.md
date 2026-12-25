@@ -41,7 +41,7 @@ internal/jogo/          núcleo da simulação, regras, economia e persistência
   medidor.go            telemetria de ticks lentos e SONDA=1
   mapa.go, plano.go, conferencia.go, progresso.go, objetivos.go, contratos.go,
   missoes.go, desafios.go, npcs.go, eventos.go, ocorrencias.go, covil.go,
-  cofre.go, masmorra.go, companheiros.go,
+  cofre.go, mina.go, masmorra.go, companheiros.go,
   conquistas.go, feitos.go, folego.go, mercado.go, grupos.go, ranking.go,
   moradores.go, wiki.go, aparencia.go, tipos.go
 

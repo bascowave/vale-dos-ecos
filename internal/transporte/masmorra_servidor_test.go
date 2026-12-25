@@ -224,6 +224,9 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 	if a.vista["masmorra"] != "covil_raizes" || c.vista["masmorra"] != "cofre_cinzas" {
 		t.Fatalf("cada entrada leva à sua masmorra: %v e %v", a.vista["masmorra"], c.vista["masmorra"])
 	}
+	if d := entrar("Davi", 2); d.vista["masmorra"] != "mina_congelada" {
+		t.Fatalf("a entrada das Minas Altas levou a %v", d.vista["masmorra"])
+	}
 	_ = c.ws.WriteJSON(map[string]any{"t": "covil", "op": "comecar"})
 	ler(c, func() bool { return c.vista["estado"] == "luta" })
 	_ = c.ws.WriteJSON(map[string]any{"t": "covil", "op": "sair"})
