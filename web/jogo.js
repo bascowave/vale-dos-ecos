@@ -355,7 +355,7 @@ function quadro(t) {
       if (e.r != null && e.r >= 0 && J.mundo.patentes[e.r] && (mirado === e || (e === eu && e.r > 0))) rotulo(J.mundo.patentes[e.r].nome, cx, (y ?? topo) - letra(11), '#cbb5bd', { tam: 9, sempre: true }); // a patente dos outros só ao apontar
       if (e.v < e.m && e.v > 0) vida(cx, topo + 0.5 * Z, e, 16);
     } else if (e.k === 'c' && (e.ev || e.v < e.m || mirado === e || J.mundo.criaturas[e.t].chefe)) {
-      const c = J.mundo.criaturas[e.t]; vida(cx, topo + Z, e, c.chefe ? 34 : 16); if (mirado === e || c.chefe) rotulo(`${c.nome} · ${c.nivel}`, cx, topo - Z, c.agressivo ? '#ffb3a0' : '#fff6e0', { sempre: true });
+      const c = J.mundo.criaturas[e.t]; vida(cx, topo + Z, e, c.chefe ? 34 : 16); if (mirado === e || c.chefe) rotulo(`${c.nome} · ${covil.nivelDe(c)}`, cx, topo - Z, c.agressivo ? '#ffb3a0' : '#fff6e0', { sempre: true });
       if (e.ev && !c.chefe && mirado !== e) { const y = topo - 2 * Z - (calmo ? 0 : Math.round((Math.sin(t / 250) + 1) / 2) * Z); for (const [r, cor] of [[4, '#2a1b33'], [2.6, '#ff9a76']]) { g.fillStyle = cor; g.beginPath(); g.moveTo(cx - r * Z, y - r * Z); g.lineTo(cx + r * Z, y - r * Z); g.lineTo(cx, y + r * 0.6 * Z); g.fill(); } } // invasor: igual ao bicho comum, então leva uma marca
     } else if (e.k === 'r' && mirado === e) { const r = J.mundo.recursos[e.t]; rotulo(e.g ? `${r.nome} · ${J.mundo.pericias[r.pericia]} ${r.nivel}` : `${r.nome} (esgotado)`, cx, Y(e.py) - (e.t.startsWith('cardume') ? 0 : /pinheiro|carvalho|arvore/.test(e.t) && e.g ? 18 : 2) * Z, '#fff6e0', { sempre: true }); }
   }
@@ -561,7 +561,7 @@ function agir() {
   if (!perto.length) { avisar('Nada para coletar ou atacar por perto.'); return; }
   let a = perto.find(q => !pulados.has(q.i)); if (!a) { pulados.clear(); a = perto[0]; } pulados.add(a.i); agiuEm = t;
   aoEncontro = null; if (!enviar({ t: 'alvo', id: a.i })) return; marca = { x: a.x, y: a.y, t }; tocado = { a, i: a.k ? a.i : null, ate: t + 4000 };
-  const c = J.mundo.criaturas[a.t]; $('#dito').textContent = a.item ? `Pegar ${J.mundo.itens[a.item].nome}` : a.k === 'c' ? `Atacar ${c.nome}, nível ${c.nivel}` : `Coletar ${J.mundo.recursos[a.t].nome}`;
+  const c = J.mundo.criaturas[a.t]; $('#dito').textContent = a.item ? `Pegar ${J.mundo.itens[a.item].nome}` : a.k === 'c' ? `Atacar ${c.nome}, nível ${covil.nivelDe(c)}` : `Coletar ${J.mundo.recursos[a.t].nome}`;
 }
 addEventListener('keyup', e => { if (teclas.delete(e.code)) direcao(); });
 addEventListener('blur', () => { teclas.clear(); direcao(); });

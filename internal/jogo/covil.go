@@ -50,11 +50,9 @@ const (
 	pedraForca    = 1.2
 
 	covilRecomeca = int64(8000)
-)
 
-// covilAtaque é o ataque da chefe por tamanho do grupo. Medido com robôs (TestCovilMedicao): acima disto,
-// um golpe em cheio derruba quem tem o nível mínimo, e o grupo cai em cadeia.
-var covilAtaque = [COVIL_MAXIMO]float64{35, 48, 60, 60, 60}
+	covilAtaqueBase = 35
+)
 
 var covilFases = []float64{1, 0.65, 0.3}
 
@@ -68,7 +66,7 @@ var FASES_COVIL = []FaseModelo{
 // CRIATURAS_COVIL fica fora de CRIATURAS e de CRIATURAS_EVENTO: nada disto aparece no jogo comum.
 var CRIATURAS_COVIL = map[string]Criatura{
 	ESCORA: {
-		Nome: "Escora Viva", Nivel: 20, Vida: int(COVIL_VIDA), Ataque: 35, Defesa: 10, Passo: 420, Saque: []Saque{},
+		Nome: "Escora Viva", Nivel: 20, Vida: int(COVIL_VIDA), Ataque: covilAtaqueBase, Defesa: 10, Passo: 420, Saque: []Saque{},
 		Pancada: &Pancada{Cada: 7000, Aviso: 1300, Raio: 2, Forca: 2.2, Onde: "alvo"},
 		Troca:   8000,
 		Falas: &Falas{Inicio: "Por aqui não. O teto está cedendo.", Ajuda: []string{"Fica quieto aí. Já passa."},
@@ -112,13 +110,14 @@ type PartesCovil struct {
 
 // Covil é a sala de um grupo.
 type Covil struct {
-	mundo    *Mundo
-	masmorra *Masmorra
-	ID       uint32
-	Time     int // tamanho do time: as vagas que sobram são dos companheiros
-	pedido   int
-	grupo    int64 // quem pode entrar depois; 0 é uma sala de uma pessoa só
-	bots     []*companheiro
+	mundo       *Mundo
+	masmorra    *Masmorra
+	ID          uint32
+	Dificuldade int // posição em DIFICULDADES_COVIL
+	Time        int // tamanho do time: as vagas que sobram são dos companheiros
+	pedido      int
+	grupo       int64 // quem pode entrar depois; 0 é uma sala de uma pessoa só
+	bots        []*companheiro
 
 	Sala   struct{ X, Y, L, A int }
 	Estado EstadoCovil
@@ -346,6 +345,36 @@ func (cv *Covil) EscolherTime(p *Jogador, n int) Resultado {
 	return Resultado{Ok: true}
 }
 
+// dif são as regras da dificuldade escolhida.
+func (cv *Covil) dif() *DificuldadeCovil { return &DIFICULDADES_COVIL[cv.Dificuldade] }
+
+// EscolherDificuldade troca a dificuldade antes da luta. Todas as pessoas da sala precisam ter o nível dela.
+func (cv *Covil) EscolherDificuldade(p *Jogador, n int) Resultado {
+	switch {
+	case !cv.dono(p):
+		return Falha("Só quem abriu a sala escolhe a dificuldade.")
+	case cv.Estado != CovilEspera:
+		return Falha("A luta já começou.")
+	case n < 0 || n >= len(DIFICULDADES_COVIL):
+		return Falha("Essa dificuldade não existe.")
+	}
+	d := DIFICULDADES_COVIL[n]
+	for _, q := range cv.pessoas() {
+		if nivel := cv.mundo.Nivel(q, PericiaCombate); nivel < d.Nivel && !cv.masmorra.Teste {
+			return Falha(fmt.Sprintf("O %s exige combate %d; o de %s é %d.", d.Nome, d.Nivel, q.D.Nome, nivel))
+		}
+	}
+	cv.Dificuldade = n
+	if cv.masmorra.Teste {
+		for _, q := range cv.pessoas() {
+			cv.masmorra.emprestar(q, d.Nivel)
+		}
+	}
+	cv.acertarTime()
+	cv.mudou()
+	return Resultado{Ok: true}
+}
+
 // acertarTime chama ou dispensa companheiros, no nível médio de quem entrou.
 func (cv *Covil) acertarTime() {
 	gente := cv.pessoas()
@@ -355,7 +384,7 @@ func (cv *Covil) acertarTime() {
 		nivel += cv.mundo.Nivel(p, PericiaCombate)
 	}
 	if len(gente) > 0 {
-		nivel = max(COVIL_NIVEL, (nivel+len(gente)/2)/len(gente))
+		nivel = max(cv.dif().Nivel, (nivel+len(gente)/2)/len(gente))
 	}
 	if len(cv.bots) == cv.Time-len(gente) && (len(cv.bots) == 0 || cv.mundo.Nivel(cv.bots[0].p, PericiaCombate) == nivel) {
 		return
@@ -450,7 +479,7 @@ func (cv *Covil) iniciar() {
 	t, c := cv.mundo.Agora, cv.Chefe
 	cv.limpar()
 	cv.Estado, cv.N, cv.Inicio = CovilLuta, len(cv.dentro), t
-	c.VidaMax = COVIL_VIDA + COVIL_VIDA_EXTRA*float64(cv.N-1)
+	c.VidaMax = math.Round((COVIL_VIDA + COVIL_VIDA_EXTRA*float64(cv.N-1)) * cv.dif().Vida)
 	c.Vida = c.VidaMax
 	c.LutaDesde, c.PancadaEm, c.LivreEm = t, t+3000, t+1000
 	cv.raizEm = t + 6000
@@ -666,8 +695,11 @@ func (cv *Covil) agir(livres []*Jogador) {
 
 // ===== raízes ===============================================================
 
-// raizesDaVez: uma, e mais uma por dupla, para o grupo ter a quem ajudar.
-func (cv *Covil) raizesDaVez() int { return 1 + cv.N/2 }
+// raizesDaVez: uma, e mais uma por dupla, para o grupo ter a quem ajudar. As dificuldades maiores somam outras.
+func (cv *Covil) raizesDaVez() int { return 1 + cv.N/2 + cv.dif().Raizes }
+
+// cada encurta uma espera no ritmo da dificuldade.
+func (cv *Covil) cada(ms int64) int64 { return int64(float64(ms) * cv.dif().Ritmo) }
 
 func (cv *Covil) lancarRaizes(livres []*Jogador) {
 	m, t := cv.mundo, cv.mundo.Agora
@@ -675,7 +707,7 @@ func (cv *Covil) lancarRaizes(livres []*Jogador) {
 	if cv.Fase == 2 {
 		cada = raizCadaFim
 	}
-	cv.raizEm = t + cada
+	cv.raizEm = t + cv.cada(cada)
 	soltos := []*Jogador{}
 	for _, p := range livres {
 		if cv.presos[p] == nil {
@@ -762,9 +794,9 @@ func (cv *Covil) casulosDaVez() int {
 
 func (cv *Covil) fecharCasulos(livres []*Jogador) {
 	m, t := cv.mundo, cv.mundo.Agora
-	vida := casuloVida + casuloExtra*float64(cv.N-1)
+	vida := math.Round((casuloVida + casuloExtra*float64(cv.N-1)) * cv.dif().Vida)
 	cv.casuloAte = t + casuloPrazo
-	cv.casuloEm = t + casuloCada
+	cv.casuloEm = t + cv.cada(casuloCada)
 	m.dizer(cv.Chefe, CRIATURAS_COVIL[ESCORA].Falas.Ajuda[0])
 	n := cv.casulosDaVez()
 	if len(livres) > 1 { // alguém precisa ficar de fora para quebrar
@@ -938,7 +970,7 @@ func (cv *Covil) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
 
 // Forca é o multiplicador de ataque da chefe: cresce com o grupo, na última fase e na fúria.
 func (cv *Covil) Forca(*CriaturaViva) float64 {
-	f := covilAtaque[max(cv.N, 1)-1] / float64(CRIATURAS_COVIL[ESCORA].Ataque)
+	f := cv.dif().Ataque[max(cv.N, 1)-1] / covilAtaqueBase
 	if cv.Fase == 2 {
 		f *= COVIL_FASE3
 	}
@@ -1016,28 +1048,29 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 
 // VistaCovil é o retrato da sala para um jogador.
 type VistaCovil struct {
-	T       string        `json:"t"`
-	Agora   int64         `json:"agora"`
-	Estado  EstadoCovil   `json:"estado"`
-	Dentro  bool          `json:"dentro"`
-	Dono    bool          `json:"dono"`    // quem escolhe o time e começa
-	Time    int           `json:"time"`    // tamanho do time, com companheiros
-	Pessoas int           `json:"pessoas"` // quantos são gente
-	Premio  string        `json:"premio"`  // peça que este jogador ganhou
-	Preso   bool          `json:"preso"`
-	Casulo  bool          `json:"casulo"`
-	Gente   []string      `json:"gente"`
-	Maximo  int           `json:"maximo"`
-	Fase    int           `json:"fase"`
-	Fases   []FaseModelo  `json:"fases,omitempty"`
-	Chefe   string        `json:"chefe"`
-	Inicio  int64         `json:"inicio"`
-	Fim     int64         `json:"fim"`
-	Escora  int64         `json:"escora"`  // até quando segura o teto
-	Aberta  int64         `json:"aberta"`  // até quando o peito fica aberto
-	Casulos int64         `json:"casulos"` // prazo para quebrar os casulos
-	Volta   int64         `json:"volta"`   // quando a sala fecha
-	Partes  []PartesCovil `json:"partes"`
+	T           string        `json:"t"`
+	Agora       int64         `json:"agora"`
+	Estado      EstadoCovil   `json:"estado"`
+	Dentro      bool          `json:"dentro"`
+	Dono        bool          `json:"dono"`        // quem escolhe o time e a dificuldade e começa
+	Dificuldade int           `json:"dificuldade"` // posição em DIFICULDADES_COVIL
+	Time        int           `json:"time"`        // tamanho do time, com companheiros
+	Pessoas     int           `json:"pessoas"`     // quantos são gente
+	Premio      string        `json:"premio"`      // peça que este jogador ganhou
+	Preso       bool          `json:"preso"`
+	Casulo      bool          `json:"casulo"`
+	Gente       []string      `json:"gente"`
+	Maximo      int           `json:"maximo"`
+	Fase        int           `json:"fase"`
+	Fases       []FaseModelo  `json:"fases,omitempty"`
+	Chefe       string        `json:"chefe"`
+	Inicio      int64         `json:"inicio"`
+	Fim         int64         `json:"fim"`
+	Escora      int64         `json:"escora"`  // até quando segura o teto
+	Aberta      int64         `json:"aberta"`  // até quando o peito fica aberto
+	Casulos     int64         `json:"casulos"` // prazo para quebrar os casulos
+	Volta       int64         `json:"volta"`   // quando a sala fecha
+	Partes      []PartesCovil `json:"partes"`
 }
 
 // Vista monta o retrato da sala (com Fases, compatível com vale-v1). Chamar com m.mu tomado.
@@ -1056,7 +1089,7 @@ func (cv *Covil) vista(p *Jogador, comFases bool) VistaCovil {
 		fases = FASES_COVIL
 	}
 	v := VistaCovil{T: "covil", Agora: cv.mundo.Agora, Estado: cv.Estado, Maximo: COVIL_MAXIMO, Fase: cv.Fase, Fases: fases,
-		Gente: []string{}, Time: cv.Time, Pessoas: len(cv.pessoas()), Partes: []PartesCovil{},
+		Gente: []string{}, Dificuldade: cv.Dificuldade, Time: cv.Time, Pessoas: len(cv.pessoas()), Partes: []PartesCovil{},
 		Inicio: cv.Inicio, Fim: cv.Fim, Escora: cv.escorandoAt, Aberta: cv.abertaAte, Casulos: cv.casuloAte, Volta: cv.recomecaEm}
 	for _, q := range cv.dentro {
 		v.Gente = append(v.Gente, q.D.Nome)

@@ -930,10 +930,10 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 	case "eventos":
 	case "covil":
 		op, _ := m["op"].(string)
-		if op != "entrar" && op != "time" && op != "comecar" && op != "sair" {
+		if op != "entrar" && op != "time" && op != "dificuldade" && op != "comecar" && op != "sair" {
 			return nil, nil, false
 		}
-		if op == "time" {
+		if op == "time" || op == "dificuldade" {
 			if _, ok := inteiroDe(m["n"]); !ok {
 				return nil, nil, false
 			}
@@ -1383,6 +1383,8 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 			"entrada":   m.Masmorra.Entrada,
 			"nivel":     jogo.COVIL_NIVEL,
 			"fases":     jogo.CovilFases(),
+
+			"dificuldades": jogo.VistaDificuldades(),
 		}
 	}
 	return payload
@@ -1732,6 +1734,8 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		switch str("op") {
 		case "time":
 			erro(cv.EscolherTime(p, num("n")))
+		case "dificuldade":
+			erro(cv.EscolherDificuldade(p, num("n")))
 		case "comecar":
 			erro(cv.Comecar(p))
 		case "sair":

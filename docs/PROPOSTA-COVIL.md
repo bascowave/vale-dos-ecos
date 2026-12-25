@@ -1,25 +1,38 @@
 # Proposta: a Escora Viva, chefe do Covil das Raízes
 
-Proposta de 25/12/2026. **O Normal já está no código**, desligado por padrão: `MASMORRAS=1` abre a entrada. O que vale hoje está em [O que está no jogo](#o-que-está-no-jogo); o resto deste documento guarda a proposta original e as medidas que levaram aos números finais.
+Proposta de 25/12/2026. **As três dificuldades já estão no código**, desligadas por padrão: `MASMORRAS=1` abre a entrada. O que vale hoje está em [O que está no jogo](#o-que-está-no-jogo); o resto deste documento guarda a proposta original e as medidas que levaram aos números finais.
 
 ## O que está no jogo
 
-- **Entrada:** no paredão ao sul da Grota da Bruma. Exige combate 16 e 5 s sem lutar. Diante dela, nenhuma criatura começa briga.
+- **Entrada:** no paredão ao sul da Grota da Bruma. Exige o combate da dificuldade (16 no Normal) e 5 s sem lutar. Diante dela, nenhuma criatura começa briga.
+- **Dificuldade:** quem abre a sala escolhe antes da luta, e todas as pessoas precisam ter o nível dela. Não é preciso vencer uma para tentar a seguinte.
 - **Uma sala por grupo:** quem entra primeiro abre a sala, escolhe o tamanho do time e começa a luta. O resto do grupo entra enquanto ela não começou. Todas as salas usam o mesmo canto do mapa, e uma não vê nem atinge a outra.
 - **Companheiros (bots):** ocupam as vagas livres do time, de 1 a 5 (o padrão é 3). Têm o nível médio das pessoas e o equipamento desse nível, desviam, comem, soltam quem está preso e quebram casulos. Não ganham prêmio, e não lutam se não houver nenhuma pessoa de pé.
 - **Cair:** não custa ouro. A pessoa acorda na entrada e, se o time vencer, recebe o prêmio do mesmo jeito. Quem sai por vontade própria não recebe.
-- **Prêmio:** uma peça de ferro sorteada (espada e cota com o triplo da chance de machado, picareta, vara e foice) e 3.000 de experiência, mais 10% por outra pessoa no time. É preciso ter causado 4% da vida da chefe.
+- **Prêmio:** uma peça sorteada no material da dificuldade (espada e cota com o triplo da chance de machado, picareta, vara e foice) e experiência, mais 10% por outra pessoa no time. É preciso ter causado 4% da vida da chefe.
 - **Limite:** 2 prêmios por dia somando todas as masmorras. O dia vira às 3 h de Brasília. Depois disso dá para lutar, sem prêmio.
 - **Conquistas:** as quatro do Covil aparecem com a masmorra ligada.
 
-Decidido para as próximas etapas: o Difícil (nível 24) dará prata-lua e o Pesadelo (34), estelita; o Cofre das Cinzas dará ouro e a Mina Congelada, recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
+| Dificuldade | Combate | Prêmio | Experiência | O que muda na luta |
+|---|---|---|---|---|
+| Normal | 16 | ferro | 3.000 | a luta descrita abaixo |
+| Difícil | 24 | prata-lua | 6.000 | 1,7 vez a vida, mais ataque, uma raiz a mais por vez, 15% menos espera entre raízes e casulos |
+| Pesadelo | 34 | estelita | 12.000 | 2,5 vezes a vida, mais ataque, uma raiz a mais por vez, 30% menos espera |
 
-Vitórias em 20 lutas por caso, no nível 16, uma pessoa com bots nas outras vagas ("atenta" percebe 85% dos avisos; "distraída", 50%). Do nível 20 em diante, quase todas as lutas terminam em vitória:
+Decidido para a próxima etapa: o Cofre das Cinzas dará ouro e a Mina Congelada, recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
 
-| Pessoa | 1 | 2 | 3 | 4 | 5 |
-|---|---|---|---|---|---|
-| distraída | 25% | 80% | 70% | 80% | 85% |
-| atenta | 95% | 95% | 100% | 95% | 95% |
+Vitórias em 20 lutas por caso, uma pessoa no nível mínimo de cada dificuldade, com bots nas outras vagas ("atenta" percebe 85% dos avisos; "distraída", 50%). A coluna é o tamanho do time. Com 20 lutas, diferenças de uns 20 pontos podem ser acaso:
+
+| Dificuldade | Pessoa | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|
+| Normal, 16 | distraída | 25% | 80% | 65% | 95% | 95% |
+| Normal, 16 | atenta | 95% | 100% | 85% | 90% | 90% |
+| Difícil, 24 | distraída | 15% | 85% | 65% | 80% | 95% |
+| Difícil, 24 | atenta | 90% | 100% | 95% | 100% | 95% |
+| Pesadelo, 34 | distraída | 0% | 30% | 45% | 55% | 85% |
+| Pesadelo, 34 | atenta | 60% | 70% | 90% | 80% | 95% |
+
+Quatro níveis acima do mínimo, quase todas as lutas terminam em vitória. A exceção é a pessoa distraída no Pesadelo: 45% sozinha.
 
 Para medir de novo: `COVIL_MEDIR=20 go test ./internal/jogo -run MasmorraMedicao -v`.
 
