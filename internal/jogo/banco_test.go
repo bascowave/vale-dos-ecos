@@ -647,7 +647,7 @@ func TestPragmasVPSPoolROERankingResumo(t *testing.T) {
 	}
 
 	// Índices obrigatórios.
-	for _, idx := range []string{"idx_personagens_salvo", "idx_ranking_resumo_soma"} {
+	for _, idx := range []string{"idx_personagens_salvo", "idx_personagens_plano_ativo", "idx_ranking_resumo_soma"} {
 		var nome string
 		if err := b.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, idx).Scan(&nome); err != nil || nome != idx {
 			t.Fatalf("índice %s ausente: err=%v", idx, err)
@@ -699,6 +699,66 @@ func TestPragmasVPSPoolROERankingResumo(t *testing.T) {
 	concs2, err := b2.RankingResumo()
 	if err != nil || len(concs2) != 2 {
 		t.Fatalf("backfill ranking_resumo falhou: len=%d err=%v", len(concs2), err)
+	}
+}
+
+func TestPlanoAtivoIndiceMigracaoEAtualizacao(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "plano_mig.db")
+	b, err := Abrir(arq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana, _, _ := b.CriarConta("PlanoAna", "senha-1")
+	bia, _, _ := b.CriarConta("PlanoBia", "senha-2")
+	caio, _, _ := b.CriarConta("PlanoCaio", "senha-3")
+
+	// Salvar + SalvarLote alternam plano_ativo atomicamente.
+	dAna := &DadosPersonagem{ID: ana, Nome: "PlanoAna", Plano: &EstadoPlano{Situacao: "rodando"}}
+	dBia := &DadosPersonagem{ID: bia, Nome: "PlanoBia"}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := b.ComPlanoAtivo()
+	if err != nil || len(ids) != 1 || ids[0] != ana {
+		t.Fatalf("ComPlanoAtivo após SalvarLote = %v err=%v", ids, err)
+	}
+	// Desativa o plano da Ana e ativa o da Bia.
+	dAna.Plano = nil
+	dBia.Plano = &EstadoPlano{Situacao: "rodando"}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatal(err)
+	}
+	ids, err = b.ComPlanoAtivo()
+	if err != nil || len(ids) != 1 || ids[0] != bia {
+		t.Fatalf("ComPlanoAtivo após troca = %v err=%v", ids, err)
+	}
+
+	// Simula banco antigo sem a coluna plano_ativo (e com uma linha JSON corrompida).
+	if _, err := b.DB.Exec(`DROP INDEX IF EXISTS idx_personagens_plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`ALTER TABLE personagens DROP COLUMN plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`INSERT INTO personagens (id, dados, salvo) VALUES (?, '{corrompido', 0)`, caio); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Fechar(); err != nil {
+		t.Fatal(err)
+	}
+
+	b2, err := Abrir(arq)
+	if err != nil {
+		t.Fatalf("reabrir banco migrando plano_ativo: %v", err)
+	}
+	defer b2.Fechar()
+	ids2, err := b2.ComPlanoAtivo()
+	if err != nil || len(ids2) != 1 || ids2[0] != bia {
+		t.Fatalf("ComPlanoAtivo após migração backfill = %v err=%v", ids2, err)
+	}
+	var idxNome string
+	if err := b2.DB.QueryRow(`SELECT name FROM sqlite_master WHERE type='index' AND name='idx_personagens_plano_ativo'`).Scan(&idxNome); err != nil || idxNome != "idx_personagens_plano_ativo" {
+		t.Fatalf("idx_personagens_plano_ativo ausente após migração: %v", err)
 	}
 }
 

@@ -167,6 +167,7 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 	indices := []string{
 		"idx_contas_nome_lower",
 		"idx_personagens_salvo",
+		"idx_personagens_plano_ativo",
 		"idx_ranking_resumo_soma",
 		"ofertas_item",
 		"ofertas_dono",
@@ -1078,5 +1079,98 @@ func TestPostgresUsarCurvaERankingResumo(t *testing.T) {
 		if c.ID == ana && c.XP[PericiaCombate] != xpOrig {
 			t.Fatalf("ranking_resumo após volta = %d, esperado %d", c.XP[PericiaCombate], xpOrig)
 		}
+	}
+}
+
+func TestPostgresPlanoAtivoIndiceMigracaoELoteMultiRow(t *testing.T) {
+	b, dsn := abrirPostgresTeste(t, true)
+
+	// Cria 230 personagens (> lotePGChunk=200) para exercitar multi-row UPSERT em múltiplos blocos,
+	// deduplicação de IDs repetidos no mesmo lote e coluna indexada plano_ativo.
+	lote := make([]*DadosPersonagem, 0, 232)
+	esperadosPlano := map[int64]bool{}
+	var primeiroID int64
+	for i := 0; i < 230; i++ {
+		id, ok, err := b.CriarConta(fmt.Sprintf("LotePG_%03d", i), "senha-lote-pg")
+		if err != nil || !ok {
+			t.Fatalf("CriarConta %d: ok=%v err=%v", i, ok, err)
+		}
+		if i == 0 {
+			primeiroID = id
+		}
+		d := &DadosPersonagem{
+			ID:   id,
+			Nome: fmt.Sprintf("LotePG_%03d", i),
+			Ouro: int64(i * 10),
+			XP:   map[Pericia]int{PericiaCombate: XpDoNivel(1 + (i % 15))},
+		}
+		if i%10 == 0 {
+			d.Plano = &EstadoPlano{Situacao: "rodando"}
+			esperadosPlano[id] = true
+		}
+		lote = append(lote, d)
+	}
+	// Inclui ID duplicado no mesmo lote (a última entrada deve prevalecer sem erro 21000 do PG).
+	lote = append(lote, &DadosPersonagem{
+		ID:    primeiroID,
+		Nome:  "LotePG_000",
+		Ouro:  9999,
+		XP:    map[Pericia]int{PericiaCombate: XpDoNivel(20)},
+		Plano: nil, // desativa o plano da primeira conta
+	})
+	delete(esperadosPlano, primeiroID)
+
+	if err := b.SalvarLote(lote); err != nil {
+		t.Fatalf("SalvarLote 230+dup PG: %v", err)
+	}
+	d0, err := b.CarregarPersonagem(primeiroID)
+	if err != nil || d0 == nil || d0.Ouro != 9999 || d0.Plano != nil {
+		t.Fatalf("última entrada duplicada não prevaleceu: %+v err=%v", d0, err)
+	}
+
+	ativos, err := b.ComPlanoAtivo()
+	if err != nil || len(ativos) != len(esperadosPlano) {
+		t.Fatalf("ComPlanoAtivo = %d ids (esperado %d): err=%v", len(ativos), len(esperadosPlano), err)
+	}
+	for _, id := range ativos {
+		if !esperadosPlano[id] {
+			t.Fatalf("conta inesperada em ComPlanoAtivo: %d", id)
+		}
+	}
+
+	// Sequência antiga não pode sobrescrever gravação mais recente.
+	seqVelha := b.ProxSeqGravacao()
+	d0.Ouro = 12345
+	if err := b.Salvar(primeiroID, d0); err != nil {
+		t.Fatal(err)
+	}
+	dStale := &DadosPersonagem{ID: primeiroID, Nome: "LotePG_000", Ouro: 1}
+	if err := b.SalvarLoteComSeq([]*DadosPersonagem{dStale}, seqVelha); err != nil {
+		t.Fatal(err)
+	}
+	dDepois, err := b.CarregarPersonagem(primeiroID)
+	if err != nil || dDepois == nil || dDepois.Ouro != 12345 {
+		t.Fatalf("lote atrasado sobrescreveu gravação mais nova: %+v err=%v", dDepois, err)
+	}
+
+	// Simula banco PG legado sem a coluna plano_ativo e confirma migração + backfill + índice parcial.
+	if _, err := b.DB.Exec(`DROP INDEX IF EXISTS idx_personagens_plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.DB.Exec(`ALTER TABLE personagens DROP COLUMN plano_ativo`); err != nil {
+		t.Fatal(err)
+	}
+	b2, err := Abrir(dsn)
+	if err != nil {
+		t.Fatalf("reabrir PG migrando plano_ativo: %v", err)
+	}
+	defer b2.Fechar()
+	ativos2, err := b2.ComPlanoAtivo()
+	if err != nil || len(ativos2) != len(esperadosPlano) {
+		t.Fatalf("ComPlanoAtivo pós-migração PG = %d (esperado %d): err=%v", len(ativos2), len(esperadosPlano), err)
+	}
+	var idxPG string
+	if err := b2.DB.QueryRow(`SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_personagens_plano_ativo'`).Scan(&idxPG); err != nil || idxPG != "idx_personagens_plano_ativo" {
+		t.Fatalf("idx_personagens_plano_ativo ausente pós-migração PG: %v", err)
 	}
 }

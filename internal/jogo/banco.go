@@ -15,6 +15,7 @@
 package jogo
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -128,6 +129,9 @@ type Banco struct {
 	sessoesCache sync.Map      // hash(token) -> sessaoCacheEntry
 	manterScrypt bool
 	antesSalvar  func(id int64) error // gancho de teste para simular falha de disco
+	gravSeq      atomic.Uint64        // sequência monotônica de gravações de personagens
+	gravPorID    map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
+	aoFechar     []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
 }
 
 func ehBancoMemoria(arquivo string) bool {
@@ -222,8 +226,45 @@ func (b *Banco) comLeitura(fn func(db *sql.DB) error) error {
 	return fn(b.DB)
 }
 
+// ProxSeqGravacao gera um identificador monotônico para ordenar gravações assíncronas e síncronas.
+func (b *Banco) ProxSeqGravacao() uint64 {
+	if b == nil {
+		return 0
+	}
+	return b.gravSeq.Add(1)
+}
+
+func (b *Banco) marcarGravacao(id int64, seq uint64) {
+	if seq == 0 {
+		return
+	}
+	if b.gravPorID == nil {
+		b.gravPorID = make(map[int64]uint64, 64)
+	}
+	if seq > b.gravPorID[id] {
+		b.gravPorID[id] = seq
+	}
+}
+
+// AoFechar registra um gancho a executar antes de fechar as conexões do banco (ex.: drenar autosave assíncrono).
+func (b *Banco) AoFechar(fn func()) {
+	if b == nil || fn == nil {
+		return
+	}
+	b.mu.Lock()
+	b.aoFechar = append(b.aoFechar, fn)
+	b.mu.Unlock()
+}
+
 // Fechar fecha o banco (incluindo o pool somente leitura, se separado).
 func (b *Banco) Fechar() error {
+	b.mu.Lock()
+	ganchos := append([]func() nil, b.aoFechar...)
+	b.aoFechar = nil
+	b.mu.Unlock()
+	for _, fn := range ganchos {
+		fn()
+	}
 	var errRO error
 	if b.dbLeitura != nil && b.dbLeitura != b.DB {
 		errRO = b.dbLeitura.Close()
@@ -297,7 +338,7 @@ var esquema = []string{
 		escopos TEXT NOT NULL, expira INTEGER NOT NULL, usado INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE INDEX IF NOT EXISTS oauth_tokens_da_autorizacao ON oauth_tokens(autorizacao)`,
 	`CREATE TABLE IF NOT EXISTS personagens (
-		id INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, dados TEXT NOT NULL, salvo INTEGER NOT NULL)`,
+		id INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, dados TEXT NOT NULL, salvo INTEGER NOT NULL, plano_ativo INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE INDEX IF NOT EXISTS idx_personagens_salvo ON personagens(salvo)`,
 	`CREATE TABLE IF NOT EXISTS ranking_resumo (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
@@ -392,6 +433,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 			return fmt.Errorf("banco: índices: %w", err)
 		}
 	}
+	if err := b.garantirPlanoAtivo(ctx); err != nil {
+		return err
+	}
 	if err := b.popularRankingResumo(ctx); err != nil {
 		return err
 	}
@@ -428,6 +472,103 @@ func (b *Banco) aposentarScryptPendentes() error {
 	})
 	if err != nil {
 		return fmt.Errorf("banco: aposentar scrypt: %w", err)
+	}
+	return nil
+}
+
+func (b *Banco) boolVal(v bool) any {
+	if b.pg {
+		return v
+	}
+	if v {
+		return 1
+	}
+	return 0
+}
+
+func extrairPlanoAtivo(dados any, texto []byte) bool {
+	switch d := dados.(type) {
+	case *DadosPersonagem:
+		return d != nil && d.Plano != nil
+	case DadosPersonagem:
+		return d.Plano != nil
+	default:
+		var bruto struct {
+			Plano json.RawMessage `json:"plano"`
+		}
+		if err := json.Unmarshal(texto, &bruto); err != nil {
+			return false
+		}
+		raw := bytes.TrimSpace(bruto.Plano)
+		return len(raw) > 0 && !bytes.Equal(raw, []byte("null"))
+	}
+}
+
+// garantirPlanoAtivo migra a coluna plano_ativo em bancos existentes (com backfill seguro contra JSON inválido)
+// e garante o índice parcial idx_personagens_plano_ativo para boot O(planos ativos).
+func (b *Banco) garantirPlanoAtivo(ctx context.Context) error {
+	temCol, err := b.temColuna(ctx, "personagens", "plano_ativo")
+	if err != nil {
+		return err
+	}
+	if !temCol {
+		err := b.Transacao(func() error {
+			ddl := `ALTER TABLE personagens ADD COLUMN plano_ativo INTEGER NOT NULL DEFAULT 0`
+			if b.pg {
+				ddl = `ALTER TABLE personagens ADD COLUMN plano_ativo BOOLEAN NOT NULL DEFAULT FALSE`
+			}
+			if _, err := b.exec(ddl); err != nil {
+				return err
+			}
+			linhas, err := b.query(`SELECT id, dados FROM personagens`)
+			if err != nil {
+				return err
+			}
+			var comPlano []int64
+			for linhas.Next() {
+				var id int64
+				var dados string
+				if err := linhas.Scan(&id, &dados); err != nil {
+					_ = linhas.Close()
+					return err
+				}
+				if extrairPlanoAtivo(nil, []byte(dados)) {
+					comPlano = append(comPlano, id)
+				}
+			}
+			if err := linhas.Err(); err != nil {
+				_ = linhas.Close()
+				return err
+			}
+			if err := linhas.Close(); err != nil {
+				return err
+			}
+			if len(comPlano) == 0 {
+				return nil
+			}
+			stmt, err := b.prepare(ctx, `UPDATE personagens SET plano_ativo = ? WHERE id = ?`)
+			if err != nil {
+				return err
+			}
+			defer stmt.Close()
+			vTrue := b.boolVal(true)
+			for _, id := range comPlano {
+				if _, err := stmt.ExecContext(ctx, vTrue, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("banco: migração de personagens.plano_ativo: %w", err)
+		}
+	}
+	idxSQL := `CREATE INDEX IF NOT EXISTS idx_personagens_plano_ativo ON personagens (id) WHERE plano_ativo = 1`
+	if b.pg {
+		idxSQL = `CREATE INDEX IF NOT EXISTS idx_personagens_plano_ativo ON personagens (id) WHERE plano_ativo = TRUE`
+	}
+	if _, err := b.DB.ExecContext(ctx, idxSQL); err != nil {
+		return fmt.Errorf("banco: índice plano_ativo: %w", err)
 	}
 	return nil
 }
@@ -1312,8 +1453,18 @@ func extrairResumoRankingNaCurva(id int64, dados any, texto []byte, curvaID int)
 	return r.Nome, r.SomaNiveis, string(b), true
 }
 
-// Salvar grava o personagem (id e o objeto inteiro em JSON), atualiza ranking_resumo
-// atomicamente na mesma transação e conta o tempo gasto na gravação.
+type itemLoteBanco struct {
+	id         int64
+	texto      string
+	planoAtivo bool
+	nome       string
+	soma       int
+	compacto   string
+	okResumo   bool
+}
+
+// Salvar grava o personagem (id e o objeto inteiro em JSON), atualiza plano_ativo e
+// ranking_resumo atomicamente na mesma transação e conta o tempo gasto na gravação.
 func (b *Banco) Salvar(id int64, dados any) error {
 	if b.antesSalvar != nil {
 		if err := b.antesSalvar(id); err != nil {
@@ -1325,11 +1476,13 @@ func (b *Banco) Salvar(id int64, dados any) error {
 		return fmt.Errorf("banco: salvar personagem %d: %w", id, err)
 	}
 	nome, soma, compacto, okResumo := extrairResumoRanking(id, dados, texto)
+	planoAtivo := extrairPlanoAtivo(dados, texto)
 	now := agora()
+	seq := b.ProxSeqGravacao()
 	return b.Transacao(func() error {
-		if _, err := b.exec(`INSERT INTO personagens (id, dados, salvo) VALUES (?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo`,
-			id, string(texto), now); err != nil {
+		if _, err := b.exec(`INSERT INTO personagens (id, dados, salvo, plano_ativo) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo, plano_ativo = excluded.plano_ativo`,
+			id, string(texto), now, b.boolVal(planoAtivo)); err != nil {
 			return fmt.Errorf("banco: salvar personagem %d: %w", id, err)
 		}
 		if okResumo {
@@ -1339,33 +1492,43 @@ func (b *Banco) Salvar(id int64, dados any) error {
 				return fmt.Errorf("banco: salvar ranking_resumo %d: %w", id, err)
 			}
 		}
+		b.marcarGravacao(id, seq)
 		return nil
 	})
 }
 
-// SalvarPersonagem grava um DadosPersonagem e atualiza ranking_resumo atomicamente.
+// SalvarPersonagem grava um DadosPersonagem e atualiza plano_ativo e ranking_resumo atomicamente.
 func (b *Banco) SalvarPersonagem(id int64, d *DadosPersonagem) error {
 	return b.Salvar(id, d)
 }
 
-// SalvarLote grava vários personagens e atualiza ranking_resumo numa única transação com statements preparados.
+// SalvarLote grava vários personagens e atualiza plano_ativo e ranking_resumo numa única transação.
 func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
+	return b.SalvarLoteComSeq(lista, b.ProxSeqGravacao())
+}
+
+// SalvarLoteComSeq grava um lote ignorando entradas ultrapassadas por gravações mais recentes (seq maior).
+// No PostgreSQL usa SET LOCAL synchronous_commit = off e multi-row UPSERT em blocos de 200 linhas.
+func (b *Banco) SalvarLoteComSeq(lista []*DadosPersonagem, seq uint64) error {
 	if len(lista) == 0 {
 		return nil
 	}
-	type itemLote struct {
-		id       int64
-		texto    string
-		nome     string
-		soma     int
-		compacto string
-		okResumo bool
-	}
-	itens := make([]itemLote, 0, len(lista))
+	// Deduplica por ID mantendo a entrada mais recente (obrigatório para multi-row ON CONFLICT no PG).
+	posPorID := make(map[int64]int, len(lista))
+	unicos := make([]*DadosPersonagem, 0, len(lista))
 	for _, d := range lista {
 		if d == nil {
 			continue
 		}
+		if idx, ok := posPorID[d.ID]; ok {
+			unicos[idx] = d
+		} else {
+			posPorID[d.ID] = len(unicos)
+			unicos = append(unicos, d)
+		}
+	}
+	itens := make([]itemLoteBanco, 0, len(unicos))
+	for _, d := range unicos {
 		if b.antesSalvar != nil {
 			if err := b.antesSalvar(d.ID); err != nil {
 				return err
@@ -1376,8 +1539,9 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 			return fmt.Errorf("banco: salvar lote %d: %w", d.ID, err)
 		}
 		nome, soma, compacto, okResumo := extrairResumoRanking(d.ID, d, texto)
-		itens = append(itens, itemLote{
-			id: d.ID, texto: string(texto), nome: nome, soma: soma, compacto: compacto, okResumo: okResumo,
+		itens = append(itens, itemLoteBanco{
+			id: d.ID, texto: string(texto), planoAtivo: d.Plano != nil,
+			nome: nome, soma: soma, compacto: compacto, okResumo: okResumo,
 		})
 	}
 	if len(itens) == 0 {
@@ -1385,9 +1549,31 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 	}
 	now := agora()
 	return b.Transacao(func() error {
+		filtrados := itens
+		if seq > 0 && len(b.gravPorID) > 0 {
+			filtrados = make([]itemLoteBanco, 0, len(itens))
+			for _, it := range itens {
+				if b.gravPorID[it.id] > seq {
+					continue
+				}
+				filtrados = append(filtrados, it)
+			}
+		}
+		if len(filtrados) == 0 {
+			return nil
+		}
 		ctx := context.Background()
-		stmtP, err := b.prepare(ctx, `INSERT INTO personagens (id, dados, salvo) VALUES (?, ?, ?)
-			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo`)
+		if b.pg {
+			if err := b.salvarLotePostgres(ctx, filtrados, now); err != nil {
+				return err
+			}
+			for _, it := range filtrados {
+				b.marcarGravacao(it.id, seq)
+			}
+			return nil
+		}
+		stmtP, err := b.prepare(ctx, `INSERT INTO personagens (id, dados, salvo, plano_ativo) VALUES (?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo, plano_ativo = excluded.plano_ativo`)
 		if err != nil {
 			return err
 		}
@@ -1398,8 +1584,8 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 			return err
 		}
 		defer stmtR.Close()
-		for _, it := range itens {
-			if _, err := stmtP.ExecContext(ctx, it.id, it.texto, now); err != nil {
+		for _, it := range filtrados {
+			if _, err := stmtP.ExecContext(ctx, it.id, it.texto, now, b.boolVal(it.planoAtivo)); err != nil {
 				return fmt.Errorf("banco: salvar lote personagem %d: %w", it.id, err)
 			}
 			if it.okResumo {
@@ -1407,17 +1593,19 @@ func (b *Banco) SalvarLote(lista []*DadosPersonagem) error {
 					return fmt.Errorf("banco: salvar lote ranking %d: %w", it.id, err)
 				}
 			}
+			b.marcarGravacao(it.id, seq)
 		}
 		return nil
 	})
 }
 
-// ComPlanoAtivo devolve os ids dos personagens que têm plano ativo
-// (json "plano" não nulo).
+// ComPlanoAtivo devolve os ids dos personagens com plano ativo usando o índice parcial idx_personagens_plano_ativo.
 func (b *Banco) ComPlanoAtivo() ([]int64, error) {
-	q := `SELECT id FROM personagens WHERE json_extract(dados, '$.plano') IS NOT NULL`
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
+	q := `SELECT id FROM personagens WHERE plano_ativo = 1`
 	if b.pg {
-		q = `SELECT id FROM personagens WHERE jsonb_typeof(dados::jsonb -> 'plano') IS NOT NULL AND jsonb_typeof(dados::jsonb -> 'plano') <> 'null'`
+		q = `SELECT id FROM personagens WHERE plano_ativo = TRUE`
 	}
 	linhas, err := b.query(q)
 	if err != nil {

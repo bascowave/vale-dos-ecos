@@ -125,7 +125,8 @@ var esquemaPostgres = []string{
 	`CREATE TABLE IF NOT EXISTS personagens (
 		id BIGINT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
 		dados TEXT NOT NULL,
-		salvo BIGINT NOT NULL
+		salvo BIGINT NOT NULL,
+		plano_ativo BOOLEAN NOT NULL DEFAULT FALSE
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_personagens_salvo ON personagens (salvo)`,
 	`CREATE TABLE IF NOT EXISTS ranking_resumo (
@@ -304,7 +305,100 @@ func (b *Banco) prepararPostgres(ctx context.Context) error {
 			return fmt.Errorf("índices ofertas: %w", err)
 		}
 	}
+	if err := b.garantirPlanoAtivo(ctx); err != nil {
+		return err
+	}
 	return b.popularRankingResumo(ctx)
+}
+
+const lotePGChunk = 200
+
+// salvarLotePostgres grava um lote de personagens e ranking_resumo usando multi-row UPSERT
+// (em blocos de 200 linhas) e SET LOCAL synchronous_commit = off para eliminar stalls de COMMIT
+// nos autosaves periódicos de 15s sem comprometer a integridade do WAL nem afetar auth/mercado.
+func (b *Banco) salvarLotePostgres(ctx context.Context, itens []itemLoteBanco, now int64) error {
+	execPG := func(query string, args ...any) error {
+		if tx := b.txAtual(); tx != nil {
+			_, err := tx.ExecContext(ctx, query, args...)
+			return err
+		}
+		_, err := b.DB.ExecContext(ctx, query, args...)
+		return err
+	}
+
+	if err := execPG(`SET LOCAL synchronous_commit = off`); err != nil {
+		return fmt.Errorf("banco: synchronous_commit off: %w", err)
+	}
+
+	var sb strings.Builder
+	args := make([]any, 0, lotePGChunk*5)
+
+	for ini := 0; ini < len(itens); ini += lotePGChunk {
+		fim := ini + lotePGChunk
+		if fim > len(itens) {
+			fim = len(itens)
+		}
+		bloco := itens[ini:fim]
+
+		sb.Reset()
+		args = args[:0]
+		sb.WriteString(`INSERT INTO personagens (id, dados, salvo, plano_ativo) VALUES `)
+		for i, it := range bloco {
+			if i > 0 {
+				sb.WriteByte(',')
+			}
+			base := i * 4
+			sb.WriteString(`($`)
+			sb.WriteString(strconv.Itoa(base + 1))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 2))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 3))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 4))
+			sb.WriteByte(')')
+			args = append(args, it.id, it.texto, now, it.planoAtivo)
+		}
+		sb.WriteString(` ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo, plano_ativo = excluded.plano_ativo`)
+		if err := execPG(sb.String(), args...); err != nil {
+			return fmt.Errorf("banco: salvar lote personagens pg: %w", err)
+		}
+
+		sb.Reset()
+		args = args[:0]
+		nRes := 0
+		for _, it := range bloco {
+			if !it.okResumo {
+				continue
+			}
+			if nRes == 0 {
+				sb.WriteString(`INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES `)
+			} else {
+				sb.WriteByte(',')
+			}
+			base := nRes * 5
+			sb.WriteString(`($`)
+			sb.WriteString(strconv.Itoa(base + 1))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 2))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 3))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 4))
+			sb.WriteString(`,$`)
+			sb.WriteString(strconv.Itoa(base + 5))
+			sb.WriteByte(')')
+			args = append(args, it.id, it.nome, it.soma, it.compacto, now)
+			nRes++
+		}
+		if nRes > 0 {
+			sb.WriteString(` ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
+			if err := execPG(sb.String(), args...); err != nil {
+				return fmt.Errorf("banco: salvar lote ranking pg: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // q traduz a query para o dialeto PostgreSQL quando b.pg está ativo; no SQLite devolve inalterada.
