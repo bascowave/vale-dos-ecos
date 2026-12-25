@@ -127,7 +127,17 @@ func TestEnvioG2OverflowIsolado(t *testing.T) {
 		if err != nil {
 			return
 		}
-		enviosCh <- novoEnvio(ws)
+		env := novoEnvio(ws)
+		// Drena leituras (Pong/Close) no lado servidor como em produção, evitando
+		// bloqueio no net.Pipe() sem buffer quando o cliente saudável responde Pong.
+		go func() {
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}()
+		enviosCh <- env
 	}))
 	ts.Listener = lis
 	ts.Start()

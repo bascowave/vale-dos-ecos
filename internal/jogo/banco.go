@@ -119,19 +119,19 @@ type Banco struct {
 	// quando houver mais de uma goroutine.
 	MSGravando float64
 
-	pg           bool
-	mu           sync.Mutex // protege medindo, MSGravando e emTx
-	medindo      bool
-	emTx         bool
-	tx           *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
-	txOwner      atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
-	txMu         sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
-	sessoesCache sync.Map      // hash(token) -> sessaoCacheEntry
-	manterScrypt bool
-	antesSalvar  func(id int64) error // gancho de teste para simular falha de disco
-	gravSeq      atomic.Uint64        // sequência monotônica de gravações de personagens
-	gravPorID    map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
-	aoFechar     []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
+	pg            bool
+	mu            sync.Mutex // protege medindo, MSGravando, emTx, antesSalvarFn e aoFechar
+	medindo       bool
+	emTx          bool
+	tx            *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
+	txOwner       atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
+	txMu          sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
+	sessoesCache  sync.Map      // hash(token) -> sessaoCacheEntry
+	manterScrypt  bool
+	antesSalvarFn func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
+	gravSeq       atomic.Uint64        // sequência monotônica de gravações de personagens
+	gravPorID     map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
+	aoFechar      []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
 }
 
 func ehBancoMemoria(arquivo string) bool {
@@ -1444,13 +1444,27 @@ type itemLoteBanco struct {
 	okResumo   bool
 }
 
+func (b *Banco) setAntesSalvar(fn func(id int64) error) {
+	b.mu.Lock()
+	b.antesSalvarFn = fn
+	b.mu.Unlock()
+}
+
+func (b *Banco) chamarAntesSalvar(id int64) error {
+	b.mu.Lock()
+	fn := b.antesSalvarFn
+	b.mu.Unlock()
+	if fn != nil {
+		return fn(id)
+	}
+	return nil
+}
+
 // Salvar grava o personagem (id e o objeto inteiro em JSON), atualiza plano_ativo e
 // ranking_resumo atomicamente na mesma transação e conta o tempo gasto na gravação.
 func (b *Banco) Salvar(id int64, dados any) error {
-	if b.antesSalvar != nil {
-		if err := b.antesSalvar(id); err != nil {
-			return err
-		}
+	if err := b.chamarAntesSalvar(id); err != nil {
+		return err
 	}
 	texto, err := json.Marshal(dados)
 	if err != nil {
@@ -1510,10 +1524,8 @@ func (b *Banco) SalvarLoteComSeq(lista []*DadosPersonagem, seq uint64) error {
 	}
 	itens := make([]itemLoteBanco, 0, len(unicos))
 	for _, d := range unicos {
-		if b.antesSalvar != nil {
-			if err := b.antesSalvar(d.ID); err != nil {
-				return err
-			}
+		if err := b.chamarAntesSalvar(d.ID); err != nil {
+			return err
 		}
 		texto, err := json.Marshal(d)
 		if err != nil {

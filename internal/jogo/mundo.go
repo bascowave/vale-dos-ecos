@@ -355,6 +355,7 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		m.Mapa = NewMapa()
 	}
 	m.seq = m.Agora
+	m.salvarEm = m.Agora + 15_000
 	m.Desafios = NewDesafios(m)
 	if o != nil && o.Covil {
 		x, y := m.Mapa.abrirSala()

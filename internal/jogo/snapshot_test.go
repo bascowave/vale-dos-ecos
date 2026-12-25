@@ -17,10 +17,11 @@ func TestDBSujoESalvarTudoApenasSujos(t *testing.T) {
 	}
 
 	salvos := map[int64]int{}
-	w.banco.antesSalvar = func(id int64) error {
+	w.banco.setAntesSalvar(func(id int64) error {
 		salvos[id]++
 		return nil
-	}
+	})
+	defer w.banco.setAntesSalvar(nil)
 	w.mundo.SalvarTudo()
 	if salvos[ana.D.ID] != 1 || salvos[bia.D.ID] != 1 {
 		t.Fatalf("primeiro SalvarTudo deveria gravar ambos: %v", salvos)
@@ -243,7 +244,7 @@ func TestSalvarTudoAssincronoForaDaTrava(t *testing.T) {
 	liberar := make(chan struct{})
 	var mu sync.Mutex
 	falhar := false
-	w.banco.antesSalvar = func(id int64) error {
+	w.banco.setAntesSalvar(func(id int64) error {
 		mu.Lock()
 		deveFalhar := falhar
 		mu.Unlock()
@@ -256,7 +257,8 @@ func TestSalvarTudoAssincronoForaDaTrava(t *testing.T) {
 		default:
 		}
 		return nil
-	}
+	})
+	defer w.banco.setAntesSalvar(nil)
 
 	// Dispara autosave assíncrono sob m.mu e confirma retorno imediato sem bloquear m.mu.
 	t0 := time.Now()

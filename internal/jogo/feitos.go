@@ -1317,8 +1317,11 @@ func (f *Feitos) conferirTudo(p *Jogador) {
 		v.pendentes[c.ID] = pendenciaFeito{em: em, retro: retro}
 		f.aGravar[p] = true
 	}
-	cp := pub
-	df.Conferido = &cp
+	if primeira {
+		cp := pub
+		df.Conferido = &cp
+		MarcarDBSujo(p)
+	}
 }
 
 // ===== gravação ===========================================================
