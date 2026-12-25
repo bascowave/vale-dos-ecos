@@ -241,7 +241,7 @@ const (
 	EuProgresso uint32 = 1 << 7
 	EuFlags     uint32 = 1 << 8
 
-	// Campos "frios" enviados via OpJSONCold (bits 16..25, preservando bits 9..15 para extensões hot).
+	// Campos "frios" enviados via OpJSONCold (bits 16..26, preservando bits 9..15 para extensões hot).
 	EuContratos uint32 = 1 << 16
 	EuQuadros   uint32 = 1 << 17
 	EuCofre     uint32 = 1 << 18
@@ -252,12 +252,13 @@ const (
 	EuPrimeiros uint32 = 1 << 23
 	EuAparencia uint32 = 1 << 24
 	EuEquipado  uint32 = 1 << 25
+	EuFolego    uint32 = 1 << 26
 
 	EuHotMask  uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuAlvo | EuProgresso | EuFlags
-	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado
+	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 	EuTudoMask uint32 = EuHotMask | EuColdMask
 
-	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado
+	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 )
 
 // Bits de flags pessoais em SecEuHot (bit8).
@@ -381,21 +382,21 @@ func (p *Jogador) FlagsBitmask(agora int64) uint8 {
 // definição da espécie em CRIATURAS; o TS chama as duas de Criatura.)
 type CriaturaViva struct {
 	Corpo
-	Tipo      string            `json:"tipo"`
-	Vida      float64           `json:"vida"`
-	OrigemX   int               `json:"origemX"`
-	OrigemY   int               `json:"origemY"`
-	Alvo      *Jogador          `json:"alvo"`
-	Dur       int               `json:"dur"`
-	LivreEm   int64             `json:"livreEm"`
-	GolpeEm   int64             `json:"golpeEm"`
-	RenasceEm int64             `json:"renasceEm"`
-	Danos     map[int64]float64 `json:"danos"`
-	Voltando  bool              `json:"voltando"`
-	Aviso     *AvisoCriatura    `json:"aviso"`
-	PancadaEm int64             `json:"pancadaEm"`
-	LutaDesde int64             `json:"lutaDesde"`
-	TrocaEm   int64             `json:"trocaEm"`
+	Tipo       string            `json:"tipo"`
+	Vida       float64           `json:"vida"`
+	OrigemX    int               `json:"origemX"`
+	OrigemY    int               `json:"origemY"`
+	Alvo       *Jogador          `json:"alvo"`
+	Dur        int               `json:"dur"`
+	LivreEm    int64             `json:"livreEm"`
+	GolpeEm    int64             `json:"golpeEm"`
+	RenasceEm  int64             `json:"renasceEm"`
+	Danos      map[int64]float64 `json:"danos"`
+	Voltando   bool              `json:"voltando"`
+	Aviso      *AvisoCriatura    `json:"aviso"`
+	PancadaEm  int64             `json:"pancadaEm"`
+	LutaDesde  int64             `json:"lutaDesde"`
+	TrocaEm    int64             `json:"trocaEm"`
 	Invocou    int               `json:"invocou"`
 	Furioso    bool              `json:"furioso"`
 	VidaMax    float64           `json:"vidaMax"`
@@ -459,19 +460,19 @@ type PerfilHistoria struct {
 }
 
 type Perfil struct {
-	ID         string          `json:"id"`
-	Nome       string          `json:"nome"`
-	Frase      string          `json:"frase"`
-	Aparencia  Aparencia       `json:"aparencia"`
-	Equipado   map[Slot]string `json:"equipado"`
-	Criado     int64           `json:"criado"`
-	Niveis     map[Pericia]int `json:"niveis"`
-	Patente    *int            `json:"patente"`
-	Titulo     string          `json:"titulo,omitempty"`
-	Controle   *string         `json:"controle"`
-	VidaMaxima int             `json:"vidaMaxima"`
-	Ataque     int             `json:"ataque"`
-	Defesa     int             `json:"defesa"`
+	ID         string           `json:"id"`
+	Nome       string           `json:"nome"`
+	Frase      string           `json:"frase"`
+	Aparencia  Aparencia        `json:"aparencia"`
+	Equipado   map[Slot]string  `json:"equipado"`
+	Criado     int64            `json:"criado"`
+	Niveis     map[Pericia]int  `json:"niveis"`
+	Patente    *int             `json:"patente"`
+	Titulo     string           `json:"titulo,omitempty"`
+	Controle   *string          `json:"controle"`
+	VidaMaxima int              `json:"vidaMaxima"`
+	Ataque     int              `json:"ataque"`
+	Defesa     int              `json:"defesa"`
 	Historia   PerfilHistoria   `json:"historia"`
 	Conquistas *FichaConquistas `json:"conquistas,omitempty"`
 }

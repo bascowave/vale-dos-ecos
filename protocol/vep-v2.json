@@ -112,7 +112,7 @@
       "name": "SEC_SPAWNS",
       "kinds": {
         "1": "j: { wire_id:uvarint, look_ver:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, acao:u8 }",
-        "2": "c: { wire_id:uvarint, tipo_idx:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, vida_max:uvarint, flags:u8(bit0=ev) }",
+        "2": "c: { wire_id:uvarint, tipo_idx:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, vida_max:uvarint, flags:u8(bit0=ev, bit1=desafio) }",
         "3": "r: { wire_id:uvarint, tipo_idx:u16_le, x:u8, y:u8, cargas:u8 }"
       }
     },
@@ -184,7 +184,7 @@
     }
   },
   "evolution_rules": [
-    "Catalog interning tables (itens, criaturas incl. eventos+covil, recursos, pericias) are sorted deterministically by UTF-8/ASCII code point from /dados.<versao>.json and verified by mundoHash.",
+    "Catalog interning tables (itens, criaturas incl. eventos+covil+desafios, recursos, pericias) are sorted deterministically by UTF-8/ASCII code point from /dados.<versao>.json and verified by mundoHash.",
     "Unknown sections inside OP_TICK/OP_KEYFRAME are skipped via [sec_id:u8][byte_len:uvarint].",
     "Unknown fields in SEC_DELTAS (bit7) and SEC_EU_HOT (bit15) are skipped via [ext_len:uvarint][tlv_bytes].",
     "Cold UI payloads live inside OP_JSON_COLD with additive JSON evolution and optional stateless deflate-raw >= 1024 B."

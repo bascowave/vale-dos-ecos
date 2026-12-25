@@ -613,6 +613,9 @@ func TestHTTPCacheDadosMapaECompressao(t *testing.T) {
 	if cv, ok := dados["covil"].(map[string]any); ok {
 		criaturasDados = append(criaturasDados, chavesDe(cv["criaturas"])...)
 	}
+	if ds, ok := dados["desafios"].(map[string]any); ok {
+		criaturasDados = append(criaturasDados, chavesDe(ds)...)
+	}
 	perDados := map[string]string{}
 	if pm, ok := dados["pericias"].(map[string]any); ok {
 		for k, v := range pm {
@@ -793,5 +796,122 @@ func TestMCPLoteRateLimitEGzip(t *testing.T) {
 	}
 	if res, ok := tl["result"].(map[string]any); !ok || len(res["tools"].([]any)) < 12 {
 		t.Fatalf("tools/list inválido: %v", tl)
+	}
+}
+
+func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
+	st := novoServidorTeste2Fases(t, &jogo.OpcoesMundo{Folego: true, Eventos: true})
+
+	_, reg := st.jsonReq("POST", "/api/registrar", map[string]any{
+		"nome":  "HeroinaV2",
+		"senha": "senha forte desafios v2",
+	}, "")
+	tok := reg["token"].(string)
+	conta := int64(reg["conta"].(float64))
+
+	wsURL := "ws" + strings.TrimPrefix(st.http.URL, "http") + "/ws"
+	dialer := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV2, protocolo.SubprotocoloV1}}
+	hdr := http.Header{"Cookie": {"vale_sessao=" + tok}}
+	conn, resp, err := dialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("dial v2: %v", err)
+	}
+	defer conn.Close()
+	if resp.Header.Get("Sec-WebSocket-Protocol") != protocolo.SubprotocoloV2 {
+		t.Fatalf("esperava vale-v2, veio %q", resp.Header.Get("Sec-WebSocket-Protocol"))
+	}
+
+	helloC, err := protocolo.CodificarHelloC(protocolo.HelloC{
+		ProtoVer: int(protocolo.VersaoProto), SchemaHash: protocolo.SchemaHash, Rx: 16, Ry: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.WriteMessage(websocket.BinaryMessage, helloC); err != nil {
+		t.Fatal(err)
+	}
+
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	mt, b, err := conn.ReadMessage()
+	if err != nil || mt != websocket.BinaryMessage {
+		t.Fatalf("ler OP_HELLO_S: mt=%d err=%v", mt, err)
+	}
+	fr, err := protocolo.DecodificarFrame(b, st.srv.rede.catalogo)
+	if err != nil || fr.Cab.Opcode != protocolo.OpHelloS || fr.HelloS == nil {
+		t.Fatalf("OP_HELLO_S inválido: %+v err=%v", fr, err)
+	}
+	if !fr.HelloS.FolegoAtivo {
+		t.Fatal("OP_HELLO_S deveria indicar folegoAtivo=true")
+	}
+
+	// Entra no jogo e gera um miniboss de desafio perto do jogador.
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+		t.Fatal(err)
+	}
+	var viuFolegoCold bool
+	var viuDesafioSpawn bool
+
+	// Aguarda eu_cold inicial com folego.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !viuFolegoCold {
+		_ = conn.SetReadDeadline(deadline)
+		mt, raw, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ler frames iniciais: %v", err)
+		}
+		if mt != websocket.BinaryMessage {
+			continue
+		}
+		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		if err != nil {
+			t.Fatalf("decodificar frame inicial: %v", err)
+		}
+		if f.Cab.Opcode == protocolo.OpJSONCold {
+			var obj map[string]any
+			if json.Unmarshal(f.JSONCold, &obj) == nil && obj["t"] == "eu_cold" && obj["folego"] != nil {
+				viuFolegoCold = true
+			}
+		}
+	}
+	if !viuFolegoCold {
+		t.Fatal("eu_cold inicial deveria conter folego quando Folego=true")
+	}
+
+	// Invoca o desafio "gosma_mae" próximo ao jogador e confirma SpawnFlagDesafio no OP_TICK/OP_KEYFRAME.
+	st.srv.mundo.Travar()
+	p := st.srv.mundo.Jogadores[conta]
+	if p == nil {
+		st.srv.mundo.Destravar()
+		t.Fatal("jogador não entrou no mundo")
+	}
+	st.srv.mundo.Surgir("gosma_mae", p.X+1, p.Y, jogo.EVENTO_DESAFIO+"teste", 100)
+	st.srv.mundo.Destravar()
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && !viuDesafioSpawn {
+		_ = conn.SetReadDeadline(deadline)
+		mt, raw, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("ler spawn desafio: %v", err)
+		}
+		if mt != websocket.BinaryMessage {
+			continue
+		}
+		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		if err != nil {
+			t.Fatalf("decodificar frame spawn: %v", err)
+		}
+		if f.Tick != nil {
+			for _, sp := range f.Tick.Spawns {
+				if sp.Kind == protocolo.SpawnCriatura && st.srv.rede.catalogo.CriaturaNome(sp.TipoIdx) == "gosma_mae" {
+					if sp.Flags&(protocolo.SpawnFlagEvento|protocolo.SpawnFlagDesafio) == (protocolo.SpawnFlagEvento | protocolo.SpawnFlagDesafio) {
+						viuDesafioSpawn = true
+					}
+				}
+			}
+		}
+	}
+	if !viuDesafioSpawn {
+		t.Fatal("miniboss de desafio deveria chegar via VEP-v2 com SpawnFlagEvento|SpawnFlagDesafio")
 	}
 }

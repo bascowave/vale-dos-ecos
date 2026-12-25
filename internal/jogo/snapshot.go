@@ -45,7 +45,7 @@ type EntidadeSnap struct {
 	Tipo         string
 	Vida         float64
 	VidaMax      float64
-	Evento       bool
+	Evento       uint8 // 0=comum, 1=evento/covil, 2=desafio de missão
 	Cargas       int
 	NivelCombate int
 	Acao         string
@@ -420,6 +420,13 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 					continue // criaturas abatidas somem
 				}
 				idx := int32(len(dst.Entidades))
+				var ev uint8
+				if v.Evento != "" {
+					ev = 1
+					if _, ok := DESAFIOS[v.Tipo]; ok {
+						ev = 2
+					}
+				}
 				dst.Entidades = append(dst.Entidades, EntidadeSnap{
 					ID:          v.ID,
 					Classe:      ClasseCriatura,
@@ -432,7 +439,7 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 					Tipo:        v.Tipo,
 					Vida:        v.Vida,
 					VidaMax:     v.VidaMax,
-					Evento:      v.Evento != "",
+					Evento:      ev,
 					LookIdx:     -1,
 					PublicoJSON: v.JSON,
 				})

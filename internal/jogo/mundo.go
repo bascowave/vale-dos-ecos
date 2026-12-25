@@ -307,9 +307,9 @@ func juntarInstintos(padrao, atual Instintos) Instintos {
 // NewMundo monta o mundo sobre um banco, opcionalmente com relógio, sorte e semente.
 func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	m := &Mundo{
-		Banco:     banco,
-		Agora:     timeNow(),
-		sorte:     rand.Float64,
+		Banco:           banco,
+		Agora:           timeNow(),
+		sorte:           rand.Float64,
 		Jogadores:       map[int64]*Jogador{},
 		Criaturas:       []*CriaturaViva{},
 		CriaturasEvento: []*CriaturaViva{},
@@ -1382,7 +1382,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			contratos: contr, proxContr: p.D.ProximoContrato, quadros: clonarQuadros(p.D.Quadros),
 			fragmentos: p.D.Fragmentos, titulos: tits, titulo: p.D.Titulo,
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
-			feitos: clonarFeitos(p.D.Feitos),
+			feitos:  clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
 		})
 	}
@@ -1531,7 +1531,11 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 			p.Mudou |= MudVida | MudMaxVidaLv
 			m.tocarLook(p)
 			m.tocarGrupoSeEmGrupo(p)
-			MarcarEuSujo(p, EuVitals|EuDicas)
+			maskSubiu := EuVitals | EuDicas
+			if m.Folego {
+				maskSubiu |= EuFolego
+			}
+			MarcarEuSujo(p, maskSubiu)
 		}
 		m.Contratos.Renovar(p) // nível novo pode preencher quadros que estavam sem pedido ao alcance
 		m.efeito(p.X, p.Y, map[string]any{"k": "nivel", "i": p.ID, "p": PERICIAS[string(per)], "n": depois})

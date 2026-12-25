@@ -103,6 +103,7 @@ export const RESYNC_DECODE_ERR = 3;
 export const RESYNC_TAB_RESUME = 4;
 
 export const SPAWN_FLAG_EVENTO = 0x01;
+export const SPAWN_FLAG_DESAFIO = 0x02;
 export const GRUPO_HAS_STATS = 0x01;
 export const PROG_INATIVO = 0;
 export const PROG_PAUSADO = 128;
@@ -221,7 +222,7 @@ function dedupOrdenar(lista) {
 
 /**
  * Constrói tabelas determinísticas de interning a partir do objeto `mundo` (ou `/dados.<ver>.json`).
- * Inclui explicitamente `eventos.criaturas` e `covil.criaturas` (não-enumeráveis em `mundo.criaturas`).
+ * Inclui explicitamente `eventos.criaturas`, `covil.criaturas` e `desafios` (não-enumeráveis em `mundo.criaturas`).
  * @param {object} mundo
  */
 export function criarCatalogo(mundo) {
@@ -230,6 +231,7 @@ export function criarCatalogo(mundo) {
     ...Object.keys(mundo?.criaturas ?? {}),
     ...Object.keys(mundo?.eventos?.criaturas ?? {}),
     ...Object.keys(mundo?.covil?.criaturas ?? {}),
+    ...Object.keys(mundo?.desafios ?? {}),
   ]);
   const recursos = dedupOrdenar(Object.keys(mundo?.recursos ?? {}));
   const periciasMap = mundo?.pericias ?? {};
@@ -929,7 +931,9 @@ function decodificarTickPayload(cab, payload, cat) {
             const flags = sl.u8();
             out[i] = {
               kind, k: 'c', id, tipoIdx, t: cat ? cat.criaturaNome(tipoIdx) : '',
-              x, y, dur10, d: dur10 * 10, vida, vidaMax, flags, ev: (flags & SPAWN_FLAG_EVENTO) !== 0,
+              x, y, dur10, d: dur10 * 10, vida, vidaMax, flags,
+              ev: (flags & SPAWN_FLAG_EVENTO) !== 0,
+              desafio: (flags & SPAWN_FLAG_DESAFIO) !== 0,
             };
           } else if (kind === SPAWN_RECURSO) {
             const tipoIdx = sl.u16();

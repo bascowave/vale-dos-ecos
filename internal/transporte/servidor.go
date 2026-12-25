@@ -143,7 +143,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		porIP:      NewLimitador(dezMinMs, nil),
 		porNome:    NewLimitador(dezMinMs, nil),
 		conhecidos: map[string]bool{},
-		versao:     calcularVersao(),
+		versao:     calcularVersao(m),
 	}
 	if urlPub != "" {
 		s.oauth = NewOAuth(banco, urlPub, OpcoesOAuth{
@@ -263,7 +263,7 @@ func montarPublicos() map[string]string {
 	return m
 }
 
-func calcularVersao() string {
+func calcularVersao(m *jogo.Mundo) string {
 	chaves := make([]string, 0, len(PUBLICOS))
 	for k := range PUBLICOS {
 		chaves = append(chaves, k)
@@ -278,6 +278,10 @@ func calcularVersao() string {
 				_, _ = h.Write(dado)
 			}
 		}
+	}
+	if m != nil {
+		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|xp40=%d",
+			m.Eventos != nil, m.Covil != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego, jogo.XpDoNivel(jogo.NIVEL_MAXIMO))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }

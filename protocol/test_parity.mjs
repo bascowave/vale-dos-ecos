@@ -216,4 +216,31 @@ for (const bad of [
   assert.throws(() => P.decodificarFrameSync(bad, cat));
 }
 
-console.log(`VEP-v2 parity OK (${vectors.frames.length} golden vectors + deflate-raw + fuzz)`);
+// 9. Catalogo inclui desafios (nao-enumeraveis) e SPAWN_FLAG_DESAFIO faz round-trip
+{
+  const mundoDesafio = {
+    itens: { pao: { nome: 'Pão' } },
+    criaturas: { rato: { nome: 'Rato' } },
+    desafios: { rebenta_forno: { base: 'goblin', ficha: { nome: 'Rebenta-Forno' } } },
+    recursos: { pinheiro: { nome: 'Pinheiro' } },
+    pericias: { combate: 'Combate' },
+  };
+  Object.defineProperty(mundoDesafio.criaturas, 'rebenta_forno', { value: { nome: 'Rebenta-Forno', chefe: true }, configurable: true, enumerable: false });
+  const catD = P.criarCatalogo(mundoDesafio);
+  assert.deepEqual(catD.criaturas, ['rato', 'rebenta_forno']);
+  const buf = P.codificarTick({
+    isKeyframe: true, epoch: 1, seq: 0, roomId: 0,
+    spawns: [{
+      kind: P.SPAWN_CRIATURA, id: 'e42', tipoIdx: catD.criaturaIdx.rebenta_forno,
+      x: 50, y: 60, dur10: 20, vida: 500, vidaMax: 500,
+      flags: P.SPAWN_FLAG_EVENTO | P.SPAWN_FLAG_DESAFIO,
+    }],
+  });
+  const dec = P.decodificarFrameSync(buf, catD);
+  assert.equal(dec.tick.spawns.length, 1);
+  assert.equal(dec.tick.spawns[0].t, 'rebenta_forno');
+  assert.equal(dec.tick.spawns[0].ev, true);
+  assert.equal(dec.tick.spawns[0].desafio, true);
+}
+
+console.log(`VEP-v2 parity OK (${vectors.frames.length} golden vectors + deflate-raw + desafios + fuzz)`);

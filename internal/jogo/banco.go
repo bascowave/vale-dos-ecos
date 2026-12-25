@@ -1249,6 +1249,10 @@ func filtrarAbatesChefe(abates map[string]int) *resumoRankingHistoria {
 }
 
 func extrairResumoRanking(id int64, dados any, texto []byte) (string, int, string, bool) {
+	return extrairResumoRankingNaCurva(id, dados, texto, int(curva.Load()))
+}
+
+func extrairResumoRankingNaCurva(id int64, dados any, texto []byte, curvaID int) (string, int, string, bool) {
 	var r resumoRankingJSON
 	switch d := dados.(type) {
 	case *DadosPersonagem:
@@ -1300,7 +1304,7 @@ func extrairResumoRanking(id int64, dados any, texto []byte) (string, int, strin
 			r.Historia = filtrarAbatesChefe(bruto.Historia.Abates)
 		}
 	}
-	r.SomaNiveis = SomaDosNiveis(r.XP)
+	r.SomaNiveis = somaDosNiveisNaCurva(r.XP, curvaID)
 	b, err := json.Marshal(r)
 	if err != nil {
 		return "", 0, "", false

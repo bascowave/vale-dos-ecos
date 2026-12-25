@@ -306,6 +306,7 @@ func (ds *Desafios) entrar(l *lutaDesafio, p *Jogador) {
 		mais := math.Round(float64(CRIATURAS_DESAFIO[l.d.ID].Vida) * DESAFIO_POR_EXTRA)
 		l.c.VidaMax += mais
 		l.c.Vida += mais
+		l.c.Mudou |= MudVida | MudMaxVidaLv
 		ds.mundo.mudou(l.c)
 	}
 	l.gente[p.D.ID] = true

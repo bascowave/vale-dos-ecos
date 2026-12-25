@@ -119,6 +119,15 @@ function normalizarMundo(dados, chao, hello) {
       });
     }
   }
+  if (mundo.desafios) {
+    for (const [k, d] of Object.entries(mundo.desafios)) {
+      Object.defineProperty(mundo.criaturas, k, {
+        value: { ...d.ficha, chefe: true },
+        configurable: true,
+        enumerable: false,
+      });
+    }
+  }
   return mundo;
 }
 
@@ -145,6 +154,7 @@ function lerCacheMundo(hello) {
     if (typeof item.mapa4b !== 'string' || !item.mapa4b) return null;
     if (Boolean(d.eventos) !== Boolean(hello.eventosAtivo)) return null;
     if (Boolean(d.covil) !== Boolean(hello.covilAtivo)) return null;
+    if (Boolean(d.folego) !== Boolean(hello.folegoAtivo)) return null;
     if (d.conquistas !== undefined && Boolean(d.conquistas) !== Boolean(hello.conquistas)) return null;
     const mapaBytes = base64ParaBytes(item.mapa4b);
     const chao = desempacotarMapa4Bit(mapaBytes, d.lado);
@@ -773,7 +783,7 @@ export function criarRede(opts) {
         d: sp.d,
         v: sp.vida,
         m: sp.vidaMax,
-        ev: sp.ev ? 1 : 0,
+        ev: (sp.flags & P.SPAWN_FLAG_DESAFIO) ? 2 : (sp.ev ? 1 : 0),
       };
     }
     if (sp.kind === P.SPAWN_RECURSO) {
@@ -1014,6 +1024,7 @@ export function criarRede(opts) {
       && mundoMemoriaMeta.versao === hello.versao
       && mundoMemoriaMeta.eventosAtivo === Boolean(hello.eventosAtivo)
       && mundoMemoriaMeta.covilAtivo === Boolean(hello.covilAtivo)
+      && mundoMemoriaMeta.folegoAtivo === Boolean(hello.folegoAtivo)
       && mundoMemoriaMeta.conquistas === Boolean(hello.conquistas)
     ) {
       return normalizarMundo(mundoMemoria, mundoMemoria.chao, hello);
@@ -1028,6 +1039,7 @@ export function criarRede(opts) {
         versao: hello.versao,
         eventosAtivo: Boolean(hello.eventosAtivo),
         covilAtivo: Boolean(hello.covilAtivo),
+        folegoAtivo: Boolean(hello.folegoAtivo),
         conquistas: Boolean(hello.conquistas),
       };
       return doCache;
@@ -1053,6 +1065,7 @@ export function criarRede(opts) {
       versao: hello.versao,
       eventosAtivo: Boolean(hello.eventosAtivo),
       covilAtivo: Boolean(hello.covilAtivo),
+      folegoAtivo: Boolean(hello.folegoAtivo),
       conquistas: Boolean(hello.conquistas),
     };
     return mundo;

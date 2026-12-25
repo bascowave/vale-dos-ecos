@@ -279,8 +279,11 @@ func construirCatalogo(m *jogo.Mundo) *protocolo.Catalogo {
 	for k := range jogo.ITENS {
 		itens = append(itens, k)
 	}
-	criaturas := make([]string, 0, len(jogo.CRIATURAS)+len(jogo.CRIATURAS_EVENTO)+len(jogo.CRIATURAS_COVIL))
+	criaturas := make([]string, 0, len(jogo.CRIATURAS)+len(jogo.CRIATURAS_EVENTO)+len(jogo.CRIATURAS_COVIL)+len(jogo.CRIATURAS_DESAFIO))
 	for k := range jogo.CRIATURAS {
+		criaturas = append(criaturas, k)
+	}
+	for k := range jogo.CRIATURAS_DESAFIO {
 		criaturas = append(criaturas, k)
 	}
 	if m.Eventos != nil {
@@ -591,12 +594,12 @@ func parsePlanoJSON(v any) (*jogo.Plano, bool) {
 		return nil, false
 	}
 	var fio struct {
-		Nome     *string      `json:"nome"`
-		Intencao *string      `json:"intencao"`
-		Passos   []jogo.Passo `json:"passos"`
-		Repetir  *int         `json:"repetir"`
-		Guarda   *jogo.Guarda `json:"guarda"`
-		SemFolego string      `json:"sem_folego"`
+		Nome      *string      `json:"nome"`
+		Intencao  *string      `json:"intencao"`
+		Passos    []jogo.Passo `json:"passos"`
+		Repetir   *int         `json:"repetir"`
+		Guarda    *jogo.Guarda `json:"guarda"`
+		SemFolego string       `json:"sem_folego"`
 	}
 	if err := json.Unmarshal(b, &fio); err != nil {
 		return nil, false
@@ -1122,6 +1125,7 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 			Conquistas:   r.mundo.Feitos != nil && r.mundo.Feitos.Mostra(),
 			EventosAtivo: r.mundo.Eventos != nil,
 			CovilAtivo:   r.mundo.Covil != nil,
+			FolegoAtivo:  r.mundo.Folego,
 			DadosURL:     "/dados." + r.versao + ".json",
 			MapaURL:      "/mapa." + r.versao + ".bin",
 			Epoch:        epoch,
@@ -1323,6 +1327,9 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 	if incluirChaoBase64 {
 		payload["t"] = "mundo"
 		payload["chao"] = base64.StdEncoding.EncodeToString(m.Mapa.Chao)
+	}
+	if m.Folego {
+		payload["folego"] = true
 	}
 	if m.Eventos != nil {
 		payload["eventos"] = map[string]any{
@@ -2145,6 +2152,11 @@ func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32) []byte {
 		mm["defesa"] = int(math.Round(w.Defesa(p)))
 		mm["conserto"] = w.CustoConserto(p)
 	}
+	if cold&jogo.EuFolego != 0 {
+		if f := jogo.DadosFolego(w, p); f != nil {
+			mm["folego"] = f
+		}
+	}
 	if mask&jogo.EuInv != 0 {
 		mm["venda"] = r.vendaDe(p)
 	}
@@ -2773,8 +2785,10 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 				})
 			case jogo.ClasseCriatura:
 				var fl uint8
-				if e.Evento {
+				if e.Evento == 1 {
 					fl |= protocolo.SpawnFlagEvento
+				} else if e.Evento == 2 {
+					fl |= protocolo.SpawnFlagEvento | protocolo.SpawnFlagDesafio
 				}
 				sc.spawns = append(sc.spawns, protocolo.Spawn{
 					Kind:    protocolo.SpawnCriatura,
@@ -3347,7 +3361,7 @@ func ehFxCosmeticoEstranho(ef *jogo.EfeitoSnap, euID string, gid int64, q *jogo.
 			return false
 		}
 		if e.Classe == jogo.ClasseCriatura {
-			if e.Evento || jogo.CRIATURAS[e.Tipo].Chefe {
+			if e.Evento != 0 || jogo.CRIATURAS[e.Tipo].Chefe {
 				return true
 			}
 		}
@@ -3478,10 +3492,7 @@ func formatarPublicoSnap(e *jogo.EntidadeSnap, lk *jogo.LookSnap) string {
 		}{I: e.ID, K: "r", T: e.Tipo, X: e.X, Y: e.Y, G: g})
 		return string(b)
 	case jogo.ClasseCriatura:
-		ev := 0
-		if e.Evento {
-			ev = 1
-		}
+		ev := int(e.Evento)
 		b, _ := json.Marshal(struct {
 			I  string  `json:"i"`
 			K  string  `json:"k"`

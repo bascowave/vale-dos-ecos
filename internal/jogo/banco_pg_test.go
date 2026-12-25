@@ -969,3 +969,114 @@ func TestPostgresFeitosEFonteOcorrencias(t *testing.T) {
 		t.Fatalf("RankingSemTrava no PostgreSQL inesperado: %+v", rk)
 	}
 }
+
+func TestPostgresUsarCurvaERankingResumo(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	t.Cleanup(func() { curva.Store(CURVA_DE_SEMPRE) })
+	curva.Store(CURVA_DE_SEMPRE)
+
+	ana, _, err := b.CriarConta("CurvaAna", "senha-curva-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bia, _, err := b.CriarConta("CurvaBia", "senha-curva-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quebrada, _, err := b.CriarConta("CurvaQuebrada", "senha-curva-3")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	xpOrig := xpDeSempre(23) + 5000
+	dAna := &DadosPersonagem{
+		ID:     ana,
+		Nome:   "CurvaAna",
+		Ouro:   9_007_199_254_740_990,
+		XP:     map[Pericia]int{PericiaCombate: xpOrig, PericiaPesca: 700},
+		XpModo: XpPorModo{"h": {PericiaCombate: xpOrig / 2, PericiaPesca: 700}, "a": {PericiaCombate: xpOrig - xpOrig/2}},
+	}
+	dBia := &DadosPersonagem{
+		ID:   bia,
+		Nome: "CurvaBia",
+		XP:   map[Pericia]int{PericiaCombate: xpDeSempre(15)},
+	}
+	if err := b.SalvarLote([]*DadosPersonagem{dAna, dBia}); err != nil {
+		t.Fatalf("SalvarLote: %v", err)
+	}
+	// Injeta campo desconhecido na ficha da Ana e uma ficha corrompida em outra conta.
+	if _, err := b.DB.Exec(`UPDATE personagens SET dados = (dados::jsonb || '{"doFuturo":"a<b"}'::jsonb)::text WHERE id = $1`, ana); err != nil {
+		t.Fatalf("injetar campo desconhecido: %v", err)
+	}
+	if _, err := b.DB.Exec(`INSERT INTO personagens (id, dados, salvo) VALUES ($1, '{ruim', 0)`, quebrada); err != nil {
+		t.Fatalf("inserir ficha quebrada: %v", err)
+	}
+
+	// Já na curva de sempre -> 0 fichas alteradas.
+	if n, err := b.UsarCurva(false); err != nil || n != 0 {
+		t.Fatalf("UsarCurva(false) inicial = (%d, %v), esperado (0, nil)", n, err)
+	}
+	// Converte para a curva do fôlego.
+	if n, err := b.UsarCurva(true); err != nil || n != 2 {
+		t.Fatalf("UsarCurva(true) = (%d, %v), esperado (2, nil)", n, err)
+	}
+	// Idempotente na segunda chamada.
+	if n, err := b.UsarCurva(true); err != nil || n != 0 {
+		t.Fatalf("UsarCurva(true) repetida = (%d, %v), esperado (0, nil)", n, err)
+	}
+
+	var rawAna string
+	if err := b.DB.QueryRow(`SELECT dados FROM personagens WHERE id = $1`, ana).Scan(&rawAna); err != nil {
+		t.Fatal(err)
+	}
+	var lida DadosPersonagem
+	if err := json.Unmarshal([]byte(rawAna), &lida); err != nil {
+		t.Fatal(err)
+	}
+	if lida.Curva != CURVA_DO_FOLEGO || lida.XP[PericiaCombate] != encarecer(xpOrig) || NivelDoXp(lida.XP[PericiaCombate]) != 23 {
+		t.Fatalf("ficha Ana após UsarCurva(true): curva=%d xp=%+v", lida.Curva, lida.XP)
+	}
+	if lida.XP[PericiaPesca] != 700 || lida.Ouro != dAna.Ouro {
+		t.Fatalf("campos inalterados divergiram: xp=%+v ouro=%d", lida.XP, lida.Ouro)
+	}
+	var solto map[string]any
+	if err := json.Unmarshal([]byte(rawAna), &solto); err != nil || solto["doFuturo"] != "a<b" {
+		t.Fatalf("campo desconhecido perdido: %+v %v", solto, err)
+	}
+
+	// ranking_resumo deve refletir imediatamente a experiência convertida e o mesmo nível.
+	concs, err := b.RankingResumo()
+	if err != nil {
+		t.Fatalf("RankingResumo: %v", err)
+	}
+	achouAna := false
+	for _, c := range concs {
+		if c.ID == ana {
+			achouAna = true
+			if c.XP[PericiaCombate] != encarecer(xpOrig) || NivelDoXp(c.XP[PericiaCombate]) != 23 {
+				t.Fatalf("ranking_resumo desatualizado após UsarCurva(true): %+v", c.XP)
+			}
+		}
+	}
+	if !achouAna {
+		t.Fatal("Ana ausente em RankingResumo após UsarCurva(true)")
+	}
+
+	// Volta exata para a curva de sempre.
+	if n, err := b.UsarCurva(false); err != nil || n != 2 {
+		t.Fatalf("UsarCurva(false) volta = (%d, %v), esperado (2, nil)", n, err)
+	}
+	dVolta, err := b.CarregarPersonagem(ana)
+	if err != nil || dVolta == nil || dVolta.Curva != CURVA_DE_SEMPRE || dVolta.XP[PericiaCombate] != xpOrig {
+		t.Fatalf("volta para curva de sempre falhou: %+v err=%v", dVolta, err)
+	}
+	concsVolta, err := b.RankingResumo()
+	if err != nil {
+		t.Fatalf("RankingResumo volta: %v", err)
+	}
+	for _, c := range concsVolta {
+		if c.ID == ana && c.XP[PericiaCombate] != xpOrig {
+			t.Fatalf("ranking_resumo após volta = %d, esperado %d", c.XP[PericiaCombate], xpOrig)
+		}
+	}
+}

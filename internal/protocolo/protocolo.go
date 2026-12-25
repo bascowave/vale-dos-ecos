@@ -156,10 +156,11 @@ const (
 
 // Flags auxiliares.
 const (
-	SpawnFlagEvento uint8 = 0x01
-	GrupoHasStats   uint8 = 0x01
-	ProgInativo     uint8 = 0
-	ProgPausado     uint8 = 128
+	SpawnFlagEvento  uint8 = 0x01
+	SpawnFlagDesafio uint8 = 0x02
+	GrupoHasStats    uint8 = 0x01
+	ProgInativo      uint8 = 0
+	ProgPausado      uint8 = 128
 )
 
 var (
@@ -496,6 +497,7 @@ type HelloS struct {
 	Conquistas   bool   `json:"conquistas,omitempty"`
 	EventosAtivo bool   `json:"eventosAtivo,omitempty"`
 	CovilAtivo   bool   `json:"covilAtivo,omitempty"`
+	FolegoAtivo  bool   `json:"folegoAtivo,omitempty"`
 	DadosURL     string `json:"dadosUrl,omitempty"`
 	MapaURL      string `json:"mapaUrl,omitempty"`
 	Epoch        uint16 `json:"epoch"`
