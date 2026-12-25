@@ -301,7 +301,7 @@ go test ./...
 
 `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
 
-Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto) e [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos).
+Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto), [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos) e [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md) (cores, tipografia, medidas e componentes).
 
 ## Licença
 
