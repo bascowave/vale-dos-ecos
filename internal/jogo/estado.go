@@ -75,6 +75,7 @@ type ObservarSaida struct {
 	Plano        *PlanoSaida                 `json:"plano"`
 	EmAndamento  []Objetivo                  `json:"em_andamento"`
 	Eventos      []EventoSaida               `json:"eventos"`
+	Folego       *FolegoSaida                `json:"folego,omitempty"`
 }
 
 // GanhoAguardarSaida inclui abates e mortes além de xp/itens/ouro.
@@ -97,6 +98,7 @@ type AguardarSaida struct {
 	Posicao       PosicaoSaida       `json:"posicao"`
 	EspacosLivres int                `json:"espacos_livres"`
 	Plano         *PlanoSaida        `json:"plano"`
+	Folego        *FolegoSaida       `json:"folego,omitempty"`
 }
 
 // ConferidoSaida é o formato público de cada achado da conferência.
@@ -217,6 +219,7 @@ func DadosObservar(m *Mundo, p *Jogador, cursor int64) ObservarSaida {
 		Plano:        DadosPlano(m, p),
 		EmAndamento:  emAndamento,
 		Eventos:      DadosEventos(evs, cursor),
+		Folego:       DadosFolego(m, p),
 	}
 }
 
@@ -242,6 +245,7 @@ func DadosAguardar(m *Mundo, p *Jogador, b *Balanco, desde int, novos []Evento) 
 		Posicao:       posicaoSaida(m, p),
 		EspacosLivres: m.Espaco(p),
 		Plano:         DadosPlano(m, p),
+		Folego:        DadosFolego(m, p),
 	}
 }
 

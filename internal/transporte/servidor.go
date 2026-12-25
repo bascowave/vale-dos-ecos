@@ -141,7 +141,11 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	}
 	s.mcp = NewMcp(s)
 	s.rede = NewRede(s, m, banco, s.versao, s.cookies.Ler)
-	wiki, _ := json.Marshal(jogo.DadosDaWiki(m.Mapa))
+	dadosWiki := jogo.DadosDaWiki(m.Mapa)
+	if m.Folego {
+		dadosWiki.Textos.Jogar = append(append([]jogo.SecaoGuia(nil), dadosWiki.Textos.Jogar...), jogo.GuiaFolego())
+	}
+	wiki, _ := json.Marshal(dadosWiki)
 	s.wiki = wiki
 	return s
 }

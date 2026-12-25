@@ -3,8 +3,6 @@
 
 package jogo
 
-import "math"
-
 // Pericia é a perícia treinada por uma rotina de coleta ou fabricação.
 type Pericia string
 
@@ -338,14 +336,6 @@ var RECEITAS, ordemReceitas = montarMapa([]par[Receita]{
 })
 
 const NIVEL_MAXIMO = 40
-
-// XpDoNivel é a curva cúbica: o nível 10 sai em cerca de 2 h, o 20 em cerca de 10 h e o 40 leva dias de rotina.
-func XpDoNivel(n int) int {
-	if n <= 1 {
-		return 0
-	}
-	return int(math.Round(40 * math.Pow(float64(n-1), 3)))
-}
 
 func NivelDoXp(xp int) int {
 	n := 1

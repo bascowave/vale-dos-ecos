@@ -96,6 +96,8 @@ var Premissas = []string{
 	"O real soma tudo que veio enquanto o plano rodava, inclusive lutas no caminho e entregas; itens gastos na fabricação não são descontados.",
 }
 
+const premissaFolego = "O fôlego não entra na previsão: ela supõe rendimento cheio e não soma o bônus de descanso. Sem horas cheias, vem menos e demora mais."
+
 var acoesQueContam = map[string]bool{"coletar": true, "cacar": true, "fabricar": true}
 var acoesQueRendem = map[string]bool{"coletar": true, "cacar": true, "fabricar": true, "comprar": true}
 
@@ -439,6 +441,10 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 	if concluidos > len(l) {
 		concluidos = len(l)
 	}
+	premissas := Premissas
+	if m.folego(p) != nil {
+		premissas = append(append([]string(nil), Premissas...), premissaFolego)
+	}
 	return &ProgressoPlano{
 		Situacao:         e.Situacao,
 		Atividade:        ativ,
@@ -458,7 +464,7 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 			PrevistoAteAgora: arredondarGanho(feito),
 			Previsto:         arredondarGanho(previsto),
 			PrevistoEscopo:   escopo,
-			Premissas:        Premissas,
+			Premissas:        premissas,
 		},
 	}
 }

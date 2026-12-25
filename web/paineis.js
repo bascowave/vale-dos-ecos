@@ -30,7 +30,7 @@ export function criarPaineis(J) {
   let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
   let aberto = null, sel = null, abaEco = 'rotina', assinatura = '', ultimoPlano = '';
   // O formulário de rotina guarda a escolha entre redesenhos.
-  const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, consertar: true, encomendar: false, precos: {}, nome: '', guarda: { ligada: false, regiao: '', acima: 3, comida: 0, orcamento: 0 } };
+  const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, pararSemFolego: false, consertar: true, encomendar: false, precos: {}, nome: '', guarda: { ligada: false, regiao: '', acima: 3, comida: 0, orcamento: 0 } };
   const mk = { aba: 'itens', item: null, lado: 'compra', q: null, preco: null }; // o que está escolhido no mercado
   const rk = { aba: 'pericias', lista: 'geral', modo: '', dados: null, falhou: false, pedido: 0 };
   let quadro = null; // quadro aberto em Missões; null mostra as abas
@@ -231,6 +231,16 @@ export function criarPaineis(J) {
   function sairDoCampo() { if (porTeclado && $('#painel').contains(document.activeElement)) $('#painel-titulo').focus(); else document.activeElement.blur(); }
   const alternar = id => (aberto === id && !falando && !(id === 'perfil' && quem) ? fechar() : id === 'perfil' ? verPerfil(null) : abrir(id));
 
+  const horasMin = min => [Math.floor(min / 60) && `${Math.floor(min / 60)} h`, (min % 60 || !min) && `${min % 60} min`].filter(Boolean).join(' ');
+  /** As horas cheias do dia. Num servidor sem fôlego a linha não aparece. */
+  function folego(f) {
+    const c = $('#f-folego'); c.hidden = !f; if (!f) return;
+    const cheio = f.rendimento === 100, texto = cheio ? `Horas cheias: ${horasMin(f.resta_minutos)}` : f.resta_minutos ? `Rende ${f.rendimento}% por ${horasMin(f.resta_minutos)}` : `Rende ${f.rendimento}% até as 3 h`;
+    const bonus = cheio && f.descanso_minutos ? ' · descanso +50%' : '', [t, b] = c.children; c.classList.toggle('menor', !cheio);
+    t.textContent = texto + bonus; b.firstElementChild.style.width = (f.faixa_minutos ? (100 * f.resta_minutos) / f.faixa_minutos : 0) + '%'; b.setAttribute('aria-label', texto);
+    c.title = `Caçar, coletar e fabricar gastam o fôlego do dia; andar, conversar e negociar não.${f.descanso_minutos ? ` Descansado: 50% a mais de experiência por ${horasMin(f.descanso_minutos)}.` : ''} Renova às 3 h de Brasília, em ${horasMin(f.renova_minutos)}.`;
+  }
+
   function atualizar() {
     const e = J.eu; if (!e || !J.mundo) return;
     const [bv, bx] = document.querySelectorAll('#ficha .barra'), n = nv('combate'), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
@@ -240,7 +250,7 @@ export function criarPaineis(J) {
     const prontos = Object.keys(e.quadros).reduce((s, id) => s + prontosEm(id), 0); selo('contratos', prontos, prontos === 1 ? '1 pronto para entregar' : `${prontos} prontos para entregar`);
     const cheia = Object.values(e.mochila).reduce((a, b) => a + b, 0) >= e.espacos; selo('mochila', e.chao.length || (cheia && '!'), [cheia && 'cheia', e.chao.length && `${e.chao.length} no chão`].filter(Boolean).join(', '));
     const r = e.aparencia + '|' + (e.equipado.armadura ?? ''); if (r !== rosto) { rosto = r; $('#f-rosto').replaceChildren(busto(e.aparencia, e.equipado.armadura)); if (aberto === 'perfil' && !quem) pedirPerfil(); }
-    botoes.conquistas.hidden = !cq.ligadas(); selo('conquistas', ...cq.selo()); botaoDeComer(e); comando(e); ev.mudou(); if (aberto) desenhar();
+    botoes.conquistas.hidden = !cq.ligadas(); selo('conquistas', ...cq.selo()); botaoDeComer(e); folego(e.folego); comando(e); ev.mudou(); if (aberto) desenhar();
   }
 
   const tempoDe = min => (min < 60 ? `${min} min` : `${num(min / 60)} h`);
@@ -352,7 +362,7 @@ export function criarPaineis(J) {
       else if (feito) passos.push({ acao: 'vender', item: feito }); else passos.push({ acao: rot.depois, ...(oficina ? { item: rot.alvo } : {}) });
       if (rot.consertar) passos.push({ acao: 'consertar' });
       const q = rot.guarda;
-      return { passos, repetir: rot.repetir ? 0 : 1, ...(q.ligada && !oficina ? { guarda: { acima_do_nivel: q.acima, comida_minima: q.comida, orcamento_comida: q.orcamento, ...(q.regiao ? { regioes: [q.regiao] } : {}) } } : {}) };
+      return { passos, repetir: rot.repetir ? 0 : 1, ...(rot.pararSemFolego && J.eu.folego ? { sem_folego: 'parar' } : {}), ...(q.ligada && !oficina ? { guarda: { acima_do_nivel: q.acima, comida_minima: q.comida, orcamento_comida: q.orcamento, ...(q.regiao ? { regioes: [q.regiao] } : {}) } } : {}) };
     };
     const g = Object.entries(J.eu.grimorio), nomeSalvo = el('input', { placeholder: 'Nome para salvar', maxLength: 40, ariaLabel: 'Nome da rotina', value: rot.nome, oninput: ev => { rot.nome = ev.target.value; } });
     return [
@@ -370,6 +380,7 @@ export function criarPaineis(J) {
         !oficina && el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.guarda.ligada, onchange: ev => { rot.guarda.ligada = ev.target.checked; mudar(); } }), 'Jogar na defensiva: contornar e evitar criaturas fortes demais'),
         !oficina && rot.guarda.ligada && opcoesDaGuarda(),
         el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.repetir, onchange: ev => { rot.repetir = ev.target.checked; } }), 'Repetir até eu parar'),
+        J.eu.folego && el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.pararSemFolego, onchange: ev => { rot.pararSemFolego = ev.target.checked; } }), 'Parar quando as horas cheias do dia acabarem, com tudo guardado no cofre'),
         el('div', { class: 'acoes' }, el('button', { class: 'eco', onclick: () => J.enviar({ t: 'plano', plano: montar() }) }, 'Começar'), nomeSalvo, el('button', { onclick: () => { const n = nomeSalvo.value.trim(); if (!n) return nomeSalvo.focus(); if (!J.enviar({ t: 'grimorio', op: 'salvar', nome: n, plano: { ...montar(), nome: n } })) return; nomeSalvo.blur(); nomeSalvo.value = rot.nome = ''; } }, 'Salvar'))),
       el('h3', {}, 'Grimório'), g.length ? g.map(([n, p]) => el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, n), el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.enviar({ t: 'plano', plano: { ...p, nome: n } }) }, 'Executar'), confirma('apagar ' + n, 'Apagar', () => J.enviar({ t: 'grimorio', op: 'apagar', nome: n }), { class: 'fino' }))), el('p', { class: 'fraco' }, `${p.passos.length} passo(s)${p.repetir === 0 ? ', sem fim' : p.repetir > 1 ? `, ${p.repetir} voltas` : ''}`))) : vazio('ui_eco', 'Nada salvo ainda. Planos que seu agente guardar também aparecem aqui.'),
     ];
