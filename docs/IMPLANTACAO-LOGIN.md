@@ -9,12 +9,14 @@ O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha ne
 - [ ] Backup, como em [IMPLANTACAO-INTEGRIDADE.md](IMPLANTACAO-INTEGRIDADE.md), e cópia levada para fora do servidor.
 - [ ] Imagem com o binário Go compilado (Go 1.27 ou mais novo).
 - [ ] O site abre em https e o proxy preserva o `Host`. Fora de `localhost`, entrar por http passa a ser recusado.
-- [ ] Memória livre: até 92 MiB a mais durante logins.
+- [ ] Memória livre: ~46 MiB por hash simultâneo de Argon2id (`ARGON_CONCORRENCIA=1` por padrão; configurável de `1` a `4`, até ~184 MiB). A fila de 40 requisições responde `503 Retry-After: 5` em picos extremos.
 - [ ] `PROXY=1` se houver proxy, para o limite de tentativas contar o IP certo.
 
 ## 2. Cópia cifrada
 
-Na sua máquina, com a cópia já baixada:
+**Em produção com PostgreSQL (`DATABASE_URL`):** gere e valide o dump com `./deploy/backup-pg.sh` (`pg_dump -Fc` + `pg_restore --list`) e cifre o arquivo `.dump` fora do servidor (ex.: `age` ou `gpg`) antes de enviar para armazenamento externo.
+
+**Em bancos SQLite (`BANCO`):** na sua máquina, com a cópia `.db` já baixada:
 
 ```sh
 go run ./cmd/copia-cifrada chave      # guarde num cofre de senhas, fora do servidor
@@ -23,7 +25,7 @@ go run ./cmd/copia-cifrada fechar copia.db pasta
 go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 ```
 
-- [ ] `abrir` respondeu com o número de contas esperado. Cópia que nunca foi aberta não conta como backup.
+- [ ] `abrir` (SQLite) ou `pg_restore --list` / restauração de teste (PostgreSQL) validou a integridade e o número de contas esperado. Cópia que nunca foi verificada não conta como backup.
 - [ ] Apague `copia.db` e `conferencia.db` depois.
 
 **Trocar a chave:** acrescente `v2:<nova>` a `BACKUP_ENCRYPTION_KEYS`, mude `ACTIVE` para `v2` e mantenha a `v1` enquanto existir cópia feita com ela. **Chave vazada:** faça uma cópia nova com chave nova e destrua as antigas; quem tiver a chave e uma cópia velha consegue abri-la.

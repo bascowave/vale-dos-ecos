@@ -2,7 +2,7 @@
 
 ## Limites conhecidos
 
-- **Um processo, um mundo.** Medido com 150 jogadores simulados na mesma máquina, sem ticks lentos. Para milhares, será preciso dividir o mapa.
+- **Um processo, um mundo.** Com o protocolo binário híbrido [VEP-v2](PROTOCOLO-VEP-V2.md), pipeline de tick em 2 fases, persistência assíncrona e PostgreSQL 17, foi medido em **2 vCPU** sustentando **500 sessões simultâneas** (425 humanos + 75 agentes MCP) com folga de CPU/RAM e egress abaixo de 5 TB/mês ([BENCHMARKS-VPS.md](BENCHMARKS-VPS.md)). Para milhares de jogadores simultâneos, será preciso dividir o mapa em instâncias.
 - **Movimento sem predição no cliente.** Em rede local é imperceptível; com 150 ms ou mais, o personagem demora a reagir à tecla.
 - **Sem recuperação de senha, moderação ou painel de administração.** Necessários antes de um lançamento público.
 - **Várias contas por pessoa.** O limite por IP atrapalha, mas não impede quem queira encher o vale de contas.
