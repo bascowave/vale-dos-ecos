@@ -7,10 +7,10 @@ const MIN = 60_000, LEMBRETES = [15, 5, 1], ECO_ESPERA = 20 * MIN; // o Eco só 
 export function criarEventos(J, f) {
   const { el, img, num } = f;
   const st = { aba: 'agenda', detalhes: new Set(), modo: '', faixa: '', semana: 'atual', rank: null, falhou: false, pedido: 0, pessoalEm: 0, depois: 0, resultado: null };
-  J.ocorrencias = []; J.seusEventos = []; J.pessoal = null; J.relogio = 0;
-  const agora = () => Date.now() + J.relogio, modelo = o => J.mundo.eventos.modelos[o.modelo];
+  J.ocorrencias = []; J.seusEventos = []; J.pessoal = null; J.relogio ??= 0;
+  const agora = () => Date.now() + (J.relogio || 0), modelo = o => J.mundo?.eventos?.modelos?.[o.modelo];
   const inscrito = o => J.seusEventos.includes(o.id), eu = () => J.ent.get(J.id);
-  const dentro = (o, p, folga = 0) => !!p && Math.max(Math.abs(p.x - modelo(o).x), Math.abs(p.y - modelo(o).y)) <= modelo(o).raio + folga;
+  const dentro = (o, p, folga = 0) => { const m = modelo(o); return !!p && !!m && Math.max(Math.abs(p.x - m.x), Math.abs(p.y - m.y)) <= m.raio + folga; };
   const emCurso = o => o.estado === 'aberta' || o.estado === 'ativa';
 
   const conta = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return s < 3600 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`; };
@@ -26,6 +26,7 @@ export function criarEventos(J, f) {
 
   // ----- painel -----
   function pedirPessoal() {
+    if (document.hidden) return;
     const resta = 3000 - (performance.now() - st.pessoalEm); clearTimeout(st.depois);
     if (resta > 0) { st.depois = setTimeout(pedirPessoal, resta); return; }
     st.pessoalEm = performance.now(); J.enviar({ t: 'eventos' });
@@ -119,23 +120,35 @@ export function criarEventos(J, f) {
 
   // ----- o que chega e o que passa com o tempo -----
   const faltava = new Map();
-  setInterval(() => {
-    if (!J.id) return;
+  function tique() {
+    if (!J.id || document.hidden) return;
     for (const e of document.querySelectorAll('.contagem[data-ate]')) e.textContent = conta(e.dataset.ate - agora());
     if (!J.mundo?.eventos) return;
     for (const o of J.ocorrencias) {
+      const m = modelo(o); if (!m) continue;
       const resta = (o.inicio - agora()) / MIN, antes = faltava.get(o.id); faltava.set(o.id, resta); if (!inscrito(o) || emCurso(o) || antes === undefined) continue;
-      const n = LEMBRETES.find(q => antes > q && resta <= q && resta > 0); if (n) J.avisar(`${modelo(o).nome} abre em ${n} min.`);
+      const n = LEMBRETES.find(q => antes > q && resta <= q && resta > 0); if (n) J.avisar(`${m.nome} abre em ${n} min.`);
     }
     cartao(); if (f.aberto()) f.desenhar();
-  }, 1000);
-  setInterval(() => { if (f.aberto() && st.aba === 'ranking') buscarRanking(); }, 30_000);
+  }
+  setInterval(tique, 1000);
+  setInterval(() => { if (!document.hidden && f.aberto() && st.aba === 'ranking') buscarRanking(); }, 30_000);
+  let focoEm = 0;
+  function aoVoltarFoco() {
+    if (document.hidden || !J.id) return;
+    const t = performance.now(); if (t - focoEm < 500) return; focoEm = t;
+    tique();
+    if (f.aberto() && st.aba === 'ranking') buscarRanking();
+    else if (f.aberto() && (st.aba === 'semana' || st.aba === 'resultados')) pedirPessoal();
+  }
+  document.addEventListener('visibilitychange', aoVoltarFoco);
   function chegou(m) {
-    J.relogio = m.agora - Date.now(); J.ocorrencias = m.lista; J.seusEventos = m.seus; for (const id of faltava.keys()) if (!m.lista.some(o => o.id === id)) faltava.delete(id);
-    const vivo = m.lista.find(emCurso); f.selo(vivo ? '!' : 0, vivo ? `${modelo(vivo).nome} em andamento` : ''); cartao(); if (f.aberto()) f.desenhar();
+    if (typeof m.agora === 'number') J.relogio = m.agora - Date.now();
+    J.ocorrencias = m.lista; J.seusEventos = m.seus; for (const id of faltava.keys()) if (!m.lista.some(o => o.id === id)) faltava.delete(id);
+    const vivo = m.lista.find(emCurso), mv = vivo && modelo(vivo); f.selo(vivo ? '!' : 0, mv ? `${mv.nome} em andamento` : ''); cartao(); if (f.aberto()) f.desenhar();
   }
   return {
-    painel, dados, aoAbrir, chegou, cartao, agora, contagem, quando, trava, participar, ir,
+    painel, dados, aoAbrir, aoVoltarFoco, chegou, cartao, agora, contagem, quando, trava, participar, ir,
     pessoal: m => { J.pessoal = m; if (f.aberto()) f.desenhar(); },
     resultado: r => { st.resultado = { ...r, ate: performance.now() + 20_000 }; cartao(); if (f.aberto() && st.aba !== 'agenda') { pedirPessoal(); if (st.aba === 'ranking') buscarRanking(); } },
     /** Algo do personagem mudou: a troca pode ter ficado possível. */

@@ -1,7 +1,8 @@
 // Vale dos Ecos — ponto de entrada do servidor.
 // Uso: go run ./cmd/vale-dos-ecos   (ou o binário vale-dos-ecos)
 //
-// Ambiente: PORT (3737), HOST (127.0.0.1), BANCO (dados/vale.db, ":memory:" em memória),
+// Ambiente: PORT (3737), HOST (127.0.0.1), DATABASE_URL (PostgreSQL em produção;
+// sobrepõe BANCO), BANCO (dados/vale.db, ":memory:" em memória),
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
@@ -43,7 +44,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "COVIL=1 é só para teste: entrega equipamento e nível de graça. Use HOST=127.0.0.1, sem PROXY nem URL_PUBLICA.")
 		os.Exit(1)
 	}
-	arquivo := os.Getenv("BANCO")
+	arquivo := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if arquivo == "" || covil {
+		arquivo = os.Getenv("BANCO")
+	}
 	if arquivo == "" {
 		arquivo = filepath.Join("dados", "vale.db")
 		if covil {
@@ -77,7 +81,7 @@ func main() {
 		}
 	}
 
-	if arquivo != ":memory:" {
+	if arquivo != ":memory:" && !jogo.EhPostgres(arquivo) {
 		if err := os.MkdirAll(filepath.Dir(arquivo), 0o755); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -87,6 +91,11 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if banco.EhPostgres() {
+		fmt.Printf("Banco: PostgreSQL (%s)\n", jogo.MascararDSN(arquivo))
+	} else {
+		fmt.Printf("Banco: SQLite (%s)\n", arquivo)
 	}
 	if antigas := banco.SenhasAntigas(); antigas > 0 {
 		fmt.Printf("Senhas ainda no formato antigo (scrypt): %d\n", antigas)

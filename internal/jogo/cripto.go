@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -62,9 +63,29 @@ const (
 )
 
 const (
-	argonAoMesmoTempo = 2
-	argonMaxEsperando = 40
+	argonAoMesmoTempoPadrao = 1
+	argonAoMesmoTempoMax    = 4
+	argonMaxEsperando       = 40
 )
+
+// ArgonConcorrencia devolve o limite de hashes Argon2id simultâneos (ARGON_CONCORRENCIA, 1..4, padrão 1).
+func ArgonConcorrencia() int {
+	v := strings.TrimSpace(os.Getenv("ARGON_CONCORRENCIA"))
+	if v == "" {
+		return argonAoMesmoTempoPadrao
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return argonAoMesmoTempoPadrao
+	}
+	if n < 1 {
+		return 1
+	}
+	if n > argonAoMesmoTempoMax {
+		return argonAoMesmoTempoMax
+	}
+	return n
+}
 
 // ErrOcupado indica que a fila de tentativas de senha está cheia.
 var ErrOcupado = errors.New("muita gente entrando agora")
@@ -75,10 +96,11 @@ var (
 	argonEsperando []chan struct{}
 )
 
-// NaVez limita o número de hashes simultâneos de senha (máx. 2 rodando, 40 esperando).
+// NaVez limita o número de hashes simultâneos de senha (padrão 1 rodando, máx. 4 via ARGON_CONCORRENCIA, 40 esperando).
 func NaVez[R any](f func() (R, error)) (R, error) {
 	argonMu.Lock()
-	if argonRodando < argonAoMesmoTempo {
+	limite := ArgonConcorrencia()
+	if argonRodando < limite {
 		argonRodando++
 		argonMu.Unlock()
 	} else {
@@ -94,7 +116,8 @@ func NaVez[R any](f func() (R, error)) (R, error) {
 	}
 	defer func() {
 		argonMu.Lock()
-		if len(argonEsperando) > 0 {
+		limite := ArgonConcorrencia()
+		if len(argonEsperando) > 0 && argonRodando <= limite {
 			prox := argonEsperando[0]
 			argonEsperando = argonEsperando[1:]
 			close(prox) // transfere a vaga diretamente para o próximo da fila

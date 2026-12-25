@@ -164,6 +164,7 @@ func TestServidorConquistasFluxoCompleto(t *testing.T) {
 			break
 		}
 	}
+	w.MarcarDBSujo(ana)
 	w.SalvarTudo()
 	tok, _ := banco.CriarSessao(anaID)
 	chave, _ := banco.GerarChave(anaID)

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -101,12 +102,14 @@ func quaseFeito(p *Jogador, chave string, n, modo int) {
 	var c Contador
 	c[modo] = n
 	p.D.Feitos.N[chave] = c
+	p.DBSujo = true
 }
 
 func forteFeito(m *Mundo, p *Jogador, nv int) {
 	p.D.XP[PericiaCombate] = XpDoNivel(nv)
 	p.D.Equipado = map[Slot]string{SlotArma: "espada_estelar", SlotArmadura: "cota_estelar"}
 	p.D.Vida = float64(m.VidaMaxima(p))
+	p.DBSujo = true
 }
 
 func golpeFeito(m *Mundo, p *Jogador, c *CriaturaViva, dano float64) {
@@ -627,20 +630,24 @@ func TestFeitosIdempotenciaFalhaDiscoQuedaEHistorico(t *testing.T) {
 	w.mundo.Conectar(p)
 	w.avancar(1)
 	quaseFeito(p, "coleta:cobre", 2999, 0)
-	falhar := true
-	w.banco.antesSalvar = func(int64) error {
-		if falhar {
+	w.mundo.AguardarSalvamento()
+	var falhar atomic.Bool
+	falhar.Store(true)
+	w.banco.setAntesSalvar(func(int64) error {
+		if falhar.Load() {
 			return errors.New("disco cheio")
 		}
 		return nil
-	}
+	})
 	w.mundo.Feitos.Coletou(p, "cobre", 1, p.X, p.Y)
 	w.avancar(2)
 	if w.mundo.Falhas != 0 || len(linhasConq(w.banco, nil)) != 0 {
 		t.Fatalf("falha não deveria quebrar tick nem gravar parcial: falhas=%d linhas=%d", w.mundo.Falhas, len(linhasConq(w.banco, nil)))
 	}
-	falhar = false
+	falhar.Store(false)
 	w.avancar(6)
+	w.mundo.AguardarSalvamento()
+	w.banco.setAntesSalvar(nil)
 	if !slices.Equal(idsConq(w.banco, p), []string{"coleta_cobre_1"}) {
 		t.Fatalf("retry não gravou: %v", idsConq(w.banco, p))
 	}

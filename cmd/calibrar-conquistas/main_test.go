@@ -32,6 +32,7 @@ func TestCalibrarConquistasSomenteLeitura(t *testing.T) {
 		"coleta:cobre":    {1000, 10800},
 		"abate:rato":      {10, 60},
 	}
+	w.MarcarDBSujo(p)
 	w.SalvarTudo()
 	if err := banco.Fechar(); err != nil {
 		t.Fatal(err)

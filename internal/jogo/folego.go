@@ -73,9 +73,9 @@ func (m *Mundo) folego(p *Jogador) *Folego {
 	dia := InicioDoDia(m.Agora)
 	if p.D.Folego == nil {
 		p.D.Folego = &Folego{Dia: dia}
-		p.Sujo = true
+		MarcarEuSujo(p, EuFolego)
 	} else if p.D.Folego.virar(dia) {
-		p.Sujo = true
+		MarcarEuSujo(p, EuFolego)
 		m.Evento(p, "folego", "Um novo dia no vale. "+LinhaDoFolego(m, p))
 	}
 	return p.D.Folego
@@ -103,12 +103,19 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 		return
 	}
 	antes := f.rende()
+	antesRestaMin := minutosDe(f.resta())
+	antesDescMin := minutosDe(min64(f.Descanso, f.resta()))
 	if antes == 1 {
 		f.Descanso = max64i(0, f.Descanso-dt)
 	}
 	f.Gasto += dt
 	p.Sujo = true
-	if f.rende() != antes {
+	MarcarDBSujo(p)
+	depois := f.rende()
+	if depois != antes || minutosDe(f.resta()) != antesRestaMin || minutosDe(min64(f.Descanso, f.resta())) != antesDescMin {
+		MarcarEuSujo(p, EuFolego)
+	}
+	if depois != antes {
 		m.Evento(p, "folego", LinhaDoFolego(m, p))
 	}
 }

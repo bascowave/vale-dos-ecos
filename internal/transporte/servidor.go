@@ -7,6 +7,8 @@
 package transporte
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -47,6 +49,16 @@ type Config struct {
 
 const limiteNome = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
 
+// recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
+type recursoCache struct {
+	raw          []byte
+	gzip         []byte // nil para tipos não comprimíveis (ex.: pessoa.bin, .png, .woff2)
+	etag         string
+	contentType  string
+	cacheControl string
+	comSeguranca bool
+}
+
 // Servidor reúne mundo, banco, rede, MCP e o estado HTTP.
 type Servidor struct {
 	mundo      *jogo.Mundo
@@ -58,10 +70,19 @@ type Servidor struct {
 	cookies    *Cookies
 	urlPublica string
 	versao     string
-	wiki       []byte
 	srv        *http.Server
 	parar      chan struct{}
 	pararOnce  sync.Once
+
+	// Cache HTTP pré-comprimido no boot (zero fs.ReadFile/gzip/m.mu por GET).
+	wiki            []byte
+	cacheEstaticos  map[string]*recursoCache
+	cacheWiki       *recursoCache
+	cacheDados      *recursoCache
+	cacheMapa       *recursoCache
+	rotaDados       string
+	rotaMapa        string
+	cacheConquistas *recursoCache
 
 	cfg Config
 
@@ -122,7 +143,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		porIP:      NewLimitador(dezMinMs, nil),
 		porNome:    NewLimitador(dezMinMs, nil),
 		conhecidos: map[string]bool{},
-		versao:     calcularVersao(),
+		versao:     calcularVersao(m),
 	}
 	if urlPub != "" {
 		s.oauth = NewOAuth(banco, urlPub, OpcoesOAuth{
@@ -141,12 +162,22 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	}
 	s.mcp = NewMcp(s)
 	s.rede = NewRede(s, m, banco, s.versao, s.cookies.Ler)
+	s.cacheEstaticos = montarCacheEstaticos()
 	dadosWiki := jogo.DadosDaWiki(m.Mapa)
 	if m.Folego {
 		dadosWiki.Textos.Jogar = append(append([]jogo.SecaoGuia(nil), dadosWiki.Textos.Jogar...), jogo.GuiaFolego())
 	}
 	wiki, _ := json.Marshal(dadosWiki)
 	s.wiki = wiki
+	s.cacheWiki = novoRecursoCache(wiki, "application/json; charset=utf-8", "no-cache", true, false)
+	s.rotaDados = "/dados." + s.versao + ".json"
+	s.rotaMapa = "/mapa." + s.versao + ".bin"
+	s.cacheDados = novoRecursoCache(dadosMundoJSON(m, s.versao), "application/json; charset=utf-8", "public, max-age=31536000, immutable", true, false)
+	s.cacheMapa = novoRecursoCache(empacotarMapa4Bit(m.Mapa.Chao), "application/octet-stream", "public, max-age=31536000, immutable", true, false)
+	if m.Feitos != nil && m.Feitos.Mostra() {
+		catBytes, _ := json.Marshal(m.Feitos.Catalogo())
+		s.cacheConquistas = novoRecursoCache(catBytes, "application/json; charset=utf-8", "no-cache", true, false)
+	}
 	return s
 }
 
@@ -202,6 +233,9 @@ func montarPublicos() map[string]string {
 		"/cenario.js":              "cenario.js",
 		"/itens.js":                "itens.js",
 		"/construcoes.js":          "construcoes.js",
+		"/dom.js":                  "dom.js",
+		"/protocolo.js":            "protocolo.js",
+		"/rede.js":                 "rede.js",
 		"/arte/cenario.png":        "arte/cenario.png",
 		"/arte/natureza.png":       "arte/natureza.png",
 		"/arte/animado.png":        "arte/animado.png",
@@ -229,7 +263,7 @@ func montarPublicos() map[string]string {
 	return m
 }
 
-func calcularVersao() string {
+func calcularVersao(m *jogo.Mundo) string {
 	chaves := make([]string, 0, len(PUBLICOS))
 	for k := range PUBLICOS {
 		chaves = append(chaves, k)
@@ -245,7 +279,141 @@ func calcularVersao() string {
 			}
 		}
 	}
+	if m != nil {
+		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|xp40=%d",
+			m.Eventos != nil, m.Covil != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego, jogo.XpDoNivel(jogo.NIVEL_MAXIMO))
+	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// extensaoComprimivel lista APENAS arquivos de web.FS seguros para pré-compressão HTTP gzip.
+// CRÍTICO: nunca comprimir .bin (web/arte/pessoa.bin já é gzip interno p/ DecompressionStream),
+// .png ou .woff2.
+func extensaoComprimivel(ext string) bool {
+	switch ext {
+	case ".html", ".js", ".css", ".svg", ".json":
+		return true
+	}
+	return false
+}
+
+func comprimirGzipNivel(raw []byte, nivel int) []byte {
+	var buf bytes.Buffer
+	gz, err := gzip.NewWriterLevel(&buf, nivel)
+	if err != nil {
+		return nil
+	}
+	if _, err := gz.Write(raw); err != nil {
+		_ = gz.Close()
+		return nil
+	}
+	if err := gz.Close(); err != nil {
+		return nil
+	}
+	if buf.Len() < len(raw) {
+		out := make([]byte, buf.Len())
+		copy(out, buf.Bytes())
+		return out
+	}
+	return nil
+}
+
+func novoRecursoCache(raw []byte, contentType, cacheControl string, comprimir, comSeguranca bool) *recursoCache {
+	sum := sha256.Sum256(raw)
+	rc := &recursoCache{
+		raw:          raw,
+		etag:         `"` + hex.EncodeToString(sum[:8]) + `"`,
+		contentType:  contentType,
+		cacheControl: cacheControl,
+		comSeguranca: comSeguranca,
+	}
+	if comprimir {
+		rc.gzip = comprimirGzipNivel(raw, gzip.BestCompression)
+	}
+	return rc
+}
+
+func montarCacheEstaticos() map[string]*recursoCache {
+	cache := make(map[string]*recursoCache, len(PUBLICOS))
+	for rota, arq := range PUBLICOS {
+		dado, err := fs.ReadFile(web.FS, arq)
+		if err != nil {
+			continue
+		}
+		ext := path.Ext(arq)
+		cc := "no-cache"
+		if ext == ".woff2" {
+			cc = "public, max-age=604800"
+		}
+		cache[rota] = novoRecursoCache(dado, tiposMIME[ext], cc, extensaoComprimivel(ext), true)
+	}
+	return cache
+}
+
+func aceitaGzip(req *http.Request) bool {
+	ae := req.Header.Get("Accept-Encoding")
+	if ae == "" {
+		return false
+	}
+	for _, parte := range strings.Split(ae, ",") {
+		tok := strings.TrimSpace(strings.ToLower(parte))
+		if tok == "gzip" {
+			return true
+		}
+		if strings.HasPrefix(tok, "gzip;") {
+			if strings.Contains(tok, "q=0") && !strings.Contains(tok, "q=0.") {
+				return false
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func etagCombina(inm, etag string) bool {
+	if inm == "" || etag == "" {
+		return false
+	}
+	for _, parte := range strings.Split(inm, ",") {
+		p := strings.TrimSpace(parte)
+		if p == "*" || p == etag || p == "W/"+etag {
+			return true
+		}
+	}
+	return false
+}
+
+func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
+	if rc == nil {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("Não encontrado"))
+		return
+	}
+	w.Header().Set("content-type", rc.contentType)
+	w.Header().Set("cache-control", rc.cacheControl)
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("etag", rc.etag)
+	if rc.comSeguranca {
+		w.Header().Set("referrer-policy", "no-referrer")
+		w.Header().Set("content-security-policy", csp)
+	}
+	if len(rc.gzip) > 0 {
+		w.Header().Set("vary", "Accept-Encoding")
+	}
+	if etagCombina(req.Header.Get("If-None-Match"), rc.etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	corpo := rc.raw
+	if len(rc.gzip) > 0 && aceitaGzip(req) {
+		w.Header().Set("content-encoding", "gzip")
+		corpo = rc.gzip
+	}
+	w.Header().Set("content-length", strconv.Itoa(len(corpo)))
+	w.WriteHeader(http.StatusOK)
+	if req.Method != http.MethodHead {
+		_, _ = w.Write(corpo)
+	}
 }
 
 const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
@@ -353,11 +521,14 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 	case rota == "/codigo":
 		http.Redirect(w, req, s.cfg.CodigoFonte, http.StatusFound)
 		return
-	case rota == "/wiki.json" && req.Method == http.MethodGet:
-		w.Header().Set("content-type", "application/json; charset=utf-8")
-		w.Header().Set("cache-control", "no-cache")
-		w.Header().Set("x-content-type-options", "nosniff")
-		_, _ = w.Write(s.wiki)
+	case rota == "/wiki.json" && (req.Method == http.MethodGet || req.Method == http.MethodHead):
+		servirCache(w, req, s.cacheWiki)
+		return
+	case rota == s.rotaDados && (req.Method == http.MethodGet || req.Method == http.MethodHead):
+		servirCache(w, req, s.cacheDados)
+		return
+	case rota == s.rotaMapa && (req.Method == http.MethodGet || req.Method == http.MethodHead):
+		servirCache(w, req, s.cacheMapa)
 		return
 	case rota == "/mercado.json" && req.Method == http.MethodGet:
 		s.mundo.Travar()
@@ -370,33 +541,14 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		responderJSON(w, 200, map[string]any{"precos": precos, "resumo": resumo})
 		return
 	}
-	arq, ok := PUBLICOS[rota]
+	rc, ok := s.cacheEstaticos[rota]
 	if !ok || (req.Method != http.MethodGet && req.Method != http.MethodHead) {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("Não encontrado"))
 		return
 	}
-	dado, err := fs.ReadFile(web.FS, arq)
-	if err != nil {
-		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte("Não encontrado"))
-		return
-	}
-	ext := path.Ext(arq)
-	cache := "no-cache"
-	if ext == ".woff2" {
-		cache = "public, max-age=604800"
-	}
-	w.Header().Set("content-type", tiposMIME[ext])
-	w.Header().Set("cache-control", cache)
-	w.Header().Set("x-content-type-options", "nosniff")
-	w.Header().Set("referrer-policy", "no-referrer")
-	w.Header().Set("content-security-policy", csp)
-	w.WriteHeader(http.StatusOK)
-	if req.Method != http.MethodHead {
-		_, _ = w.Write(dado)
-	}
+	servirCache(w, req, rc)
 }
 
 // hostValido aceita só hosts locais quando o servidor escuta em loopback
@@ -472,7 +624,7 @@ func (s *Servidor) sessao(req *http.Request) (string, int64, bool) {
 	if token == "" {
 		return "", 0, false
 	}
-	conta, ok := s.banco.ContaDaSessao(token)
+	conta, ok := s.banco.ContaDaSessaoRapida(token)
 	return token, conta, ok
 }
 
@@ -509,7 +661,6 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 400, "Esse ranking não existe.")
 			return
 		}
-		s.mundo.Travar()
 		conc := s.lerConcorrentes()
 		var modos []jogo.Modo
 		if modo != "" {
@@ -517,7 +668,6 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		}
 		todos := jogo.Classificar(conc, lista, modos...)
 		_, conta, temConta := s.sessao(req)
-		s.mundo.Destravar()
 		publica := func(p jogo.Posicao) map[string]any {
 			return map[string]any{"pos": p.Pos, "nome": p.Nome, "valor": p.Valor, "xp": p.XP}
 		}
@@ -541,22 +691,17 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		return
 	}
 	if rota == "/api/conquistas" || rota == "/api/conquistas/ranking" {
-		s.mundo.Travar()
 		f := s.mundo.Feitos
 		if f == nil || !f.Mostra() {
-			s.mundo.Destravar()
 			erroJSON(w, 404, "Não existe.")
 			return
 		}
-		if req.Method != http.MethodGet {
-			s.mundo.Destravar()
+		if req.Method != http.MethodGet && (rota != "/api/conquistas" || req.Method != http.MethodHead) {
 			erroJSON(w, 405, "Método não permitido.")
 			return
 		}
 		if rota == "/api/conquistas" {
-			cat := f.Catalogo()
-			s.mundo.Destravar()
-			responderJSON(w, 200, cat)
+			servirCache(w, req, s.cacheConquistas)
 			return
 		}
 		q := req.URL.Query()
@@ -571,7 +716,6 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		_, famOk := jogo.FAMILIAS[jogo.Familia(familia)]
 		_, rarOk := jogo.RARIDADES[jogo.Raridade(raridade)]
 		if (ordem != "total" && ordem != "pontos") || (modo != "" && !modoOk) || (familia != "" && !famOk) || (raridade != "" && !rarOk) {
-			s.mundo.Destravar()
 			erroJSON(w, 400, "Esse ranking não existe.")
 			return
 		}
@@ -580,13 +724,15 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			c := conta
 			contaPtr = &c
 		}
-		rk := f.Ranking(jogo.FiltroRankingConquistas{
+		s.mundo.Travar()
+		agora, moradores := s.mundo.SnapshotMoradores()
+		s.mundo.Destravar()
+		rk := f.RankingSemTrava(agora, moradores, jogo.FiltroRankingConquistas{
 			Ordem:    ordem,
 			Modo:     jogo.ModoConquista(modo),
 			Familia:  jogo.Familia(familia),
 			Raridade: jogo.Raridade(raridade),
 		}, contaPtr)
-		s.mundo.Destravar()
 		responderJSON(w, 200, rk)
 		return
 	}
@@ -912,44 +1058,33 @@ func (s *Servidor) rankingDeEventos(modo jogo.ModoEco, faixa jogo.Faixa, passada
 	return linhas
 }
 
-// lerConcorrentes devolve o cache de 30 s do ranking. Chamar com m.mu tomado.
+// lerConcorrentes devolve o cache de 30 s do ranking sem segurar m.mu durante o I/O de banco.
 func (s *Servidor) lerConcorrentes() []jogo.Concorrente {
 	agora := time.Now().UnixMilli()
 	s.concMu.Lock()
-	defer s.concMu.Unlock()
-	if agora-s.lidosEm > 30_000 {
-		entradas, err := s.banco.Ranking()
-		if err == nil {
-			lista := make([]jogo.Concorrente, 0, len(entradas))
-			for _, e := range entradas {
-				var d struct {
-					ID       int64                `json:"id"`
-					Nome     string               `json:"nome"`
-					XP       map[jogo.Pericia]int `json:"xp"`
-					XpModo   jogo.XpPorModo       `json:"xpModo"`
-					Historia *jogo.HistoriaDeVida `json:"historia"`
-				}
-				if err := json.Unmarshal(e.Dados, &d); err != nil {
-					continue
-				}
-				if s.mundo.Moradores[d.ID] {
-					continue
-				}
-				if j := s.mundo.Jogadores[d.ID]; j != nil {
-					lista = append(lista, jogo.Concorrente{
-						ID: j.D.ID, Nome: j.D.Nome, XP: j.D.XP, XpModo: j.D.XpModo, Historia: j.D.Historia,
-					})
-				} else {
-					lista = append(lista, jogo.Concorrente{
-						ID: d.ID, Nome: d.Nome, XP: d.XP, XpModo: d.XpModo, Historia: d.Historia,
-					})
-				}
-			}
-			s.concorrentes = lista
-			s.lidosEm = agora
-		}
+	if s.concorrentes != nil && agora-s.lidosEm <= 30_000 {
+		lista := s.concorrentes
+		s.concMu.Unlock()
+		return lista
 	}
-	return s.concorrentes
+	s.concMu.Unlock()
+
+	base, err := s.banco.ConcorrentesRapido()
+	if err != nil {
+		s.concMu.Lock()
+		lista := s.concorrentes
+		s.concMu.Unlock()
+		return lista
+	}
+	s.mundo.Travar()
+	mesclados := s.mundo.MesclarConcorrentesVivos(base)
+	s.mundo.Destravar()
+
+	s.concMu.Lock()
+	s.concorrentes = mesclados
+	s.lidosEm = agora
+	s.concMu.Unlock()
+	return mesclados
 }
 
 // ===== laço =================================================================
@@ -981,11 +1116,13 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 				inicio := agoraMs()
 				g0 := s.banco.TempoGravando().Seconds() * 1000
 				c0 := cpuMs()
+				snap := s.rede.proximoQuadro()
 				s.mundo.Travar()
 				s.mundo.Tick(proximo)
-				s.rede.transmitir()
+				s.rede.CapturarQuadro(snap)
 				s.mundo.Destravar()
 				simulado := agoraMs()
+				s.rede.TransmitirQuadro(snap)
 				fim := agoraMs()
 				medidor.Tick(jogo.AmostraTick{
 					Inicio:   inicio,
@@ -1040,9 +1177,7 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	// Encerrar: para os laços, fecha conexões e grava tudo.
 	s.Parar()
 	s.rede.Fechar()
-	s.mundo.Travar()
-	s.mundo.SalvarTudo()
-	s.mundo.Destravar()
+	s.mundo.Fechar()
 	_ = s.banco.Fechar()
 	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1069,29 +1204,4 @@ func (s *Servidor) RodarSinais(ctx context.Context) error {
 // agoraMs é o relógio monotônico em ms (para o Medidor).
 func agoraMs() float64 {
 	return float64(time.Now().UnixNano()) / 1e6
-}
-
-// cpuMs soma user+system do processo em ms (lê /proc/self/stat; 0 fora do Linux).
-func cpuMs() float64 {
-	b, err := os.ReadFile("/proc/self/stat")
-	if err != nil {
-		return 0
-	}
-	// campos 14 e 15 (utime, stime) em jiffies, depois do último ')' do nome.
-	s := string(b)
-	i := strings.LastIndex(s, ")")
-	if i < 0 {
-		return 0
-	}
-	campos := strings.Fields(s[i+1:])
-	if len(campos) < 13 {
-		return 0
-	}
-	utime, err1 := strconv.ParseFloat(campos[11], 64)
-	stime, err2 := strconv.ParseFloat(campos[12], 64)
-	if err1 != nil || err2 != nil {
-		return 0
-	}
-	const hz = 100.0 // USER_HZ no Linux
-	return (utime + stime) * 1000 / hz
 }

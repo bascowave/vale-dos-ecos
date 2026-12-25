@@ -16,14 +16,16 @@ export function desenho(id) {
 
 /** `ui`: el, abas, selecao, verPerfil, abrir, redesenhar e aberto(), do painel que hospeda este. */
 export function criarConquistas(J, ui) {
-  const { el } = ui; let catalogo = null, pedindo = false, meu = null, novas = new Set(), veio = 0;
+  const { el } = ui; let catalogo = null, catalogoVersao = null, pedindo = false, meu = null, novas = new Set(), veio = 0;
   const v = { aba: 'andamento', aberto: null, ordem: 'total', lista: null, falhou: false, pedido: 0 };
   const daColecao = { familia: '', raridade: '' }, doRanking = { modo: '', familia: '', raridade: '' }; // cada aba com os seus filtros
   const ligadas = () => !!J.mundo?.conquistas, visivel = () => ui.aberto() === 'conquistas';
   const pedir = extra => { if (ligadas() && J.id) J.enviar({ t: 'conquistas', ...extra }); };
   async function buscarCatalogo() {
-    if (catalogo || pedindo) return; pedindo = true;
-    try { const r = await fetch('/api/conquistas'); if (r.ok) { catalogo = await r.json(); catalogo.porId = new Map(catalogo.conquistas.map(c => [c.id, c])); } } catch { /* tenta de novo na próxima leitura */ }
+    const versao = J.mundo?.versao ?? null;
+    if ((catalogo && catalogoVersao === versao) || pedindo) return;
+    pedindo = true;
+    try { const r = await fetch('/api/conquistas'); if (r.ok) { catalogo = await r.json(); catalogo.porId = new Map(catalogo.conquistas.map(c => [c.id, c])); catalogoVersao = versao; } } catch { /* tenta de novo na próxima leitura */ }
     pedindo = false; if (visivel()) ui.redesenhar();
   }
   async function buscarRanking() {
@@ -32,6 +34,13 @@ export function criarConquistas(J, ui) {
     if (pedido !== v.pedido) return; v.lista = d; v.falhou = !d; if (visivel()) ui.redesenhar();
   }
   setInterval(() => { if (!visivel() || document.hidden) return; if (v.aba === 'ranking') { if (++veio % 3 === 0) buscarRanking(); } else pedir(); }, 10_000);
+  let focoEm = 0;
+  function aoVoltarFoco() {
+    if (document.hidden || !visivel() || !J.id) return;
+    const t = performance.now(); if (t - focoEm < 500) return; focoEm = t;
+    if (v.aba === 'ranking') buscarRanking(); else pedir();
+  }
+  document.addEventListener('visibilitychange', aoVoltarFoco);
 
   /** Raridade em palavra e em forma: círculo, losango e estrela. A cor só reforça. */
   const insignia = (c, tem = true) => el('span', { class: `insignia ${c.raridade ?? 'marca'}${tem ? '' : ' falta'}`, ariaHidden: 'true' }, el('i'), el('img', { src: desenho(c.icone), alt: '' }));
@@ -91,10 +100,14 @@ export function criarConquistas(J, ui) {
   }
 
   return {
-    ligadas, painel, dados: () => [!!catalogo, meu, [...novas], v.aba, v.aberto, v.ordem, v.lista, v.falhou, daColecao, doRanking], pedir, selo: () => (meu?.novas ? [meu.novas, meu.novas === 1 ? '1 nova' : `${meu.novas} novas`] : ['', '']),
+    ligadas, painel, aoVoltarFoco, dados: () => [!!catalogo, meu, [...novas], v.aba, v.aberto, v.ordem, v.lista, v.falhou, daColecao, doRanking], pedir, selo: () => (meu?.novas ? [meu.novas, meu.novas === 1 ? '1 nova' : `${meu.novas} novas`] : ['', '']),
     chegou(m) { meu = m; if (visivel()) for (const [id, i] of Object.entries(m.itens)) if (i.tem?.nova) novas.add(id); if (visivel() && m.novas) pedir({ vistas: true }); },
     abriu() { if (ligadas()) { novas = new Set(Object.entries(meu?.itens ?? {}).filter(([, i]) => i.tem?.nova).map(([id]) => id)); buscarCatalogo(); pedir({ vistas: true }); if (v.aba === 'ranking') buscarRanking(); } },
-    entrou() { meu = null; novas = new Set(); catalogo = null; pedir(); },
+    entrou() {
+      meu = null; novas = new Set();
+      if (catalogoVersao !== (J.mundo?.versao ?? null)) { catalogo = null; catalogoVersao = null; }
+      pedir();
+    },
     /** Parte do perfil de qualquer personagem. No próprio, leva ao painel: no celular em pé é por aqui que se chega. */
     noPerfil(p, eu) {
       const c = p.conquistas; if (!ligadas() || !c) return [];

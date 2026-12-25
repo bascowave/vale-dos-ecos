@@ -252,32 +252,41 @@ internal/jogo/          simulação, dados e regras (pacote único)
   grupos.go            convites, membros e liderança
   wiki.go              textos e dados da wiki
   cripto.go            senhas, tokens e envelope
-  banco.go             SQLite                       moradores.go  personagens do servidor
-  aparencia.go         opções de visual             falas.go   falas dos moradores e sussurros
+  banco.go             SQLite                       banco_pg.go  PostgreSQL 17 (DATABASE_URL)
+  snapshot.go          snapshot imutável p/ rede    moradores.go personagens do servidor
+  aparencia.go         opções de visual             falas.go     falas dos moradores e sussurros
+internal/protocolo/    codec binário VEP-v2 (stdlib pura, espelho de web/protocolo.js)
 internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
-  servidor.go          rotas HTTP, contas e laço do jogo
+  servidor.go          rotas HTTP, contas, cache estático gzip e laço do jogo
   acesso.go            cookie, origem e limite de tentativas
   oauth.go             entrada de aplicativos por OAuth 2.1
-  rede.go              WebSocket dos navegadores
-  mcp.go               ferramentas dos agentes
+  rede.go              WebSocket dos navegadores (VEP-v2 + fallback vale-v1, pipeline 2 fases)
+  envio.go             escritor assíncrono limitado por socket (G2, close-on-overflow)
+  mcp.go               ferramentas dos agentes (Streamable HTTP, lote <= 10)
+protocol/              contrato VEP-v2 (vep-v2.json), vetores de ouro (vectors.json) e paridade JS (test_parity.mjs)
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
-                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos, simular-desafios,
+                       auditoria-saldos, copia-cifrada, importar-postgres, relatorio-eventos, simular-eventos, simular-desafios,
                        calibrar-conquistas
-web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
+web/                   cliente em Canvas (ES Modules vanilla, zero bundler);
+                       protocolo.js e rede.js implementam VEP-v2 resiliente com fallback vale-v1;
+                       dom.js centraliza criação segura de DOM;
+                       quase toda a arte é desenhada por código em pintura.js;
                        as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
                        os enfeites do chão são sorteados por região em cenario.js;
                        as construções com desenho próprio ficam em construcoes.js;
                        itens.js é gerado por arte/itens/gerar.mjs, não edite à mão;
                        as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
+deploy/                stack de produção VPS (docker-compose.vps.yml, postgresql.conf, Caddyfile, backup-pg.sh)
 arte/                  modelos do Blender e scripts que geram esses arquivos; as folhas de cenário ficam em arte/cenario
                        os ícones de itens em arte/itens e as construções em arte/construcoes
 ```
 
 ```powershell
 go test ./...
+node protocol/test_parity.mjs
 ```
 
-`go vet ./...` confere o código. `go run ./cmd/bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do comando).
+`go vet ./...` confere o código e `node protocol/test_parity.mjs` valida a paridade bit-a-bit do protocolo VEP-v2 entre Go e JS (com `TEST_DATABASE_URL`, `go test ./internal/jogo/...` também executa a suíte de integração contra PostgreSQL 17). `go run ./cmd/bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do comando).
 
 ## Configuração
 
@@ -285,7 +294,10 @@ go test ./...
 |---|---|---|
 | `PORT` | 3737 | porta |
 | `HOST` | 127.0.0.1 | use `0.0.0.0` para aceitar outros computadores |
-| `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
+| `DATABASE_URL` | | URL PostgreSQL 17 para produção (`postgres://usuario:senha@host:5432/banco?sslmode=disable`); sobrepõe `BANCO` |
+| `BANCO` | `dados/vale.db` | arquivo SQLite usado quando `DATABASE_URL` não está definida (`:memory:` em memória); faça backup dele |
+| `ARGON_CONCORRENCIA` | 1 | hashes Argon2id simultâneos no login/cadastro (`1` a `4`, ~46 MiB cada; fila de 40 responde `503 Retry-After: 5`) |
+| `SONDA` | | `1` ativa sonda de diagnóstico de ticks lentos/CPU do host nos primeiros 15 min após o boot |
 | `EVENTOS` | | `1` liga os eventos (Lobo Alfa e Invasão do Prado). Desligado, o jogo é o de sempre e só prêmios já ganhos são entregues. Veja [docs/HOMOLOGACAO-EVENTOS.md](docs/HOMOLOGACAO-EVENTOS.md) |
 | `FOLEGO` | | `1` liga as horas cheias por dia: 6 h rendendo tudo, 4 h pela metade e depois um décimo, com bônus de descanso, as 2 vitórias cheias por dia em chefes e eventos, e os níveis 50% mais caros a partir do 10. Ao ligar ou desligar, a experiência das fichas é convertida na partida, sem mudar o nível de ninguém. Desligado, tudo rende sempre por inteiro, e os prêmios e os níveis são os de sempre. Antes de voltar para uma versão sem isso, reinicie com ele desligado. Veja [docs/PROPOSTA-FOLEGO.md](docs/PROPOSTA-FOLEGO.md) |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
@@ -299,9 +311,37 @@ go test ./...
 | `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 
-**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Há um `Dockerfile`; monte um volume em `/app/dados`.
+### Implantação em VPS (PostgreSQL 17 + Caddy)
 
-`go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
+Para produção numa VPS (`2 vCPU / 12 GB RAM / 100 GB NVMe / 5 TB/mês egress`), a pasta `deploy/` traz a stack pronta com **PostgreSQL 17**, **binário Go** e **Caddy 2** (TLS 1.3 + HTTP/2 + WebSocket):
+
+```sh
+# crie deploy/.env com POSTGRES_PASSWORD, DOMINIO e URL_PUBLICA
+docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env up -d --build
+```
+
+O fôlego vem ligado nesta stack; `FOLEGO=0` em `deploy/.env` desliga.
+
+**Trazer os jogadores do SQLite.** Faça isto antes do primeiro `up` do jogo, porque o importador só aceita um banco vazio. Pare o servidor antigo e copie a pasta `dados` inteira (o `vale.db` e, se existirem, o `-wal` e o `-shm`) para a VPS:
+
+```sh
+C="docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env"
+$C up -d --wait postgres
+$C run --rm --build --no-deps --user root -v /caminho/dados:/origem vale-dos-ecos ./importar-postgres /origem/vale.db
+$C up -d --build
+```
+
+Contas, senhas, sessões, chaves, personagens, mercado, conquistas e eventos vão juntos, com os mesmos ids. O arquivo de origem não é alterado, e se algo falhar nada fica gravado no destino. Fora do Docker: `DATABASE_URL=... go run ./cmd/importar-postgres dados/vale.db`.
+
+- Ajuste de banco: [deploy/postgresql.conf](deploy/postgresql.conf) (`max_connections=40`, `shared_buffers=2GB`, `wal_compression=lz4`, autovacuum ajustado aos lotes de 15 s).
+- Proxy reverso: [deploy/Caddyfile](deploy/Caddyfile) (preserva `Host`, headers de segurança e não recomprime estáticos nem `pessoa.bin`).
+- Backup diário verificado (`pg_dump -Fc` + `pg_restore --list`, 7 diários + 4 semanais): [deploy/backup-pg.sh](deploy/backup-pg.sh).
+
+**Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Se rodar em contêiner avulso com SQLite, monte um volume em `/app/dados`.
+
+Para bancos SQLite, `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
+
+Documentação de engenharia e desempenho: [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md) (especificação do protocolo binário híbrido VEP-v2), [docs/BENCHMARKS-VPS.md](docs/BENCHMARKS-VPS.md) (provas de carga reais com k6 e PostgreSQL em 2 vCPU), [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md) (manual de arquitetura e invariantes).
 
 Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto), [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos) e [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md) (cores, tipografia, medidas e componentes).
 

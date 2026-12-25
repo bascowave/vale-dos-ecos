@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -309,30 +310,35 @@ func TestConquistasEventosQuedaDuranteEventoEFalhaDisco(t *testing.T) {
 		})
 		return nil
 	})
-	quebras := 0
-	falhar := true
-	w2.banco.antesSalvar = func(int64) error {
-		if falhar {
-			quebras++
+	w2.mundo.AguardarSalvamento()
+	var quebras atomic.Int64
+	var falhar atomic.Bool
+	falhar.Store(true)
+	w2.banco.setAntesSalvar(func(int64) error {
+		if falhar.Load() {
+			quebras.Add(1)
 			return errors.New("disco")
 		}
 		return nil
-	}
+	})
 	w2.mundo.Premios.Pagar(p2)
-	if quebras != 1 || p2.D.Fragmentos != 0 || len(w2.mundo.Feitos.aGravar) != 0 || len(w2.mundo.Feitos.vivo(p2).pendentes) != 0 {
-		t.Fatalf("rollback do prêmio falhou: quebras=%d frag=%d", quebras, p2.D.Fragmentos)
+	if quebras.Load() != 1 || p2.D.Fragmentos != 0 || len(w2.mundo.Feitos.aGravar) != 0 || len(w2.mundo.Feitos.vivo(p2).pendentes) != 0 {
+		t.Fatalf("rollback do prêmio falhou: quebras=%d frag=%d", quebras.Load(), p2.D.Fragmentos)
 	}
 	w2.mundo.Premios.Avisar(p2.D.ID)
 	for i := 0; i < 100; i++ {
 		w2.mundo.Tick(w2.mundo.Agora + TICK)
 	}
-	if quebras <= 1 || !slices.Equal(idsTodasConq(w2.banco), base) {
-		t.Fatalf("retry com falha falhou: quebras=%d ids=%v", quebras, idsTodasConq(w2.banco))
+	w2.mundo.AguardarSalvamento()
+	if quebras.Load() <= 1 || !slices.Equal(idsTodasConq(w2.banco), base) {
+		t.Fatalf("retry com falha falhou: quebras=%d ids=%v", quebras.Load(), idsTodasConq(w2.banco))
 	}
-	falhar = false
+	falhar.Store(false)
 	for i := 0; i < 200; i++ {
 		w2.mundo.Tick(w2.mundo.Agora + TICK)
 	}
+	w2.mundo.AguardarSalvamento()
+	w2.banco.setAntesSalvar(nil)
 	w2.mundo.Falhas = 0
 	cntAlvo := 0
 	for _, id := range idsTodasConq(w2.banco) {

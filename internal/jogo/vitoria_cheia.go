@@ -48,7 +48,7 @@ func (m *Mundo) temVitoriaCheia(p *Jogador) bool {
 func (m *Mundo) usarVitoriaCheia(p *Jogador) {
 	if f := m.folego(p); f != nil {
 		f.Vitorias++
-		p.Sujo = true
+		MarcarEuSujo(p, EuFolego)
 	}
 }
 

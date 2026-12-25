@@ -1,0 +1,192 @@
+{
+  "name": "Vale Wire Protocol (VEP-v2)",
+  "version": 2,
+  "schema_id": "vep-v2.0",
+  "schema_hash_algo": "fnv1a-32",
+  "subprotocols": ["vale-v2", "vale-v1"],
+  "compression": {
+    "codec": "deflate-raw",
+    "rfc": "RFC 1951",
+    "threshold_bytes": 1024,
+    "scope": "bytes after fixed header (offset 2 if has_seq=0, offset 6 if has_seq=1)"
+  },
+  "limits": {
+    "max_array": 4096,
+    "max_string": 2048,
+    "max_name": 64,
+    "max_frame": 1048576
+  },
+  "sentinels": {
+    "no_wire_id": 0,
+    "no_index_u16": 65535,
+    "no_patente_u8": 255,
+    "no_prev_piso_u8": 255,
+    "desgaste_delete_u16": 65535
+  },
+  "header": {
+    "byte0_flags_ver": {
+      "bits_0_2": "ver (uint3, must equal 2)",
+      "bit_3": "comp (1 = deflate-raw payload after header)",
+      "bit_4": "has_seq (1 = epoch:u16_le + seq:u16_le after opcode)",
+      "bit_5": "urgent (1 = immediate flush frame)",
+      "bits_6_7": "reserved (0 on encode, ignored on decode)"
+    },
+    "byte1": "opcode (uint8)",
+    "optional_seq": ["epoch:u16_le", "seq:u16_le"]
+  },
+  "opcodes": {
+    "0x01": { "name": "OP_HELLO_C", "dir": "C->S", "has_seq": false, "payload": "json (optional deflate-raw)" },
+    "0x02": { "name": "OP_HELLO_S", "dir": "S->C", "has_seq": false, "payload": "json (optional deflate-raw)" },
+    "0x03": { "name": "OP_TICK", "dir": "S->C", "has_seq": true, "payload": "repeated [sec_id:u8][byte_len:uvarint][body]" },
+    "0x04": { "name": "OP_KEYFRAME", "dir": "S->C", "has_seq": true, "payload": "[room_id:u32_le] + repeated [sec_id:u8][byte_len:uvarint][body]" },
+    "0x05": { "name": "OP_RESYNC", "dir": "C->S", "has_seq": false, "payload": "[epoch:u16_le][seq:u16_le][reason:u8]" },
+    "0x06": { "name": "OP_VISIBILITY", "dir": "C->S", "has_seq": false, "payload": "[hidden:u8]" },
+    "0x07": { "name": "OP_VIEWPORT", "dir": "C->S", "has_seq": false, "payload": "[rx:u8][ry:u8]" },
+    "0x10": { "name": "OP_JSON_COLD", "dir": "S<->C", "has_seq": false, "payload": "utf8 json (optional deflate-raw >= 1024 B)" }
+  },
+  "wire_id": {
+    "encoding": "uvarint (uint32)",
+    "formula": "(kind3 & 0x7) | (num << 3)",
+    "max_num": 536870911,
+    "prefixes": {
+      "0": "",
+      "1": "j",
+      "2": "c",
+      "3": "r",
+      "4": "e",
+      "5": "s"
+    }
+  },
+  "enums": {
+    "acoes": ["", "corte", "mineracao", "pesca", "coleta", "oficio"],
+    "controles": ["h", "r", "a", "m"],
+    "atividades": [
+      "andando",
+      "coletando",
+      "lutando",
+      "fabricando",
+      "descansando",
+      "guardando",
+      "reabastecendo",
+      "esperando",
+      "recuando",
+      "caido",
+      "pausado"
+    ],
+    "resync_reasons": {
+      "1": "seq_gap",
+      "2": "unknown_ent",
+      "3": "decode_err",
+      "4": "tab_resume"
+    }
+  },
+  "aparencia": {
+    "count": 9,
+    "packed_bytes": 5,
+    "layout": "LSB-first 4-bit nibbles: b[k] = a[2k] | (a[2k+1] << 4); b[4] = a[8] & 0x0f",
+    "fields": [
+      { "chave": "corpo", "opcoes": 2 },
+      { "chave": "pele", "opcoes": 8 },
+      { "chave": "cabelo", "opcoes": 13 },
+      { "chave": "corCabelo", "opcoes": 12 },
+      { "chave": "olhos", "opcoes": 6 },
+      { "chave": "barba", "opcoes": 5 },
+      { "chave": "traje", "opcoes": 3 },
+      { "chave": "corRoupa", "opcoes": 10 },
+      { "chave": "corCalca", "opcoes": 6 }
+    ]
+  },
+  "sections": {
+    "0x01": {
+      "name": "SEC_REMOVES",
+      "fields": ["count:uvarint", "wire_id:uvarint[count]"]
+    },
+    "0x02": {
+      "name": "SEC_PLAYER_META",
+      "fields": [
+        "count:uvarint",
+        "items[count]: { wire_id:uvarint, look_ver:u16_le, nome:str(max 64), aparencia:5B, arma:u16_le, armadura:u16_le, patente:u8(0xFF=null), nivel_combate:u8, vida_max:uvarint, controle:u8 }"
+      ]
+    },
+    "0x03": {
+      "name": "SEC_SPAWNS",
+      "kinds": {
+        "1": "j: { wire_id:uvarint, look_ver:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, acao:u8 }",
+        "2": "c: { wire_id:uvarint, tipo_idx:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, vida_max:uvarint, flags:u8(bit0=ev, bit1=desafio) }",
+        "3": "r: { wire_id:uvarint, tipo_idx:u16_le, x:u8, y:u8, cargas:u8 }"
+      }
+    },
+    "0x04": {
+      "name": "SEC_DELTAS",
+      "mask_bits": {
+        "0": "pos (x:u8, y:u8, dur10:u8)",
+        "1": "vida (uvarint)",
+        "2": "vida_max (uvarint) + nivel_combate (u8)",
+        "3": "acao (u8) + controle (u8)",
+        "4": "cargas (u8)",
+        "5": "look_ver (u16_le)",
+        "7": "has_ext ([ext_len:uvarint][tlv_bytes], skipped if unknown)"
+      }
+    },
+    "0x05": {
+      "name": "SEC_FX",
+      "types": {
+        "0": "dano: { i:wire_id, de:wire_id(0=none), x:u8, y:u8, v:uvarint }",
+        "1": "veneno: { i:wire_id, x:u8, y:u8, v:uvarint }",
+        "2": "aviso: { i:wire_id, x:u8, y:u8, r:u8, ms:u16_le }",
+        "3": "tiro: { de_x:u8, de_y:u8, x:u8, y:u8 }",
+        "4": "cura: { x:u8, y:u8, v:uvarint }",
+        "5": "item: { x:u8, y:u8, item_idx:u16_le, q:uvarint }",
+        "6": "nivel: { x:u8, y:u8, pericia_idx:u8, n:u8 }",
+        "7": "conquista: { x:u8, y:u8 }",
+        "8": "fala: { i:wire_id, x:u8, y:u8, s:str }",
+        "9": "sussurro: { x:u8, y:u8, s:str }",
+        "10": "ponto: { x:u8, y:u8 }",
+        "11": "pensar: { i:wire_id, s:str }",
+        "12": "pose: { i:wire_id, p:str, ms:u16_le }",
+        "13": "abrigo: { i:wire_id, r:u8, ms:u16_le }",
+        "14": "brasa: { x:u8, y:u8, ms:u16_le }",
+        "15": "pedra_batch: { ms:u16_le, n:u8, pontos[n]: (x:u8, y:u8) }"
+      }
+    },
+    "0x06": {
+      "name": "SEC_CAM",
+      "fields": ["x:u8", "y:u8"]
+    },
+    "0x07": {
+      "name": "SEC_EU_HOT",
+      "dirty_mask_u16_le": {
+        "0": "vida (uvarint) + vida_max (uvarint)",
+        "1": "ouro (uvarint)",
+        "2": "xp_delta: count:uvarint + [pericia_idx:u8, val:uvarint]",
+        "3": "inv_delta: count:uvarint + [item_idx:u16_le, qtd:uvarint (0=delete)]",
+        "4": "desgaste_delta: count:uvarint + [item_idx:u16_le, val100:u16_le (0xFFFF=delete)]",
+        "5": "chao: count:uvarint + [i:wire_id, x:u8, y:u8, item_idx:u16_le, n:uvarint, resta:uvarint]",
+        "6": "alvo (wire_id, 0=null)",
+        "7": "progresso: ativo:u8 + if ativo!=0 [resta:uvarint, dur:uvarint]",
+        "8": "flags:u8 (bit0=caido, bit1=veneno, bit2=fuga, bit3=assumido, bit4=agente, bit5=agenteVivo)",
+        "15": "has_ext ([ext_len:uvarint][tlv_bytes], skipped if unknown)"
+      }
+    },
+    "0x08": {
+      "name": "SEC_GRUPO_VITALS",
+      "fields": [
+        "count:uvarint",
+        "membros[count]: { wire_id:uvarint, ctrl:u8, flags:u8(bit0=has_stats), if has_stats: [vida:uvarint, vida_max:uvarint, lv:u8, x:u8, y:u8] }"
+      ]
+    },
+    "0x09": {
+      "name": "SEC_PROGRESSO_TICK",
+      "fields": [
+        "ativo:u8 (0=inativo/null, 1..11=rodando+atividade[ativo-1], 128=pausado)",
+        "if ativo!=0: [voltas:uvarint(0=null), volta:uvarint, passos_concluidos:uvarint, passos_total:uvarint, ativo_seg:uvarint, falta_passo:str, falta_plano:str, passo_feito:uvarint, passo_qtd:uvarint, prev_seg:uvarint, prev_piso:u8(0=false,1=true,0xFF=null)]"
+      ]
+    }
+  },
+  "evolution_rules": [
+    "Catalog interning tables (itens, criaturas incl. eventos+covil+desafios, recursos, pericias) are sorted deterministically by UTF-8/ASCII code point from /dados.<versao>.json and verified by mundoHash.",
+    "Unknown sections inside OP_TICK/OP_KEYFRAME are skipped via [sec_id:u8][byte_len:uvarint].",
+    "Unknown fields in SEC_DELTAS (bit7) and SEC_EU_HOT (bit15) are skipped via [ext_len:uvarint][tlv_bytes].",
+    "Cold UI payloads live inside OP_JSON_COLD with additive JSON evolution and optional stateless deflate-raw >= 1024 B."
+  ]
+}
