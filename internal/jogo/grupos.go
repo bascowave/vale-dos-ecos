@@ -16,6 +16,7 @@ const (
 	validadeConvite = 120_000
 	esperaRecusa    = 60_000
 	perto           = 20
+	esperaLider     = 60_000 // quem lidera e sai do vale tem este tempo para voltar antes de perder a liderança
 )
 
 // Membro é alguém do grupo (id e nome do personagem).
@@ -46,6 +47,8 @@ type Grupos struct {
 	Recusas      map[string]int64          // "quem>convidado" → até quando não pode insistir
 	Falas        map[int64][]Fala
 	Proximo      int64
+	semLider     map[int64]int64 // grupo → desde quando quem lidera está fora do vale
+	conferirEm   int64
 }
 
 // NewGrupos monta os grupos a partir do que está gravado no banco.
@@ -59,6 +62,7 @@ func NewGrupos(mundo *Mundo, banco *Banco) *Grupos {
 		Recusas:      map[string]int64{},
 		Falas:        map[int64][]Fala{},
 		Proximo:      1,
+		semLider:     map[int64]int64{},
 	}
 	var salvos []*Grupo
 	if banco.Ler("grupos", &salvos) {
@@ -347,6 +351,7 @@ func (g *Grupos) remover(gr *Grupo, id int64) {
 		}
 		delete(g.Todos, gr.ID)
 		delete(g.Falas, gr.ID)
+		delete(g.semLider, gr.ID)
 	} else {
 		if gr.Lider == id {
 			lider := gr.Membros[0].ID
@@ -365,6 +370,40 @@ func (g *Grupos) remover(gr *Grupo, id int64) {
 		g.avisar(gr, "grupo", fmt.Sprintf("%s saiu do grupo. Quem lidera é %s.", m.Nome, liderNome))
 	}
 	g.gravar()
+}
+
+// Tick passa a liderança adiante quando quem lidera sai do vale e não volta a tempo.
+// Sem isso, ninguém mais poderia convidar nem remover. Se não há ninguém no vale, espera alguém voltar.
+func (g *Grupos) Tick() {
+	t := g.Mundo.Agora
+	if t < g.conferirEm {
+		return
+	}
+	g.conferirEm = t + 1000
+	mudou := false
+	for id, gr := range g.Todos {
+		if g.Mundo.Jogadores[gr.Lider] != nil {
+			delete(g.semLider, id)
+			continue
+		}
+		desde, ok := g.semLider[id]
+		if !ok {
+			g.semLider[id] = t
+			continue
+		}
+		presentes := g.Presentes(gr)
+		if t-desde < esperaLider || len(presentes) == 0 {
+			continue
+		}
+		novo := presentes[0]
+		gr.Lider = novo.D.ID
+		delete(g.semLider, id)
+		mudou = true
+		g.avisar(gr, "grupo", fmt.Sprintf("Quem liderava saiu do vale. Agora quem lidera é %s.", novo.D.Nome))
+	}
+	if mudou {
+		g.gravar()
+	}
 }
 
 // RegistrarFala guarda uma fala no histórico do grupo (máximo 30).
