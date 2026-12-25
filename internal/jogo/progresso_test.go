@@ -76,8 +76,8 @@ func TestProgressoRitmoVoltaPausaEGanhos(t *testing.T) {
 	}
 
 	// Formatação auxiliar.
-	if Duracao(65) != "1 min 5 s" && !strings.Contains(Duracao(65), "1") {
-		t.Fatalf("Duracao(65) = %q", Duracao(65))
+	if Duracao(65) != "65 s" || Duracao(120) != "2 min" {
+		t.Fatalf("Duracao inesperada: %q / %q", Duracao(65), Duracao(120))
 	}
 	if !strings.Contains(DizerPrevisao(prevNada("sem dados")), "sem dados") {
 		t.Fatalf("DizerPrevisao sem motivo")

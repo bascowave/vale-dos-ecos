@@ -48,9 +48,12 @@ func TestObjetivosERotaCompartilhada(t *testing.T) {
 		t.Fatalf("esperava caçada compartilhada de rato (5 em vez de 8): %+v", rota.Compartilhados)
 	}
 
-	// Contrato disponível compatível com rato aparece em Aceitar e em RotaSeAceitar.
+	// Contrato disponível compatível com rato (volume suficiente para poupar > 0,5 min) aparece em Aceitar e RotaSeAceitar.
+	c1.Quantidade = 30
+	c2.Quantidade = 50
+	p.D.Contratos = []Contrato{c1, c2}
 	c3 := Contrato{
-		ID: 903, Quadro: "costa", Tamanho: 1, Tipo: "cacar", Alvo: "rato", Quantidade: 4, Feito: 0,
+		ID: 903, Quadro: "costa", Tamanho: 1, Tipo: "cacar", Alvo: "rato", Quantidade: 40, Feito: 0,
 		Ouro: 25, XP: 20, Pericia: PericiaCombate, Aceito: false,
 	}
 	p.D.Contratos = append(p.D.Contratos, c3)

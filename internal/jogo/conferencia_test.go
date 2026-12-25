@@ -47,25 +47,22 @@ func TestConferirSequenciaPreRequisitos(t *testing.T) {
 		t.Fatalf("esperava impossivel por falta de material: %+v", res)
 	}
 
-	// Ouro insuficiente para comprar -> impossivel.
+	// Ouro insuficiente para comprar -> condicional ("sem ganhar mais no caminho").
 	compraCara := plano([]Passo{{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(100)}})
 	dPobre := partidaBase()
 	dPobre.Ouro = 1
 	res = ConferirSequencia(compraCara, dPobre)
-	if !temTipoAviso(res, AvisoImpossivel) {
-		t.Fatalf("esperava impossivel por falta de ouro: %+v", res)
+	if !temTipoAviso(res, AvisoCondicional) {
+		t.Fatalf("esperava condicional por falta de ouro: %+v", res)
 	}
 
-	// Venda aberta torna o teto de ouro infinito -> não deve bloquear como impossivel.
+	// Venda aberta torna o teto de ouro infinito -> some o aviso de falta de ouro.
 	dVenda := partidaBase()
 	dVenda.Ouro = 1
 	dVenda.VendasAbertas = true
 	res = ConferirSequencia(compraCara, dVenda)
-	if temTipoAviso(res, AvisoImpossivel) {
-		t.Fatalf("com venda aberta não deveria ser impossivel: %+v", res)
-	}
-	if !temTipoAviso(res, AvisoCondicional) {
-		t.Fatalf("esperava condicional com venda aberta: %+v", res)
+	if temTipoAviso(res, AvisoImpossivel) || temTipoAviso(res, AvisoCondicional) {
+		t.Fatalf("com venda aberta não deveria avisar falta de ouro: %+v", res)
 	}
 
 	// Encomenda aberta libera item condicional para fabricar.

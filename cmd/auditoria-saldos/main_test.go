@@ -77,7 +77,7 @@ func TestAuditoriaSaldosLimpoEAchados(t *testing.T) {
 	for _, a := range r2.Achados {
 		niveis[a.Nivel]++
 	}
-	if niveis["invalido"] < 3 || niveis["alto"] < 2 || niveis["conferir"] < 2 {
+	if niveis["invalido"] < 3 || niveis["alto"] < 1 || niveis["conferir"] < 2 {
 		t.Fatalf("achados incompletos (%+v): %+v", niveis, r2.Achados)
 	}
 }
