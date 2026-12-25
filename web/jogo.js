@@ -90,7 +90,8 @@ function receber(m) {
     case 'conquistas': paineis.conquistasChegaram(m); break;
     case 'progresso': J.progresso = m.p; paineis.andou(); break;
     case 'rota': J.rota = m; paineis.rotaChegou(); break;
-    case 'ocorrencias': paineis.ev.chegou(m); break;
+    case 'ocorrencias': paineis.ev.chegou(m); paineis.agenda.pintar(); break;
+    case 'chefes': paineis.agenda.chegou(m); break;
     case 'covil': covil.chegou(m); break;
     case 'eventos': paineis.ev.pessoal(m); break;
     case 'resultado': paineis.ev.resultado(m); break;
@@ -466,7 +467,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { paineis.ev.sair(); covil.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { ws.onmessage = null; try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); guardarDentro(true); recemEntrou = true; reconectar(); }

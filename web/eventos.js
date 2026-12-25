@@ -117,8 +117,9 @@ export function criarEventos(J, f) {
   // ----- o que chega e o que passa com o tempo -----
   const faltava = new Map();
   setInterval(() => {
-    if (!J.mundo?.eventos || !J.id) return;
-    for (const e of document.querySelectorAll('.contagem')) e.textContent = conta(e.dataset.ate - agora());
+    if (!J.id) return;
+    for (const e of document.querySelectorAll('.contagem[data-ate]')) e.textContent = conta(e.dataset.ate - agora());
+    if (!J.mundo?.eventos) return;
     for (const o of J.ocorrencias) {
       const resta = (o.inicio - agora()) / MIN, antes = faltava.get(o.id); faltava.set(o.id, resta); if (!inscrito(o) || emCurso(o) || antes === undefined) continue;
       const n = LEMBRETES.find(q => antes > q && resta <= q && resta > 0); if (n) J.avisar(`${modelo(o).nome} abre em ${n} min.`);
@@ -131,7 +132,7 @@ export function criarEventos(J, f) {
     const vivo = m.lista.find(emCurso); f.selo(vivo ? '!' : 0, vivo ? `${modelo(vivo).nome} em andamento` : ''); cartao(); if (f.aberto()) f.desenhar();
   }
   return {
-    painel, dados, aoAbrir, chegou, cartao, agora,
+    painel, dados, aoAbrir, chegou, cartao, agora, contagem, quando, trava, participar, ir,
     pessoal: m => { J.pessoal = m; if (f.aberto()) f.desenhar(); },
     resultado: r => { st.resultado = { ...r, ate: performance.now() + 20_000 }; cartao(); if (f.aberto() && st.aba !== 'agenda') { pedirPessoal(); if (st.aba === 'ranking') buscarRanking(); } },
     /** Algo do personagem mudou: a troca pode ter ficado possível. */

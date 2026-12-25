@@ -57,6 +57,7 @@ type conexao struct {
 	andamento  string // última chave de andamento enviada
 	eventos    int    // última versão de ocorrências enviada
 	covil      int    // versão da sala do Covil já enviada
+	chefes     string // último retrato dos chefes do mundo enviado
 	ouvinte    *jogo.Ouvinte
 	fecharOnce sync.Once
 	vivo       atomic.Bool
@@ -1546,6 +1547,7 @@ func (r *Rede) transmitir() {
 		}
 	}
 	r.ocorrencias()
+	r.chefes()
 	r.covil()
 	for _, p := range w.Jogadores {
 		p.Sujo = false
@@ -1576,6 +1578,22 @@ func (r *Rede) ocorrencias() {
 	}
 	if lista != "" {
 		r.eventosEm = r.quadros + 20
+	}
+}
+
+// chefes conta a quem joga, uma vez por segundo e só se mudou, como estão os chefes do mundo.
+func (r *Rede) chefes() {
+	if r.quadros%20 != 0 {
+		return
+	}
+	b, _ := json.Marshal(r.mundo.VistaChefes())
+	lista := string(b)
+	for c := range r.conexoes {
+		if c.p == nil || c.chefes == lista {
+			continue
+		}
+		c.chefes = lista
+		r.enviar(c, fmt.Sprintf(`{"t":"chefes","agora":%d,"lista":%s}`, r.mundo.Agora, lista))
 	}
 }
 

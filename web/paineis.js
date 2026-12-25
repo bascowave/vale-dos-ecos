@@ -3,6 +3,7 @@ import { ESTRUTURA, iconeUrl } from './pintura.js';
 import { criarConquistas } from './conquistas.js';
 import { busto, pintarRetrato } from './personagem.js';
 import { criarEventos } from './eventos.js';
+import { criarAgenda } from './agenda.js';
 
 const $ = s => document.querySelector(s);
 export function el(tag, props = {}, ...filhos) {
@@ -44,7 +45,7 @@ export function criarPaineis(J) {
     const b = el('button', { ...props, onclick: ev => {
       if (pedindo?.chave === chave) { if (performance.now() - pedindo.em < 350) return; clearTimeout(pedindo.fim); pedindo = null; pintar(ev.currentTarget); f(); return; } // clique duplo não confirma
       if (pedindo) { clearTimeout(pedindo.fim); const antes = pedindo; pedindo = null; antes.soltar(); }
-      const soltar = () => { const q = [...corpo.querySelectorAll('[data-confirma]')].find(q => q.dataset.confirma === chave); if (q) q.repintar(); };
+      const soltar = () => { const q = [...document.querySelectorAll('[data-confirma]')].find(q => q.dataset.confirma === chave); if (q) q.repintar(); };
       pedindo = { chave, em: performance.now(), soltar, fim: setTimeout(() => { pedindo = null; soltar(); }, 4000) }; pintar(ev.currentTarget);
     } });
     const pintar = q => { const sim = pedindo?.chave === chave; q.textContent = sim ? 'Confirmar?' : texto; q.classList.toggle('certeza', sim); };
@@ -215,6 +216,7 @@ export function criarPaineis(J) {
 
   // ----- Eventos -----
   const ev = criarEventos(J, { el, img, num, nome, abas: (...a) => abas(...a), selecao: (...a) => selecao(...a), confirma, plano, nivelEm: nv, verPerfil, aberto: () => aberto === 'eventos', desenhar, selo: (t, motivo) => botoes.eventos && selo('eventos', t, motivo) });
+  const agenda = criarAgenda(J, { el, ev, confirma, nivelEm: nv, abrir: id => abrir(id), pequena: () => pequena.matches });
   /** O botão só entra no menu se o servidor tem eventos. */
   function ligarEventos() { if (botoes.eventos) return; const m = ['eventos', 'Eventos', 'v']; MENU.splice(MENU.findIndex(q => q[0] === 'mapa'), 0, m); botaoDoMenu(m, botoes.mapa); document.body.classList.add('com-eventos'); ligarLetras(comLetras); }
 
@@ -711,5 +713,5 @@ export function criarPaineis(J) {
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }
-  return { ev, ligarEventos, andou, rotaChegou, comer, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
+  return { ev, agenda, ligarEventos, andou, rotaChegou, comer, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
 }
