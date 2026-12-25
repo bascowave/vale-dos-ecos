@@ -6,7 +6,8 @@
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
-// COVIL=1 (sala de teste do Covil das Raízes; só em 127.0.0.1, com banco próprio),
+// MASMORRAS=1 (abre a entrada do Covil das Raízes),
+// COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // CODIGO_FONTE (endereço para /codigo, exigido pela AGPL).
 package main
 
@@ -118,6 +119,7 @@ func main() {
 	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{
 		Agora:      time.Now().UnixMilli(),
 		Eventos:    os.Getenv("EVENTOS") == "1",
+		Masmorras:  os.Getenv("MASMORRAS") == "1",
 		Covil:      covil,
 		Conquistas: faseConq,
 		Folego:     folego,

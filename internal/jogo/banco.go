@@ -2154,6 +2154,14 @@ func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) int {
 	return n
 }
 
+// MasmorrasVencidasDesde conta as vitórias em masmorras que deram direito a prêmio.
+func (b *Banco) MasmorrasVencidasDesde(conta, desde int64) int {
+	var n int
+	_ = b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+		WHERE p.conta = ? AND o.categoria = 'masmorra' AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, desde).Scan(&n)
+	return n
+}
+
 func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {
 	var r LinhaRecompensa
 	var pago, entr sql.NullInt64

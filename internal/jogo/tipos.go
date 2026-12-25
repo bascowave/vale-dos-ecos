@@ -166,6 +166,7 @@ type Corpo struct {
 	Versao int    `json:"versao"`
 	JSON   string `json:"json"`
 	Classe string `json:"classe"`
+	SalaID uint32 `json:"-"` // sala da masmorra; 0 é o vale. Salas diferentes não se veem
 }
 
 func (c *Corpo) GetCorpo() *Corpo { return c }
@@ -213,11 +214,8 @@ type AvisoCriatura struct {
 	Fim   int64 `json:"fim"`
 }
 
-// Salas conhecidas para isolamento de instâncias / keyframes VEP-v2.
-const (
-	SalaMundo uint32 = 0
-	SalaCovil uint32 = 1
-)
+// SalaMundo é o vale. Cada sala de masmorra recebe um número a partir de 1; trocar de sala pede um keyframe VEP-v2.
+const SalaMundo uint32 = 0
 
 // Máscaras de sujeira de entidades públicas (alinhadas bit a bit com VEP-v2 SecDeltas).
 const (
@@ -324,7 +322,6 @@ type Jogador struct {
 	LookVer     uint16
 	Mudou       uint8
 	EuSujo      uint32
-	SalaID      uint32
 	FalouEm     int64
 	AvisoChaoEm int64
 	Recentes    []Plano
@@ -405,7 +402,6 @@ type CriaturaViva struct {
 	Meta       *Ponto            `json:"meta,omitempty"`
 	Rota       []int             `json:"rota,omitempty"`
 	Mudou      uint8             `json:"-"`
-	SalaID     uint32            `json:"-"`
 }
 
 // NoRecurso é um nó de recurso em memória (madeira, minério, erva...).
@@ -415,7 +411,6 @@ type NoRecurso struct {
 	Cargas    int    `json:"cargas"`
 	RenasceEm int64  `json:"renasceEm"`
 	Mudou     uint8  `json:"-"`
-	SalaID    uint32 `json:"-"`
 }
 
 // Fala é uma mensagem do chat local ou do grupo.
@@ -447,6 +442,8 @@ type Efeito struct {
 	X int            `json:"x"`
 	Y int            `json:"y"`
 	F map[string]any `json:"f"`
+
+	SalaID uint32 `json:"-"`
 }
 
 // Perfil é o resumo público de um personagem (para o ranking e a ficha).

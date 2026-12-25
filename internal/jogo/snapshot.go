@@ -142,8 +142,6 @@ type QuadroSnap struct {
 	Quadro          uint64
 	Agora           int64
 	EventosVer      int
-	CovilVer        int
-	CovilTemGente   bool
 	Entidades       []EntidadeSnap
 	Grade           [GradeCelulas][]int32
 	PorID           map[string]int32
@@ -303,12 +301,12 @@ func anyInt64(m map[string]any, k string) int64 {
 	}
 }
 
-func converterEfeitoSnap(ef Efeito, salaID uint32) EfeitoSnap {
+func converterEfeitoSnap(ef Efeito) EfeitoSnap {
 	f := ef.F
 	out := EfeitoSnap{
 		X:      ef.X,
 		Y:      ef.Y,
-		SalaID: salaID,
+		SalaID: ef.SalaID,
 		K:      anyString(f, "k"),
 		I:      anyString(f, "i"),
 		T:      anyString(f, "t"),
@@ -369,14 +367,6 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 	} else {
 		dst.EventosVer = 0
 	}
-	if m.Covil != nil {
-		dst.CovilVer = m.Covil.Versao
-		dst.CovilTemGente = m.Covil.TemGente()
-	} else {
-		dst.CovilVer = 0
-		dst.CovilTemGente = false
-	}
-
 	dst.Entidades = dst.Entidades[:0]
 	dst.Looks = dst.Looks[:0]
 	dst.Efeitos = dst.Efeitos[:0]
@@ -618,11 +608,7 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 	}
 
 	for _, ef := range m.Efeitos {
-		salaID := SalaMundo
-		if m.Covil != nil && m.Covil.naSala(ef.X, ef.Y) {
-			salaID = SalaCovil
-		}
-		dst.Efeitos = append(dst.Efeitos, converterEfeitoSnap(ef, salaID))
+		dst.Efeitos = append(dst.Efeitos, converterEfeitoSnap(ef))
 	}
 	m.Efeitos = m.Efeitos[:0]
 }

@@ -281,7 +281,7 @@ func calcularVersao(m *jogo.Mundo) string {
 	}
 	if m != nil {
 		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|xp40=%d",
-			m.Eventos != nil, m.Covil != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego, jogo.XpDoNivel(jogo.NIVEL_MAXIMO))
+			m.Eventos != nil, m.Masmorra != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego, jogo.XpDoNivel(jogo.NIVEL_MAXIMO))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }

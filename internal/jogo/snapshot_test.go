@@ -166,14 +166,11 @@ func TestDirtyBitsLookVerGrupoECapturarQuadroConcorrente(t *testing.T) {
 	}
 }
 
-func TestCovilSalaIDBatchPedrasEHelpers(t *testing.T) {
+func TestCovilSalaIDBatchPedras(t *testing.T) {
 	s := novaSala(t, 7, 1, 22)
 	p := s.p[0]
-	if p.SalaID != SalaCovil {
-		t.Fatalf("SalaID na sala deveria ser SalaCovil (%d), veio %d", SalaCovil, p.SalaID)
-	}
-	if !s.m.TemGenteNoCovil() || len(s.m.CovilParticipantes()) != 1 || s.m.CovilParticipantes()[0] != p.D.ID {
-		t.Fatalf("CovilParticipantes inesperado: %v", s.m.CovilParticipantes())
+	if p.SalaID == SalaMundo || p.SalaID != s.cv.ID {
+		t.Fatalf("SalaID na sala deveria ser %d, veio %d", s.cv.ID, p.SalaID)
 	}
 	if len(CovilFases()) != len(FASES_COVIL) || len(s.cv.VistaCompacta(p).Fases) != 0 || len(s.cv.Vista(p).Fases) == 0 {
 		t.Fatal("Vista/VistaCompacta/CovilFases inconsistentes")
@@ -184,6 +181,7 @@ func TestCovilSalaIDBatchPedrasEHelpers(t *testing.T) {
 	s.cv.escorar()
 	s.m.Efeitos = nil
 	s.m.Agora = s.cv.pedraEm
+	s.m.sala = s.cv.ID // como dentro do Tick da sala
 	s.cv.soltarPedras()
 	if len(s.m.Efeitos) != 1 {
 		t.Fatalf("esperado 1 efeito pedra_batch, veio %d", len(s.m.Efeitos))
@@ -199,16 +197,16 @@ func TestCovilSalaIDBatchPedrasEHelpers(t *testing.T) {
 
 	var snap QuadroSnap
 	s.m.CapturarQuadro(&snap)
-	if len(snap.Efeitos) != 1 || snap.Efeitos[0].K != "pedra_batch" || snap.Efeitos[0].SalaID != SalaCovil || len(snap.Efeitos[0].Pedras) != len(pedras) {
+	if len(snap.Efeitos) != 1 || snap.Efeitos[0].K != "pedra_batch" || snap.Efeitos[0].SalaID != s.cv.ID || len(snap.Efeitos[0].Pedras) != len(pedras) {
 		t.Fatalf("EfeitoSnap pedra_batch inválido: %+v", snap.Efeitos)
 	}
 
-	// Ao sair, SalaID volta para SalaMundo e TemGenteNoCovil vira false.
+	// Ao sair, SalaID volta para SalaMundo.
 	if r := s.cv.Sair(p); !r.Ok {
 		t.Fatalf("Sair: %s", r.Erro)
 	}
-	if p.SalaID != SalaMundo || s.m.TemGenteNoCovil() {
-		t.Fatalf("após sair: SalaID=%d TemGente=%v", p.SalaID, s.m.TemGenteNoCovil())
+	if p.SalaID != SalaMundo {
+		t.Fatalf("após sair: SalaID=%d", p.SalaID)
 	}
 }
 

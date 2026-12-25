@@ -1,6 +1,27 @@
 # Proposta: a Escora Viva, chefe do Covil das Raízes
 
-Proposta de 25/12/2026. **Nada disto está no jogo.** A arte está pronta em `arte/covil`; a luta, a masmorra e os prêmios esperam aprovação.
+Proposta de 25/12/2026. **O Normal já está no código**, desligado por padrão: `MASMORRAS=1` abre a entrada. O que vale hoje está em [O que está no jogo](#o-que-está-no-jogo); o resto deste documento guarda a proposta original e as medidas que levaram aos números finais.
+
+## O que está no jogo
+
+- **Entrada:** no paredão ao sul da Grota da Bruma. Exige combate 16 e 5 s sem lutar. Diante dela, nenhuma criatura começa briga.
+- **Uma sala por grupo:** quem entra primeiro abre a sala, escolhe o tamanho do time e começa a luta. O resto do grupo entra enquanto ela não começou. Todas as salas usam o mesmo canto do mapa, e uma não vê nem atinge a outra.
+- **Companheiros (bots):** ocupam as vagas livres do time, de 1 a 5 (o padrão é 3). Têm o nível médio das pessoas e o equipamento desse nível, desviam, comem, soltam quem está preso e quebram casulos. Não ganham prêmio, e não lutam se não houver nenhuma pessoa de pé.
+- **Cair:** não custa ouro. A pessoa acorda na entrada e, se o time vencer, recebe o prêmio do mesmo jeito. Quem sai por vontade própria não recebe.
+- **Prêmio:** uma peça de ferro sorteada (espada e cota com o triplo da chance de machado, picareta, vara e foice) e 3.000 de experiência, mais 10% por outra pessoa no time. É preciso ter causado 4% da vida da chefe.
+- **Limite:** 2 prêmios por dia somando todas as masmorras. O dia vira às 3 h de Brasília. Depois disso dá para lutar, sem prêmio.
+- **Conquistas:** as quatro do Covil aparecem com a masmorra ligada.
+
+Decidido para as próximas etapas: o Difícil (nível 24) dará prata-lua e o Pesadelo (34), estelita; o Cofre das Cinzas dará ouro e a Mina Congelada, recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
+
+Vitórias em 20 lutas por caso, no nível 16, uma pessoa com bots nas outras vagas ("atenta" percebe 85% dos avisos; "distraída", 50%). Do nível 20 em diante, quase todas as lutas terminam em vitória:
+
+| Pessoa | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| distraída | 25% | 80% | 70% | 80% | 85% |
+| atenta | 95% | 95% | 100% | 95% | 95% |
+
+Para medir de novo: `COVIL_MEDIR=20 go test ./internal/jogo -run MasmorraMedicao -v`.
 
 ![Poses do chefe e peças da luta](../arte/covil/escora-previa.png)
 
@@ -125,17 +146,17 @@ Os 17 primeiros quadros seguem a ordem das outras criaturas. Os 7 últimos são 
 3. **Prêmios e conquistas:** peças, lascas, limite diário e as quatro conquistas.
 4. **Agentes, wiki e história:** textos, instinto de escorar e as pistas de Belmiro.
 
-## Para decidir
+## Decidido
 
-1. **Belmiro entra na história oficial?** Ele acrescenta um fato às Sete Noites.
-2. **Pode-se vencer sozinho?** Recomendo que sim, enquanto houver poucos jogadores.
-3. **Os dois prêmios exclusivos estão bons?** Outra opção é dar só aparência e título, sem vantagem.
+1. **Belmiro entra na história oficial.** Está em [HISTORIA.md](HISTORIA.md).
+2. **Ninguém fica sem time:** companheiros do servidor completam as vagas, e ainda dá para ir só.
+3. **Cada masmorra tem um tipo de prêmio**, e a dificuldade melhora o equipamento.
 
 ## Ajustes da sala de teste
 
-A luta está em `internal/jogo/covil.go` e só abre com `COVIL=1`, em 127.0.0.1. Medida no motor do jogo com robôs, ela pediu três mudanças em relação aos números acima:
+A luta está em `internal/jogo/covil.go`. `COVIL=1`, só em 127.0.0.1, abre a masmorra com nível e equipamento emprestados e sem precisar ir até a entrada. Medida no motor do jogo com robôs, ela pediu três mudanças em relação aos números acima:
 
-- **Ataque por tamanho do grupo:** 35, 48, 62, 66 e 70, para 1 a 5 jogadores, no lugar de 30 + 4 por jogador extra. Com os números antigos, só um dos 30 cenários medidos passou de 0 queda por luta.
+- **Ataque por tamanho do grupo:** 35, 48, 60, 60 e 60, para 1 a 5 jogadores (eram 62, 66 e 70 para 3 a 5 quando a tabela abaixo foi medida; caíram para o time cheio não ser o mais difícil), no lugar de 30 + 4 por jogador extra. Com os números antigos, só um dos 30 cenários medidos passou de 0 queda por luta.
 - **Raízes por vez:** 1 sozinho, 2 em dupla ou trio, 3 em quatro ou cinco.
 - **Peito aberto pelos casulos:** solta quem estiver preso e cancela as brasas, para ninguém perder a chance de golpear.
 

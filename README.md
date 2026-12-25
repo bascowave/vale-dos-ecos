@@ -300,6 +300,7 @@ node protocol/test_parity.mjs
 | `ARGON_CONCORRENCIA` | 1 | hashes Argon2id simultâneos no login/cadastro (`1` a `4`, ~46 MiB cada; fila de 40 responde `503 Retry-After: 5`) |
 | `SONDA` | | `1` ativa sonda de diagnóstico de ticks lentos/CPU do host nos primeiros 15 min após o boot |
 | `EVENTOS` | | `1` liga os eventos (Lobo Alfa e Invasão do Prado). Desligado, o jogo é o de sempre e só prêmios já ganhos são entregues. Veja [docs/HOMOLOGACAO-EVENTOS.md](docs/HOMOLOGACAO-EVENTOS.md) |
+| `MASMORRAS` | | `1` abre o Covil das Raízes: a entrada na Grota da Bruma, uma sala por grupo, bots nas vagas livres e até 2 prêmios por dia. Veja [docs/PROPOSTA-COVIL.md](docs/PROPOSTA-COVIL.md) |
 | `FOLEGO` | | `1` liga as horas cheias por dia: 6 h rendendo tudo, 4 h pela metade e depois um décimo, com bônus de descanso, as 2 vitórias cheias por dia em chefes e eventos, e os níveis 50% mais caros a partir do 10. Ao ligar ou desligar, a experiência das fichas é convertida na partida, sem mudar o nível de ninguém. Desligado, tudo rende sempre por inteiro, e os prêmios e os níveis são os de sempre. Antes de voltar para uma versão sem isso, reinicie com ele desligado. Veja [docs/PROPOSTA-FOLEGO.md](docs/PROPOSTA-FOLEGO.md) |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `CONQUISTAS` | 0 | `contar` conta em silêncio; `1` põe conquistas e ranking no ar ([guia](docs/CONQUISTAS.md)) |

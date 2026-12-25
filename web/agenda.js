@@ -37,6 +37,12 @@ export function criarAgenda(J, f) {
     return linha('c:' + c.tipo, q.nome, estado, `${c.pessoas} pessoas ou mais, combate ${c.nivel}${fraco ? '. Perigoso para o seu nível.' : ''}${v ? `. Vitória cheia: ${v.xp.toLocaleString('pt-BR')} de experiência.` : ''}`.replace('..', '.'),
       [fraco ? f.confirma('chefe' + c.tipo, 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: `Ir até ${q.nome}`, onclick: ir }, 'Ir até lá')], c.volta ? 'longe' : '');
   }
+  function covil() {
+    const c = J.mundo.covil; if (!c) return linha('coroa', 'Covil das Raízes', ['Em preparação'], 'Ainda não dá para entrar.', [], 'longe');
+    const fraco = f.nivelEm('combate') < c.nivel, ir = () => { if (J.enviar({ t: 'ir', ...c.entrada })) { J.irPara(c.entrada.x, c.entrada.y); partiu(); } };
+    return linha('coroa', 'Covil das Raízes', ['Aberto'], `1 a 5 no time, com bots nas vagas livres. Exige combate ${c.nivel}${fraco ? ', e o caminho é perigoso para o seu nível' : ''}. Prêmio: equipamento de ferro.`,
+      [fraco ? f.confirma('covil', 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: 'Ir até o Covil das Raízes', onclick: ir }, 'Ir até lá')]);
+  }
   const secao = (titulo, itens) => itens.length ? [el('h3', {}, titulo), el('ul', {}, itens)] : [];
 
   /** Refaz só quando algo além da contagem muda: assim o foco e o clique não se perdem. */
@@ -50,7 +56,7 @@ export function criarAgenda(J, f) {
       ...(aberta ? [el('div', { id: 'ag-lista' },
         ...secao('Com hora marcada', temEventos() ? [...J.ocorrencias].sort((a, b) => a.inicio - b.inicio).map(evento).filter(Boolean) : []),
         ...secao('Chefes do mundo', chefes.map(chefe).filter(Boolean)),
-        ...secao('Masmorras', [linha('coroa', 'Covil das Raízes', ['Em preparação'], 'Ainda não dá para entrar.', [], 'longe')]),
+        ...secao('Masmorras', [covil()]),
         temEventos() ? el('button', { class: 'fino', onclick: () => f.abrir('eventos') }, 'Prêmios e ranking') : '')] : []));
     if (foco >= 0) raiz.querySelectorAll('button')[foco]?.focus({ preventScroll: true });
   }

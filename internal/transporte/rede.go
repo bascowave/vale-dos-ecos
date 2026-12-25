@@ -125,8 +125,6 @@ type conexao struct {
 	salaVista             uint32
 	ultimoFlushTick       uint64
 	ultimoResyncMs        int64
-	covilDentro           bool
-	covilInscrito         bool
 	euInitEnviado         bool
 	ultimoProgressoTick   uint64
 	ultimoGrupoChave      string // chaveGrupo do último retrato enviado; vazia pede outro
@@ -152,7 +150,7 @@ type conexao struct {
 	grupo     string         // último JSON de grupo enviado (vale-v1)
 	andamento string         // última chave estrutural do plano enviada
 	eventos   int            // última versão de ocorrências enviada
-	covil     int            // última versão da sala do Covil enviada
+	covil     string         // chave da última vista da masmorra enviada
 	chefes    string         // último retrato dos chefes do mundo enviado
 }
 
@@ -217,10 +215,9 @@ type quadroRede struct {
 	chefesLista     string
 	chefesV1        []byte
 	chefesV2        []byte
-	covilVer        int
+	covilChave      map[int64]string
 	covilV1         map[int64][]byte
 	covilV2         map[int64][]byte
-	covilDentro     map[int64]bool
 }
 
 func (q *quadroRede) preparar() {
@@ -237,7 +234,7 @@ func (q *quadroRede) preparar() {
 		q.eventosMarcados = map[int64][]string{}
 		q.covilV1 = map[int64][]byte{}
 		q.covilV2 = map[int64][]byte{}
-		q.covilDentro = map[int64]bool{}
+		q.covilChave = map[int64]string{}
 	} else {
 		clear(q.euV1)
 		clear(q.euColdV2)
@@ -251,7 +248,7 @@ func (q *quadroRede) preparar() {
 		clear(q.eventosMarcados)
 		clear(q.covilV1)
 		clear(q.covilV2)
-		clear(q.covilDentro)
+		clear(q.covilChave)
 	}
 	q.eventosPronto = false
 	q.eventosVer = 0
@@ -259,7 +256,6 @@ func (q *quadroRede) preparar() {
 	q.chefesLista = ""
 	q.chefesV1 = nil
 	q.chefesV2 = nil
-	q.covilVer = 0
 }
 
 // Rede é o conjunto de conexões WebSocket e o pipeline de serialização em 2 fases.
@@ -310,7 +306,7 @@ func construirCatalogo(m *jogo.Mundo) *protocolo.Catalogo {
 			criaturas = append(criaturas, k)
 		}
 	}
-	if m.Covil != nil {
+	if m.Masmorra != nil {
 		for k := range jogo.CRIATURAS_COVIL {
 			criaturas = append(criaturas, k)
 		}
@@ -934,11 +930,11 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 	case "eventos":
 	case "covil":
 		op, _ := m["op"].(string)
-		if op != "entrar" && op != "comecar" && op != "sair" && op != "assinar" && op != "desassinar" {
+		if op != "entrar" && op != "time" && op != "comecar" && op != "sair" {
 			return nil, nil, false
 		}
-		if op == "entrar" {
-			if _, ok := inteiroDe(m["nivel"]); !ok {
+		if op == "time" {
+			if _, ok := inteiroDe(m["n"]); !ok {
 				return nil, nil, false
 			}
 		}
@@ -1163,7 +1159,7 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 			Caps:         1,
 			Conquistas:   r.mundo.Feitos != nil && r.mundo.Feitos.Mostra(),
 			EventosAtivo: r.mundo.Eventos != nil,
-			CovilAtivo:   r.mundo.Covil != nil,
+			CovilAtivo:   r.mundo.Masmorra != nil,
 			FolegoAtivo:  r.mundo.Folego,
 			DadosURL:     "/dados." + r.versao + ".json",
 			MapaURL:      "/mapa." + r.versao + ".bin",
@@ -1379,12 +1375,14 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 			"modos":     jogo.MODOS_ECO,
 		}
 	}
-	if m.Covil != nil {
+	if m.Masmorra != nil {
 		payload["covil"] = map[string]any{
 			"criaturas": jogo.CRIATURAS_COVIL,
 			"chefe":     jogo.ESCORA,
-			"sala":      m.Covil.Sala,
-			"fases":     m.Covil.Fases(),
+			"sala":      m.Masmorra.Sala,
+			"entrada":   m.Masmorra.Entrada,
+			"nivel":     jogo.COVIL_NIVEL,
+			"fases":     jogo.CovilFases(),
 		}
 	}
 	return payload
@@ -1546,7 +1544,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		c.grupo = ""
 		c.andamento = ""
 		c.eventos = 0
-		c.covil = 0
+		c.covil = ""
 		c.chefes = ""
 		c.camX, c.camY = -1, -1
 		c.salaVista = p.SalaID
@@ -1575,8 +1573,6 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		}
 		c.precisaKeyframe = true
 		c.precisaEuColdFull = false
-		c.covilDentro = false
-		c.covilInscrito = false
 		c.euInitEnviado = ehV2
 		c.stMu.Unlock()
 
@@ -1624,27 +1620,11 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			c.ultimoConserto = consertoInit
 			c.ultimoVenda = vendaInit
 			c.stMu.Unlock()
-			if w.Covil != nil {
-				b, _ := json.Marshal(w.Covil.VistaCompacta(p))
-				r.enviarFrioBytes(c, b)
-				c.stMu.Lock()
-				c.covil = w.Covil.Versao
-				c.covilDentro = w.Covil.Dentro(p)
-				c.stMu.Unlock()
-			}
 		} else {
 			for _, f := range falas {
 				r.enviarFrioBytes(c, falaJSONBytes(f))
 			}
 			r.enviarFrioBytes(c, r.euBytes(p))
-			if w.Covil != nil {
-				b, _ := json.Marshal(w.Covil.Vista(p))
-				r.enviarFrioBytes(c, b)
-				c.stMu.Lock()
-				c.covil = w.Covil.Versao
-				c.covilDentro = w.Covil.Dentro(p)
-				c.stMu.Unlock()
-			}
 		}
 		return
 	}
@@ -1736,37 +1716,26 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			r.enviarFrioBytes(c, out)
 		}
 	case "covil":
-		if w.Covil == nil {
-			erro(jogo.Falha("O Covil não está aberto neste servidor."))
+		if w.Masmorra == nil {
+			erro(jogo.Falha("As masmorras não estão abertas neste servidor."))
+			break
+		}
+		if str("op") == "entrar" {
+			erro(w.Masmorra.Entrar(p))
+			break
+		}
+		cv := w.SalaDe(p)
+		if cv == nil {
+			erro(jogo.Falha("Você não está na sala."))
 			break
 		}
 		switch str("op") {
-		case "entrar":
-			erro(w.Covil.Entrar(p, num("nivel")))
+		case "time":
+			erro(cv.EscolherTime(p, num("n")))
 		case "comecar":
-			erro(w.Covil.Comecar(p))
+			erro(cv.Comecar(p))
 		case "sair":
-			erro(w.Covil.Sair(p))
-		case "assinar":
-			c.stMu.Lock()
-			precisaEnviar := c.covil != w.Covil.Versao
-			c.covil = w.Covil.Versao
-			c.covilDentro = w.Covil.Dentro(p)
-			c.covilInscrito = true
-			c.stMu.Unlock()
-			if precisaEnviar {
-				var b []byte
-				if c.protoV2.Load() {
-					b, _ = json.Marshal(w.Covil.VistaCompacta(p))
-				} else {
-					b, _ = json.Marshal(w.Covil.Vista(p))
-				}
-				r.enviarFrioBytes(c, b)
-			}
-		case "desassinar":
-			c.stMu.Lock()
-			c.covilInscrito = false
-			c.stMu.Unlock()
+			erro(cv.Sair(p))
 		}
 	case "evento":
 		if w.Eventos == nil {
@@ -1959,7 +1928,6 @@ func (r *Rede) sair(c *conexao) {
 	c.contaID.Store(0)
 	c.stMu.Lock()
 	c.sessao = ""
-	c.covilInscrito = false
 	c.euInitEnviado = false
 	c.stMu.Unlock()
 }
@@ -2419,8 +2387,6 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		cAndamento := c.andamento
 		cEventos := c.eventos
 		cCovil := c.covil
-		cCovilDentro := c.covilDentro
-		cCovilInsc := c.covilInscrito
 		cGrupoChave := c.ultimoGrupoChave
 		cEuColdFull := c.precisaEuColdFull
 		cUltConserto := c.ultimoConserto
@@ -2553,18 +2519,16 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			}
 		}
 
-		// covil com escopo (apenas jogadores dentro da sala, saindo dela ou inscritos)
-		if w.Covil != nil && cCovil != w.Covil.Versao {
-			dentro := w.Covil.Dentro(p)
-			if dentro || cCovilDentro || cCovilInsc {
-				snap.covilDentro[conta] = dentro
+		// masmorra: a sala de quem está nela ou a entrada de quem está diante dela
+		if w.Masmorra != nil {
+			if chave := w.Masmorra.Chave(p); chave != cCovil {
+				snap.covilChave[conta] = chave
 				if !v2 {
 					if snap.covilV1[conta] == nil {
-						b, _ := json.Marshal(w.Covil.Vista(p))
-						snap.covilV1[conta] = b
+						snap.covilV1[conta], _ = json.Marshal(w.Masmorra.Vista(p, false))
 					}
 				} else if snap.covilV2[conta] == nil {
-					b, _ := json.Marshal(w.Covil.VistaCompacta(p))
+					b, _ := json.Marshal(w.Masmorra.Vista(p, true))
 					snap.covilV2[conta] = codificarCold(b)
 				}
 			}
@@ -2590,10 +2554,6 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		msg := []byte(fmt.Sprintf(`{"t":"chefes","agora":%d,"lista":%s}`, w.Agora, lista))
 		snap.chefesV1 = msg
 		snap.chefesV2 = codificarCold(msg)
-	}
-
-	if w.Covil != nil {
-		snap.covilVer = w.Covil.Versao
 	}
 
 	// Captura o snapshot imutável do mundo e limpa Mudou/EuSujo/Sujo/Efeitos.
@@ -2764,7 +2724,7 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 		if ef.SalaID != curSala {
 			continue
 		}
-		if curSala != jogo.SalaCovil && (absDiff(ef.X, cx) > rx+2 || absDiff(ef.Y, cy) > ry+2) {
+		if curSala == jogo.SalaMundo && (absDiff(ef.X, cx) > rx+2 || absDiff(ef.Y, cy) > ry+2) {
 			continue
 		}
 		if ehFxUrgente(ef, euID) {
@@ -2807,10 +2767,9 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 			c.chefes = snap.chefesLista
 			listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: snap.chefesV2})
 		}
-		if snap.covilVer != 0 && c.covil != snap.covilVer {
+		if chave, ok := snap.covilChave[conta]; ok && c.covil != chave {
 			if raw := snap.covilV2[conta]; raw != nil {
-				c.covil = snap.covilVer
-				c.covilDentro = snap.covilDentro[conta]
+				c.covil = chave
 				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
 			}
 		}
@@ -3218,7 +3177,7 @@ func (r *Rede) processarV1(snap *quadroRede, c *conexao, sc *workerScratch) {
 		if ef.SalaID != curSala {
 			continue
 		}
-		if curSala == jogo.SalaCovil || (absDiff(ef.X, cx) <= jogo.ALCANCE_X && absDiff(ef.Y, cy) <= jogo.ALCANCE_Y) {
+		if curSala != jogo.SalaMundo || (absDiff(ef.X, cx) <= jogo.ALCANCE_X && absDiff(ef.Y, cy) <= jogo.ALCANCE_Y) {
 			fm := make(map[string]any, len(ef.F)+2)
 			fm["x"] = ef.X
 			fm["y"] = ef.Y
@@ -3272,10 +3231,9 @@ func (r *Rede) processarV1(snap *quadroRede, c *conexao, sc *workerScratch) {
 			c.chefes = snap.chefesLista
 			listaEnvios = append(listaEnvios, snap.chefesV1)
 		}
-		if snap.covilVer != 0 && c.covil != snap.covilVer {
+		if chave, ok := snap.covilChave[conta]; ok && c.covil != chave {
 			if raw := snap.covilV1[conta]; raw != nil {
-				c.covil = snap.covilVer
-				c.covilDentro = snap.covilDentro[conta]
+				c.covil = chave
 				listaEnvios = append(listaEnvios, raw)
 			}
 		}

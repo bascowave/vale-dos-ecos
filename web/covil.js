@@ -1,5 +1,5 @@
-// Sala de teste do Covil das Raízes: poses da Escora Viva, avisos no chão e cartão da luta.
-// Só liga quando o servidor manda `covil` ao entrar (COVIL=1, no computador de quem testa).
+// Covil das Raízes: entrada, time, poses da Escora Viva, avisos no chão e cartão da luta.
+// Só liga quando o servidor manda `covil` ao entrar (MASMORRAS=1).
 import { animacao, carregarFolhasDoCovil, desenharQuadro } from './animacao.js';
 import { el } from './dom.js';
 
@@ -8,7 +8,7 @@ const MAX_CHAO = 256;
 const chaveCasa = (x, y) => ((y & 0xffff) << 16) | (x & 0xffff);
 
 export function criarCovil(J, { avisar, calmo }) {
-  let sala = null, v = null, caixa = null, visto = '', nivel = 20, inscrito = false;
+  let sala = null, v = null, caixa = null, visto = '';
   let chao = [], abrigo = null, sobras = [], folhasCarregadas = false, temporizador = 0, casulosQuadro = -1;
   const poses = new Map(), pecas = new Map(), casulos = new Set();
   J.relogio ??= 0;
@@ -17,15 +17,9 @@ export function criarCovil(J, { avisar, calmo }) {
 
   function pararTemporizador() { if (temporizador) { clearInterval(temporizador); temporizador = 0; } }
   function atualizarTemporizador() {
-    const ativo = !document.hidden && !!v && !!J.id && !!caixa && !caixa.hidden && v.estado !== 'espera';
+    const ativo = !document.hidden && !!v && !!J.id && !!caixa && !caixa.hidden && (v.estado === 'luta' || v.estado === 'vitoria' || v.estado === 'derrota');
     if (ativo && !temporizador) temporizador = setInterval(andar, 250);
     else if (!ativo) pararTemporizador();
-  }
-
-  function sincronizarAssinatura() {
-    const quer = !!sala && !!J.id && !!caixa && !caixa.hidden && !document.hidden;
-    if (quer === inscrito) return;
-    if (J.enviar({ t: 'covil', op: quer ? 'assinar' : 'desassinar' })) inscrito = quer;
   }
 
   function ligar(m) {
@@ -40,7 +34,6 @@ export function criarCovil(J, { avisar, calmo }) {
       caixa = el('section', { id: 'covil', ariaLabel: 'Covil das Raízes', hidden: true });
       document.querySelector('#evento')?.after(caixa);
     }
-    sincronizarAssinatura();
   }
 
   function podar(t = performance.now()) {
@@ -133,6 +126,10 @@ export function criarCovil(J, { avisar, calmo }) {
   }
   /** Pedras no ar, por cima de tudo. */
   function noAr(g, t, X, Y, Z) {
+    if (v?.dentro) { // debaixo da terra não se vê o vale: escurece tudo além das paredes
+      const s = sala.sala, a = X(s.X - 2), b = Y(s.Y - 2), c = X(s.X + s.L + 2), d = Y(s.Y + s.A + 2), { width: l, height: h } = g.canvas; g.fillStyle = '#160d1c';
+      g.fillRect(0, 0, l, Math.max(0, b)); g.fillRect(0, d, l, Math.max(0, h - d)); g.fillRect(0, 0, Math.max(0, a), h); g.fillRect(c, 0, Math.max(0, l - c), h);
+    }
     for (const p of chao) {
       if (p.k !== 'pedra' || t > p.ate) continue; const f = (t - p.t) / (p.ate - p.t), x = X(p.x), y = Y(p.y) - Math.round((1 - f * f) * 90) * Z;
       for (const [a, b, l, h, cor] of [[2, 3, 12, 11, '#2a1b33'], [4, 1, 8, 14, '#2a1b33'], [3, 4, 10, 9, '#645d73'], [5, 2, 6, 12, '#645d73'], [4, 4, 7, 6, '#8b8494'], [5, 3, 4, 3, '#c9c3cf']]) { g.fillStyle = cor; g.fillRect(x + a * Z, y + b * Z, l * Z, h * Z); }
@@ -148,41 +145,42 @@ export function criarCovil(J, { avisar, calmo }) {
     const c = v && J.ent.get(v.chefe), b = caixa.querySelector('.barra'); if (c && b) { b.firstChild.style.width = `${100 * Math.max(0, c.v) / c.m}%`; b.setAttribute('aria-label', `Escora Viva: ${Math.max(0, c.v)} de ${c.m}`); }
   }
   function cartao() {
-    if (!caixa) return; if (!v || !J.id) { caixa.hidden = true; visto = ''; pararTemporizador(); sincronizarAssinatura(); return; }
-    caixa.hidden = false; atualizarTemporizador(); sincronizarAssinatura();
+    if (!caixa) return; if (!v || !J.id || v.estado === 'longe') { caixa.hidden = true; visto = ''; pararTemporizador(); return; }
+    caixa.hidden = false; atualizarTemporizador();
     const k = JSON.stringify({ ...v, agora: 0 }); if (k === visto) return; visto = k;
     const titulo = (t, ...mais) => el('div', { class: 'linha' }, el('strong', {}, t), ...mais), p = (...x) => el('p', {}, ...x);
     const sair = el('button', { class: 'fino', onclick: () => op('sair') }, 'Sair');
     let corpo;
-    if (!v.dentro && v.estado === 'espera') {
-      const gente = v.gente ?? [], niveis = v.niveis ?? [];
-      const s = el('select', { onchange: e => { nivel = +e.target.value; } }, niveis.map(n => el('option', { value: n, selected: n === nivel }, `Nível ${n}`)));
-      corpo = [titulo('Sala de teste: Covil'), p('Lute contra a Escora Viva com nível, equipamento e comida emprestados.'), el('label', { class: 'campo' }, 'Combate', s), gente.length > 0 && p(`Na sala: ${gente.join(', ')}.`),
-        el('button', { class: 'forte', disabled: gente.length >= v.maximo, onclick: () => op('entrar', { nivel }) }, 'Entrar na sala')];
+    if (v.estado === 'porta') {
+      corpo = [titulo('Covil das Raízes'), v.teste && p('Servidor de teste: nível, equipamento e comida emprestados.'),
+        p('A Escora Viva espera no fundo. Entre com seu grupo ou só: bots completam o time.'),
+        p(v.premios ? `Prêmio: uma peça de ferro e experiência. ${v.premios === 1 ? 'Resta 1 prêmio' : `Restam ${v.premios} prêmios`} hoje.` : 'Os prêmios de hoje já foram. Dá para lutar assim mesmo.'),
+        v.gente.length > 0 && p(`${v.lutando ? 'Seu grupo está lutando' : 'Seu grupo já entrou'}: ${v.gente.join(', ')}.`),
+        el('button', { class: 'forte', disabled: v.lutando, onclick: () => op('entrar') }, v.gente.length ? 'Entrar com o grupo' : 'Entrar')];
     } else if (v.estado === 'espera') {
-      const gente = v.gente ?? [];
-      corpo = [titulo('Covil das Raízes', sair), p(`Na sala (${gente.length} de ${v.maximo}): ${gente.join(', ')}.`), el('button', { class: 'forte', onclick: () => op('comecar') }, 'Começar a luta')];
+      const s = el('select', { disabled: !v.dono, onchange: e => op('time', { n: +e.target.value }) }, Array.from({ length: v.maximo - v.pessoas + 1 }, (_, i) => v.pessoas + i).map(n => { const b = n - v.pessoas; return el('option', { value: n, selected: n === v.time }, `${n}${b ? ` (${b} ${b === 1 ? 'bot' : 'bots'})` : ''}`); }));
+      corpo = [titulo('Covil das Raízes', sair), el('label', { class: 'campo' }, 'Time', s), p(`${v.gente.join(', ')}.`), p('A força da chefe acompanha o tamanho do time.'),
+        v.dono ? el('button', { class: 'forte', onclick: () => op('comecar') }, 'Começar a luta') : p(`${v.gente[0]} começa a luta.`)];
     } else if (v.estado === 'luta') {
       const fases = v.fases ?? sala?.fases ?? [], f = fases[v.fase] ?? { nome: '', objetivo: '' };
       const d = el('span', { className: 'contagem' }); d.dataset.desde = v.inicio;
       const aviso = v.casulo ? ['Você está num casulo. ', relogioDe(v.casulos, 'Resta')] : v.escora ? ['Fique junto dela! ', relogioDe(v.escora, 'O teto cai por')] : v.preso ? ['Preso! Golpeie a raiz.'] : v.casulos ? ['Quebre os casulos! ', relogioDe(v.casulos, 'Resta')] : v.aberta && v.aberta > agora() ? ['Peito aberto: golpeie agora!'] : null;
-      corpo = [titulo('Escora Viva', d), el('div', { class: 'ponto inimigo' }, el('div', { class: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { class: 'destaque' }, ...aviso), v.dentro && sair];
+      corpo = [titulo('Escora Viva', d), el('div', { class: 'ponto inimigo' }, el('div', { class: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { class: 'destaque' }, ...aviso), v.dentro ? sair : p('Você caiu. Se o time vencer, seu prêmio vem do mesmo jeito.')];
     } else {
       const partes = v.partes ?? [], total = partes.reduce((s, q) => s + q.dano, 0) || 1;
-      corpo = [titulo(v.estado === 'vitoria' ? 'Vitória' : 'Derrota', el('span', {}, tempo(v.fim - v.inicio))), p(v.estado === 'vitoria' ? 'A Escora Viva pode descansar.' : 'O Covil segurou todo mundo.'),
-        ...partes.map(q => p(`${q.nome}: ${Math.round(100 * q.dano / total)}% do dano, ${q.comeu} ${q.comeu === 1 ? 'comida' : 'comidas'}${q.caiu ? ', caiu' : ''}.`)), el('p', {}, relogioDe(v.volta, 'Nova tentativa em')), v.dentro && sair];
+      corpo = [titulo(v.estado === 'vitoria' ? 'Vitória' : 'Derrota', el('span', {}, tempo(v.fim - v.inicio))), p(v.estado === 'vitoria' ? 'A Escora Viva pode descansar.' : 'O Covil segurou todo mundo.'), v.premio && el('p', { class: 'destaque' }, `Você ganhou: ${v.premio}. Está no cofre.`),
+        ...partes.map(q => p(`${q.nome}: ${Math.round(100 * q.dano / total)}% do dano, ${q.comeu} ${q.comeu === 1 ? 'comida' : 'comidas'}${q.caiu ? ', caiu' : ''}.`)), el('p', {}, relogioDe(v.volta, 'A sala fecha em')), v.dentro && sair];
     }
     caixa.replaceChildren(...corpo.filter(Boolean)); andar();
   }
 
   function aoVoltarFoco() {
     podar();
-    if (document.hidden) { pararTemporizador(); sincronizarAssinatura(); return; }
-    cartao(); andar(); atualizarTemporizador(); sincronizarAssinatura();
+    if (document.hidden) { pararTemporizador(); return; }
+    cartao(); andar(); atualizarTemporizador();
   }
   document.addEventListener('visibilitychange', aoVoltarFoco);
 
   return { ligar, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
-    entrou: () => { inscrito = false; sincronizarAssinatura(); },
-    dentro: () => !!v?.dentro, ligado: () => !!sala, sair: () => { if (inscrito && J.id) J.enviar({ t: 'covil', op: 'desassinar' }); inscrito = false; v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
+    dentro: () => !!v?.dentro, ligado: () => !!sala, sair: () => { v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
 }

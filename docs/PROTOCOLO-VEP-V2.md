@@ -225,10 +225,11 @@ O estado pessoal `eu` é dividido entre dados de alta frequência (binários) e 
 4. **Orçamento de FX em multidões:**
    - Quando há mais de `limiteMultidao = 20` entidades no viewport (`len(sc.perto) > 20`), FX cosméticos de estranhos (`dano`, `cura`, `item` que não envolvem o próprio jogador, seu grupo nem chefes/eventos) são limitados a **`capFxEstranhos = 8`** por flush.
    - `pendFX` tem capacidade máxima de `256` por conexão, substituindo itens não prioritários se encher em aba oculta.
-5. **Isolamento de sala do Covil:**
-   - Entidades e FX carregam `SalaID` (`SalaMundo` vs `SalaCovil`).
-   - Entrar ou sair do Covil altera `curSala != c.salaVista` e dispara um `OP_KEYFRAME` atômico com o novo `room_id`, limpando imediatamente as entidades da sala anterior.
-   - Payloads frios do Covil (`covilV2`) só são emitidos para quem está dentro, acabou de sair ou abriu o painel do Covil (`covilDentro` / `covilInscrito`).
+5. **Isolamento das salas de masmorra:**
+   - Entidades e FX carregam `SalaID`: `0` (`SalaMundo`) é o vale, e cada sala aberta recebe um número próprio a partir de `1`. As salas dividem as mesmas casas do mapa; só o `SalaID` separa uma da outra.
+   - Entrar ou sair altera `curSala != c.salaVista` e dispara um `OP_KEYFRAME` atômico com o novo `room_id`, limpando imediatamente as entidades da sala anterior.
+   - A vista fria do Covil (`covilV2`) sai quando `Masmorra.Chave(p)` muda: para quem está na sala, para quem caiu e ainda acompanha o time e para quem está diante da entrada.
+   - Os companheiros (bots) usam IDs `j` do fim da faixa (`j536870910` para baixo), longe das contas reais.
 
 ---
 
