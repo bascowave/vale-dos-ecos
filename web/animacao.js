@@ -34,15 +34,16 @@ const carregar = f => {
   return img.decode().then(() => { f.img = img; }, () => { /* fica o desenho parado */ });
 };
 export const folhasProntas = Promise.all(Object.values(FOLHAS).map(carregar));
-/** Covil das Raízes: só se baixa com a masmorra aberta. Os quadros próprios ficam em covil.js. */
+/** Masmorras: só se baixa ao entrar numa sala. Os quadros próprios ficam em covil.js. */
 export function carregarFolhasDoCovil() {
   if (FOLHAS.escora_viva) return;
   Object.assign(FOLHAS, {
     escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 54, sombra: 24 },
     covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 24, sombra: 13 },
     covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 12, sombra: 12 },
+    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 64, sombra: 24 },
   });
-  for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz']) carregar(FOLHAS[k]);
+  for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz', 'contadora_cinzas']) carregar(FOLHAS[k]);
 }
 /** Os inimigos das missões usam o corpo de uma criatura do vale. */
 export function vestirComo(tipo, base) { if (FOLHAS[base]) FOLHAS[tipo] = FOLHAS[base]; }

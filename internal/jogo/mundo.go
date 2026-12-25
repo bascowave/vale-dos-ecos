@@ -152,7 +152,7 @@ type OpcoesMundo struct {
 	Sorte      func() float64
 	Seed       uint32
 	Eventos    bool
-	Masmorras  bool // a entrada do Covil das Raízes no mapa
+	Masmorras  bool // as entradas das masmorras no mapa
 	Covil      bool // masmorras com nível e equipamento emprestados; nunca no servidor público
 	Conquistas FaseConquistas
 	Folego     bool // horas cheias por dia; desligado, tudo rende sempre por inteiro
@@ -359,8 +359,7 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 	m.salvarEm = m.Agora + 15_000
 	m.Desafios = NewDesafios(m)
 	if o != nil && (o.Masmorras || o.Covil) {
-		x, y := m.Mapa.abrirMasmorra()
-		m.Masmorra = NewMasmorra(m, x, y, o.Covil)
+		m.Masmorra = NewMasmorra(m, m.Mapa.abrirMasmorras(), o.Covil)
 	}
 	for _, e := range m.Mapa.Estruturas {
 		if e.Quadro == "" && e.Tipo != "npc" {
@@ -1042,8 +1041,8 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
 		d.X = m.Mapa.Nascimento.X
 		d.Y = m.Mapa.Nascimento.Y
-	} else if m.Masmorra != nil && m.Masmorra.naSala(d.X, d.Y) { // saiu do jogo lá dentro: volta na entrada
-		d.X, d.Y = m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y
+	} else if e := m.Masmorra.Saida(d.X, d.Y); e != nil { // saiu do jogo lá dentro: volta na entrada
+		d.X, d.Y = e.X, e.Y
 	}
 	var soltaEm int64
 	if d.Plano != nil && d.Plano.Situacao == "pausado" {
@@ -3202,11 +3201,14 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		if t >= p.RenasceEm {
 			p.RenasceEm = 0
 			p.D.Vida = float64(m.VidaMaxima(p)) * 0.6
-			p.X, p.Y = m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y
+			volta := m.Mapa.Nascimento
 			if p.SalaID != SalaMundo { // caiu numa masmorra: acorda na entrada
+				if e := m.Masmorra.Saida(p.X, p.Y); e != nil {
+					volta = *e
+				}
 				p.SalaID = SalaMundo
-				p.X, p.Y = m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y
 			}
+			p.X, p.Y = volta.X, volta.Y
 			p.D.X, p.D.Y = p.X, p.Y
 			p.Dur = 0
 			p.Mudou |= MudVida

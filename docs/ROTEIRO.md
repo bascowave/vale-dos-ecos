@@ -11,7 +11,7 @@
 ## Ordem sugerida
 
 1. **Predição de movimento no cliente**, antes de hospedar longe dos jogadores.
-2. **Masmorras para grupos:** o Covil das Raízes já tem Normal, Difícil e Pesadelo, desligado por padrão ([detalhes](PROPOSTA-COVIL.md)). Faltam as outras duas masmorras.
+2. **Masmorras para grupos:** o Covil das Raízes ([detalhes](PROPOSTA-COVIL.md)) e o Cofre das Cinzas ([detalhes](PROPOSTA-COFRE.md)) já têm Normal, Difícil e Pesadelo, desligados por padrão. Falta a Mina Congelada.
 3. **Guildas e projetos coletivos** (construir uma ponte, abrir uma região): ralo de ouro e motivo para cooperar.
 4. **Feira de planos:** vender um grimório bom a outros jogadores.
 5. **Ranking semanal, de contratos e temporadas.** As listas gerais, por perícia, por chefe e por modo de jogo já existem.

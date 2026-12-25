@@ -56,7 +56,7 @@ func TestServidorMasmorraSalasSeparadas(t *testing.T) {
 		mundo.Travar()
 		p := mundo.Entrar(conta)
 		p.D.XP[jogo.PericiaCombate] = jogo.XpDoNivel(20)
-		p.X, p.Y = mundo.Masmorra.Entrada.X, mundo.Masmorra.Entrada.Y
+		p.X, p.Y = mundo.Masmorra.Portas[0].Entrada.X, mundo.Masmorra.Portas[0].Entrada.Y
 		p.D.X, p.D.Y = p.X, p.Y
 		mundo.SalvarTudo()
 		mundo.Destravar()
@@ -159,14 +159,14 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 			}
 		}
 	}
-	entrar := func(nome string) *visto {
+	entrar := func(nome string, porta int) *visto {
 		t.Helper()
 		conta, _, _ := banco.CriarConta(nome, "senha-de-teste")
 		tok, _ := banco.CriarSessao(conta)
 		mundo.Travar()
 		p := mundo.Entrar(conta)
 		p.D.XP[jogo.PericiaCombate] = jogo.XpDoNivel(20)
-		p.X, p.Y = mundo.Masmorra.Entrada.X, mundo.Masmorra.Entrada.Y
+		p.X, p.Y = mundo.Masmorra.Portas[porta].Entrada.X, mundo.Masmorra.Portas[porta].Entrada.Y
 		p.D.X, p.D.Y = p.X, p.Y
 		mundo.MarcarDBSujo(p)
 		mundo.SalvarTudo()
@@ -196,7 +196,7 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 		}
 		return c
 	}
-	a := entrar("Ana")
+	a := entrar("Ana", 0)
 	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "dificuldade", "n": 1}) // nível 20: recusado
 	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "time", "n": 2})
 	ler(a, func() bool { return a.vista["time"] == 2.0 })
@@ -208,7 +208,7 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 	mundo.Destravar()
 	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "dificuldade", "n": 1})
 	ler(a, func() bool { return a.vista["dificuldade"] == 1.0 })
-	b := entrar("Bia")
+	b := entrar("Bia", 0)
 	if a.sala == b.sala || a.vista["chefe"] == b.vista["chefe"] || b.ids[a.id] || b.ids[a.vista["chefe"].(string)] {
 		t.Fatal("quem está numa sala viu a outra")
 	}
@@ -219,4 +219,15 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 			t.Fatal("a chefe saiu junto para o vale")
 		}
 	}
+	// A entrada das Ruínas leva ao Cofre, com a chefe e o canto do mapa dele.
+	c := entrar("Caio", 1)
+	if a.vista["masmorra"] != "covil_raizes" || c.vista["masmorra"] != "cofre_cinzas" {
+		t.Fatalf("cada entrada leva à sua masmorra: %v e %v", a.vista["masmorra"], c.vista["masmorra"])
+	}
+	_ = c.ws.WriteJSON(map[string]any{"t": "covil", "op": "comecar"})
+	ler(c, func() bool { return c.vista["estado"] == "luta" })
+	_ = c.ws.WriteJSON(map[string]any{"t": "covil", "op": "sair"})
+	ler(c, func() bool {
+		return c.sala == jogo.SalaMundo && c.vista["estado"] == "porta" && c.vista["masmorra"] == "cofre_cinzas"
+	})
 }

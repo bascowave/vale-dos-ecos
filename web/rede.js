@@ -110,10 +110,10 @@ function normalizarMundo(dados, chao, hello) {
     }
   }
   if (mundo.covil?.criaturas) {
-    const chefeCovil = typeof mundo.covil.chefe === 'string' ? mundo.covil.chefe : 'escora_viva';
+    const chefes = (mundo.covil.masmorras ?? []).map(q => q.chefe);
     for (const [k, c] of Object.entries(mundo.covil.criaturas)) {
       Object.defineProperty(mundo.criaturas, k, {
-        value: { ...c, chefe: k === chefeCovil },
+        value: { ...c, chefe: chefes.includes(k) },
         configurable: true,
         enumerable: false,
       });

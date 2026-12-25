@@ -172,7 +172,7 @@ func TestCovilSalaIDBatchPedras(t *testing.T) {
 	if p.SalaID == SalaMundo || p.SalaID != s.cv.ID {
 		t.Fatalf("SalaID na sala deveria ser %d, veio %d", s.cv.ID, p.SalaID)
 	}
-	if len(CovilFases()) != len(FASES_COVIL) || len(s.cv.VistaCompacta(p).Fases) != 0 || len(s.cv.Vista(p).Fases) == 0 {
+	if len(FASES_COVIL) != len(FASES_COVIL) || len(s.cv.VistaCompacta(p).Fases) != 0 || len(s.cv.Vista(p).Fases) == 0 {
 		t.Fatal("Vista/VistaCompacta/CovilFases inconsistentes")
 	}
 

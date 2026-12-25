@@ -19,7 +19,7 @@ Proposta de 25/12/2026. **As três dificuldades já estão no código**, desliga
 | Difícil | 24 | prata-lua | 6.000 | 1,7 vez a vida, mais ataque, uma raiz a mais por vez, 15% menos espera entre raízes e casulos |
 | Pesadelo | 34 | estelita | 12.000 | 2,5 vezes a vida, mais ataque, uma raiz a mais por vez, 30% menos espera |
 
-Decidido para a próxima etapa: o Cofre das Cinzas dará ouro e a Mina Congelada, recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
+A segunda masmorra, o [Cofre das Cinzas](PROPOSTA-COFRE.md), dá ouro. Falta a Mina Congelada, que dará recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
 
 Vitórias em 20 lutas por caso, uma pessoa no nível mínimo de cada dificuldade, com bots nas outras vagas ("atenta" percebe 85% dos avisos; "distraída", 50%). A coluna é o tamanho do time. Com 20 lutas, diferenças de uns 20 pontos podem ser acaso:
 

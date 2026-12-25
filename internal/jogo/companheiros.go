@@ -24,7 +24,7 @@ type companheiro struct {
 }
 
 // novoCompanheiro cria um personagem sem conta, com o nível e o equipamento pedidos.
-func (mm *Masmorra) novoCompanheiro(n, nivel int) *companheiro {
+func (mm *Masmorra) novoCompanheiro(n, nivel int, po *portaMasmorra) *companheiro {
 	m := mm.mundo
 	mm.proxBot++
 	id := -mm.proxBot
@@ -40,7 +40,7 @@ func (mm *Masmorra) novoCompanheiro(n, nivel int) *companheiro {
 	d.XP[PericiaCombate] = XpDoNivel(nivel)
 	vestir(d, nivel)
 	p := &Jogador{
-		Corpo: m.corpo("j"+strconv.FormatInt(ultimoIDDeRede+id, 10), mm.Sala.X, mm.Sala.Y), D: d, Evitar: map[string]int64{},
+		Corpo: m.corpo("j"+strconv.FormatInt(ultimoIDDeRede+id, 10), po.Sala.X, po.Sala.Y), D: d, Evitar: map[string]int64{},
 		Eventos: []Evento{}, Balanco: novoBalanco(m.Agora), Relogio: m.Agora, RegenEm: m.Agora + 1000, Recentes: []Plano{},
 		LookVer: 1, Mudou: MudPos | MudVida | MudMaxVidaLv | MudAcao | MudLook,
 	}
@@ -77,6 +77,21 @@ func (r *companheiro) fugir(m *Mundo, x, y int) {
 	m.Mover(r.p, melhor[0], melhor[1])
 }
 
+func (r *companheiro) mirar(m *Mundo, id string) {
+	if r.p.Direcao != nil {
+		m.Mover(r.p, 0, 0)
+	}
+	if r.p.Foco == nil || r.p.Foco.ID != id {
+		m.Mirar(r.p, id)
+	}
+}
+
+// rumo anda em linha reta até a casa e para nela: a sala não tem obstáculos.
+func (r *companheiro) rumo(m *Mundo, x, y int) {
+	r.p.Foco, r.p.Rota = nil, nil
+	m.Mover(r.p, x-r.p.X, y-r.p.Y)
+}
+
 // jogar decide o próximo gesto: comer, desviar, socorrer, quebrar casulo ou golpear a chefe.
 func (r *companheiro) jogar(cv *Covil) {
 	p, m := r.p, cv.mundo
@@ -94,14 +109,11 @@ func (r *companheiro) jogar(cv *Covil) {
 		return
 	}
 	r.espera = m.Agora + 100
-	mirar := func(id string) {
-		if p.Direcao != nil {
-			m.Mover(p, 0, 0)
-		}
-		if p.Foco == nil || p.Foco.ID != id {
-			m.Mirar(p, id)
-		}
+	if cv.luta != nil {
+		cv.luta.ajudar(r)
+		return
 	}
+	mirar := func(id string) { r.mirar(m, id) }
 	c := cv.Chefe
 	if cv.presos[p] != nil {
 		if p.Foco == nil {
