@@ -1,6 +1,7 @@
 // Wiki: lê os mesmos dados do jogo (wiki.json) e desenha cada verbete com a arte e o mapa de verdade.
 import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
 import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
+import { carregarObras, chaoSobObras, desenharCasa } from './construcoes.js';
 import { el } from './paineis.js';
 import { desenharPessoa, poseDe } from './personagem.js';
 
@@ -16,7 +17,7 @@ const plural = (n, um, varios) => `${num(n)} ${n === 1 ? um : varios}`;
 const limpo = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const maiuscula = s => s[0].toUpperCase() + s.slice(1);
 
-let D, chao, casas, mini;
+let D, chao, chaoVisto, casas, mini;
 const SECOES = [
   ['jogar', 'Como jogar'], ['historia', 'História'], ['bestiario', 'Bestiário'], ['natureza', 'Natureza'], ['comidas', 'Comidas'],
   ['equipamentos', 'Equipamentos'], ['materiais', 'Materiais'], ['lugares', 'Lugares'], ['agente', 'Agente de IA'],
@@ -26,7 +27,7 @@ const ESTACAO = { forja: 'na forja', bancada: 'na bancada', fogueira: 'na foguei
 
 // ---------- cenas: um pedaço do mapa com quem vive ali ----------
 const blocos = new Map();
-function bloco(bx, by) { const k = `${bx},${by}`; let c = blocos.get(k); if (!c) blocos.set(k, c = pintarBloco(chao, D.lado, bx, by)); return c; }
+function bloco(bx, by) { const k = `${bx},${by}`; let c = blocos.get(k); if (!c) blocos.set(k, c = pintarBloco(chaoVisto, D.lado, bx, by)); return c; }
 const livre = (x, y) => x >= 0 && y >= 0 && x < D.lado && y < D.lado && ![4, 6, 8, 11].includes(chao[y * D.lado + x]);
 let ocupado, seres;
 
@@ -79,7 +80,7 @@ function cena(centro, rotulo, { zoom = 3, foco = null, animar = false, luta = nu
       g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(a + Z / 2, b + Z / 2, l - Z, l - Z);
     }
     const coisas = [];
-    for (const k of casas) if (dentro(k.x + k.l, k.y + k.a) || dentro(k.x, k.y)) coisas.push([k.y + k.a - 0.6, () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z)]);
+    for (const k of casas) if (dentro(k.x + k.l, k.y + k.a) || dentro(k.x, k.y)) coisas.push([k.y + k.a - 0.6, () => desenharCasa(g, k, X(k.x), Y(k.y), Z)]);
     for (const s of D.estruturas) if (dentro(s.x, s.y)) coisas.push([s.y, () => { sombra(X(s.x) + 8 * Z, Y(s.y) + 14 * Z, 8); if (s.tipo === 'fogueira') desenharFogueira(g, X(s.x), Y(s.y), Z, t); else if (s.aparencia) desenharPessoa(g, s.aparencia, {}, poseDe(t, { fase: s.x + s.y, calmo }), X(s.x), Y(s.y), Z); else { const i = ESTRUTURA[s.tipo]; g.drawImage(i, X(s.x), Y(s.y) - (16 - Math.min(16, i.height)) * Z, i.width * Z, i.height * Z); } }]);
     for (const [tipo, l] of Object.entries(D.ondeRecursos)) for (const [x, y] of l) if (dentro(x, y)) coisas.push([y, () => {
       if (tipo.startsWith('cardume')) return desenharCardume(g, tipo, X(x), Y(y), Z, t, x, y);
@@ -405,8 +406,8 @@ function buscar() {
 
 for (const [id, nome] of SECOES) $('#secoes').append(el('a', { href: `#/${id}` }, nome));
 try {
-  const r = await fetch('wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await folhasProntas;
-  chao = Uint8Array.from(atob(D.chao), c => c.charCodeAt(0)); casas = D.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) }));
+  const r = await fetch('wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await Promise.all([folhasProntas, carregarObras()]);
+  chao = Uint8Array.from(atob(D.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, D.lado, D.casas); casas = D.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) }));
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
   mini = tela(D.lado, D.lado); const k = mini.getContext('2d'), im = k.createImageData(D.lado, D.lado);
   chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); }); k.putImageData(im, 0, 0);

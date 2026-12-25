@@ -125,4 +125,38 @@ func (m *Mapa) plantar(seed uint32) {
 			}
 		}
 	}
+	// Peça escondida atrás de uma construção vai para a casa livre mais próxima. Fica para o fim para não mexer no sorteio das outras.
+	for i, e := range m.Cenario {
+		if !m.atrasDeObra(e) {
+			continue
+		}
+		for _, c := range e.casasDe() {
+			m.Bloqueado[m.I(c.X, c.Y)] = 0
+		}
+		melhor, perto := e, math.Inf(1)
+		for b := -8; b <= 8; b++ {
+			for a := -8; a <= 8; a++ {
+				q := Enfeite{Peca: e.Peca, X: e.X + a, Y: e.Y + b}
+				if d := math.Hypot(float64(a), float64(b)); d < perto && !m.atrasDeObra(q) && cabe(q) {
+					melhor, perto = q, d
+				}
+			}
+		}
+		m.Cenario[i] = melhor
+		for _, c := range melhor.casasDe() {
+			m.Bloqueado[m.I(c.X, c.Y)] = 1
+		}
+	}
+}
+
+// atrasDeObra: a peça some atrás de uma construção com desenho próprio? Elas passam até três casas do próprio chão.
+func (m *Mapa) atrasDeObra(e Enfeite) bool {
+	for _, c := range m.Casas {
+		for _, p := range e.casasDe() {
+			if c.Obra != "" && p.X >= c.X && p.X < c.X+c.L && p.Y >= c.Y-3 && p.Y < c.Y {
+				return true
+			}
+		}
+	}
+	return false
 }

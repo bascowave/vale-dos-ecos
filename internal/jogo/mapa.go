@@ -71,6 +71,17 @@ type Casa struct {
 	L   int `json:"l"`
 	A   int `json:"a"`
 	Cor int `json:"cor"`
+	// Obra é a construção com desenho próprio, de web/construcoes.js. Vazia: casa comum.
+	Obra string `json:"obra,omitempty"`
+}
+
+// OBRAS_VILAREJO diz qual das três casas de um vilarejo é uma construção com desenho próprio.
+var OBRAS_VILAREJO = map[string]struct {
+	Casa int
+	Obra string
+}{
+	"moinho": {0, "moinho"},
+	"salina": {1, "casa_pescador"},
 }
 
 // REGIOES são as regiões que dão forma ao terreno. Os vilarejos entram depois, nos vãos entre elas.
@@ -398,19 +409,19 @@ func (m *Mapa) gerar(seed uint32) {
 	ligar("minas", "costa")
 	ligar("bosque", "picos")
 
-	casa := func(x, y, l, a, cor int) {
-		m.Casas = append(m.Casas, Casa{X: x, Y: y, L: l, A: a, Cor: cor})
+	casa := func(x, y, l, a, cor int, obra string) {
+		m.Casas = append(m.Casas, Casa{X: x, Y: y, L: l, A: a, Cor: cor, Obra: obra})
 		for j := y; j < y+a; j++ {
 			for i := x; i < x+l; i++ {
 				chao[m.I(i, j)] = T.Casa
 			}
 		}
 	}
-	casa(70, 71, 5, 4, 0)
-	casa(85, 70, 5, 4, 1)
-	casa(69, 85, 4, 4, 2)
-	casa(87, 85, 5, 4, 0)
-	casa(77, 69, 4, 3, 2)
+	casa(70, 71, 5, 4, 0, "ferraria")
+	casa(85, 70, 5, 4, 1, "taverna")
+	casa(69, 85, 4, 4, 2, "capela")
+	casa(87, 85, 5, 4, 0, "")
+	casa(77, 69, 4, 3, 2, "")
 
 	for k := 0; k < len(chao); k++ {
 		if bloqueiaChao(chao[k]) {
@@ -772,6 +783,9 @@ func (m *Mapa) erguer(id, nome, quem, saudacao string, aparencia Aparencia, cx, 
 	casa(cx-6, cy-4, 4, 3, n)
 	casa(cx+3, cy-4, 4, 3, n+1)
 	casa(terceira, cy+2, 4, 3, n+2)
+	if o, ok := OBRAS_VILAREJO[id]; ok {
+		m.Casas[len(m.Casas)-3+o.Casa].Obra = o.Obra
+	}
 	for _, k := range m.Caminho(cx, cy+1, m.Nascimento.X, m.Nascimento.Y, 3) {
 		x, y := k%m.Lado, k/m.Lado
 		if chao[k] == T.Terra || chao[k] == T.Tabua {

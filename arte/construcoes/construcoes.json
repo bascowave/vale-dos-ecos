@@ -1,0 +1,65 @@
+{
+ "taverna": {
+  "x": 0,
+  "y": 16,
+  "l": 80,
+  "a": 80,
+  "regiao": "Vila do Eco"
+ },
+ "ferraria": {
+  "x": 80,
+  "y": 16,
+  "l": 80,
+  "a": 80,
+  "regiao": "Vila do Eco"
+ },
+ "capela": {
+  "x": 160,
+  "y": 0,
+  "l": 64,
+  "a": 96,
+  "regiao": "Vila do Eco"
+ },
+ "moinho": {
+  "x": 224,
+  "y": 0,
+  "l": 64,
+  "a": 96,
+  "regiao": "Prado das Ervas"
+ },
+ "casa_pescador": {
+  "x": 288,
+  "y": 32,
+  "l": 64,
+  "a": 64,
+  "regiao": "Costa"
+ },
+ "moinho_pas_0": {
+  "x": 0,
+  "y": 96,
+  "l": 64,
+  "a": 64,
+  "regiao": "Prado das Ervas"
+ },
+ "moinho_pas_1": {
+  "x": 64,
+  "y": 96,
+  "l": 64,
+  "a": 64,
+  "regiao": "Prado das Ervas"
+ },
+ "moinho_pas_2": {
+  "x": 128,
+  "y": 96,
+  "l": 64,
+  "a": 64,
+  "regiao": "Prado das Ervas"
+ },
+ "moinho_pas_3": {
+  "x": 192,
+  "y": 96,
+  "l": 64,
+  "a": 64,
+  "regiao": "Prado das Ervas"
+ }
+}

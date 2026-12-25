@@ -3,6 +3,7 @@ import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, de
 import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, rasa } from './cenario.js';
+import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
@@ -17,7 +18,7 @@ export const J = {
 };
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
-let ws, tentativas = 0, chao = null, blocos = new Map(), casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let ws, tentativas = 0, chao = null, chaoVisto = null, blocos = new Map(), casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -54,7 +55,7 @@ function receber(m) {
     case 'mundo': {
       if (J.mundo && J.mundo.versao !== m.versao) { location.reload(); return; } // o jogo foi atualizado com esta aba aberta: a tela antiga não entende o servidor novo
       if (m.eventos) { for (const [k, c] of Object.entries(m.eventos.criaturas)) Object.defineProperty(m.criaturas, k, { value: { ...c, chefe: true } }); paineis.ligarEventos(); } // fora das listas do jogo comum: não viram opção de caça nem de ranking
-      J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); blocos.clear();
+      J.mundo = m; chao = Uint8Array.from(atob(m.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, m.lado, m.casas); blocos.clear();
       casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) })); enfeites = espalharEnfeites(m, chao, azar); fazerMinimapa(); break;
     }
     case 'entrou':
@@ -125,7 +126,7 @@ function lugarDe(x, y) {
 }
 function bloco(bx, by) {
   const k = by * 100 + bx; let c = blocos.get(k);
-  if (!c) { c = pintarBloco(chao, J.mundo.lado, bx, by); blocos.set(k, c); if (blocos.size > 60) blocos.delete(blocos.keys().next().value); }
+  if (!c) { c = pintarBloco(chaoVisto, J.mundo.lado, bx, by); blocos.set(k, c); if (blocos.size > 60) blocos.delete(blocos.keys().next().value); }
   return c;
 }
 
@@ -220,7 +221,7 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 2 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => g.drawImage(k.img, X(k.x), Y(k.y) - 10 * Z, k.img.width * Z, k.img.height * Z) });
+  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) cena.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z); g.globalAlpha = 1; } });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) cena.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) cena.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
@@ -357,7 +358,7 @@ function luz(t, X, Y) {
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2], 0.65); }
-  for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); }
+  for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }
@@ -469,5 +470,5 @@ async function vivos() {
   if (J.id) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
 if (J.dentro) document.body.classList.remove('fora');
-faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); conectar(); requestAnimationFrame(quadro);
+faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras(); conectar(); requestAnimationFrame(quadro);
 window.J = J; // facilita depurar pelo console
