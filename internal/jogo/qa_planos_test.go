@@ -478,3 +478,163 @@ func TestPrevisaoContaAPerdaDeFolego(t *testing.T) {
 		t.Error(fmt.Sprintf("previu %d s e faltavam %.0f", *v.Segundos, resto))
 	}
 }
+
+// ===== compra na mercadora =====
+
+func TestComprarQuantidadeExplicita(t *testing.T) {
+	casos := []struct {
+		nome        string
+		ervas, pede int
+		ouro        int64
+		levou       int
+		fim         string
+		tipo        TipoAviso
+	}{
+		{"sucesso exato", 130, 10, 70, 10, "plano_concluido: Plano concluído.$", ""},
+		{"falta uma vaga", 131, 10, 70, 9, "Passo 1 falhou: comprou 9 de 10× Pão da vila por 63 de ouro; não cabe mais na mochila. Faltam 1.$", AvisoInterrompe},
+		{"ouro só para o que cabe", 131, 10, 63, 9, "comprou 9 de 10.*Faltam 1", AvisoInterrompe},
+		{"mochila cheia", 140, 10, 70, 0, "a mochila está cheia. Comprou 0 de 10× Pão da vila. Faltam 10.$", AvisoInterrompe},
+		{"falta um de ouro", 0, 10, 69, 0, "custa 70 de ouro e você tem 69. Comprou 0 de 10× Pão da vila. Faltam 10.$", AvisoCondicional},
+		{"nem espaço nem ouro", 131, 10, 62, 0, "custa 70 de ouro e você tem 62. Comprou 0 de 10", AvisoCondicional},
+		{"mais que a mochila inteira", 0, 5000, 100_000, 140, "comprou 140 de 5000.*por 980 de ouro.*Faltam 4860", AvisoInterrompe},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			w := novoMundo(t)
+			p := comoNoRelato(w, "Compra")
+			p.D.Ouro = c.ouro
+			if c.ervas > 0 {
+				p.D.Mochila["erva_sol"] = c.ervas
+			}
+			p.D.Cofre["minerio_ferro"] = 1
+			// O segundo passo mostra se o plano seguiu com a premissa errada.
+			conf := rodar(t, w, p, 60, plano([]Passo{
+				{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(c.pede)},
+				{Acao: "vender", Item: ptrStr("pao"), Quantidade: ptrInt(1)},
+				{Acao: "retirar", Item: ptrStr("minerio_ferro")},
+			}))
+			matchRE(t, fimDe(p), c.fim)
+			pao, ouro, ferro := c.levou, c.ouro-int64(7*c.levou), 0
+			if c.tipo == "" {
+				pao, ferro = pao-1, 1
+				ouro = p.D.Ouro // a venda paga pelo preço do dia; conferida abaixo
+				if ganho := p.D.Ouro - (c.ouro - int64(7*c.levou)); ganho < 1 || ganho > 2 {
+					t.Error("venda de um pão rendeu", ganho)
+				}
+			}
+			if p.D.Mochila["pao"] != pao || p.D.Mochila["erva_sol"] != c.ervas || p.D.Mochila["minerio_ferro"] != ferro || p.D.Ouro != ouro {
+				t.Error("itens:", p.D.Mochila, "ouro:", p.D.Ouro)
+			}
+			if c.tipo == "" && len(conf) != 0 || c.tipo != "" && (!temTipoAviso(conf, c.tipo) || conf[len(conf)-1].Passo != 1) {
+				t.Errorf("conferência: %+v", conf)
+			}
+		})
+	}
+}
+
+func TestComprarSemQuantidadeEUma(t *testing.T) {
+	for _, cheia := range []bool{false, true} {
+		w := novoMundo(t)
+		p := comoNoRelato(w, "Uma")
+		p.D.Ouro = 100
+		fim, pao := "plano_concluido: Plano concluído.$", 1
+		p.D.Mochila["erva_sol"] = 139
+		if cheia {
+			p.D.Mochila["erva_sol"], fim, pao = 140, "a mochila está cheia", 0
+		}
+		rodar(t, w, p, 60, plano([]Passo{{Acao: "comprar", Item: ptrStr("pao")}}))
+		matchRE(t, fimDe(p), fim)
+		if p.D.Mochila["pao"] != pao || p.D.Ouro != int64(100-7*pao) {
+			t.Error(p.D.Mochila, p.D.Ouro)
+		}
+	}
+}
+
+// A compra parcial acontece uma vez só, mesmo com voltas pela frente, e é o que fica no banco.
+func TestComprarParcialContaEPersiste(t *testing.T) {
+	compraParcialPersiste(t, novoMundo(t))
+}
+
+func TestPostgresComprarParcialContaEPersiste(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	compraParcialPersiste(t, novoMundoEm(t, b))
+}
+
+func compraParcialPersiste(t *testing.T, w *ambiente) {
+	t.Helper()
+	p := comoNoRelato(w, "Conta")
+	id := p.D.ID
+	p.D.Ouro = 1000
+	p.D.Mochila["erva_sol"] = 135
+	w.mundo.SalvarTudo()
+	rodar(t, w, p, 60, plano([]Passo{
+		{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(10)},
+		{Acao: "largar", Item: ptrStr("erva_sol"), Quantidade: ptrInt(1)},
+	}, 3))
+	matchRE(t, fimDe(p), "Passo 1 falhou: comprou 5 de 10.*Faltam 5")
+	if p.D.Mochila["pao"] != 5 || p.D.Ouro != 965 {
+		t.Fatal(p.D.Mochila, p.D.Ouro)
+	}
+	w.mundo.SalvarTudo()
+	d, err := w.banco.CarregarPersonagem(id)
+	if err != nil || d == nil || d.Mochila["pao"] != 5 || d.Mochila["erva_sol"] != 135 || d.Ouro != 965 {
+		t.Errorf("guardado: %+v", d)
+	}
+}
+
+func TestConferirCompraSegueOsPassos(t *testing.T) {
+	compra := func(n int) Passo { return Passo{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(n)} }
+	casos := []struct {
+		nome   string
+		ervas  int
+		ouro   int64
+		passos []Passo
+		passo  int // 0 é sem aviso
+		tipo   TipoAviso
+		texto  string
+	}{
+		{"largar abre espaço", 140, 70, []Passo{{Acao: "largar", Item: ptrStr("erva_sol"), Quantidade: ptrInt(10)}, compra(10)}, 0, "", ""},
+		{"a primeira compra ocupa o lugar da segunda", 130, 1000, []Passo{compra(8), compra(3)}, 2, AvisoInterrompe, "2 de 3× Pão da vila por 14 de ouro"},
+		{"a primeira compra gasta o ouro da segunda", 0, 70, []Passo{compra(8), compra(3)}, 2, AvisoCondicional, "custa 21 de ouro"},
+		{"ouro curto depois de coletar", 0, 20, []Passo{{Acao: "coletar", Alvo: ptrStr("pinheiro"), Quantidade: ptrInt(1)}, compra(3)}, 2, AvisoCondicional, "custa 21 de ouro e você terá 20"},
+		{"vender no caminho deixa o ouro em aberto", 5, 0, []Passo{{Acao: "vender", Item: ptrStr("erva_sol")}, compra(3)}, 0, "", ""},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			w := novoMundo(t)
+			p := comoNoRelato(w, "Confere")
+			p.D.Ouro = c.ouro
+			if c.ervas > 0 {
+				p.D.Mochila["erva_sol"] = c.ervas
+			}
+			_, erros, _, conf := w.mundo.ConferirPlano(p, plano(c.passos))
+			if len(erros) > 0 {
+				t.Fatal(erros)
+			}
+			if c.passo == 0 {
+				if len(conf) != 0 {
+					t.Errorf("aviso à toa: %+v", conf)
+				}
+				return
+			}
+			if len(conf) != 1 || conf[0].Passo != c.passo || conf[0].Tipo != c.tipo || !strings.Contains(conf[0].Texto, c.texto) {
+				t.Errorf("conferência: %+v", conf)
+			}
+		})
+	}
+}
+
+func TestLancheDoMoradorCabeNaMochila(t *testing.T) {
+	w := novoMundo(t)
+	p := comoNoRelato(w, "Morador")
+	m := &Moradores{mundo: w.mundo}
+	p.D.Ouro = 100
+	for livre, quer := range map[int]int{0: 0, 1: 1, 2: 2, 50: 3} {
+		p.D.Mochila = map[string]int{"erva_sol": 140 - livre, "lambari_assado": 0}
+		p.D.Cofre = map[string]int{"lambari_assado": 9}
+		passos := m.lanche(p)
+		if n := len(passos); quer == 0 && n != 0 || quer > 0 && (n != 1 || *passos[0].Quantidade != quer) {
+			t.Errorf("livre %d: %+v", livre, passos)
+		}
+	}
+}

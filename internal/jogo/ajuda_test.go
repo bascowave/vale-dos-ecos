@@ -18,15 +18,21 @@ type ambiente struct {
 
 func novoMundo(t *testing.T, semente ...uint32) *ambiente {
 	t.Helper()
-	seed := uint32(7)
-	if len(semente) > 0 {
-		seed = semente[0]
-	}
 	banco, err := Abrir(":memory:")
 	if err != nil {
 		t.Fatalf("Abrir: %v", err)
 	}
 	t.Cleanup(func() { banco.Fechar() })
+	return novoMundoEm(t, banco, semente...)
+}
+
+// novoMundoEm é o novoMundo sobre um banco já aberto, como o PostgreSQL de teste.
+func novoMundoEm(t *testing.T, banco *Banco, semente ...uint32) *ambiente {
+	t.Helper()
+	seed := uint32(7)
+	if len(semente) > 0 {
+		seed = semente[0]
+	}
 	mundo := NewMundo(banco, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(seed)})
 	a := &ambiente{banco: banco, mundo: mundo}
 	a.jogador = func(nome string) *Jogador {

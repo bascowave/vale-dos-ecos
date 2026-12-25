@@ -123,6 +123,18 @@ func textoDeposito(verbo, item string, n, quer, resto int) string {
 	return fmt.Sprintf("%s %d de %d× %s; o cofre guarda no máximo %d. Ficam %d na mochila.", verbo, n, quer, nome, ESPACOS_COFRE, resto)
 }
 
+// textoCompra diz quanto veio, por quanto e o que faltou; motivo vazio é de quem já o disse antes.
+func textoCompra(verbo, item string, n, quer int, motivo string) string {
+	s := fmt.Sprintf("%s %d de %d× %s", verbo, n, quer, ITENS[item].Nome)
+	if n > 0 {
+		s += fmt.Sprintf(" por %d de ouro", int64(n)*int64(ITENS[item].Loja))
+	}
+	if motivo != "" {
+		s += "; " + motivo
+	}
+	return fmt.Sprintf("%s. Faltam %d.", s, quer-n)
+}
+
 // conferirEspaco segue o que entra e sai da mochila e do cofre na primeira volta e avisa o que não vai caber.
 // Só é certo enquanto nada depende de sorte ou de outros; depois de uma viagem, o aviso vira condicional.
 func conferirEspaco(plano Plano, d Partida) []Conferido {
@@ -142,6 +154,8 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 	livre := func() int { return maxInt(0, capacidade-Contar(mochila)) }
 	certo := !d.EmPerigo && len(d.Encomendas) == 0
 	guardou := false
+	// O ouro só é seguido enquanto nada no caminho o faz subir ou descer sem dar para contar.
+	ouro, contaOuro, viajou := d.Ouro, !d.VendasAbertas, false
 
 	for n, p := range plano.Passos {
 		anota := func(tipo TipoAviso, texto string) {
@@ -167,6 +181,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 						return r // a conferência dos materiais já avisa
 					}
 					if d.Instintos.MochilaCheia == "vender" {
+						contaOuro = false
 						for _, i := range guardaveisDe(mochila) {
 							delete(mochila, i)
 						}
@@ -208,12 +223,27 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 				}
 				mochila[k] += da
 				falta -= da
+				ouro -= int64(RECEITAS[k].Ouro * da)
 			}
 		case "comprar":
-			if leva := minInt(q, livre()); leva > 0 {
-				mochila[k] += leva
+			leva := minInt(q, livre())
+			custo := int64(leva) * int64(ITENS[k].Loja)
+			if leva > 0 && contaOuro && ouro < custo {
+				if viajou { // antes da viagem, a conferência do ouro já avisa
+					para(fmt.Sprintf("custa %d de ouro e você terá %d; não vai comprar nada.", int64(q)*int64(ITENS[k].Loja), max(0, ouro)))
+				}
+				return r
 			}
+			if leva < q {
+				para(textoCompra("só vai comprar", k, leva, q, "não cabe mais na mochila"))
+				return r
+			}
+			mochila[k] += leva
+			ouro -= custo
 		case "vender", "largar":
+			if p.Acao == "vender" {
+				contaOuro = false
+			}
 			itens := []string{k}
 			if k == "" {
 				itens = guardaveisDe(mochila)
@@ -237,6 +267,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 			tirarDe(mochila, k, 1)
 		case "ampliar_mochila":
 			capacidade += ESPACOS_POR_ALFORJE
+			contaOuro = false
 		case "depositar":
 			if p.Quantidade == nil || k == "" {
 				limite := math.MaxInt32
@@ -274,7 +305,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 			tirarDe(cofre, k, leva)
 			mochila[k] += leva
 		case "anunciar":
-			certo = false
+			certo, contaOuro = false, false
 			falta := minInt(q, mochila[k]+cofre[k])
 			leva := minInt(falta, mochila[k])
 			tirarDe(mochila, k, leva)
@@ -283,9 +314,12 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 			if p.Acao != "ir" && p.Acao != "consertar" && p.Acao != "esperar" {
 				certo = false
 			}
+			if p.Acao != "ir" && p.Acao != "esperar" {
+				contaOuro = false
+			}
 		}
 		if passosViagem[p.Acao] {
-			certo = false
+			certo, viajou = false, true
 		}
 	}
 	return r

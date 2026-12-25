@@ -397,11 +397,15 @@ func (m *Moradores) lanche(p *Jogador) []Passo {
 	if m.tem(p, "lambari_assado") < 4 && !m.fabrica(p, "lambari_assado") {
 		m.pedir(p, "lambari_assado", 8)
 	}
+	n := minInt(3, m.mundo.Espaco(p)) // pedir mais do que cabe pararia a rotina
+	if n < 1 {
+		return []Passo{}
+	}
 	if p.D.Cofre["lambari_assado"] >= 3 {
-		return []Passo{{Acao: "retirar", Item: ptrStr("lambari_assado"), Quantidade: ptrInt(3)}}
+		return []Passo{{Acao: "retirar", Item: ptrStr("lambari_assado"), Quantidade: ptrInt(n)}}
 	}
 	if p.D.Ouro > 30 {
-		return []Passo{{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(3)}}
+		return []Passo{{Acao: "comprar", Item: ptrStr("pao"), Quantidade: ptrInt(n)}}
 	}
 	return []Passo{}
 }
