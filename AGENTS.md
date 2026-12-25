@@ -24,6 +24,7 @@ cmd/
   ver-mapa/             inspeção do mapa gerado
   auditoria-saldos/     auditoria somente leitura em cópia SQLite
   copia-cifrada/        envelope cifrado para cópias SQLite
+  importar-postgres/    leva um SQLite inteiro para um PostgreSQL vazio (tabela ou coluna nova entra em tabelasImportar)
   relatorio-eventos/    relatório de ocorrências/eventos
   simular-eventos/      simulação de eventos
   simular-desafios/     simulação de desafios de missão

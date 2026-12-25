@@ -311,12 +311,13 @@ func (b *Banco) prepare(ctx context.Context, query string) (*sql.Stmt, error) {
 }
 
 var esquema = []string{
+	// Vem antes de tudo: sem ele, abrir enquanto outra conexão termina de fechar falha na hora em vez de esperar.
+	`PRAGMA busy_timeout = 5000`,
 	`PRAGMA journal_mode = WAL`,
 	// Não espera o disco a cada gravação: numa queda de energia perde os
 	// últimos instantes, sem corromper o banco.
 	`PRAGMA synchronous = NORMAL`,
 	`PRAGMA foreign_keys = ON`,
-	`PRAGMA busy_timeout = 5000`,
 	`PRAGMA cache_size = -64000`,
 	`PRAGMA temp_store = MEMORY`,
 	`PRAGMA journal_size_limit = 67108864`,
@@ -378,8 +379,8 @@ var indicesOfertas = []string{
 
 // preparar aplica PRAGMAs, schema, a migração de bancos antigos e os índices.
 func (b *Banco) preparar(ctx context.Context) error {
-	for i, stmt := range esquema {
-		if i == 0 { // PRAGMA journal_mode devolve uma linha ("wal")
+	for _, stmt := range esquema {
+		if stmt == `PRAGMA journal_mode = WAL` { // devolve uma linha ("wal")
 			var modo string
 			if err := b.DB.QueryRowContext(ctx, stmt).Scan(&modo); err != nil {
 				return fmt.Errorf("banco: %s: %w", stmt, err)
@@ -604,7 +605,12 @@ func (b *Banco) popularRankingResumo(ctx context.Context) error {
 			linhas.Close()
 			return err
 		}
-		if nome, soma, compacto, ok := extrairResumoRanking(id, nil, []byte(dados)); ok {
+		// A curva do servidor só é escolhida depois (UsarCurva), e ela não refaz o resumo da ficha que já está certa.
+		var ficha struct {
+			Curva int `json:"curva"`
+		}
+		_ = json.Unmarshal([]byte(dados), &ficha)
+		if nome, soma, compacto, ok := extrairResumoRankingNaCurva(id, nil, []byte(dados), ficha.Curva); ok {
 			itens = append(itens, linha{id: id, nome: nome, soma: soma, dados: compacto, salvo: salvo})
 		}
 	}

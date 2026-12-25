@@ -265,7 +265,7 @@ internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
   mcp.go               ferramentas dos agentes (Streamable HTTP, lote <= 10)
 protocol/              contrato VEP-v2 (vep-v2.json), vetores de ouro (vectors.json) e paridade JS (test_parity.mjs)
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
-                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos, simular-desafios,
+                       auditoria-saldos, copia-cifrada, importar-postgres, relatorio-eventos, simular-eventos, simular-desafios,
                        calibrar-conquistas
 web/                   cliente em Canvas (ES Modules vanilla, zero bundler);
                        protocolo.js e rede.js implementam VEP-v2 resiliente com fallback vale-v1;
@@ -319,6 +319,19 @@ Para produção numa VPS (`2 vCPU / 12 GB RAM / 100 GB NVMe / 5 TB/mês egress`)
 # crie deploy/.env com POSTGRES_PASSWORD, DOMINIO e URL_PUBLICA
 docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env up -d --build
 ```
+
+O fôlego vem ligado nesta stack; `FOLEGO=0` em `deploy/.env` desliga.
+
+**Trazer os jogadores do SQLite.** Faça isto antes do primeiro `up` do jogo, porque o importador só aceita um banco vazio. Pare o servidor antigo e copie a pasta `dados` inteira (o `vale.db` e, se existirem, o `-wal` e o `-shm`) para a VPS:
+
+```sh
+C="docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env"
+$C up -d --wait postgres
+$C run --rm --build --no-deps --user root -v /caminho/dados:/origem vale-dos-ecos ./importar-postgres /origem/vale.db
+$C up -d --build
+```
+
+Contas, senhas, sessões, chaves, personagens, mercado, conquistas e eventos vão juntos, com os mesmos ids. O arquivo de origem não é alterado, e se algo falhar nada fica gravado no destino. Fora do Docker: `DATABASE_URL=... go run ./cmd/importar-postgres dados/vale.db`.
 
 - Ajuste de banco: [deploy/postgresql.conf](deploy/postgresql.conf) (`max_connections=40`, `shared_buffers=2GB`, `wal_compression=lz4`, autovacuum ajustado aos lotes de 15 s).
 - Proxy reverso: [deploy/Caddyfile](deploy/Caddyfile) (preserva `Host`, headers de segurança e não recomprime estáticos nem `pessoa.bin`).

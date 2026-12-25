@@ -7,6 +7,8 @@
 #
 # Subir:
 #   docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env up -d --build
+#
+# Já tem jogadores num SQLite? Importe ANTES de subir o jogo (README, "Trazer os jogadores do SQLite").
 
 x-logging: &default-logging
   driver: json-file
@@ -64,6 +66,8 @@ services:
       LIMITE_CONTAS: "${LIMITE_CONTAS:-20}"
       EVENTOS: "${EVENTOS:-1}"
       CONQUISTAS: "${CONQUISTAS:-1}"
+      # Ligado, como em produção. FOLEGO=0 no .env desliga e converte a experiência das fichas na partida.
+      FOLEGO: "${FOLEGO:-1}"
       SENHA_SCRYPT: "${SENHA_SCRYPT:-manter}"
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
