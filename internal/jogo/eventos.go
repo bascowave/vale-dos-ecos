@@ -1538,6 +1538,9 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 				Parte:        fracao,
 				Modo:         maior,
 			}, ev.sorte)
+			if p := ev.mundo.Jogadores[i.Conta]; venceu && p != nil && ev.mundo.temVitoriaCheia(p) {
+				pr.encher(m.ID, i.Nivel)
+			}
 			premio = &pr
 		}
 		mot := motivo
@@ -1644,6 +1647,10 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 						extra = fmt.Sprintf(" Contribuição de %d%% da parte justa. +%d pontos de eco.", jsRound(r.Parte*100), r.Pontos)
 						if r.Premio != nil {
 							extra += " Prêmio: " + DescreverPremio(*r.Premio) + "."
+							if f := ev.mundo.folego(p); r.Premio.Cheia && f != nil {
+								ev.mundo.usarVitoriaCheia(p)
+								extra += " Vitória cheia: " + vitoriasRestantes(f) + "."
+							}
 						}
 					}
 					ev.mundo.Evento(p, "evento_fim", fmt.Sprintf("%s: %s. %s%s", r.Nome, resTxt, r.Motivo, extra))

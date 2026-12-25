@@ -30,7 +30,8 @@ export function criarAgenda(J, f) {
   function chefe(c) {
     const q = chefeDe(c), fraco = f.nivelEm('combate') < c.nivel, ir = () => { if (J.enviar({ t: 'ir', x: c.x, y: c.y })) { J.irPara(c.x, c.y); partiu(); } };
     const estado = c.volta ? ['Volta em ', ev.contagem(c.volta)] : [c.luta ? `Em luta, ${c.vida}% de vida` : 'De pé agora'];
-    return linha('c:' + c.tipo, q.nome, estado, `${c.pessoas} pessoas ou mais, combate ${c.nivel}${fraco ? '. Perigoso para o seu nível.' : ''}`,
+    const v = J.eu?.folego?.vitorias_cheias > 0 && J.eu.folego.vitoria_cheia[c.tipo];
+    return linha('c:' + c.tipo, q.nome, estado, `${c.pessoas} pessoas ou mais, combate ${c.nivel}${fraco ? '. Perigoso para o seu nível.' : ''}${v ? `. Vitória cheia: ${v.xp.toLocaleString('pt-BR')} de experiência.` : ''}`.replace('..', '.'),
       [fraco ? f.confirma('chefe' + c.tipo, 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: `Ir até ${q.nome}`, onclick: ir }, 'Ir até lá')], c.volta ? 'longe' : '');
   }
   const secao = (titulo, itens) => itens.length ? [el('h3', {}, titulo), el('ul', {}, itens)] : [];
@@ -39,7 +40,7 @@ export function criarAgenda(J, f) {
   function pintar() {
     if (!J.id || !J.mundo) { raiz.hidden = true; return; }
     const r = resumo(); raiz.hidden = !r; if (!r) return;
-    const k = JSON.stringify([aberta, r, J.ocorrencias.map(o => [o.id, o.estado, o.ate, o.fechada]), J.seusEventos, chefes, f.nivelEm('combate'), new Date(ev.agora()).getDate()]); if (k === visto) return; visto = k;
+    const k = JSON.stringify([aberta, r, J.ocorrencias.map(o => [o.id, o.estado, o.ate, o.fechada]), J.seusEventos, chefes, f.nivelEm('combate'), J.eu?.folego?.vitorias_cheias, new Date(ev.agora()).getDate()]); if (k === visto) return; visto = k;
     const foco = [...raiz.querySelectorAll('button')].indexOf(document.activeElement);
     raiz.replaceChildren(el('button', { id: 'ag-botao', class: r.vivo ? 'vivo' : '', ariaExpanded: String(aberta), onclick: e => { alternar(); if (e.detail) document.activeElement?.blur(); } },
       el('span', {}, el('b', {}, 'Eventos'), el('i', { ariaHidden: 'true' }, aberta ? '▴' : '▾')), el('small', {}, el('span', {}, r.nome), r.ate ? ev.contagem(r.ate) : el('span', { class: 'contagem fixa' }, r.texto))),

@@ -19,8 +19,6 @@ const (
 	RENDE_MINIMO   = 0.1
 	BONUS_DESCANSO = 0.5 // só na experiência: ouro e itens não recebem, para não inflar a economia
 
-	// CHEFES_INTEIROS são as vitórias do dia contra chefes do mapa que pagam por inteiro e não gastam fôlego.
-	CHEFES_INTEIROS = 2
 	// danoDeQuemLutou é a parte da vida do chefe que dá direito ao saque.
 	danoDeQuemLutou = 0.04
 )
@@ -30,7 +28,7 @@ type Folego struct {
 	Dia      int64 `json:"dia"`                // início do dia do jogo a que a conta se refere
 	Gasto    int64 `json:"gasto"`              // ms de atividade no dia
 	Descanso int64 `json:"descanso,omitempty"` // ms de horas cheias que sobraram de outros dias
-	Chefes   int   `json:"chefes,omitempty"`   // vitórias contra chefes no dia
+	Vitorias int   `json:"vitorias,omitempty"` // vitórias cheias usadas no dia, em chefes e eventos
 }
 
 // virar passa a conta para o dia pedido e guarda como descanso as horas cheias que sobraram.
@@ -40,7 +38,7 @@ func (f *Folego) virar(dia int64) bool {
 	}
 	dias := (dia - f.Dia) / ecoDiaMs
 	f.Descanso = min64(DESCANSO_MAX, f.Descanso+max64i(0, FOLEGO_CHEIO-f.Gasto)+(dias-1)*FOLEGO_CHEIO)
-	f.Dia, f.Gasto, f.Chefes = dia, 0, 0
+	f.Dia, f.Gasto, f.Vitorias = dia, 0, 0
 	return true
 }
 
@@ -93,7 +91,7 @@ func (m *Mundo) gastaFolego(p *Jogador, f *Folego) bool {
 		if !ok || c.Evento != "" {
 			return false
 		}
-		return !CRIATURAS[c.Tipo].Chefe || f.Chefes >= CHEFES_INTEIROS
+		return !CRIATURAS[c.Tipo].Chefe || f.Vitorias >= VITORIAS_CHEIAS
 	}
 	return false
 }
@@ -133,20 +131,13 @@ func (m *Mundo) rendimento(p *Jogador) Rendimento {
 	return Rendimento{r, r}
 }
 
-// rendimentoNoChefe paga por inteiro as primeiras vitórias do dia de quem lutou de verdade.
+// rendimentoNoChefe não deixa a falta de fôlego reduzir uma vitória cheia de quem lutou de verdade.
 func (m *Mundo) rendimentoNoChefe(p *Jogador, parte float64) Rendimento {
 	r := m.rendimento(p)
-	if f := m.folego(p); f != nil && f.Chefes < CHEFES_INTEIROS && parte >= danoDeQuemLutou {
+	if parte >= danoDeQuemLutou && m.temVitoriaCheia(p) {
 		return Rendimento{math.Max(1, r.XP), 1}
 	}
 	return r
-}
-
-func (m *Mundo) venceuChefe(p *Jogador) {
-	if f := m.folego(p); f != nil {
-		f.Chefes++
-		p.Sujo = true
-	}
 }
 
 // parcial aplica o rendimento e sorteia a fração: arredondar sempre daria 0 ou o dobro em prêmios pequenos.
@@ -205,8 +196,10 @@ type FolegoSaida struct {
 	Resta      int `json:"resta_minutos"`    // até o rendimento mudar; 0 se já está no mínimo
 	Faixa      int `json:"faixa_minutos"`    // tamanho da faixa atual, para a barra
 	Descanso   int `json:"descanso_minutos"` // com 50% a mais de experiência
-	Chefes     int `json:"chefes_inteiros"`  // vitórias contra chefes que ainda pagam por inteiro hoje
 	Renova     int `json:"renova_minutos"`
+	// Vitorias são as vitórias cheias que restam hoje; VitoriaCheia, quanto cada uma vale no nível da pessoa.
+	Vitorias     int                       `json:"vitorias_cheias"`
+	VitoriaCheia map[string]ValorDaVitoria `json:"vitoria_cheia"`
 }
 
 func minutosDe(ms int64) int { return int(math.Ceil(float64(ms) / 60_000)) }
@@ -226,7 +219,7 @@ func DadosFolego(m *Mundo, p *Jogador) *FolegoSaida {
 	}
 	return &FolegoSaida{
 		Rendimento: jsRound(f.rende() * 100), Resta: minutosDe(f.resta()), Faixa: minutosDe(faixa),
-		Descanso: minutosDe(descanso), Chefes: maxInt(0, CHEFES_INTEIROS-f.Chefes),
+		Descanso: minutosDe(descanso), Vitorias: maxInt(0, VITORIAS_CHEIAS-f.Vitorias), VitoriaCheia: m.valoresDaVitoria(p),
 		Renova: minutosDe(f.Dia + ecoDiaMs - m.Agora),
 	}
 }
@@ -250,6 +243,9 @@ func LinhaDoFolego(m *Mundo, p *Jogador) string {
 		return ""
 	}
 	renova := fmt.Sprintf(" Renova às 3 h de Brasília, em %s.", horasEMinutos(d.Renova))
+	if d.Vitorias > 0 {
+		renova += fmt.Sprintf(" Vitórias cheias em chefes e eventos hoje: %d de %d.", d.Vitorias, VITORIAS_CHEIAS)
+	}
 	switch {
 	case d.Rendimento == 100 && d.Descanso > 0:
 		return fmt.Sprintf("Fôlego: %s com rendimento cheio, %s com 50%% a mais de experiência pelo descanso.", horasEMinutos(d.Resta), horasEMinutos(d.Descanso)) + renova
@@ -265,9 +261,10 @@ func LinhaDoFolego(m *Mundo, p *Jogador) string {
 func guiaFolego() string {
 	return fmt.Sprintf(`
 - Fôlego: a cada dia, as primeiras %d horas caçando, coletando ou fabricando rendem 100%%; as %d seguintes, %d%%; depois, %d%%. Vale para experiência, ouro e itens, e é um só para você, a rotina e o seu dono. Andar, negociar, conversar e esperar não gastam. Renova às 3 h de Brasília.
-- Sem horas cheias, nem toda coleta rende o item, e o passo coletar só conta as que renderam. A peça fabricada sai sempre inteira. Abates continuam valendo para contratos e missões, que pagam o prêmio inteiro. O fôlego também não reduz os eventos nem as %d primeiras vitórias do dia contra chefes.
+- Sem horas cheias, nem toda coleta rende o item, e o passo coletar só conta as que renderam. A peça fabricada sai sempre inteira. Abates continuam valendo para contratos e missões, que pagam o prêmio inteiro, e o fôlego também não reduz os eventos.
+- Vitória cheia: as %d primeiras vitórias do dia, somando chefes do mapa e eventos, pagam de 30 a 60 minutos de caça no seu nível (nunca mais do que um nível), mesmo sem horas cheias, e lutar com o chefe não gasta fôlego. Depois, vale o prêmio comum. Em eventos, só vencer conta; no chefe, é preciso causar ao menos 4%% do dano. Veja quanto vale em eventos(operacao: "detalhe").
 - Horas cheias que sobram viram descanso (até %d horas), que dá %d%% a mais de experiência. Com rendimento baixo, prefira contratos, missões, eventos, mercado e fabricação.`,
-		FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_METADE*100), jsRound(RENDE_MINIMO*100), CHEFES_INTEIROS, DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100))
+		FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_METADE*100), jsRound(RENDE_MINIMO*100), VITORIAS_CHEIAS, DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100))
 }
 
 const guiaPlanosFolego = `
@@ -277,6 +274,7 @@ const guiaPlanosFolego = `
 func GuiaFolego() SecaoGuia {
 	return SecaoGuia{ID: "folego", Titulo: "Fôlego e descanso", Texto: []string{
 		fmt.Sprintf("Todo dia você tem %d horas cheias para caçar, coletar e fabricar. Depois delas, por %d horas a experiência, o ouro e os itens vêm pela metade, e então em %d%%. A peça fabricada sai sempre inteira. Andar, conversar e negociar não gastam, e tudo renova às 3 h da manhã de Brasília.", FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_MINIMO*100)),
-		fmt.Sprintf("As horas cheias que sobram viram descanso, até %d horas, e o descanso dá %d%% a mais de experiência. O fôlego não reduz contratos, missões, eventos nem as %d primeiras vitórias do dia contra chefes. O fôlego é do personagem: você, a rotina e o agente usam o mesmo.", DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100), CHEFES_INTEIROS),
+		fmt.Sprintf("As horas cheias que sobram viram descanso, até %d horas, e o descanso dá %d%% a mais de experiência. O fôlego não reduz contratos, missões nem eventos. Ele é do personagem: você, a rotina e o agente usam o mesmo.", DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100)),
+		fmt.Sprintf("As %d primeiras vitórias do dia, somando chefes do mapa e eventos, são vitórias cheias: cada uma vale de 30 a 60 minutos de caça no seu nível, sem passar de um nível inteiro. Depois delas, vencer paga o prêmio comum.", VITORIAS_CHEIAS),
 	}}
 }

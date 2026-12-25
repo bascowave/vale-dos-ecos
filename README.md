@@ -286,7 +286,7 @@ go test ./...
 | `HOST` | 127.0.0.1 | use `0.0.0.0` para aceitar outros computadores |
 | `BANCO` | `dados/vale.db` | arquivo SQLite; faça backup dele |
 | `EVENTOS` | | `1` liga os eventos (Lobo Alfa e Invasão do Prado). Desligado, o jogo é o de sempre e só prêmios já ganhos são entregues. Veja [docs/HOMOLOGACAO-EVENTOS.md](docs/HOMOLOGACAO-EVENTOS.md) |
-| `FOLEGO` | | `1` liga as horas cheias por dia: 6 h rendendo tudo, 4 h pela metade e depois um décimo, com bônus de descanso. Desligado, tudo rende sempre por inteiro. Veja [docs/PROPOSTA-FOLEGO.md](docs/PROPOSTA-FOLEGO.md) |
+| `FOLEGO` | | `1` liga as horas cheias por dia: 6 h rendendo tudo, 4 h pela metade e depois um décimo, com bônus de descanso, e as 2 vitórias cheias por dia em chefes e eventos. Desligado, tudo rende sempre por inteiro e os prêmios são os de sempre. Veja [docs/PROPOSTA-FOLEGO.md](docs/PROPOSTA-FOLEGO.md) |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `CONQUISTAS` | 0 | `contar` conta em silêncio; `1` põe conquistas e ranking no ar ([guia](docs/CONQUISTAS.md)) |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |

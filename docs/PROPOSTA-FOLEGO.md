@@ -1,6 +1,6 @@
 # Proposta: fôlego diário e ritmo da progressão
 
-Proposta de 25/12/2026. **O fôlego está programado, mas desligado: só funciona com `FOLEGO=1` no servidor.** O resto do pacote ainda não foi feito.
+Proposta de 25/12/2026. **O fôlego e as vitórias cheias estão programados, mas desligados: só funcionam com `FOLEGO=1` no servidor.** O resto do pacote ainda não foi feito.
 
 ## O problema
 
@@ -39,8 +39,8 @@ O descanso substitui a ideia inicial de acumular horas cheias, que não ajudava 
 | Coleta | a experiência cai, e nem toda coleta rende o item |
 | Fabricação | só a experiência cai; a peça sai inteira, para não destruir material |
 | Contratos e missões | prêmio inteiro, porque já são limitados |
-| Chefes do mapa | prêmio inteiro nas 2 primeiras vitórias do dia, que também não gastam fôlego; depois, seguem o fôlego |
-| Eventos | nada muda: já pagam inteiro em até 3 vitórias por dia e metade depois |
+| Chefes do mapa | vitória cheia nas 2 primeiras do dia, que também não gastam fôlego; depois, seguem o fôlego |
+| Eventos | vitória cheia nas mesmas 2 do dia; depois, o prêmio comum de sempre |
 
 Abates continuam contando para missões e contratos, mesmo sem fôlego.
 
@@ -58,8 +58,26 @@ Abates continuam contando para missões e contratos, mesmo sem fôlego.
 1. **Níveis 50% mais caros a partir do 10.** Quem já joga mantém o nível: a experiência é convertida na mudança.
 2. **Missões mais difíceis, não só maiores.** Miniboss no fim do capítulo, vencer sem cair, equipamento mínimo e materiais de regiões diferentes.
 3. **Sem bônus dobrado.** Hoje a mesma caçada paga a experiência normal, 50% pela missão e 35% ou mais pelo contrato.
-4. **Eventos e chefes que valem a pena.** Cada vitória renderia de 30 a 60 minutos de caça. Hoje, no nível 23, o Lobo Alfa rende menos de um minuto.
+4. **Eventos e chefes que valem a pena (feito, veja abaixo).** Cada vitória renderia de 30 a 60 minutos de caça. Hoje, no nível 23, o Lobo Alfa rende menos de um minuto.
 5. **Recursos intermediários** entre os níveis 12 e 26, como marcos, sem encurtar o total.
+
+### Vitórias cheias
+
+As 2 primeiras vitórias do dia, somando chefes do mapa e eventos, pagam pelo nível da pessoa. As regras estão em `internal/jogo/vitoria_cheia.go`.
+
+| Vitória | Vale em caça | Nível 12 | Nível 23 | Nível 38 |
+|---|---|---|---|---|
+| Lobo Alfa | 30 min | 15.880 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
+| Invasão do Prado | 45 min | 15.880 xp, 2.160 de ouro | 58.650 xp, 4.140 de ouro | 96.900 xp, 6.840 de ouro |
+| Guardião de Cinzas | 30 min | 15.880 xp, 1.440 de ouro | 39.100 xp, 2.760 de ouro | 64.600 xp, 4.560 de ouro |
+| Soberano do Inverno | 60 min | 15.880 xp, 2.880 de ouro | 60.760 xp, 5.520 de ouro | 129.200 xp, 9.120 de ouro |
+
+- **Teto:** uma vitória nunca vale mais que um nível inteiro. É o que limita o nível 12 e o Soberano no 23.
+- **Referência:** a melhor caça rende perto de 3.400 de experiência e 240 de ouro por hora, vezes o nível. Foi medido no motor, do nível 3 ao 39, com a melhor arma e armadura, sem consertos e com comida à vontade.
+- **Depois das 2:** vale o prêmio comum de antes. No chefe, ele segue o fôlego.
+- **Quem conta:** no evento, só vitória com participação mínima; no chefe, quem causou ao menos 4% do dano.
+- **Itens, raros e fragmentos** não mudaram.
+- Num teste com o motor, um nível 9 ao lado de três níveis 38 sempre alcançou a participação mínima.
 
 ## O que a simulação mostrou
 

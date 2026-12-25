@@ -1012,7 +1012,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				}
 				return erroMCP("Informe o evento: " + strings.Join(ids, " ou ") + ".")
 			}
-			return comDadosMCP(jogo.ResumirDetalhe(jogo.ModeloId(evID)), jogo.DadosDetalhe(jogo.ModeloId(evID)))
+			return detalheDoEvento(mundo, eu(), evID)
 		default:
 			return erroMCP("operacao inválida.")
 		}
@@ -1287,6 +1287,15 @@ func parsePlanoAgente(args map[string]any) (*jogo.Plano, *instintosParcial, stri
 	return plano, parcial, ""
 }
 
+// detalheDoEvento soma ao detalhe quanto a vitória cheia vale para quem pergunta.
+func detalheDoEvento(m *jogo.Mundo, p *jogo.Jogador, id string) toolResult {
+	texto := jogo.ResumirDetalhe(jogo.ModeloId(id))
+	if l := jogo.LinhaDaVitoria(m, p, id); l != "" {
+		texto += "\n" + l
+	}
+	return comDadosMCP(texto, jogo.DadosDetalhe(jogo.ModeloId(id)))
+}
+
 // ferramentasMCP é a lista de tools/list (inputSchema no formato JSON Schema).
 func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any {
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
@@ -1535,7 +1544,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 	if comFolego {
 		num := map[string]any{"type": "number"}
 		saida := map[string]any{"type": "object", "properties": map[string]any{
-			"rendimento": num, "resta_minutos": num, "faixa_minutos": num, "descanso_minutos": num, "chefes_inteiros": num, "renova_minutos": num,
+			"rendimento": num, "resta_minutos": num, "faixa_minutos": num, "descanso_minutos": num, "renova_minutos": num, "vitorias_cheias": num, "vitoria_cheia": map[string]any{"type": "object"},
 		}}
 		for _, t := range tools {
 			switch t["name"] {

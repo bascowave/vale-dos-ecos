@@ -40,8 +40,8 @@ func TestFolegoViraODiaEGuardaDescanso(t *testing.T) {
 		{6 * horaMs, 0, 2, 6 * horaMs},
 		{0, 0, 30, DESCANSO_MAX},
 	} {
-		f := Folego{Dia: 1000, Gasto: c.gasto, Descanso: c.descanso, Chefes: 2}
-		if !f.virar(1000+c.dias*ecoDiaMs) || f.Descanso != c.quer || f.Gasto != 0 || f.Chefes != 0 {
+		f := Folego{Dia: 1000, Gasto: c.gasto, Descanso: c.descanso, Vitorias: 2}
+		if !f.virar(1000+c.dias*ecoDiaMs) || f.Descanso != c.quer || f.Gasto != 0 || f.Vitorias != 0 {
 			t.Errorf("%+v virou %+v", c, f)
 		}
 		if f.virar(f.Dia) || f.virar(f.Dia-ecoDiaMs) {
@@ -205,25 +205,6 @@ func TestFolegoCacaReduzTudoMasOAbateConta(t *testing.T) {
 	exigir(t, float64(ouro3) < 1.1*float64(ouro), "o descanso não pode dar ouro")
 }
 
-func TestFolegoDuasVitoriasInteirasContraChefe(t *testing.T) {
-	a := comFolego(t)
-	p := a.jogador("Heroi")
-	f := noFolego(a, p, FOLEGO_METADE, 0)
-	def := CRIATURAS["guardiao"]
-	exigir(t, def.Chefe, "guardiao deveria ser chefe")
-	for i := 0; i < CHEFES_INTEIROS; i++ {
-		xp, ouro, _ := abates(a, p, "guardiao", 1)
-		exigir(t, xp == def.XP && ouro >= int64(def.Ouro[0]), "vitória inteira", xp, ouro)
-	}
-	exigir(t, f.Chefes == 2, f.Chefes)
-	xp, _, _ := abates(a, p, "guardiao", 1)
-	exigir(t, xp <= def.XP/10+1, "a terceira segue o fôlego", xp)
-	// Quem só encostou no chefe não usa a vitória inteira.
-	q := a.jogador("Carona")
-	noFolego(a, q, FOLEGO_METADE, 0)
-	exigir(t, a.mundo.rendimentoNoChefe(q, 0.01).XP == RENDE_MINIMO)
-}
-
 func TestFolegoFabricarNaoPerdeAPeca(t *testing.T) {
 	a := comFolego(t)
 	p := a.jogador("Ferreiro")
@@ -270,7 +251,7 @@ func TestFolegoContratosMissoesEventosInteiros(t *testing.T) {
 func TestFolegoFicaGravadoEFichaAntigaComecaCheia(t *testing.T) {
 	a := comFolego(t)
 	p := a.jogador("Gravado")
-	noFolego(a, p, 3*horaMs, 2*horaMs).Chefes = 1
+	noFolego(a, p, 3*horaMs, 2*horaMs).Vitorias = 1
 	b, err := json.Marshal(p.D)
 	if err != nil {
 		t.Fatal(err)

@@ -3042,6 +3042,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 		}
 		return m.rendimento(j)
 	}
+	cheias := map[*Jogador]ValorDaVitoria{}
 	for n, ti := range times {
 		parte := ti.dano / c.VidaMax
 		k := len(ti.membros)
@@ -3053,7 +3054,12 @@ func (m *Mundo) abater(c *CriaturaViva) {
 			if k > 1 {
 				q = xp * math.Min(1, float64(m.Nivel(j, PericiaCombate)+8)/float64(def.Nivel))
 			}
-			m.GanharXp(j, PericiaCombate, m.parcial(q, rende(j).XP))
+			ganha := m.parcial(q, rende(j).XP)
+			if def.Chefe && c.Danos[j.D.ID]/c.VidaMax >= danoDeQuemLutou && m.temVitoriaCheia(j) {
+				cheias[j] = valorDaVitoria(c.Tipo, m.Nivel(j, PericiaCombate))
+				ganha = maxInt(ganha, cheias[j].XP)
+			}
+			m.GanharXp(j, PericiaCombate, ganha)
 		}
 		if parte < 0.15 && n > 0 && !def.Chefe {
 			continue
@@ -3076,6 +3082,8 @@ func (m *Mundo) abater(c *CriaturaViva) {
 				if c.Danos[j.D.ID]/c.VidaMax >= danoDeQuemLutou {
 					ganho := rende(j).Saque
 					moedas := int64(m.parcial(ouro()*math.Max(0.35, parte/float64(k)), ganho))
+					cheia, ehCheia := cheias[j]
+					moedas = max64i(moedas, cheia.Ouro)
 					veio := []string{fmt.Sprintf("%d de ouro", moedas)}
 					m.GanharOuro(j, moedas, "chefes")
 					for _, s := range def.Saque {
@@ -3090,7 +3098,10 @@ func (m *Mundo) abater(c *CriaturaViva) {
 						}
 					}
 					partilha = append(partilha, fmt.Sprintf("%s: %s", j.D.Nome, strings.Join(veio, ", ")))
-					m.venceuChefe(j)
+					if ehCheia {
+						m.usarVitoriaCheia(j)
+						m.Evento(j, "premio", fmt.Sprintf("Vitória cheia contra %s: %s.", def.Nome, vitoriasRestantes(j.D.Folego)))
+					}
 				}
 			}
 		} else if n == 0 {

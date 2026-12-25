@@ -36,15 +36,18 @@ export function criarEventos(J, f) {
     if (pedido !== st.pedido) return; st.rank = d; st.falhou = !d; if (f.aberto()) f.desenhar();
   }
   const situacao = o => o.estado === 'ativa' ? [`Em luta: ${modelo(o).fases[o.fase].nome}. Resta `, contagem(o.ate)] : o.estado === 'aberta' ? ['Aberto agora. A luta começa quando alguém chegar.'] : [`Abre ${quando(o.inicio)}, em `, contagem(o.inicio)];
-  const premioDe = p => el('ul', { class: 'premios', ariaLabel: 'Prêmio de cada participante' }, [
-    el('li', {}, `${num(p.xp)} de experiência`), el('li', {}, img('moeda'), entre(p.ouro)), el('li', {}, img('eco'), `${p.fragmentos} fragmento de eco`),
+  /** Quanto vale a vitória cheia aqui, ou null se o servidor não tem ou se as de hoje já foram. */
+  const cheia = id => (J.eu?.folego?.vitorias_cheias > 0 && J.eu.folego.vitoria_cheia[id]) || null;
+  const avisoDaVitoria = id => { const q = J.eu?.folego?.vitorias_cheias; return !J.eu?.folego?.vitoria_cheia[id] ? null : el('p', { class: q ? 'destaque' : 'fraco' }, q ? `Vitória cheia: vale mais, conforme o seu nível. ${q === 1 ? 'Resta 1' : `Restam ${q}`} hoje, somando chefes e eventos.` : 'As vitórias cheias de hoje já foram. Até as 3 h, vale o prêmio comum.'); };
+  const premioDe = (p, v) => el('ul', { class: 'premios', ariaLabel: 'Prêmio de cada participante' }, [
+    el('li', {}, `${num(v ? Math.max(v.xp, p.xp) : p.xp)} de experiência`), el('li', {}, img('moeda'), v && v.ouro >= p.ouro[1] ? num(v.ouro) : entre(p.ouro)), el('li', {}, img('eco'), `${p.fragmentos} fragmento de eco`),
     ...Object.entries(p.itens).map(([k, q]) => el('li', { title: f.nome(k) }, img(k), `${entre(q)}× ${f.nome(k)}`)), ...p.raros.map(r => el('li', { class: 'fraco' }, img(r.item), `${f.nome(r.item)}, ${num(r.chance * 100)}% de chance`))]);
   function agenda() {
     if (!J.ocorrencias.length) return [el('p', { class: 'fraco' }, 'Preparando a agenda…')];
     return J.ocorrencias.map(o => {
       const m = modelo(o), meu = inscrito(o), nao = trava(o), espera = o.inicio - agora() > ECO_ESPERA && !emCurso(o);
       const d = el('details', { open: st.detalhes.has(o.modelo), ontoggle: ev => { if (ev.target.open) st.detalhes.add(o.modelo); else st.detalhes.delete(o.modelo); } }, el('summary', { class: 'fraco' }, 'Fases e prêmio'),
-        el('ol', { class: 'fases' }, m.fases.map(q => el('li', {}, el('strong', {}, q.nome + '. '), q.objetivo))), premioDe(m.premio),
+        el('ol', { class: 'fases' }, m.fases.map(q => el('li', {}, el('strong', {}, q.nome + '. '), q.objetivo))), premioDe(m.premio, cheia(o.modelo)), avisoDaVitoria(o.modelo),
         el('p', { class: 'fraco' }, `Vale ${m.pontos} pontos de eco, até 20% a mais pela contribuição. O prêmio é de cada participante e pede ao menos um quarto da parte justa; repetir no mesmo dia rende menos.`));
       return el('div', { class: 'cartao' + (emCurso(o) ? ' pronto' : '') },
         el('div', { class: 'linha' }, el('h3', {}, m.nome), el('span', { class: 'fraco' }, { minichefe: 'Minichefe', evento: 'Evento comunitário' }[m.categoria])),
@@ -91,7 +94,7 @@ export function criarEventos(J, f) {
   const irPara = v => { st.aba = v; if (v === 'ranking') buscarRanking(); if (v === 'semana' || v === 'resultados') pedirPessoal(); f.desenhar(true); };
   const painel = () => [f.abas([['agenda', 'Agenda'], ['semana', 'Semana'], ['ranking', 'Ranking'], ['resultados', 'Resultados']], st.aba, irPara), ...PARTES[st.aba]()];
   /** O que faz o painel ser refeito. A luta muda a toda hora: vida dos pontos fica só no cartão. */
-  const dados = () => [st.aba, J.ocorrencias.map(o => [o.id, o.estado, o.fase, o.fechada, o.inscritos, emCurso(o) || o.inicio - agora() > ECO_ESPERA]), J.seusEventos, J.pessoal, st.rank, st.falhou, f.nivelEm('combate')];
+  const dados = () => [J.eu?.folego?.vitorias_cheias, J.eu?.folego?.vitoria_cheia, st.aba, J.ocorrencias.map(o => [o.id, o.estado, o.fase, o.fechada, o.inscritos, emCurso(o) || o.inicio - agora() > ECO_ESPERA]), J.seusEventos, J.pessoal, st.rank, st.falhou, f.nivelEm('combate')];
   function aoAbrir() { if (st.aba === 'ranking') buscarRanking(); else if (st.aba !== 'agenda') pedirPessoal(); }
 
   // ----- cartão da luta, na coluna do personagem -----

@@ -17,6 +17,7 @@ type PremioEvento struct {
 	Ouro       int64          `json:"ouro"`
 	Fragmentos int            `json:"fragmentos"`
 	Itens      map[string]int `json:"itens"`
+	Cheia      bool           `json:"cheia,omitempty"` // vitória cheia do dia (veja vitoria_cheia.go)
 }
 
 // VITORIAS_INTEIRAS é o limite de vitórias por dia e por evento que pagam prêmio inteiro.
