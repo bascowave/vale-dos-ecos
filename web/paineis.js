@@ -4,13 +4,10 @@ import { criarConquistas } from './conquistas.js';
 import { busto, pintarRetrato } from './personagem.js';
 import { criarEventos } from './eventos.js';
 import { criarAgenda } from './agenda.js';
+import { el } from './dom.js';
+export { el };
 
 const $ = s => document.querySelector(s);
-export function el(tag, props = {}, ...filhos) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k.startsWith('aria')) e.setAttribute('aria-' + k.slice(4).toLowerCase(), v); else e[k] = v;
-  e.append(...filhos.flat().filter(f => f !== null && f !== undefined && f !== false)); return e;
-}
 const img = id => el('img', { class: 'ic', src: iconeUrl(id), alt: '' });
 const num = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
 const hora = t => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -150,8 +147,8 @@ export function criarPaineis(J) {
   }
 
   // Quem está por perto muda sem que nada do próprio personagem mude.
-  setInterval(() => { if (aberto === 'grupo') desenhar(); }, 1000);
-  setInterval(() => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, 5000); // as ofertas dos outros mudam sozinhas
+  setInterval(() => { if (!document.hidden && aberto === 'grupo') desenhar(); }, 1000);
+  setInterval(() => { if (!document.hidden && J.id && aberto === 'mercado') J.enviar({ t: 'mercado' }); }, 5000); // as ofertas dos outros mudam sozinhas
 
   // ----- NPCs -----
   const encarregado = id => J.mundo.estruturas.find(s => s.tipo === 'encarregado' && s.quadro === id);
@@ -163,11 +160,11 @@ export function criarPaineis(J) {
   const saudacao = s => el('div', { class: 'encarregado' }, rostoDoNpc(s), el('div', {}, el('p', { class: 'fraco' }, s.papel), el('p', { class: 'pedido' }, `“${s.saudacao}”`)));
   /** O sinal sobre a cabeça de quem cuida de um quadro: '?' há o que entregar, '!' há missão nova. */
   const sinalDe = s => (s.tipo !== 'encarregado' || !J.eu ? '' : prontosEm(s.quadro) ? '?' : podeComecar(s.quadro) ? '!' : '');
-  setInterval(() => { if (aberto === 'contratos') desenhar(); }, 500); // aceitar missão depende de onde se está
+  setInterval(() => { if (!document.hidden && aberto === 'contratos') desenhar(); }, 500); // aceitar missão depende de onde se está
 
   function marcar() { for (const id in botoes) botoes[id].setAttribute('aria-pressed', id === aberto && !falando && !(aberto === 'perfil' && quem)); }
   const pedirPerfil = () => J.enviar({ t: 'perfil', nome: quem ?? J.nome });
-  setInterval(() => { if (aberto === 'perfil') pedirPerfil(); }, 3000);
+  setInterval(() => { if (!document.hidden && J.id && aberto === 'perfil') pedirPerfil(); }, 3000);
   function verPerfil(nome) { quem = nome === J.nome ? null : nome; if (perfil?.nome !== (quem ?? J.nome)) perfil = null; abrir('perfil'); }
   // ----- andamento do plano -----
   const tempo = s => (s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${num(s / 3600)} h`);
@@ -196,7 +193,7 @@ export function criarPaineis(J) {
   let pedidoDaRota = '', rotaEm = 0, rotaDepois = 0;
   /** Pede a rota de novo só quando algo que a muda mudou, e no máximo a cada 3 s. */
   function pedirRota() {
-    if (aberto !== 'contratos' || quadro || abaMissoes !== 'andamento' || !J.eu) return;
+    if (document.hidden || aberto !== 'contratos' || quadro || abaMissoes !== 'andamento' || !J.eu) return;
     const k = JSON.stringify([J.eu.contratos.map(c => [c.id, c.aceito, c.feito]), J.eu.quadros]), resta = 3000 - (performance.now() - rotaEm); if (k === pedidoDaRota && J.rota) return;
     if (resta > 0) { clearTimeout(rotaDepois); rotaDepois = setTimeout(pedirRota, resta); return; }
     pedidoDaRota = k; rotaEm = performance.now(); J.enviar({ t: 'rota' });
@@ -667,12 +664,12 @@ export function criarPaineis(J) {
 
   // ----- Ranking -----
   async function buscarRanking() {
-    const pedido = ++rk.pedido, chefe = !!J.mundo.criaturas[rk.lista], q = new URLSearchParams({ lista: rk.lista, ...(rk.modo && !chefe ? { modo: rk.modo } : {}) });
+    const pedido = ++rk.pedido, chefe = !!J.mundo?.criaturas?.[rk.lista], q = new URLSearchParams({ lista: rk.lista, ...(rk.modo && !chefe ? { modo: rk.modo } : {}) });
     let dados; try { const r = await fetch('/api/ranking?' + q); dados = r.ok ? await r.json() : null; } catch { dados = null; }
     if (pedido !== rk.pedido) return; // chegou depois de trocar de lista
     rk.dados = dados; rk.falhou = !dados; if (aberto === 'pericias') desenhar();
   }
-  setInterval(() => { if (aberto === 'pericias' && rk.aba === 'ranking') buscarRanking(); }, 30_000);
+  setInterval(() => { if (!document.hidden && aberto === 'pericias' && rk.aba === 'ranking') buscarRanking(); }, 30_000);
   function ranking() {
     const m = J.mundo, d = rk.dados, chefe = !!m.criaturas[rk.lista], trocar = f => { f(); rk.dados = null; rk.falhou = false; buscarRanking(); desenhar(true); };
     const listas = [['geral', 'Geral (soma dos níveis)'], ...Object.entries(m.pericias), ...Object.entries(m.criaturas).filter(([, c]) => c.chefe).map(([k, c]) => [k, `Chefe: ${c.nome}`])];
@@ -725,5 +722,17 @@ export function criarPaineis(J) {
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
   }
-  return { ev, agenda, ligarEventos, andou, rotaChegou, comer, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
+  let focoEm = 0;
+  function aoVoltarFoco(forcar = false) {
+    if (document.hidden || !J.id) return;
+    const t = performance.now(); if (!forcar && t - focoEm < 500) return; focoEm = t;
+    if (aberto === 'mercado') J.enviar({ t: 'mercado' });
+    else if (aberto === 'perfil') pedirPerfil();
+    else if (aberto === 'pericias' && rk.aba === 'ranking') buscarRanking();
+    else if (aberto === 'grupo' || aberto === 'contratos') desenhar();
+    else if (aberto === 'mapa') pintarMapa();
+    if (forcar) { ev.aoVoltarFoco?.(); cq.aoVoltarFoco?.(); agenda.pintar(); }
+  }
+  document.addEventListener('visibilitychange', () => aoVoltarFoco());
+  return { ev, agenda, aoVoltarFoco, ligarEventos, andou, rotaChegou, comer, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
 }
