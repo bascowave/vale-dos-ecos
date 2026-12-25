@@ -76,6 +76,7 @@ func (m *Mundo) folego(p *Jogador) *Folego {
 		MarcarEuSujo(p, EuFolego)
 	} else if p.D.Folego.virar(dia) {
 		MarcarEuSujo(p, EuFolego)
+		remedirRitmo(p)
 		m.Evento(p, "folego", "Um novo dia no vale. "+LinhaDoFolego(m, p))
 	}
 	return p.D.Folego
@@ -116,7 +117,16 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 		MarcarEuSujo(p, EuFolego)
 	}
 	if depois != antes {
+		remedirRitmo(p)
 		m.Evento(p, "folego", LinhaDoFolego(m, p))
+	}
+}
+
+// remedirRitmo faz o ritmo do passo valer só do rendimento novo em diante.
+func remedirRitmo(p *Jogador) {
+	if e := p.D.Plano; e != nil && e.PrimeiroEm != nil {
+		v := e.AtivoPasso
+		e.PrimeiroEm, e.FeitoAntes = &v, e.Feito
 	}
 }
 
@@ -183,6 +193,9 @@ func (m *Mundo) pararSemFolego(p *Jogador, e *EstadoPlano, passo Passo) bool {
 		}
 		if m.depositar(p, "", math.MaxInt32) > 0 {
 			texto += " O que ele juntou está no cofre."
+		}
+		if sobra := sobraDe(p.D.Mochila, ""); sobra != "" {
+			texto += fmt.Sprintf(" O cofre lotou (%d) e ficou na mochila: %s.", ESPACOS_COFRE, sobra)
 		}
 	}
 	m.EncerrarPlano(p, "concluido", texto+" Elas renovam às 3 h de Brasília.")

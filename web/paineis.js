@@ -203,7 +203,7 @@ export function criarPaineis(J) {
     const j = J.rota; if (!j) return null;
     const quem = id => { const o = j.objetivos.find(q => q.id === id); return o ? (o.tipo === 'missao' ? `“${o.nome}”` : `contrato em ${o.lugar} (${o.nome.replace(/^./, c => c.toLowerCase())})`) : id; };
     const mostra = r => [r.compartilhados.map(c => el('p', {}, `${c.abates}× ${J.mundo.criaturas[c.alvo].nome} de uma vez, em vez de ${c.sem_juntar}: conta para ${c.conta_para.map(q => quem(q.id)).join(', ')}.`)), el('ol', { class: 'passos-rota' }, r.textos.map(t => el('li', {}, t))),
-      el('p', { class: 'fraco' }, `Pelo menos ${tempo(r.minutos * 60)} de trabalho, sem contar viagem e descanso.`), r.avisos.map(t => el('p', { class: 'fraco' }, t)), r.paradas.map(q => el('p', { class: 'fraco' }, `Fica de fora: ${quem(q.id)}. ${q.motivo}`))];
+      el('p', { class: 'fraco' }, `Cerca de ${tempo(r.minutos * 60)} de trabalho, sem contar viagem e descanso.`), r.avisos.map(t => el('p', { class: 'fraco' }, t)), r.paradas.map(q => el('p', { class: 'fraco' }, `Fica de fora: ${quem(q.id)}. ${q.motivo}`))];
     if (!j.rota.passos.length && !j.aceitar.length && !j.rota.paradas.length) return null;
     return [
       j.rota.passos.length || j.rota.paradas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Rota sugerida'), mostra(j.rota), j.rota.passos.length > 0 && el('div', { class: 'acoes' }, el('button', { class: 'eco', title: 'O plano em andamento volta depois', onclick: () => plano(j.rota.passos, { nome: 'Rota dos objetivos' }) }, 'Fazer a rota'))) : null,
@@ -335,7 +335,7 @@ export function criarPaineis(J) {
   const inteiro = (v, max) => Math.min(max, Math.max(1, Math.round(+v) || 1));
   function opcoesDaGuarda() {
     const q = rot.guarda, numero = (rotulo, k, max) => el('label', { class: 'campo' }, rotulo, el('input', { type: 'number', min: 0, max, value: q[k], onchange: ev => { ev.target.value = q[k] = Math.min(max, Math.max(0, Math.round(+ev.target.value) || 0)); } }));
-    return el('div', { class: 'guarda' }, numero('Níveis acima do meu', 'acima', 40), el('label', { class: 'campo' }, 'Só nesta região', selecao([['', 'Qualquer uma'], ...J.mundo.lugares.map(l => [l.id, l.nome])], q.regiao, v => { q.regiao = v; })),
+    return el('div', { class: 'guarda' }, numero('Níveis acima do meu', 'acima', 40), el('label', { class: 'campo' }, 'Só nesta região', selecao([['', 'Qualquer uma'], ...J.mundo.lugares.map(l => [l.id, l.nome]), ['campo_aberto', 'Campo aberto']], q.regiao, v => { q.regiao = v; })),
       numero('Buscar comida abaixo de', 'comida', 50), numero('Ouro para comprar pão', 'orcamento', 100_000), el('p', { class: 'fraco' }, 'Se atacarem acima do limite, o Eco recua para a vila. Sem comida e sem ouro reservado, ele volta e encerra a rotina.'));
   }
   function rotina() {

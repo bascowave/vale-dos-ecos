@@ -829,7 +829,10 @@ func (m *Mundo) Defesa(p *Jogador) float64 {
 
 // estado: quanto a peça ainda rende: inteira até DESGASTE_PESA, depois cai aos poucos até metade, quando quebra.
 func (m *Mundo) estado(p *Jogador, s Slot) float64 {
-	g := p.D.Desgaste[p.D.Equipado[s]]
+	return rendeGasta(p.D.Desgaste[p.D.Equipado[s]])
+}
+
+func rendeGasta(g float64) float64 {
 	if g > DESGASTE_PESA {
 		return 1 - 0.5*(g-DESGASTE_PESA)/(100-DESGASTE_PESA)
 	}
@@ -1335,6 +1338,12 @@ func clonarEstadoPlano(e *EstadoPlano) *EstadoPlano {
 				dd := *d
 				cp.Duracoes[i] = &dd
 			}
+		}
+	}
+	if e.Pendencias != nil {
+		cp.Pendencias = make(map[int]string, len(e.Pendencias))
+		for i, s := range e.Pendencias {
+			cp.Pendencias[i] = s
 		}
 	}
 	cp.Ganhos = clonarBalanco(e.Ganhos)
@@ -2100,10 +2109,7 @@ func (m *Mundo) montePerto(p *Jogador, comLargados bool, dist int) *Monte {
 
 // TirarDe tira n unidades de um mapa de itens, apagando a chave se zerar.
 func (m *Mundo) TirarDe(mapa map[string]int, item string, n int) {
-	mapa[item] -= n
-	if mapa[item] <= 0 {
-		delete(mapa, item)
-	}
+	tirarDe(mapa, item, n)
 }
 
 // ===== comandos ==========================================================
@@ -2270,7 +2276,7 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 			}
 		}
 	}
-	conf := ConferirSequencia(plano, Partida{
+	partida := Partida{
 		XP:            d.XP,
 		Mochila:       d.Mochila,
 		Cofre:         d.Cofre,
@@ -2283,8 +2289,11 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 		Encomendas:    encomendas,
 		VendasAbertas: vendasAbertas,
 		EmPerigo:      !m.Mapa.Seguro(p.X, p.Y),
-	})
+	}
+	conf := ConferirSequencia(plano, partida)
+	conf = append(conf, conferirEspaco(plano, partida)...)
 	m.conferirAlvos(p, plano, &conf)
+	sort.SliceStable(conf, func(i, j int) bool { return conf[i].Passo < conf[j].Passo })
 	m.conferirEventos(p, plano, &conf)
 	outErros := []string{}
 	outAvisos := append([]string{}, avisos...)
@@ -2344,7 +2353,7 @@ func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
 	for n, s := range plano.Passos {
 		alvo := alvoTexto(s)
 		if (s.Acao != "coletar" && s.Acao != "cacar") ||
-			(s.Acao == "cacar" && (CRIATURAS[alvo].Chefe || CRIATURAS[alvo].Nivel > combate+3)) ||
+			(s.Acao == "cacar" && (CRIATURAS[alvo].Chefe || (g == nil && CRIATURAS[alvo].Nivel > combate+3))) ||
 			vistos[alvo] {
 			continue
 		}
@@ -2372,22 +2381,20 @@ func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
 				ruins = append(ruins, q)
 			}
 		}
-		lugaresDe := func(l []Ponto) string {
-			v := map[string]bool{}
-			out := []string{}
-			for _, q := range l {
-				if lg := m.Mapa.LugarEm(q.X, q.Y); lg != nil && !v[lg.ID] {
-					v[lg.ID] = true
-					out = append(out, lg.ID)
+		lugaresDe := func(l []Ponto) string { return strings.Join(m.regioesDe(l), ", ") }
+		if g != nil && len(bons) == 0 {
+			// Só indica região que a guarda aceitaria: as que ficam perto de criatura acima do limite não resolvem.
+			semRegiao, aceitos := m.dentroDa(nil, acima, combate), []Ponto{}
+			for _, q := range todos {
+				if semRegiao(q) {
+					aceitos = append(aceitos, q)
 				}
 			}
-			if len(out) == 0 {
-				return "campo aberto"
+			dica := fmt.Sprintf("Com este limite de nível, há em: %s.", lugaresDe(aceitos))
+			if len(aceitos) == 0 {
+				dica = fmt.Sprintf("Há em: %s, mas sempre perto de criaturas agressivas acima do nível %d, o limite deste plano.", lugaresDe(todos), combate+acima)
 			}
-			return strings.Join(out, ", ")
-		}
-		if g != nil && len(bons) == 0 {
-			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoImpossivel, Texto: fmt.Sprintf("Passo %d (%s): nenhum ponto de %s cabe na guarda deste plano. Há em: %s.", n+1, s.Acao, nome, lugaresDe(todos))})
+			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoImpossivel, Texto: fmt.Sprintf("Passo %d (%s): nenhum ponto de %s cabe na guarda deste plano. %s", n+1, s.Acao, nome, dica)})
 		} else if g == nil && len(bons) < len(todos) {
 			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoRisco, Menor: float64(len(bons)) > float64(len(todos))*0.67, Texto: fmt.Sprintf("Passo %d (%s): %d de %d pontos de %s ficam perto de criaturas agressivas bem acima do seu nível (%s). Para ficar longe delas, use a guarda do plano.", n+1, s.Acao, len(todos)-len(bons), len(todos), nome, lugaresDe(ruins))})
 		}
@@ -2412,6 +2419,22 @@ func (m *Mundo) Pontos(acao, tipo string) []Ponto {
 	return out
 }
 
+// regioesDe diz em que regiões ficam os pontos, com os ids que guarda.regioes aceita.
+func (m *Mundo) regioesDe(pontos []Ponto) []string {
+	vistos, out := map[string]bool{}, []string{}
+	for _, q := range pontos {
+		id := CampoAberto
+		if l := m.Mapa.LugarEm(q.X, q.Y); l != nil {
+			id = l.ID
+		}
+		if !vistos[id] {
+			vistos[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 func (m *Mundo) dentroDa(regioes []string, acima, combate int) func(Ponto) bool {
 	mask := m.mascara(combate + acima)
 	var ls []*Lugar
@@ -2426,6 +2449,16 @@ func (m *Mundo) dentroDa(regioes []string, acima, combate int) func(Ponto) bool 
 		}
 		if len(regioes) == 0 {
 			return true
+		}
+		// O lugar que o jogo mostra para o ponto vale sempre, inclusive nenhum: é o que a conferência indica.
+		aqui := CampoAberto
+		if l := m.Mapa.LugarEm(q.X, q.Y); l != nil {
+			aqui = l.ID
+		}
+		for _, id := range regioes {
+			if id == aqui {
+				return true
+			}
 		}
 		for _, a := range ls {
 			if math.Hypot(float64(q.X-a.X), float64(q.Y-a.Y)) <= float64(a.Raio)+1 {
@@ -3363,6 +3396,12 @@ func (m *Mundo) aproximar(p *Jogador, x, y, dist int) string {
 	return "indo"
 }
 
+// duracaoDaColeta são os ms de uma unidade com a ferramenta dada, já com o desgaste dela e o nível de quem coleta.
+func (m *Mundo) duracaoDaColeta(p *Jogador, def Recurso, ferramenta string) int {
+	bonus := ITENS[ferramenta].Rapidez*rendeGasta(p.D.Desgaste[ferramenta]) + math.Min(0.25, float64(m.Nivel(p, def.Pericia)-def.Nivel)*0.012)
+	return jsRound(float64(def.Tempo) * (1 - bonus))
+}
+
 func (m *Mundo) seguirFoco(p *Jogador) {
 	f := p.Foco
 	e := m.Entidades[f.ID]
@@ -3481,14 +3520,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 			soltar()
 			return
 		}
-		ferramenta := ""
-		est := 1.0
-		if temSlot {
-			ferramenta = p.D.Equipado[slot]
-			est = m.estado(p, slot)
-		}
-		bonus := ITENS[ferramenta].Rapidez*est + math.Min(0.25, float64(m.Nivel(p, def.Pericia)-def.Nivel)*0.012)
-		dur := jsRound(float64(def.Tempo) * (1 - bonus))
+		dur := m.duracaoDaColeta(p, def, p.D.Equipado[slot])
 		p.Progresso = &Progresso{Tipo: "coletar", Item: def.Item, Fim: t + int64(dur), Dur: dur}
 		p.Mudou |= MudAcao
 		MarcarEuSujo(p, EuProgresso)
@@ -4423,6 +4455,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	}
 	e.AtivoPasso = 0
 	e.PrimeiroEm = nil
+	e.FeitoAntes = 0
 	e.SemAlvoDesde = nil
 	e.Ocorrencia = ""
 	e.Indice++
@@ -4454,28 +4487,7 @@ func (m *Mundo) naEstrutura(p *Jogador, tipo, quadro string) bool {
 }
 
 func (m *Mundo) depositar(p *Jogador, item string, n int) int {
-	total := 0
-	itens := []string{}
-	if item != "" {
-		itens = []string{item}
-	} else {
-		for k := range p.D.Mochila {
-			if guardavel(k) {
-				itens = append(itens, k)
-			}
-		}
-		sortStrings(itens)
-	}
-	for _, k := range itens {
-		livre := ESPACOS_COFRE - Contar(p.D.Cofre)
-		q := minInt(minInt(n, p.D.Mochila[k]), livre)
-		if q <= 0 {
-			continue
-		}
-		m.TirarDe(p.D.Mochila, k, q)
-		p.D.Cofre[k] += q
-		total += q
-	}
+	total := moverAoCofre(p.D.Mochila, p.D.Cofre, item, n)
 	if total > 0 {
 		MarcarEuSujo(p, EuInv|EuCofre)
 	}
@@ -4496,7 +4508,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 			if e.Plano.Nome != nil && *e.Plano.Nome != "" {
 				txt += ": " + *e.Plano.Nome
 			}
-			m.EncerrarPlano(p, "concluido", txt+".")
+			txt += "."
+			if len(e.Pendencias) > 0 {
+				txt += " Ficou pendente: " + strings.Join(e.pendencias(), " ")
+			}
+			m.EncerrarPlano(p, "concluido", txt)
 		} else if !e.Avancou {
 			m.EncerrarPlano(p, "falhou", "A última volta não rendeu nada, então o plano parou.")
 		}
@@ -4546,7 +4562,12 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		p.Guardando = false
 		if m.Espaco(p) < 1 {
-			falhar("a mochila está cheia de comida ou equipamento, ou o cofre lotou.")
+			fez := fmt.Sprintf(" Fez %d de %s.", e.Feito, intTexto(passo.Quantidade))
+			if sobra := sobraDe(p.D.Mochila, ""); sobra != "" {
+				falhar(fmt.Sprintf("o cofre lotou (%d) e a mochila está cheia: não coube %s.%s", ESPACOS_COFRE, sobra, fez))
+			} else {
+				falhar("a mochila está cheia de comida ou equipamento." + fez)
+			}
 		}
 		return
 	}
@@ -4896,7 +4917,22 @@ func (m *Mundo) conduzir(p *Jogador) {
 			if passo.Quantidade != nil {
 				n = *passo.Quantidade
 			}
-			m.depositar(p, item, n)
+			quer := aDepositar(p.D.Mochila, item, n)
+			foi := m.depositar(p, item, n)
+			if passo.Quantidade != nil && foi < quer {
+				falhar(textoDeposito("depositou", item, foi, quer, quer-foi))
+				return
+			}
+			// Sem quantidade, é "o que couber": segue, mas sem dizer que guardou tudo.
+			if sobra := sobraDe(p.D.Mochila, item); passo.Quantidade == nil && sobra != "" {
+				e.anotarPendencia(fmt.Sprintf("o cofre lotou (%d) e ficou na mochila: %s.", ESPACOS_COFRE, sobra))
+				m.Evento(p, "aviso", fmt.Sprintf("Passo %d: %s", e.Indice+1, e.Pendencias[e.Indice]))
+			} else {
+				delete(e.Pendencias, e.Indice)
+				if item != "" && passo.Quantidade != nil && quer < n {
+					m.Evento(p, "aviso", fmt.Sprintf("Depositou %d× %s, tudo o que havia na mochila; o passo pedia %d.", foi, ITENS[item].Nome, n))
+				}
+			}
 			m.proximoPasso(p)
 		}
 		return
@@ -4912,7 +4948,8 @@ func (m *Mundo) conduzir(p *Jogador) {
 		if passo.Quantidade != nil {
 			q = *passo.Quantidade
 		}
-		n := minInt(minInt(q, p.D.Cofre[item]), m.Espaco(p))
+		tem := p.D.Cofre[item]
+		n := minInt(minInt(q, tem), m.Espaco(p))
 		if n < 1 {
 			if p.D.Cofre[item] > 0 {
 				falhar("a mochila está cheia.")
@@ -4923,6 +4960,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		m.TirarDe(p.D.Cofre, item, n)
 		p.D.Mochila[item] += n
+		MarcarEuSujo(p, EuInv|EuCofre)
+		if n < q { // os passos seguintes contam com a quantidade pedida
+			falhar(textoRetirada("retirou", item, n, q, n == tem))
+			return
+		}
 		m.proximoPasso(p)
 		return
 	case "largar":
@@ -5423,49 +5465,15 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 	if !m.naEstrutura(p, "cofre", "") {
 		return
 	}
-	mochila := make([]string, 0, len(p.D.Mochila))
-	for k := range p.D.Mochila {
-		mochila = append(mochila, k)
-	}
-	sortStrings(mochila)
-	for _, k := range mochila {
-		if guardavel(k) {
-			if _, ok := ing[k]; !ok {
-				m.depositar(p, k, math.MaxInt32)
-			}
-		}
-	}
-	porConjunto := 0
-	for _, n := range ing {
-		porConjunto += n
-	}
-	naMochila := 0
-	for k := range ing {
-		naMochila += p.D.Mochila[k]
-	}
 	feito := 0
 	if e != nil {
 		feito = e.Feito
 	}
-	conjuntos := minInt(quantidade-feito, (m.Espaco(p)+naMochila)/porConjunto)
-	if conjuntos < 1 {
-		falhar("não há espaço na mochila para os materiais.")
-		return
-	}
-	for _, k := range chaves {
-		quer := ing[k]*conjuntos - p.D.Mochila[k]
-		if quer < 0 {
-			m.depositar(p, k, -quer)
-		}
-	}
-	for _, k := range chaves {
-		q := minInt(ing[k]*conjuntos-p.D.Mochila[k], p.D.Cofre[k])
-		if q > 0 {
-			m.TirarDe(p.D.Cofre, k, q)
-			p.D.Mochila[k] += q
-		}
-	}
+	coube := buscarMateriais(p.D.Mochila, p.D.Cofre, m.Capacidade(p), ing, quantidade-feito)
 	MarcarEuSujo(p, EuInv|EuCofre)
+	if !coube {
+		falhar(fmt.Sprintf("não há espaço na mochila para os materiais. Fez %d de %d.", feito, quantidade))
+	}
 }
 
 // lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto.
