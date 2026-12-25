@@ -1066,8 +1066,11 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		Recentes: []Plano{},
 	}
 	p.Classe = "j"
+	if d.UltimoPlano != nil {
+		p.Recentes = append(p.Recentes, *d.UltimoPlano)
+	}
 	if d.Plano != nil {
-		p.Recentes = []Plano{d.Plano.Plano}
+		p.Recentes = append(p.Recentes, d.Plano.Plano)
 	}
 	if d.Vida <= 0 {
 		d.Vida = float64(m.VidaMaxima(p))
@@ -1379,6 +1382,10 @@ func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
 	}
 	cp.Plano = clonarEstadoPlano(d.Plano)
 	cp.Interrompido = clonarEstadoPlano(d.Interrompido)
+	if d.UltimoPlano != nil {
+		u := clonarPlano(*d.UltimoPlano)
+		cp.UltimoPlano = &u
+	}
 	cp.Ausencia = clonarBalanco(d.Ausencia)
 	cp.Historia = clonarHistoria(d.Historia)
 	if d.Primeiros != nil {
@@ -2573,6 +2580,12 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	}
 	if como != "parado" && fim.Ativo >= 60_000 && fim.Ganhos != nil {
 		m.Evento(p, "resumo", fmt.Sprintf("%s de trabalho%s.", tempoCurto(fim.Ativo), rendeu(fim.Ganhos)))
+	}
+	// uma ordem breve não toma o lugar da rotina que ainda pode ir para o grimório
+	if !fim.Breve || p.D.UltimoPlano == nil {
+		ultimo := clonarPlano(fim.Plano)
+		p.D.UltimoPlano = &ultimo
+		MarcarDBSujo(p)
 	}
 	p.D.Plano = nil
 	p.Foco = nil
@@ -4963,9 +4976,6 @@ func (m *Mundo) conduzir(p *Jogador) {
 	case "entregar_contratos":
 		if !m.naEstrutura(p, "quadro", alvo) {
 			return
-		}
-		if m.Contratos.Entregar(p, alvo) > 0 || alvo == "vila" {
-			/* nada */
 		}
 		alvoQ := alvo
 		if alvoQ == "" {

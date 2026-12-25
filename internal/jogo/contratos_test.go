@@ -183,6 +183,86 @@ func TestContratosSoTresAceitosESoValeDepoisDeAceitar(t *testing.T) {
 	}
 }
 
+// Issue 26: o aviso de "nada pronto" só sai quando nada foi entregue, e a recompensa é única.
+func TestEntregarContratosAvisaSoQuandoNadaFoiEntregue(t *testing.T) {
+	const aviso = "Nada pronto para entregar neste quadro."
+	for _, c := range []struct {
+		nome, quadro string
+		alvo         *string
+		pronto       bool
+		etapa        bool
+	}{
+		{"quadro explícito", "moinho", ptrStr("moinho"), true, false},
+		{"quadro padrão", "vila", nil, true, false},
+		{"vila explícita", "vila", ptrStr("vila"), true, false},
+		{"nada pronto", "moinho", ptrStr("moinho"), false, false},
+		{"etapa intermediária de missão", "porteira", ptrStr("porteira"), false, true},
+	} {
+		t.Run(c.nome, func(t *testing.T) {
+			w := novoMundo(t)
+			p := w.jogador("Olga")
+			w.mundo.Conectar(p)
+			mestreContratos(t, p)
+			p.D.Contratos = nil
+			if c.pronto {
+				p.D.Contratos = []Contrato{contratoTeste(func(x *Contrato) { x.Quadro = c.quadro })}
+				p.D.Mochila = map[string]int{"lambari": 10}
+			}
+			var q *Quadro
+			if c.etapa {
+				q = w.mundo.Contratos.Quadro(p, c.quadro)
+				achou := false
+				for i, mi := range Historias[c.quadro].Missoes {
+					if len(mi.Etapas) > 1 && mi.Etapas[0].Tipo == "entregar" {
+						q.Missao, q.Confianca, achou = i, 99, true
+						p.D.Mochila = map[string]int{mi.Etapas[0].Alvo: mi.Etapas[0].Quantidade}
+						break
+					}
+				}
+				if !achou {
+					t.Fatal("sem missão de várias etapas começando por entrega")
+				}
+				enc := w.mundo.Contratos.Encarregado(c.quadro)
+				porEntidade(w.mundo, p, enc.X, enc.Y)
+				if r := w.mundo.Contratos.AceitarMissao(p, c.quadro); !r.Ok {
+					t.Fatal(r.Erro)
+				}
+			}
+			ouro := p.D.Ouro
+			w.mundo.IniciarPlano(p, plano([]Passo{{Acao: "entregar_contratos", Alvo: c.alvo}}), "agente")
+			w.avancar(300, func() bool { return p.D.Plano == nil })
+			if p.D.Plano != nil {
+				t.Fatal("o plano não terminou")
+			}
+			avisos := 0
+			for _, e := range p.Eventos {
+				if e.Texto == aviso {
+					avisos++
+				}
+			}
+			querAvisos, querOuro := 1, ouro
+			if c.pronto {
+				querAvisos, querOuro = 0, ouro+40
+				if p.D.Mochila["lambari"] != 5 {
+					t.Errorf("lambari na mochila: %d", p.D.Mochila["lambari"])
+				}
+			}
+			if c.etapa {
+				querAvisos = 0
+				if q.Etapa == nil || q.Etapa.N != 1 {
+					t.Errorf("a etapa não avançou: %+v", q.Etapa)
+				}
+			}
+			if avisos != querAvisos {
+				t.Errorf("avisos: %d, esperado %d", avisos, querAvisos)
+			}
+			if p.D.Ouro != querOuro {
+				t.Errorf("ouro: %d, esperado %d", p.D.Ouro, querOuro)
+			}
+		})
+	}
+}
+
 func TestContratosRotinaJuntaEntregaRecebeEConfia(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Olga")
