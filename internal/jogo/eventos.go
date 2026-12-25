@@ -387,12 +387,18 @@ func (ev *Eventos) gravar(o *Ocorrencia) error {
 	return ev.banco.GravarOcorrencia(ev.linha(o))
 }
 
-// Salvar grava todas as ocorrências não agendadas junto com os personagens.
+// Salvar grava todas as ocorrências junto com os personagens. As agendadas entram: já podem ter inscritos.
 func (ev *Eventos) Salvar() {
 	for _, o := range ev.Vivas {
-		if o.Estado != EstadoEventoAgendada {
-			_ = ev.gravar(o)
-		}
+		_ = ev.gravar(o)
+	}
+}
+
+// gravarInscricao guarda na hora quem entrou ou saiu. Se falhar, Salvar tenta de novo em seguida.
+func (ev *Eventos) gravarInscricao(o *Ocorrencia) {
+	if err := ev.gravar(o); err != nil {
+		ev.mundo.Falhas++
+		fmt.Fprintf(os.Stderr, "Não foi possível gravar a inscrição em %s; nova tentativa em seguida: %v\n", o.ID, err)
 	}
 }
 
@@ -525,6 +531,7 @@ func (ev *Eventos) Inscrever(p *Jogador, id string) Resultado {
 		}
 	}
 	ev.Versao++
+	ev.gravarInscricao(o)
 	msg := "Esteja na área quando abrir."
 	if o.Estado == EstadoEventoAtiva {
 		msg = "A luta já começou."
@@ -555,6 +562,7 @@ func (ev *Eventos) Sair(p *Jogador, id string) Resultado {
 		}
 	}
 	ev.Versao++
+	ev.gravarInscricao(o)
 	return Resultado{Ok: true, Valor: fmt.Sprintf("Você saiu de %s.", MODELOS[o.Modelo].Nome)}
 }
 
@@ -1550,10 +1558,12 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 				return err
 			}
 			if premio != nil {
-				ev.mundo.Premios.Criar(o.ID, ins.Conta, *premio)
+				if err := ev.mundo.Premios.Criar(o.ID, ins.Conta, *premio); err != nil {
+					return err
+				}
 			}
 			if pontos > 0 {
-				ev.darMetas(o.Semana, ins.Conta, maior)
+				return ev.darMetas(o.Semana, ins.Conta, maior)
 			}
 			return nil
 		})
@@ -1561,11 +1571,11 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 	ev.encerrar(o, estado, motivo, linhas, resultados)
 }
 
-func (ev *Eventos) darMetas(semana int, conta int64, modo string) {
+func (ev *Eventos) darMetas(semana int, conta int64, modo string) error {
 	c := conta
 	linhas, err := ev.banco.ParticipacoesDaSemana(semana, &c)
 	if err != nil {
-		return
+		return err
 	}
 	tem := SomarPontos(linhas)
 	for _, mt := range METAS {
@@ -1574,16 +1584,19 @@ func (ev *Eventos) darMetas(semana int, conta int64, modo string) {
 			for k, v := range mt.Premio.Itens {
 				itens[k] = v
 			}
-			ev.mundo.Premios.Criar(fmt.Sprintf("semana:%d:%d", semana, mt.Pontos), conta, PremioEvento{
+			if err := ev.mundo.Premios.Criar(fmt.Sprintf("semana:%d:%d", semana, mt.Pontos), conta, PremioEvento{
 				Nome:       fmt.Sprintf("Meta da semana, %d pontos de eco", mt.Pontos),
 				XP:         0,
 				Modo:       modo,
 				Ouro:       mt.Premio.Ouro,
 				Fragmentos: mt.Premio.Fragmentos,
 				Itens:      itens,
-			})
+			}); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
 }
 
 func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, linhas []func() error, resultados map[int64]ResultadoEvento) {

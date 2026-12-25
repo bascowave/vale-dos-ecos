@@ -34,7 +34,7 @@ func TestRelatorioEventos(t *testing.T) {
 		_ = b.RegistrarParticipacao(jogo.LinhaParticipacao{
 			Ocorrencia: id, Conta: c2, Nivel: 10, Contribuicao: 1, Desempenho: 1, Modo: "a", Modos: `{"a":1}`, Elegivel: 1, Pontos: 24,
 		})
-		_ = b.CriarRecompensa(id, c1, `{}`, `{}`, fim)
+		_, _ = b.CriarRecompensa(id, c1, `{}`, `{}`, fim)
 		_ = b.MarcarPaga(id, c1, fim)
 	}
 	_ = b.SomarEconomia(dia, "eventos", false, 100, 0)

@@ -127,14 +127,16 @@ func NewPremios(m *Mundo, b *Banco) *Premios {
 	return &Premios{mundo: m, banco: b, pendentes: pend}
 }
 
-// Criar registra um prêmio único para (origem, conta). Chamar dentro de uma transação.
-func (pr *Premios) Criar(origem string, conta int64, premio PremioEvento) bool {
+// Criar registra um prêmio único para (origem, conta). Repetir não duplica nem é erro.
+// Chamar dentro de uma transação e devolver o erro a ela: sem o prêmio gravado, nada do resto pode valer.
+func (pr *Premios) Criar(origem string, conta int64, premio PremioEvento) error {
 	if premio.Itens == nil {
 		premio.Itens = map[string]int{}
 	}
 	pj, _ := json.Marshal(premio)
 	ij, _ := json.Marshal(premio.Itens)
-	return pr.banco.CriarRecompensa(origem, conta, string(pj), string(ij), pr.mundo.Agora)
+	_, err := pr.banco.CriarRecompensa(origem, conta, string(pj), string(ij), pr.mundo.Agora)
+	return err
 }
 
 // Avisar sinaliza que a conta tem algo a receber após confirmação da transação.

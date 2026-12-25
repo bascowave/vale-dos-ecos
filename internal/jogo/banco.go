@@ -1394,15 +1394,15 @@ func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {
 	return r, nil
 }
 
-// CriarRecompensa insere uma recompensa única por (origem, conta). Devolve false se já existia.
-func (b *Banco) CriarRecompensa(origem string, conta int64, premio, itens string, agoraMs int64) bool {
+// CriarRecompensa insere uma recompensa única por (origem, conta). Devolve false, sem erro, se já existia.
+func (b *Banco) CriarRecompensa(origem string, conta int64, premio, itens string, agoraMs int64) (bool, error) {
 	res, err := b.exec(`INSERT OR IGNORE INTO recompensas (origem, conta, premio, resta, criado) VALUES (?, ?, ?, ?, ?)`,
 		origem, conta, premio, itens, agoraMs)
 	if err != nil {
-		return false
+		return false, err
 	}
 	n, err := res.RowsAffected()
-	return err == nil && n > 0
+	return err == nil && n > 0, err
 }
 
 // Recompensa busca a recompensa de uma conta para uma origem.
