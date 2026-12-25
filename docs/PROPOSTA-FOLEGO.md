@@ -1,6 +1,6 @@
 # Proposta: fôlego diário e ritmo da progressão
 
-Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis só funcionam com `FOLEGO=1` no servidor, ligado em produção em 25/12/2026.** Os desafios das missões estão programados e não dependem dessa chave: valem assim que a versão for publicada.
+Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis só funcionam com `FOLEGO=1` no servidor, ligado em produção em 25/12/2026.** Os desafios das missões também estão no ar e não dependem dessa chave. Os recursos intermediários estão programados e valem assim que a versão for publicada.
 
 ## O problema
 
@@ -59,7 +59,7 @@ Abates continuam contando para missões e contratos, mesmo sem fôlego.
 2. **Missões mais difíceis, não só maiores (feito, veja abaixo).** Miniboss no fim do capítulo, vencer sem cair, equipamento mínimo e materiais de regiões diferentes.
 3. **Sem bônus dobrado.** Hoje a mesma caçada paga a experiência normal, 50% pela missão e 35% ou mais pelo contrato.
 4. **Eventos e chefes que valem a pena (feito, veja abaixo).** Cada vitória renderia de 30 a 60 minutos de caça. Hoje, no nível 23, o Lobo Alfa rende menos de um minuto.
-5. **Recursos intermediários** entre os níveis 12 e 26, como marcos, sem encurtar o total.
+5. **Recursos intermediários entre os níveis 12 e 26 (feito, veja abaixo),** como marcos, sem encurtar o total.
 
 ### Vitórias cheias
 
@@ -101,6 +101,33 @@ Medido com o motor, sozinho, no nível mínimo e com o equipamento mínimo, 10 l
 | 5 comidas boas | vence 11 de 160 |
 
 A luta dura perto de 1 minuto e gasta de 6 a 11 comidas boas. A dificuldade está em chegar preparado: com a rotina, que desvia dos golpes sozinha, quem leva comida boa de sobra vence. Para repetir: `go run ./cmd/simular-desafios`.
+
+### Recursos intermediários
+
+Pesca e Coleta não abriam nada do nível 12 ao 26, e Corte e Mineração passavam dez níveis no mesmo recurso. Agora cada uma tem um marco no meio do caminho.
+
+| Perícia | Recurso | Nível | Onde | Vira |
+|---|---|---|---|---|
+| Corte | Aroeira | 14 | Bosque Antigo | cabo das ferramentas de aço |
+| Mineração | Hulha | 15 | Minas Altas | barra de aço, com 2 minérios de ferro (Ofício 14) |
+| Pesca | Tucunaré | 19 | Brejo Sussurrante | tucunaré assado, cura 115 (Ofício 19) |
+| Coleta | Arnica-da-serra | 19 | Minas Altas | tônico, cura 195 e corta o veneno (Ofício 19) |
+
+- **Ferramentas de aço:** machado, picareta, vara e foice de nível 15, 33% mais rápidas. As de ferro dão 30% e as de prata-lua, 45%.
+- **Sem espada nem armadura de aço.** Elas acelerariam a caça e mudariam o equipamento que os desafios das missões exigem.
+- **Marco, não atalho.** Ao abrir, cada recurso rende só um pouco mais que o anterior. O teste `TestMarcosNaoEncurtamOCaminho` falha se o caminho até o 40 encolher mais de 1,5%.
+- **Pedidos novos** em Ladeira, Atalaia, Salina e Abrigo da Neve. Os recursos e a barra de aço também entram nos contratos da vila.
+- **Conquistas:** a primeira edição é uma lista fechada e não mudou. A contagem dos itens novos já fica guardada para a próxima.
+- **Mapa:** os 48 pontos novos entram por último, sem mover recursos nem criaturas que já existiam.
+
+Horas de coleta do nível 1 ao 40, sem viagens nem fôlego, com a melhor ferramenta e o melhor recurso de cada nível:
+
+| Perícia | Antes | Depois | Diferença |
+|---|---|---|---|
+| Corte | 25,7 h | 25,6 h | -0,6% |
+| Mineração | 26,7 h | 26,5 h | -0,6% |
+| Pesca | 26,3 h | 26,0 h | -1,2% |
+| Coleta | 19,0 h | 18,8 h | -1,4% |
 
 ### Custo dos níveis
 

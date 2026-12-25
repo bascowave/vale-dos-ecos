@@ -1,12 +1,13 @@
-// Ícones de itens com silhueta própria. Folha de 80×144: cinco colunas e nove linhas de 16×16.
+// Ícones de itens com silhueta própria. Folha de 80×176: cinco colunas e onze linhas de 16×16.
 // Cada ícone é desenhado sem contorno, em 14×14 no meio da casa; a tinta do jogo é passada no fim.
 import { criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(80, 144, {
+const folha = criarFolha(80, 176, {
   A: '#cdeaf6', d: '#86b6d6', E: '#5f86b8', // prata-lua
   H: '#8a4430', k: '#1b1222', // cobre escuro, olho
   N: '#9fc6d6', O: '#5f8ba8', // lambari
   p: '#d9954f', Q: '#a85f33', T: '#6b3826', // assado
+  $: '#c3d3ea', '%': '#8499bd', '&': '#50648c', '(': '#e3a58a', ')': '#8a5f52', '=': '#5f3d3c', // aço e aroeira
   W: '#c9c2f2', 9: '#8b80c8', 0: '#efe4f5', P: '#b79cc8', // peixe-lua e seda
 });
 let vez = 0;
@@ -463,5 +464,82 @@ item('coroa_gelo', espelho(`
   iIiIiIi
   dddEddE
   EEEEEEE`));
+
+// ---------- meio do caminho: aço, tucunaré e arnica ----------
+item('machado_aco', diagonal((t, d) => { // gume largo, com contrapeso atrás
+  if (d <= -2 && d >= -8 && Math.abs(t - 4) <= 1.8 + (-d - 2) * 0.55) return d <= -7 ? 'w' : d <= -5 ? '$' : t > 4 ? '%' : '&';
+  if (d > 1 && d <= 5 && Math.abs(t - 4) <= 1.2) return d >= 4 ? '&' : '%';
+  if (Math.abs(d) <= 1 && t >= 2 && t <= 6) return '&';
+  return t < -9 ? cabo(t, d, ['l', 'g', 'G']) : cabo(t, d, ['(', ')', '=']);
+}));
+item('picareta_aco', diagonal((t, d) => { // pontas grossas, encaixe dourado
+  if (Math.abs(d) <= 1 && t >= 4 && t <= 9) return d > 0 ? 'Y' : 'y';
+  const q = arco(t, d, 8, 17, 2.7); if (q !== null) return Math.abs(d) >= 7 ? 'w' : q > 0.7 ? '$' : q > -0.9 ? '%' : '&';
+  return t < -9 ? cabo(t, d, ['l', 'g', 'G']) : cabo(t, d, ['(', ')', '=']);
+}));
+item('vara_aco', f => { // carretel azulado e isca vermelha
+  canico('(=', 'lG')(f); f.p(9, 6, '$'); f.p(12, 3, '$');
+  f.ret(6, 10, 3, 3, '%'); f.p(7, 11, '&'); f.p(6, 10, '$'); f.p(9, 12, '&');
+  fio(f, 13, 3, 10, 'I'); f.ret(12, 10, 2, 2, 'r'); f.p(12, 10, 'w'); f.p(13, 12, '%'); f.p(12, 13, '&');
+});
+item('foice_aco', f => { lamina(6.5, 4.6, -1.4, -1.1, (o, i) => (i < 0.9 ? '$' : o > 5.4 ? '&' : '%'))(f); punho(f, '(', ')', '='); f.p(5, 10, 'y'); f.p(6, 10, 'y'); f.p(6, 11, 'Y'); });
+item('tucunare', quadro(`
+  .....33.......
+  ....3223.33...
+  ...322223223.1
+  ..3122131132.1
+  .31122131131n3
+  3k112213113111
+  31112213113kh1
+  3w112213113111
+  .3wn12131131n3
+  ..wwwwn1w132.1
+  ...nwwwnww...1
+  ....nn...n....
+  ..............
+  ..............`));
+item('tucunare_assado', quadro(`
+  ..............
+  .....QQQQ.....
+  ....QppppQ....
+  ..QQpTppTpQQ..
+  .QpppTppTppTQ.
+  QkpphTphTphTQQ
+  QpppTppTppTpQQ
+  .QppTppTppTQ..
+  f1QQppppQQQ1f.
+  Lff1yyhhyy1ffL
+  wLLfhhwhhff1Ll
+  .LLwwhwwLLLLl.
+  ...llwwllll...
+  ..............`));
+item('arnica', quadro(`
+  .....nn.nn....
+  ....nhnnnhn...
+  ..nn.nyyn.nn..
+  ..nhnyYYynhn..
+  ...nnyYYynn...
+  ..nhnnyynnhn..
+  ..nn.nhhn.nn..
+  .....n.Fnn....
+  .FF....F......
+  .fFF...F..FF..
+  ..fFF..F.FFf..
+  ...fFF.FFFf...
+  .....FFFF.....
+  .......F......`));
+item('tonico', f => { // garrafa baixa e quadrada, com a flor no rótulo
+  f.ret(6, 1, 4, 2, 't'); f.p(9, 1, 'b'); f.p(9, 2, 'b'); f.ret(6, 3, 4, 2, 'I'); f.p(9, 3, 'K'); f.p(9, 4, 'K');
+  f.txt(3, 5, `
+    .iIIIIIK.
+    iInnnnnqK
+    innnnnqqK
+    inwwwwwqK
+    inwnynwqK
+    inwynywqK
+    inwnynwqK
+    inwwwwwqK
+    .InnnqqK.`);
+});
 
 export default folha;

@@ -127,8 +127,16 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 			}
 		}
 	}
+	for k := range DEPOIS_DA_1 {
+		tipo, id, _ := strings.Cut(k, ":")
+		_, recurso := RECURSOS[id]
+		_, receita := RECEITAS[id]
+		if chaves[k] || !(tipo == "coleta" && recurso || tipo == "feito" && receita) {
+			t.Fatalf("DEPOIS_DA_1 com chave da primeira edição ou que não existe: %s", k)
+		}
+	}
 	for k := range RECURSOS {
-		if !chaves["coleta:"+k] {
+		if !chaves["coleta:"+k] && !DEPOIS_DA_1["coleta:"+k] {
 			t.Fatalf("recurso sem meta: %s", k)
 		}
 	}
@@ -142,7 +150,7 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 		}
 	}
 	for k := range RECEITAS {
-		if !chaves["feito:"+k] {
+		if !chaves["feito:"+k] && !DEPOIS_DA_1["feito:"+k] {
 			t.Fatalf("receita sem meta: %s", k)
 		}
 	}
@@ -151,7 +159,7 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 		livroFlat = append(livroFlat, l...)
 	}
 	sort.Strings(livroFlat)
-	recKeys := OrdemReceitas()
+	recKeys := slices.DeleteFunc(OrdemReceitas(), func(k string) bool { return DEPOIS_DA_1["feito:"+k] })
 	sort.Strings(recKeys)
 	if !slices.Equal(livroFlat, recKeys) {
 		t.Fatalf("LIVRO diverge de RECEITAS: %v vs %v", livroFlat, recKeys)
