@@ -2,7 +2,7 @@
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, desenharQuadro, quadroDe } from './animacao.js';
 import { abrirCriador } from './criador.js';
-import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, rasa } from './cenario.js';
+import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, quadroGrande, rasa } from './cenario.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
@@ -206,7 +206,7 @@ function quadro(t) {
     const nome = enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
     if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else cena.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
   }
-  for (const q of J.mundo.cenario) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) cena.push({ z: q.y, f: () => desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra) });
+  for (const q of J.mundo.cenario) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) cena.push({ z: q.y, f: () => desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)) });
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
   // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
@@ -357,7 +357,7 @@ function luz(t, X, Y) {
   const m = (a, b) => Math.round(a + (b - a) * noite); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(255, 136)},${m(255, 130)},${m(255, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
-  for (const q of J.mundo.cenario) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2], 0.65); }
+  for (const q of J.mundo.cenario) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
   for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';

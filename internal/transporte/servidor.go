@@ -198,6 +198,7 @@ func montarPublicos() map[string]string {
 		"/construcoes.js":          "construcoes.js",
 		"/arte/cenario.png":        "arte/cenario.png",
 		"/arte/natureza.png":       "arte/natureza.png",
+		"/arte/animado.png":        "arte/animado.png",
 		"/arte/construcoes.png":    "arte/construcoes.png",
 		"/icone.svg":               "icone.svg",
 		"/wiki.js":                 "wiki.js",

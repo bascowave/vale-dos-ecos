@@ -1,0 +1,170 @@
+{
+ "tocha_0": {
+  "x": 0,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "tocha_1": {
+  "x": 16,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "tocha_2": {
+  "x": 32,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "tocha_3": {
+  "x": 48,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "tocha_4": {
+  "x": 64,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "tocha_5": {
+  "x": 80,
+  "y": 0,
+  "l": 16,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "estandarte_0": {
+  "x": 0,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte_1": {
+  "x": 16,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte_2": {
+  "x": 32,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte_3": {
+  "x": 48,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte_4": {
+  "x": 64,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "estandarte_5": {
+  "x": 80,
+  "y": 32,
+  "l": 16,
+  "a": 32,
+  "regiao": "Ruínas de Cinza"
+ },
+ "juncos_0": {
+  "x": 0,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "juncos_1": {
+  "x": 16,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "juncos_2": {
+  "x": 32,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "juncos_3": {
+  "x": 48,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "juncos_4": {
+  "x": 64,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "juncos_5": {
+  "x": 80,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Brejo Sussurrante"
+ },
+ "cristais_estelita_0": {
+  "x": 0,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "cristais_estelita_1": {
+  "x": 32,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "cristais_estelita_2": {
+  "x": 64,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "cristais_estelita_3": {
+  "x": 96,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "cristais_estelita_4": {
+  "x": 128,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "cristais_estelita_5": {
+  "x": 160,
+  "y": 96,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ }
+}

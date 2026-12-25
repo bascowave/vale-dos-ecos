@@ -17,7 +17,7 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 	}
 	type lugar struct{ X, Y, A int }
 	onde := map[string]map[string]lugar{}
-	for _, f := range []string{"cenario", "natureza"} {
+	for _, f := range []string{"cenario", "natureza", "animado"} {
 		jogo, err := os.ReadFile("../../web/arte/" + f + ".png")
 		if err != nil {
 			t.Fatal(err)
@@ -123,6 +123,42 @@ func TestPlantioNaoFechaPassagemNemMexeNoResto(t *testing.T) {
 	for _, c := range m.Criaturas {
 		if ocupado[m.I(c.X, c.Y)] != "" {
 			t.Errorf("peça onde nasce %s", c.Tipo)
+		}
+	}
+}
+
+// Cada peça que se mexe tem os seis quadros na folha animada, do tamanho da peça parada.
+func TestCenarioAnimado(t *testing.T) {
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile("../../arte/cenario/animado.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type lugar struct{ X, Y, L, A int }
+	folha := map[string]lugar{}
+	if err := json.Unmarshal(raw, &folha); err != nil {
+		t.Fatal(err)
+	}
+	animadas := regexp.MustCompile(`(\w+): \{ y: (\d+), ms: \d+`).FindAllStringSubmatch(string(js), -1)
+	if len(animadas) != 4 || len(folha) != 24 {
+		t.Fatalf("%d peças animadas em cenario.js e %d quadros na folha", len(animadas), len(folha))
+	}
+	for _, m := range animadas {
+		parada := regexp.MustCompile(`\b` + m[1] + `: \['\w+', \d+, \d+, (\d+), (\d+)\]`).FindStringSubmatch(string(js))
+		if parada == nil {
+			t.Errorf("%s não está em GRANDES", m[1])
+			continue
+		}
+		y, _ := strconv.Atoi(m[2])
+		l, _ := strconv.Atoi(parada[1])
+		a, _ := strconv.Atoi(parada[2])
+		for n := range 6 {
+			if q := folha[m[1]+"_"+strconv.Itoa(n)]; q != (lugar{n * l, y, l, a}) {
+				t.Errorf("%s, quadro %d: %+v na folha", m[1], n, q)
+			}
 		}
 	}
 }

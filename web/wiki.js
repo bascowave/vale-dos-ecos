@@ -3,7 +3,7 @@ import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenhar
 import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
 import { carregarObras, chaoSobObras, desenharCasa } from './construcoes.js';
 import { el } from './paineis.js';
-import { desenharPessoa, poseDe } from './personagem.js';
+import { busto, desenharPessoa, poseDe } from './personagem.js';
 
 const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1]; // aparência de quem luta nas cenas do bestiário
 
@@ -132,6 +132,8 @@ function figuraUrl(tipo, id) {
   const k = tipo + id; if (!urls.has(k)) urls.set(k, (tipo === 'bicho' ? (animacao(id) ? retratoAnimado(animacao(id)) : CRIATURA[id]) : tipo === 'recurso' ? RECURSO[id][0] : ESTRUTURA[id]).toDataURL()); return urls.get(k);
 }
 const img = (tipo, id, classe = 'ic') => el('img', { class: classe, src: figuraUrl(tipo, id), alt: '' });
+/** Figura de quem atende ou do posto: gente aparece de rosto, como no mapa. */
+const figuraDe = s => { if (!s.aparencia) return img('estrutura', s.tipo); const c = busto(s.aparencia, '', 16); c.className = 'ic'; c.setAttribute('aria-hidden', 'true'); return c; };
 const nomeDe = (tipo, id) => ({ bicho: D.criaturas, recurso: D.recursos, item: D.itens })[tipo][id].nome;
 const link = (tipo, id) => el('a', { href: HREF[tipo](id) }, tipo === 'lugar' ? D.lugares.find(l => l.id === id).nome : nomeDe(tipo, id));
 const linha = (tipo, id, fim) => el('li', {}, img(tipo, id), link(tipo, id), el('span', { class: 'fim' }, fim));
@@ -210,7 +212,7 @@ function verItem(id) {
   return { titulo: i.nome, secao: s, nos: [migalha(s), el('div', { class: 'titulo-item' }, el('div', { class: 'moldura' }, img('item', id, 'ic grande')), abertura(i.nome, D.textos.coisas[id])),
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
       r && secao('Como fazer', el('p', {}, maiuscula(ESTACAO[r.estacao]), `, com Ofício ${r.nivel}. Os materiais podem estar na mochila ou no cofre.`), el('ul', { class: 'lista' }, Object.entries(r.ingredientes).map(([k, n]) => linha('item', k, `${n}`)), r.ouro && el('li', {}, 'Taxa da oficina', el('span', { class: 'fim' }, `${num(r.ouro)} de ouro`)))),
-      (fontes.length > 0 || quem.length > 0 || i.loja) && secao(r ? 'Outras formas de conseguir' : 'Como conseguir', el('ul', { class: 'lista' }, fontes.map(([k, q]) => linha('recurso', k, `${D.pericias[q.pericia]} ${q.nivel}`)), quem.map(([k, c]) => { const q = c.saque.find(z => z.item === id); return linha('bicho', k, `${num(q.chance * 100)}% de chance, ${faixa(q.min, q.max)}`); }), i.loja && el('li', {}, img('estrutura', 'mercadora'), el('span', {}, 'Iara, a mercadora, na ', link('lugar', 'vila')), el('span', { class: 'fim' }, `${num(i.loja)} de ouro`)))),
+      (fontes.length > 0 || quem.length > 0 || i.loja) && secao(r ? 'Outras formas de conseguir' : 'Como conseguir', el('ul', { class: 'lista' }, fontes.map(([k, q]) => linha('recurso', k, `${D.pericias[q.pericia]} ${q.nivel}`)), quem.map(([k, c]) => { const q = c.saque.find(z => z.item === id); return linha('bicho', k, `${num(q.chance * 100)}% de chance, ${faixa(q.min, q.max)}`); }), i.loja && el('li', {}, figuraDe(D.estruturas.find(s => s.tipo === 'mercadora')), el('span', {}, 'Iara, a mercadora, na ', link('lugar', 'vila')), el('span', { class: 'fim' }, `${num(i.loja)} de ouro`)))),
       usos(id), noMercado(id)),
     el('div', { class: 'ficha' }, fatos([i.cura && ['Cura', `${num(i.cura)} de vida`], i.tipo === 'comida' && ['Corta veneno', i.antidoto ? 'Sim' : 'Não'], i.slot && ['Efeito', efeito(i)], i.slot && ['Exige', i.nivel ? `${D.pericias[PERICIA_DO_SLOT[i.slot]]} ${i.nivel}` : 'Nada'], ['Iara paga até', `${num(i.preco)} de ouro`]]))),
     vizinhos('item', iguais, id)] };
@@ -222,7 +224,7 @@ function verLugar(id) {
   return { titulo: l.nome, secao: 'lugares', nos: [migalha('lugares'), abertura(l.nome, l.descricao), el('figure', { class: 'vista' }, cena(l, `Vista de ${l.nome}`, { zoom: 2, animar: true })),
     el('div', { class: 'verbete' }, el('div', { class: 'corpo' },
       D.textos.lugares?.[id] && secao('O que se conta', el('p', {}, D.textos.lugares[id])),
-      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro && s.tipo !== 'npc').map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : img('estrutura', s.tipo), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo] + quemAtende(s))))))),
+      id === 'vila' && secao('Serviços', el('ul', { class: 'lista' }, D.estruturas.filter(s => !s.quadro && s.tipo !== 'npc').map(s => el('li', {}, s.tipo === 'fogueira' ? img('item', 'lambari_assado') : figuraDe(s), el('div', {}, el('strong', {}, s.nome), el('p', { class: 'fraco' }, D.textos.servicos[s.tipo] + quemAtende(s))))))),
       D.vilarejos[id] && secao('O que se pede no quadro', el('p', {}, `${D.vilarejos[id].quem} cuida do quadro: “${D.vilarejos[id].saudacao}”`), el('p', { class: 'fraco' }, 'Aparecem até três contratos por dia, um de cada tamanho, sorteados entre os mais avançados que o seu nível alcança.'), el('ul', { class: 'lista' }, D.vilarejos[id].pedidos.map(q => linha(q.tipo === 'cacar' ? 'bicho' : 'item', q.alvo, q.tipo === 'cacar' ? 'caça' : 'entrega')))),
       bichos.length > 0 && secao('Quem vive aqui', el('ul', { class: 'lista' }, bichos.map(([t, n]) => linha('bicho', t, `nível ${D.criaturas[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`)))),
       plantas.length > 0 && secao('O que se coleta', el('ul', { class: 'lista' }, plantas.map(([t, n]) => linha('recurso', t, `${D.pericias[D.recursos[t].pericia]} ${D.recursos[t].nivel}, ${pontos(n, 'ponto', 'pontos')}`))))),
