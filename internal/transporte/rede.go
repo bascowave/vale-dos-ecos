@@ -877,6 +877,10 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		var p *jogo.Jogador
 		if okSessao {
 			p = w.Entrar(conta)
+			if p == nil {
+				r.enviar(c, `{"t":"erro","texto":"Não consegui abrir seu personagem. Ele continua guardado; avise quem cuida do servidor."}`)
+				return
+			}
 		}
 		if p == nil {
 			r.enviar(c, `{"t":"sessao_invalida"}`)

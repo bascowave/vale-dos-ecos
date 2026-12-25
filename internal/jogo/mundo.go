@@ -158,6 +158,22 @@ type chefeSalvo struct {
 	Furioso   bool         `json:"furioso"`
 }
 
+// UnmarshalJSON aceita o horário com fração que o servidor Node gravava ao abater um chefe.
+func (c *chefeSalvo) UnmarshalJSON(data []byte) error {
+	type igual chefeSalvo
+	aux := struct {
+		*igual
+		RenasceEm float64 `json:"renasceEm"`
+		Luta      float64 `json:"luta"`
+	}{igual: (*igual)(c)}
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	c.RenasceEm = int64(aux.RenasceEm)
+	c.Luta = int64(aux.Luta)
+	return nil
+}
+
 type eventoRetido struct {
 	p     *Jogador
 	tipo  string
@@ -344,7 +360,9 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		m.porTipo[p.Tipo] = append(m.porTipo[p.Tipo], r)
 	}
 	salvosChefes := map[string]chefeSalvo{}
-	_ = banco.Ler("chefes", &salvosChefes)
+	if !banco.Ler("chefes", &salvosChefes) && banco.Ler("chefes", nil) {
+		fmt.Fprintln(os.Stderr, "Chefes: o estado salvo está ilegível; todos começam inteiros.")
+	}
 	for n, p := range m.Mapa.Criaturas {
 		c := m.criarCriatura("c"+strconv.Itoa(n), p.Tipo, p.X, p.Y, float64(CRIATURAS[p.Tipo].Vida))
 		c.LivreEm = m.Agora + int64(m.sorte()*4000)
@@ -821,6 +839,8 @@ func (m *Mundo) Controle(p *Jogador) string {
 // ===== entrada e saída ===================================================
 
 // Entrar põe o personagem no mundo, carregando do banco ou criando a ficha.
+// Devolve nil se a conta não existe ou se a ficha guardada não pôde ser lida:
+// nesse caso ela fica intacta no banco, sem virar um personagem novo.
 func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	var apArg *Aparencia
 	if len(aparencia) > 0 {
@@ -829,11 +849,14 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	if ja, ok := m.Jogadores[conta]; ok {
 		return ja
 	}
-	var d *DadosPersonagem
-	if m.Banco.Carregar(conta, &d) && d != nil {
-		// carregado
-	} else {
-		d = nil
+	d, err := m.Banco.CarregarPersonagem(conta)
+	if err != nil {
+		quem := "ficha" + strconv.FormatInt(conta, 10)
+		if m.calados[quem] <= m.Agora {
+			m.calados[quem] = m.Agora + 60_000
+			fmt.Fprintf(os.Stderr, "Conta %d fica de fora, com a ficha preservada: %v\n", conta, err)
+		}
+		return nil
 	}
 	if d == nil {
 		nome, ok := m.Banco.NomeDaConta(conta)
@@ -950,7 +973,7 @@ func (m *Mundo) Perfil(nome string) *Perfil {
 	if p != nil {
 		d = p.D
 	} else {
-		m.Banco.Carregar(conta, &d)
+		d, _ = m.Banco.CarregarPersonagem(conta)
 	}
 	if d == nil {
 		return nil
@@ -2331,7 +2354,10 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 	if p != nil {
 		d = p.D
 	} else {
-		m.Banco.Carregar(conta, &d)
+		var err error
+		if d, err = m.Banco.CarregarPersonagem(conta); err != nil {
+			panic(err)
+		}
 	}
 	if d == nil {
 		panic(fmt.Sprintf("Personagem %d não encontrado.", conta))

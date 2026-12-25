@@ -1391,8 +1391,11 @@ func (f *Feitos) Fechar() {
 			fora[a.conta] = append(fora[a.conta], a)
 		}
 		for conta, lista := range fora {
-			var d *DadosPersonagem
-			if !f.banco.Carregar(conta, &d) || d == nil {
+			d, err := f.banco.CarregarPersonagem(conta)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Conquistas: feitos de quem saiu não foram contados: %v\n", err)
+			}
+			if d == nil {
 				continue
 			}
 			df := IniciarFeitos(d, f.mundo.Agora)

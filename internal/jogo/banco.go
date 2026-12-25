@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -390,7 +391,7 @@ func (b *Banco) Transacao(fn func() error) error {
 		if _, err := b.exec(`BEGIN`); err != nil {
 			return fmt.Errorf("banco: BEGIN: %w", err)
 		}
-		if err := fn(); err != nil {
+		if err := semPanico(fn); err != nil {
 			_, _ = b.exec(`ROLLBACK`)
 			return err
 		}
@@ -400,6 +401,18 @@ func (b *Banco) Transacao(fn func() error) error {
 		}
 		return nil
 	})
+}
+
+// semPanico troca um panic de fn por erro. Sem isso o BEGIN ficaria aberto na
+// única conexão, e tudo que fosse gravado depois se perderia ao desligar.
+func semPanico(fn func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("banco: transação interrompida: %v", r)
+			fmt.Fprintln(os.Stderr, err)
+		}
+	}()
+	return fn()
 }
 
 // +======+ utilidades +========================================================
@@ -865,6 +878,25 @@ func (b *Banco) Carregar(id int64, destino any) bool {
 		return true
 	}
 	return json.Unmarshal([]byte(dados), destino) == nil
+}
+
+// CarregarPersonagem lê a ficha guardada. (nil, nil) é só para quem não tem
+// ficha; se ela existe e não dá para ler, devolve erro. Quem chama nunca pode
+// tratar esse erro como "personagem novo": gravaria por cima do antigo.
+func (b *Banco) CarregarPersonagem(id int64) (*DadosPersonagem, error) {
+	var dados string
+	err := b.queryRow(`SELECT dados FROM personagens WHERE id = ?`, id).Scan(&dados)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("banco: carregar personagem %d: %w", id, err)
+	}
+	var d *DadosPersonagem
+	if err := json.Unmarshal([]byte(dados), &d); err != nil {
+		return nil, fmt.Errorf("banco: ficha do personagem %d ilegível: %w", id, err)
+	}
+	return d, nil
 }
 
 // Salvar grava o personagem (id e o objeto inteiro em JSON) e conta o tempo

@@ -11,6 +11,7 @@ package transporte
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -348,11 +349,22 @@ func (m *Mcp) situacao(p *jogo.Jogador) string {
 		jogo.ResumirPlano(p), m.andamento(p), int(math.Ceil(p.D.Vida)), mundo.VidaMaxima(p), p.D.Ouro, mundo.Espaco(p), p.X, p.Y)
 }
 
+// errSemPersonagem interrompe a ferramenta quando a ficha da conta não abre.
+var errSemPersonagem = errors.New("Não consegui abrir seu personagem.")
+
 // chamar executa uma ferramenta pelo nome.
-func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[string]bool, ctx context.Context) toolResult {
+func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[string]bool, ctx context.Context) (saida toolResult) {
 	if nome == "aguardar" {
 		return m.toolAguardar(args, conta, ctx)
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			if r != errSemPersonagem {
+				panic(r)
+			}
+			saida = erroMCP(errSemPersonagem.Error())
+		}
+	}()
 	mundo := m.srv.mundo
 	mundo.Travar()
 	defer mundo.Destravar()
@@ -360,6 +372,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 	// eu garante o personagem no mundo e marca o agente como presente.
 	eu := func() *jogo.Jogador {
 		p := mundo.Entrar(conta)
+		if p == nil {
+			panic(errSemPersonagem)
+		}
 		p.AgenteEm = mundo.Agora
 		return p
 	}
