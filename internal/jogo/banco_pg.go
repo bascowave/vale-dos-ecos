@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/stdlib"
 )
 
 // EhPostgres informa se o destino informado é uma URL PostgreSQL.
@@ -31,6 +31,15 @@ func EhPostgres(dsn string) bool {
 // EhPostgres informa se esta instância do Banco está usando PostgreSQL.
 func (b *Banco) EhPostgres() bool {
 	return b != nil && b.pg
+}
+
+// ehDBPostgres identifica se um *sql.DB usa o driver PostgreSQL (pgx/stdlib).
+func ehDBPostgres(db *sql.DB) bool {
+	if db == nil {
+		return false
+	}
+	_, ok := db.Driver().(*stdlib.Driver)
+	return ok
 }
 
 // MascararDSN devolve uma representação segura do DSN PostgreSQL para logs e erros,

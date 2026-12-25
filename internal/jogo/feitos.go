@@ -273,25 +273,37 @@ type FonteOcorrencias interface {
 
 type fonteBancoOcorrencias struct {
 	db  *sql.DB
+	pg  bool
 	tem bool
 }
 
 // FonteDoBanco lê as tabelas ocorrencias e participacoes; sem elas devolve vazio.
 func FonteDoBanco(db *sql.DB) FonteOcorrencias {
-	return &fonteBancoOcorrencias{db: db}
+	return &fonteBancoOcorrencias{db: db, pg: ehDBPostgres(db)}
 }
 
 func (s *fonteBancoOcorrencias) De(conta int64) []ResultadoOcorrencia {
+	if s.db == nil {
+		return nil
+	}
 	if !s.tem {
 		var n int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('ocorrencias', 'participacoes')`).Scan(&n); err != nil || n != 2 {
+		qExiste := `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('ocorrencias', 'participacoes')`
+		if s.pg {
+			qExiste = `SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() AND table_name IN ('ocorrencias', 'participacoes')`
+		}
+		if err := s.db.QueryRow(qExiste).Scan(&n); err != nil || n != 2 {
 			return nil
 		}
 		s.tem = true
 	}
-	rows, err := s.db.Query(`SELECT p.ocorrencia, p.conta, p.elegivel, p.modos, o.modelo, o.categoria, o.estado, COALESCE(o.fim, o.inicio) AS em
+	q := `SELECT p.ocorrencia, p.conta, p.elegivel, p.modos, o.modelo, o.categoria, o.estado, COALESCE(o.fim, o.inicio) AS em
 		FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
-		WHERE p.conta = ? AND o.estado IN ('concluida', 'fracassada')`, conta)
+		WHERE p.conta = ? AND o.estado IN ('concluida', 'fracassada')`
+	if s.pg {
+		q = traduzirQueryPG(q)
+	}
+	rows, err := s.db.Query(q, conta)
 	if err != nil {
 		return nil
 	}
@@ -618,16 +630,19 @@ type Feitos struct {
 // NewFeitos cria a tabela conquistas (se ausente) e inicializa o catálogo ativo.
 func NewFeitos(mundo *Mundo, banco *Banco, fase FaseConquistas) *Feitos {
 	// Ligado a "contas", nunca a "personagens": salvar um personagem troca a linha dele e levaria o histórico junto.
-	_, _ = banco.exec(`CREATE TABLE IF NOT EXISTS conquistas (
-		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-		id TEXT NOT NULL,
-		em INTEGER NOT NULL,
-		modo TEXT NOT NULL,
-		modos TEXT NOT NULL,
-		origem TEXT NOT NULL CHECK (origem IN ('jogo', 'retroativa')),
-		visto_em INTEGER,
-		PRIMARY KEY (conta, id)
-	) WITHOUT ROWID`)
+	// No PostgreSQL a tabela já é criada no prepararPostgres com tipos BIGINT.
+	if !banco.EhPostgres() {
+		_, _ = banco.exec(`CREATE TABLE IF NOT EXISTS conquistas (
+			conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+			id TEXT NOT NULL,
+			em INTEGER NOT NULL,
+			modo TEXT NOT NULL,
+			modos TEXT NOT NULL,
+			origem TEXT NOT NULL CHECK (origem IN ('jogo', 'retroativa')),
+			visto_em INTEGER,
+			PRIMARY KEY (conta, id)
+		) WITHOUT ROWID`)
+	}
 	var salvo InicioFeitos
 	temSalvo := banco.Ler("conquistas", &salvo)
 	inicio := InicioFeitos{
@@ -1310,7 +1325,7 @@ func (f *Feitos) conferirTudo(p *Jogador) {
 
 func (f *Feitos) gravadas(conta int64) map[string]LinhaConquista {
 	out := map[string]LinhaConquista{}
-	rows, err := f.db.Query(`SELECT conta, id, em, modo, modos, origem, visto_em FROM conquistas WHERE conta = ?`, conta)
+	rows, err := f.banco.query(`SELECT conta, id, em, modo, modos, origem, visto_em FROM conquistas WHERE conta = ?`, conta)
 	if err != nil {
 		return out
 	}
@@ -1494,7 +1509,8 @@ func (f *Feitos) inserir(d *DadosPersonagem, id string, em int64, retro bool) (L
 		Modos:  string(modosBytes),
 		Origem: origem,
 	}
-	res, err := f.banco.exec(`INSERT OR IGNORE INTO conquistas (conta, id, em, modo, modos, origem) VALUES (?, ?, ?, ?, ?, ?)`,
+	res, err := f.banco.exec(`INSERT INTO conquistas (conta, id, em, modo, modos, origem) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (conta, id) DO NOTHING`,
 		l.Conta, l.ID, l.Em, string(l.Modo), l.Modos, l.Origem)
 	if err != nil {
 		return LinhaConquista{}, false, err

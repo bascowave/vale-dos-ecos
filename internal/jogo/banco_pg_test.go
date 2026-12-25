@@ -882,3 +882,90 @@ func TestPostgresConcorrenciaRace(t *testing.T) {
 		t.Fatalf("erro em concorrência PostgreSQL: %v", err)
 	}
 }
+
+func TestPostgresFeitosEFonteOcorrencias(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	ana, ok, err := b.CriarConta("AnaFeitos", "senha-feitos-pg")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: ok=%v err=%v", ok, err)
+	}
+	now := time.Now().UnixMilli()
+	fim := now + 5_000
+
+	// Ocorrência concluída + participação elegível e ocorrência aberta (não deve ser retornada).
+	if err := b.GravarOcorrencia(LinhaOcorrencia{
+		ID: "oc_inv_pg", Modelo: "invasao", Categoria: "mundo",
+		Inicio: now, Fim: &fim, Estado: "concluida", Fase: 2, Semana: 1, Dados: "{}", Salvo: fim,
+	}); err != nil {
+		t.Fatalf("GravarOcorrencia concluida: %v", err)
+	}
+	if err := b.GravarOcorrencia(LinhaOcorrencia{
+		ID: "oc_aberta_pg", Modelo: "invasao", Categoria: "mundo",
+		Inicio: now + 10_000, Estado: "ativa", Fase: 1, Semana: 1, Dados: "{}", Salvo: now + 10_000,
+	}); err != nil {
+		t.Fatalf("GravarOcorrencia aberta: %v", err)
+	}
+	if err := b.RegistrarParticipacao(LinhaParticipacao{
+		Ocorrencia: "oc_inv_pg", Conta: ana, Nivel: 10, Contribuicao: 1.0, Desempenho: 1.0,
+		Modo: "h", Modos: `{"h":1}`, Mortes: 0, Elegivel: 1, Pontos: 100,
+	}); err != nil {
+		t.Fatalf("RegistrarParticipacao concluida: %v", err)
+	}
+	if err := b.RegistrarParticipacao(LinhaParticipacao{
+		Ocorrencia: "oc_aberta_pg", Conta: ana, Nivel: 10, Contribuicao: 0.5, Desempenho: 0.5,
+		Modo: "h", Modos: `{"h":1}`, Mortes: 0, Elegivel: 1, Pontos: 50,
+	}); err != nil {
+		t.Fatalf("RegistrarParticipacao aberta: %v", err)
+	}
+
+	// Exercita FonteDoBanco no PostgreSQL (information_schema.tables + placeholder $1).
+	fonte := FonteDoBanco(b.DB)
+	res := fonte.De(ana)
+	if len(res) != 1 || res[0].Ocorrencia != "oc_inv_pg" || res[0].Conta != ana || !res[0].Elegivel || !res[0].Venceu {
+		t.Fatalf("FonteDoBanco(PG).De(ana) = %+v", res)
+	}
+
+	// Exercita NewMundo + Feitos (gravadas, inserir, MarcarVistas e RankingSemTrava) no PostgreSQL.
+	m := NewMundo(b, &OpcoesMundo{
+		Agora:      now + 20_000,
+		Sorte:      CriarSorteio(7),
+		Eventos:    true,
+		Conquistas: FaseMostrar,
+	})
+	p := m.Entrar(ana)
+	if p == nil {
+		t.Fatal("Entrar(ana) retornou nil")
+	}
+	m.Conectar(p)
+	m.Tick(m.Agora + TICK)
+
+	quaseFeito(p, "coleta:pinheiro", 2999, 0)
+	m.Feitos.Coletou(p, "pinheiro", 2, p.D.X, p.D.Y)
+	m.Feitos.Fechar()
+
+	grav := m.Feitos.gravadas(ana)
+	if len(grav) == 0 {
+		t.Fatal("esperava ao menos 1 conquista gravada no PostgreSQL")
+	}
+	for id, l := range grav {
+		if l.VistoEm != nil {
+			t.Fatalf("conquista %s já deveria começar não vista: %+v", id, l)
+		}
+	}
+
+	m.Feitos.MarcarVistas(p)
+	gravDepois := m.Feitos.gravadas(ana)
+	if len(gravDepois) != len(grav) {
+		t.Fatalf("quantidade de conquistas mudou após MarcarVistas: %d != %d", len(gravDepois), len(grav))
+	}
+	for id, l := range gravDepois {
+		if l.VistoEm == nil {
+			t.Fatalf("MarcarVistas não atualizou visto_em da conquista %s no PostgreSQL", id)
+		}
+	}
+
+	rk := m.Feitos.RankingSemTrava(m.Agora, nil, FiltroRankingConquistas{}, &ana)
+	if rk.Total == 0 || rk.Voce == nil || rk.Voce.Total == 0 {
+		t.Fatalf("RankingSemTrava no PostgreSQL inesperado: %+v", rk)
+	}
+}
