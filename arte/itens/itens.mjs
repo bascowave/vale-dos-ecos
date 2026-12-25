@@ -1,8 +1,8 @@
-// Ícones de itens com silhueta própria. Folha de 80×64: cinco colunas e quatro linhas de 16×16.
+// Ícones de itens com silhueta própria. Folha de 80×144: cinco colunas e nove linhas de 16×16.
 // Cada ícone é desenhado sem contorno, em 14×14 no meio da casa; a tinta do jogo é passada no fim.
 import { criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(80, 64, {
+const folha = criarFolha(80, 144, {
   A: '#cdeaf6', d: '#86b6d6', E: '#5f86b8', // prata-lua
   H: '#8a4430', k: '#1b1222', // cobre escuro, olho
   N: '#9fc6d6', O: '#5f8ba8', // lambari
@@ -253,5 +253,215 @@ item('machado_estelar', diagonal((t, d) => { // dois gumes de cristal
   if (t >= 9 && t <= 12 && a <= 1) return 'X';
   return cabo(t, d, ['v', 'v', 'V']);
 }));
+
+// ---------- picaretas ----------
+/** Cabeça em arco: `meia` é o alcance de cada ponta; `curva`, quanto elas caem para o lado do cabo. */
+const arco = (t, d, meia, curva, grossura) => { const a = Math.abs(d), q = t - (7 - d * d / curva); return a <= meia && Math.abs(q) <= grossura * (1 - a / (meia + 3)) + 0.35 ? q : null; };
+item('picareta_tosca', diagonal((t, d) => { // duas lascas de pedra amarradas com corda
+  if (Math.abs(d) <= 2 && t >= 4 && t <= 9) return (t + d + 20) % 4 < 2 ? 's' : 'S';
+  const q = arco(t, d, 7, 24, 2.6); if (q !== null) return (t * 3 + d * 5 + 90) % 7 < 2 ? 'G' : q > 0.6 ? 'L' : q > -1 ? 'l' : 'g';
+  return cabo(t, d, ['t', 'b', 'B']);
+}));
+item('picareta_ferro', diagonal((t, d) => { // pontas finas e compridas
+  if (Math.abs(d) <= 1 && t >= 4 && t <= 9) return d > 0 ? 'G' : 'g';
+  const q = arco(t, d, 9, 17, 2); if (q !== null) return Math.abs(d) >= 8 ? 'w' : q > 0.5 ? 'L' : q > -0.8 ? 'l' : 'G';
+  return t < -9 ? cabo(t, d, ['r', 'r', 'R']) : cabo(t, d, ['a', 't', 'b']);
+}));
+item('picareta_lua', diagonal((t, d) => { // um bico em crescente e um martelo do outro lado
+  if (Math.abs(d) <= 1 && t >= 4 && t <= 9) return 'hy'[+(d > 0)];
+  if (d > 1 && d <= 5 && Math.abs(t - 6) <= (d >= 4 ? 2 : 1)) return d >= 5 ? 'E' : t > 6 ? 'A' : 'd';
+  const q = d < 0 ? arco(t, d, 8, 14, 2.4) : null; if (q !== null) return q > 0.5 ? 'i' : q > -0.8 ? 'A' : 'd';
+  return t < -9 ? cabo(t, d, ['h', 'y', 'Y']) : t <= 8 ? cabo(t, d, ['d', 'E', 'E']) : null;
+}));
+item('picareta_estelar', diagonal((t, d) => { // cristais em leque, com o Eco no encaixe
+  const a = Math.abs(d); if (a <= 1 && t >= 5 && t <= 8) return 'e';
+  const q = arco(t, d, 9, 15, a % 4 < 2 ? 3.2 : 2); if (q !== null) return q > 1 ? 'w' : q > 0 ? 'x' : q > -1.2 ? 'X' : 'z';
+  return t <= 4 ? cabo(t, d, ['v', 'v', 'V']) : null;
+}));
+
+// ---------- varas: caniço na diagonal, linha caindo da ponta ----------
+const canico = (cs, punho, curva = 0) => ({ p }) => { for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) { const t = x - y, d = x + y - 15 + (curva && t > 0 ? Math.round(t * t / curva) : 0); if (t <= 11 && (d === 0 || d === 1)) p(x, y, (t < -7 ? punho : cs)[d]); } };
+const fio = ({ p }, x, de, ate, c) => { for (let y = de; y <= ate; y++) p(x, y, c); };
+item('vara_tosca', f => { // galho torto, com broto e boia de cortiça
+  canico('tB', 'bB')(f); f.p(7, 6, 'b'); f.p(6, 5, 'f'); f.p(6, 6, 'F'); f.p(10, 7, 'B');
+  fio(f, 13, 3, 11, 's'); f.ret(12, 7, 3, 1, 'r'); f.ret(12, 8, 3, 1, 'w');
+});
+item('vara_ferro', f => { // molinete e anzol de ferro
+  canico('ab', 'rR')(f); f.p(9, 6, 'L'); f.p(12, 3, 'L');
+  f.ret(6, 10, 3, 3, 'l'); f.p(7, 11, 'G'); f.p(6, 10, 'w'); f.p(9, 12, 'g');
+  fio(f, 13, 3, 11, 'I'); f.p(13, 12, 'L'); f.p(12, 13, 'l'); f.p(11, 12, 'l');
+});
+item('vara_lua', f => { // prata, anéis dourados e isca em lua
+  canico('AE', 'yY')(f); for (const [x, y] of [[6, 9], [9, 6], [11, 4]]) { f.p(x, y, 'h'); f.p(x + 1, y, 'Y'); }
+  fio(f, 13, 3, 9, 'i'); f.txt(11, 10, `
+    .hh.
+    hy..
+    hy..
+    .hh.`);
+});
+item('vara_estelar', f => { // cristal na ponta e isca de estelita
+  canico('Xz', 'vV')(f); f.p(5, 10, 'e'); f.p(9, 6, 'e'); f.p(4, 8, 'x'); f.p(8, 4, 'x'); f.p(8, 5, 'X'); f.p(5, 8, 'X');
+  f.ret(12, 1, 2, 2, 'x'); f.p(13, 1, 'w'); fio(f, 13, 3, 8, 'e'); f.txt(12, 9, `
+    .w.
+    wxX
+    xXz
+    .z.`);
+});
+
+// ---------- foices: lâmina entre dois círculos, cabo embaixo ----------
+const lamina = (R, r, dx, dy, cor) => ({ p }) => { for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) { const fora = Math.hypot(x - 8, y - 7), dentro = Math.hypot(x - 8 - dx, y - 7 - dy); if (fora <= R && dentro > r && !(x < 5 && y > 3)) { const c = cor(fora, dentro - r, x, y); if (c) p(x, y, c); } } };
+const punho = (f, a, b, c) => { for (let k = 0; k < 5; k++) { f.p(5 - k, 10 + k, a); f.p(6 - k, 10 + k, b); if (k < 4) f.p(6 - k, 11 + k, c); } };
+item('foice_tosca', f => { // lasca de pedra dentada
+  lamina(6, 4, -1, -0.8, (o, i, x, y) => ((x * 5 + y * 3) % 7 === 0 ? 'G' : i < 0.9 ? ((x + y) % 2 || x < 9 ? 'L' : null) : o > 5 ? 'g' : 'l'))(f); punho(f, 't', 'b', 'B'); f.ret(4, 10, 3, 2, 's'); f.p(5, 11, 'S'); f.p(4, 10, 'S');
+});
+item('foice_ferro', f => { lamina(6.4, 4.7, -1.1, -1, (o, i) => (i < 0.9 ? 'w' : o > 5.4 ? 'g' : 'L'))(f); punho(f, 'a', 't', 'b'); f.p(5, 10, 'G'); f.p(6, 10, 'G'); f.p(6, 11, 'G'); });
+item('foice_lua', f => { lamina(6.7, 5, -1.8, -1.2, (o, i) => (i < 0.9 ? 'i' : o > 5.7 ? 'd' : 'A'))(f); punho(f, 'd', 'E', 'E'); f.p(5, 10, 'h'); f.p(6, 10, 'y'); f.p(6, 11, 'Y'); f.p(1, 14, 'h'); });
+item('foice_estelar', f => { // dorso em pontas de cristal
+  lamina(6.2, 4.4, -1.3, -1, (o, i) => (i < 0.9 ? 'w' : o > 5.3 ? 'z' : 'X'))(f); for (const [x, y] of [[14, 3], [14, 8], [12, 12], [8, 14]]) f.p(x, y, 'x'); punho(f, 'v', 'v', 'V'); f.ret(5, 10, 2, 2, 'e');
+});
+
+// ---------- materiais ----------
+item('couro', espelho(`
+  tb.....
+  att..bt
+  .attttt
+  ..attat
+  ..tttaa
+  ..btttt
+  ..btttt
+  ..btttt
+  ..bttta
+  .bttttt
+  attttbt
+  atbbttb
+  .b..btb
+  .....BB`));
+item('seda', f => { // carretel, com um fio solto
+  f.ret(3, 2, 9, 2, 't'); f.ret(3, 2, 9, 1, 'a'); f.ret(3, 12, 9, 2, 'b'); f.ret(3, 12, 9, 1, 't');
+  for (let y = 4; y < 12; y++) for (let x = 4; x < 11; x++) f.p(x, y, x === 10 ? 'P' : (x + y * 2) % 5 === 0 ? 'P' : x < 6 ? 'w' : '0');
+  for (const [x, y] of [[11, 6], [12, 7], [13, 8], [13, 9], [12, 10], [13, 11]]) f.p(x, y, 'w');
+});
+item('carapaca', f => { // casco em gomos, com espinhos na borda
+  f.elipse(7.5, 10, 6.4, 7.4, (x, y, u, v) => (y > 10 ? null : v < -0.95 ? 'n' : (Math.abs(u) / Math.sqrt(1 - Math.min(0.95, v * v)) * 3 + 0.5) % 1.5 < 0.3 ? 'R' : -u * 0.6 - v > 0.75 ? 'n' : u > 0.55 ? 'R' : 'r'));
+  f.ret(1, 11, 14, 1, 'R'); f.ret(2, 12, 12, 1, 'c'); for (const x of [2, 5, 9, 12]) f.ret(x, 13, 2, 1, 's'); f.p(5, 5, 'h'); f.p(4, 6, 'h');
+});
+item('pele_branca', f => { // rolo de pele, preso com tiras
+  for (let y = 4; y < 12; y++) for (let x = 2; x < 14; x++) f.p(x, y, y < 6 ? 'i' : y < 9 ? ((x + y) % 4 ? 'I' : 'i') : (x + y) % 3 ? 'K' : 'I');
+  for (const x of [3, 6, 8, 11, 13]) f.p(x, 3, 'i'); for (const x of [6, 9, 12]) f.p(x, 12, 'K');
+  f.elipse(4, 8, 2.9, 4, (x, y, u, v) => { const r = Math.hypot(u, v); return r > 0.72 ? 'i' : r > 0.4 ? 'K' : 'I'; });
+  for (const x of [8, 11]) { f.ret(x, 4, 1, 4, 't'); f.ret(x, 8, 1, 4, 'B'); }
+});
+item('nucleo', f => { // pedra rachada com o brilho dentro
+  f.elipse(7.5, 7.5, 6.4, 6.4, (x, y, u, v) => (-u - v > 0.75 ? 'L' : u + v > 0.7 ? 'G' : 'g'));
+  f.elipse(7.5, 7.5, 3.2, 3.2, (x, y, u, v) => (Math.hypot(u, v) < 0.5 ? 'w' : -u - v > 0 ? 'e' : 'u'));
+  for (const [x, y] of [[4, 4], [3, 3], [11, 4], [12, 5], [11, 11], [10, 12], [4, 11], [3, 10]]) f.p(x, y, 'e');
+});
+item('nucleo_gelo', f => { // floco sólido de seis pontas
+  const c = { x: 7.5, y: 7.5 }; for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3 + Math.PI / 6; for (let r = 2; r <= 6.4; r += 0.5) { const x = c.x + Math.cos(a) * r, y = c.y + Math.sin(a) * r; f.p(x, y, r > 5 ? 'i' : 'A'); if (r > 3.4 && r < 4.6) for (const s of [-1, 1]) f.p(x + Math.cos(a + s * 1.05) * 1.6, y + Math.sin(a + s * 1.05) * 1.6, 'd'); } }
+  f.elipse(7.5, 7.5, 3, 3, (x, y, u, v) => (Math.hypot(u, v) < 0.45 ? 'i' : -u - v > 0 ? 'A' : 'E'));
+});
+
+// ---------- flores ----------
+item('erva_sol', quadro(`
+  ......h.......
+  ..h..hh..h....
+  ...hyhhyh.....
+  ...yhnnhy.....
+  .hhhnRRnhhh...
+  ..hynRRnyh....
+  ...yhnnhy.....
+  ...hyhhyh.....
+  ..h..2h..h....
+  .11..2...11...
+  .2112..112....
+  ..222.122.....
+  .....22.......
+  .....2........`));
+item('flor_noturna', quadro(`
+  ......FF......
+  ....FFf.FF....
+  ...Ff.....F...
+  ...F.....vXv..
+  ..vXv...vXXzv.
+  .vXXzv..vXzzv.
+  .vXzzv..XXzzv.
+  .XXzzv.vXzzvvV
+  vXzzvvVV.hh.V.
+  V.hh.V...h....
+  ...h..FF......
+  ......Ff..f...
+  .......FFf....
+  .......F......`));
+item('lirio_sal', quadro(`
+  ......i.......
+  .....iiI......
+  ..i..iwI..I...
+  .iiI.iwI.iIK..
+  .iwwIiwIiwIK..
+  ..iwwi5iwIK...
+  ...iw565wK....
+  .iiiw656wIIK..
+  iwwwI5h5IwwIK.
+  .IIK.IhK.KIK..
+  ......j.......
+  ..jj..j..jj...
+  ...jJ.jjJJ....
+  ......J.......`));
+
+// ---------- poções ----------
+item('pocao_vida', f => { // bojo redondo, rolha e rótulo
+  f.ret(6, 1, 3, 2, 't'); f.p(8, 1, 'b'); f.p(8, 2, 'b'); f.ret(5, 3, 5, 1, 'I'); f.ret(6, 4, 3, 2, 'K'); f.p(6, 4, 'i'); f.p(6, 5, 'i');
+  f.elipse(7.5, 10, 5.4, 4.6, (x, y, u, v) => (y < 8 ? (u < 0 ? 'i' : 'K') : y === 8 ? '6' : -u - v * 0.3 > 0.6 ? '6' : u + v > 0.75 ? 'R' : 'r'));
+  f.txt(6, 9, `
+    w.w
+    www
+    .w.`); f.p(4, 7, 'w'); f.p(3, 9, 'w');
+});
+item('elixir', f => { // frasco facetado e alto, com sal no fundo e uma estrela
+  f.ret(6, 1, 4, 1, 'h'); f.ret(6, 2, 4, 1, 'Y'); f.ret(7, 3, 2, 2, 'I');
+  f.txt(3, 5, `
+    ..iIIK..
+    .iIIIIK.
+    iXXXXXzK
+    iXxXXzzK
+    iXxXXzzK
+    iXXXXzZK
+    iXXXzzZK
+    .iwwswK.
+    ..IIKK..`);
+  f.p(7, 8, 'w'); f.p(6, 9, 'w'); f.p(7, 9, 'w'); f.p(8, 9, 'w'); f.p(7, 10, 'w');
+});
+
+// ---------- coroas dos chefes ----------
+item('coroa', espelho(`
+  .......
+  ......n
+  n.....h
+  h.....n
+  G...n.G
+  GG..h.g
+  gG..GGg
+  gGG.Ggg
+  gGGGGgn
+  gGgGgnr
+  gggggnr
+  GMGMGMG
+  LlLlLlL
+  GGGGGGG`));
+item('coroa_gelo', espelho(`
+  ......i
+  ......i
+  i.....A
+  i...i.A
+  A...i.A
+  Ai..AiA
+  AA..AAd
+  dA.iAdd
+  dAAiAdx
+  dAAAdxX
+  EdAddXz
+  iIiIiIi
+  dddEddE
+  EEEEEEE`));
 
 export default folha;

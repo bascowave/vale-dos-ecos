@@ -138,5 +138,180 @@
   "l": 16,
   "a": 16,
   "regiao": "Itens"
+ },
+ "picareta_tosca": {
+  "x": 0,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "picareta_ferro": {
+  "x": 16,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "picareta_lua": {
+  "x": 32,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "picareta_estelar": {
+  "x": 48,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "vara_tosca": {
+  "x": 64,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "vara_ferro": {
+  "x": 0,
+  "y": 80,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "vara_lua": {
+  "x": 16,
+  "y": 80,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "vara_estelar": {
+  "x": 32,
+  "y": 80,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "foice_tosca": {
+  "x": 48,
+  "y": 80,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "foice_ferro": {
+  "x": 64,
+  "y": 80,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "foice_lua": {
+  "x": 0,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "foice_estelar": {
+  "x": 16,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "couro": {
+  "x": 32,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "seda": {
+  "x": 48,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "carapaca": {
+  "x": 64,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "pele_branca": {
+  "x": 0,
+  "y": 112,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "nucleo": {
+  "x": 16,
+  "y": 112,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "nucleo_gelo": {
+  "x": 32,
+  "y": 112,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "erva_sol": {
+  "x": 48,
+  "y": 112,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "flor_noturna": {
+  "x": 64,
+  "y": 112,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "lirio_sal": {
+  "x": 0,
+  "y": 128,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "pocao_vida": {
+  "x": 16,
+  "y": 128,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "elixir": {
+  "x": 32,
+  "y": 128,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "coroa": {
+  "x": 48,
+  "y": 128,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "coroa_gelo": {
+  "x": 64,
+  "y": 128,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
  }
 }
