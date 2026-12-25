@@ -1,0 +1,142 @@
+{
+ "espada_treino": {
+  "x": 0,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "espada_cobre": {
+  "x": 16,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "espada_ferro": {
+  "x": 32,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "espada_lua": {
+  "x": 48,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "espada_estelar": {
+  "x": 64,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "gibao_couro": {
+  "x": 0,
+  "y": 16,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "manto_seda": {
+  "x": 16,
+  "y": 16,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "cota_ferro": {
+  "x": 32,
+  "y": 16,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "cota_lua": {
+  "x": 48,
+  "y": 16,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "cota_estelar": {
+  "x": 64,
+  "y": 16,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "lambari": {
+  "x": 0,
+  "y": 32,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "dourado": {
+  "x": 16,
+  "y": 32,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "peixe_lua": {
+  "x": 32,
+  "y": 32,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "lambari_assado": {
+  "x": 48,
+  "y": 32,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "dourado_assado": {
+  "x": 64,
+  "y": 32,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "peixe_lua_assado": {
+  "x": 0,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "machado_tosco": {
+  "x": 16,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "machado_ferro": {
+  "x": 32,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "machado_lua": {
+  "x": 48,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "machado_estelar": {
+  "x": 64,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ }
+}

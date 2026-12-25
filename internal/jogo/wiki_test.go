@@ -133,6 +133,11 @@ func TestWikiTodoItemTemDesenho(t *testing.T) {
 		return regexp.MustCompile(`\b` + regexp.QuoteMeta(k) + `: `).MatchString(sec)
 	}
 	icones := parte("const ICONES", "const cacheIcone")
+	if proprios, err := os.ReadFile("../../web/itens.js"); err != nil {
+		t.Error(err)
+	} else {
+		icones += string(proprios)
+	}
 	estruturas := parte("export const ESTRUTURA", "\n};")
 	criaturas := parte("export const CRIATURA", "// ---------- estruturas")
 	recursos := parte("export const RECURSO", "// ---------- casas")
