@@ -1,6 +1,7 @@
 package jogo
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -169,7 +170,7 @@ func TestMasmorraPremios(t *testing.T) {
 	pecas := func(p *Jogador) int {
 		n := 0
 		for _, q := range PREMIO_COVIL {
-			n += p.D.Cofre[q.Item]
+			n += p.D.Cofre[q.Peca+"_ferro"]
 		}
 		return n
 	}
@@ -193,7 +194,7 @@ func TestMasmorraPremios(t *testing.T) {
 			t.Fatalf("vitória %d: quem não ajudou tem %d peças", k, pecas(b))
 		}
 	}
-	if quer := jsRound(COVIL_XP * (1 + COVIL_COM_GENTE)); ganhos[0] != quer || ganhos[1] != quer || ganhos[2] != 0 {
+	if quer := jsRound(DIFICULDADES_COVIL[0].XP * (1 + COVIL_COM_GENTE)); ganhos[0] != quer || ganhos[1] != quer || ganhos[2] != 0 {
 		t.Fatalf("experiência %v, esperava %d nas duas primeiras", ganhos, quer)
 	}
 	if s.m.Masmorra.Restam(a.D.ID) != 0 {
@@ -252,7 +253,8 @@ func TestMasmorraMedicao(t *testing.T) {
 	if lutas == 0 {
 		t.Skip("defina COVIL_MEDIR=20 para medir")
 	}
-	for _, nivel := range []int{16, 20, 24} {
+	for _, caso := range [][2]int{{0, 16}, {0, 20}, {1, 24}, {1, 28}, {2, 34}, {2, 38}} {
+		nivel := caso[1]
 		for _, atento := range []float64{0.5, 0.85} {
 			for n := 1; n <= 5; n++ {
 				t.Run(strconv.Itoa(nivel)+"/"+strconv.Itoa(int(atento*100))+"/"+strconv.Itoa(n), func(t *testing.T) {
@@ -261,6 +263,7 @@ func TestMasmorraMedicao(t *testing.T) {
 					for k := 0; k < lutas; k++ {
 						s := novoVale(t, uint32(1000*n+10*nivel+k+1), 1, nivel)
 						s.entrar(s.p[0])
+						s.cv.EscolherDificuldade(s.p[0], caso[0])
 						s.cv.EscolherTime(s.p[0], n)
 						s.lutar(atento, s.p[0])
 						if s.cv.Estado == CovilVitoria {
@@ -270,6 +273,56 @@ func TestMasmorraMedicao(t *testing.T) {
 					}
 					t.Logf("%s vence %3d%%  %.1f min", t.Name(), 100*venceu/lutas, float64(ms)/float64(max(venceu, 1))/60_000)
 				})
+			}
+		}
+	}
+}
+
+// A dificuldade exige nível de todos, endurece a chefe e troca o material do prêmio.
+func TestMasmorraDificuldades(t *testing.T) {
+	s := novoVale(t, 33, 2, 24)
+	a, b := s.p[0], s.p[1]
+	s.agrupar(a, b)
+	b.D.XP[PericiaCombate] = XpDoNivel(20)
+	s.entrar(a)
+	if s.cv.EscolherDificuldade(a, 2).Ok || s.cv.EscolherDificuldade(a, 3).Ok || s.cv.EscolherDificuldade(a, -1).Ok {
+		t.Fatal("o Pesadelo exige 34, e fora da lista não há nada")
+	}
+	if r := s.cv.EscolherDificuldade(a, 1); !r.Ok {
+		t.Fatal(r.Erro)
+	}
+	if r := s.m.Masmorra.Entrar(b); r.Ok || !strings.Contains(r.Erro, "24") {
+		t.Fatalf("quem não tem o nível não entra na sala difícil: %+v", r)
+	}
+	s.cv.EscolherDificuldade(a, 0)
+	cv := s.cv
+	s.entrar(b)
+	if s.cv != cv || cv.EscolherDificuldade(a, 1).Ok || cv.EscolherDificuldade(b, 0).Ok {
+		t.Fatal("com alguém abaixo do nível não sobe, e só quem abriu escolhe")
+	}
+	cv.Sair(b)
+	cv.EscolherDificuldade(a, 1)
+	cv.EscolherTime(a, 2)
+	if n := s.m.Nivel(cv.bots[0].p, PericiaCombate); n != 24 {
+		t.Fatalf("companheiro no nível %d", n)
+	}
+	xp := a.D.XP[PericiaCombate]
+	cv.Comecar(a)
+	if cv.EscolherDificuldade(a, 0).Ok || cv.Chefe.VidaMax != math.Round(9000*DIFICULDADES_COVIL[1].Vida) {
+		t.Fatalf("durante a luta não muda, e a vida cresce: %v", cv.Chefe.VidaMax)
+	}
+	s.vencer(a)
+	n := 0
+	for _, q := range PREMIO_COVIL {
+		n += a.D.Cofre[q.Peca+"_lua"]
+	}
+	if n != 1 || a.D.XP[PericiaCombate]-xp != int(DIFICULDADES_COVIL[1].XP) {
+		t.Fatalf("%d peças de prata-lua e %d de experiência", n, a.D.XP[PericiaCombate]-xp)
+	}
+	for _, d := range DIFICULDADES_COVIL {
+		for _, q := range PREMIO_COVIL {
+			if ITENS[q.Peca+"_"+d.sufixo].Nome == "" {
+				t.Fatalf("não existe %s_%s", q.Peca, d.sufixo)
 			}
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -99,6 +100,15 @@ func TestServidorMasmorraSalasSeparadas(t *testing.T) {
 	}
 }
 
+func mustConta(t *testing.T, id string) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(id[1:], 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // Pelo protocolo binário: a sala troca o keyframe, os companheiros aparecem e a sala do outro grupo não.
 func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 	st := novoServidorTeste2Fases(t, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli(), Masmorras: true})
@@ -187,6 +197,17 @@ func TestVEPv2MasmorraSalasECompanheiros(t *testing.T) {
 		return c
 	}
 	a := entrar("Ana")
+	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "dificuldade", "n": 1}) // nível 20: recusado
+	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "time", "n": 2})
+	ler(a, func() bool { return a.vista["time"] == 2.0 })
+	if a.vista["dificuldade"] != 0.0 {
+		t.Fatal("o Difícil abriu para quem não tem o nível")
+	}
+	mundo.Travar()
+	mundo.Jogadores[mustConta(t, a.id)].D.XP[jogo.PericiaCombate] = jogo.XpDoNivel(24)
+	mundo.Destravar()
+	_ = a.ws.WriteJSON(map[string]any{"t": "covil", "op": "dificuldade", "n": 1})
+	ler(a, func() bool { return a.vista["dificuldade"] == 1.0 })
 	b := entrar("Bia")
 	if a.sala == b.sala || a.vista["chefe"] == b.vista["chefe"] || b.ids[a.id] || b.ids[a.vista["chefe"].(string)] {
 		t.Fatal("quem está numa sala viu a outra")

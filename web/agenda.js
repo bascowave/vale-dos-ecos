@@ -40,7 +40,7 @@ export function criarAgenda(J, f) {
   function covil() {
     const c = J.mundo.covil; if (!c) return linha('coroa', 'Covil das Raízes', ['Em preparação'], 'Ainda não dá para entrar.', [], 'longe');
     const fraco = f.nivelEm('combate') < c.nivel, ir = () => { if (J.enviar({ t: 'ir', ...c.entrada })) { J.irPara(c.entrada.x, c.entrada.y); partiu(); } };
-    return linha('coroa', 'Covil das Raízes', ['Aberto'], `1 a 5 no time, com bots nas vagas livres. Exige combate ${c.nivel}${fraco ? ', e o caminho é perigoso para o seu nível' : ''}. Prêmio: equipamento de ferro.`,
+    return linha('coroa', 'Covil das Raízes', ['Aberto'], `1 a 5 no time, com bots nas vagas livres. Exige combate ${(c.dificuldades ?? [c]).map(q => q.nivel).join(', ').replace(/, (\d+)$/, ' ou $1')}${fraco ? ', e o caminho é perigoso para o seu nível' : ''}. Prêmio: equipamento, melhor nas dificuldades maiores.`,
       [fraco ? f.confirma('covil', 'Ir até lá', ir, { class: 'fino' }) : el('button', { class: 'fino', ariaLabel: 'Ir até o Covil das Raízes', onclick: ir }, 'Ir até lá')]);
   }
   const secao = (titulo, itens) => itens.length ? [el('h3', {}, titulo), el('ul', {}, itens)] : [];

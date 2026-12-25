@@ -137,6 +137,7 @@ export function criarCovil(J, { avisar, calmo }) {
   }
 
   // ----- cartão -----
+  const dificuldade = () => sala?.dificuldades?.[v?.dificuldade ?? 0];
   const op = (o, mais) => J.enviar({ t: 'covil', op: o, ...mais });
   const relogioDe = (ate, texto) => { const s = el('span', { className: 'contagem' }); s.dataset.ate = ate; s.dataset.texto = texto; return s; };
   function andar() {
@@ -154,18 +155,19 @@ export function criarCovil(J, { avisar, calmo }) {
     if (v.estado === 'porta') {
       corpo = [titulo('Covil das Raízes'), v.teste && p('Servidor de teste: nível, equipamento e comida emprestados.'),
         p('A Escora Viva espera no fundo. Entre com seu grupo ou só: bots completam o time.'),
-        p(v.premios ? `Prêmio: uma peça de ferro e experiência. ${v.premios === 1 ? 'Resta 1 prêmio' : `Restam ${v.premios} prêmios`} hoje.` : 'Os prêmios de hoje já foram. Dá para lutar assim mesmo.'),
-        v.gente.length > 0 && p(`${v.lutando ? 'Seu grupo está lutando' : 'Seu grupo já entrou'}: ${v.gente.join(', ')}.`),
+        p(v.premios ? `Prêmio: uma peça de equipamento e experiência, melhores nas dificuldades maiores. ${v.premios === 1 ? 'Resta 1 prêmio' : `Restam ${v.premios} prêmios`} hoje.` : 'Os prêmios de hoje já foram. Dá para lutar assim mesmo.'),
+        v.gente.length > 0 && p(`${v.lutando ? 'Seu grupo está lutando' : 'Seu grupo já entrou'}: ${v.gente.join(', ')}. Dificuldade: ${dificuldade()?.nome}.`),
         el('button', { class: 'forte', disabled: v.lutando, onclick: () => op('entrar') }, v.gente.length ? 'Entrar com o grupo' : 'Entrar')];
     } else if (v.estado === 'espera') {
       const s = el('select', { disabled: !v.dono, onchange: e => op('time', { n: +e.target.value }) }, Array.from({ length: v.maximo - v.pessoas + 1 }, (_, i) => v.pessoas + i).map(n => { const b = n - v.pessoas; return el('option', { value: n, selected: n === v.time }, `${n}${b ? ` (${b} ${b === 1 ? 'bot' : 'bots'})` : ''}`); }));
-      corpo = [titulo('Covil das Raízes', sair), el('label', { class: 'campo' }, 'Time', s), p(`${v.gente.join(', ')}.`), p('A força da chefe acompanha o tamanho do time.'),
+      const d = el('select', { disabled: !v.dono, onchange: e => { const n = +e.target.value; e.target.value = v.dificuldade; op('dificuldade', { n }); } }, (sala.dificuldades ?? []).map((q, i) => el('option', { value: i, selected: i === v.dificuldade }, `${q.nome} (combate ${q.nivel})`))), q = dificuldade(); // o servidor confirma antes de a escolha aparecer
+      corpo = [titulo('Covil das Raízes', sair), el('label', { class: 'campo' }, 'Dificuldade', d), el('label', { class: 'campo' }, 'Time', s), q && p(`Prêmio: uma peça de ${q.material} e ${q.xp.toLocaleString('pt-BR')} de experiência.`), p(`${v.gente.join(', ')}.`), p('A força da chefe acompanha o tamanho do time.'),
         v.dono ? el('button', { class: 'forte', onclick: () => op('comecar') }, 'Começar a luta') : p(`${v.gente[0]} começa a luta.`)];
     } else if (v.estado === 'luta') {
       const fases = v.fases ?? sala?.fases ?? [], f = fases[v.fase] ?? { nome: '', objetivo: '' };
       const d = el('span', { className: 'contagem' }); d.dataset.desde = v.inicio;
       const aviso = v.casulo ? ['Você está num casulo. ', relogioDe(v.casulos, 'Resta')] : v.escora ? ['Fique junto dela! ', relogioDe(v.escora, 'O teto cai por')] : v.preso ? ['Preso! Golpeie a raiz.'] : v.casulos ? ['Quebre os casulos! ', relogioDe(v.casulos, 'Resta')] : v.aberta && v.aberta > agora() ? ['Peito aberto: golpeie agora!'] : null;
-      corpo = [titulo('Escora Viva', d), el('div', { class: 'ponto inimigo' }, el('div', { class: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { class: 'destaque' }, ...aviso), v.dentro ? sair : p('Você caiu. Se o time vencer, seu prêmio vem do mesmo jeito.')];
+      corpo = [titulo(v.dificuldade ? `Escora Viva, ${dificuldade()?.nome}` : 'Escora Viva', d), el('div', { class: 'ponto inimigo' }, el('div', { class: 'barra', role: 'img' }, el('i'))), p(el('b', {}, `${v.fase + 1}. ${f.nome}. `), f.objetivo), aviso && el('p', { class: 'destaque' }, ...aviso), v.dentro ? sair : p('Você caiu. Se o time vencer, seu prêmio vem do mesmo jeito.')];
     } else {
       const partes = v.partes ?? [], total = partes.reduce((s, q) => s + q.dano, 0) || 1;
       corpo = [titulo(v.estado === 'vitoria' ? 'Vitória' : 'Derrota', el('span', {}, tempo(v.fim - v.inicio))), p(v.estado === 'vitoria' ? 'A Escora Viva pode descansar.' : 'O Covil segurou todo mundo.'), v.premio && el('p', { class: 'destaque' }, `Você ganhou: ${v.premio}. Está no cofre.`),
@@ -181,6 +183,9 @@ export function criarCovil(J, { avisar, calmo }) {
   }
   document.addEventListener('visibilitychange', aoVoltarFoco);
 
-  return { ligar, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
+  /** Nível que a chefe e as peças dela mostram: muda com a dificuldade da sala. */
+  const nivelDe = c => v?.dentro && [CHEFE, CASULO, RAIZ].some(k => c === J.mundo.criaturas[k]) ? dificuldade()?.chefe ?? c.nivel : c.nivel;
+
+  return { ligar, nivelDe, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
     dentro: () => !!v?.dentro, ligado: () => !!sala, sair: () => { v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
 }

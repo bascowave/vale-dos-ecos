@@ -17,8 +17,7 @@ const (
 	MASMORRA_COVIL = "covil_raizes" // o mesmo nome que as conquistas usam
 
 	COVIL_NIVEL     = 16
-	COVIL_TIME      = 3 // tamanho do time quando ninguém escolhe outro
-	COVIL_XP        = 3000
+	COVIL_TIME      = 3   // tamanho do time quando ninguém escolhe outro
 	COVIL_COM_GENTE = 0.1 // experiência a mais por outra pessoa no time; companheiros não contam
 
 	// PREMIOS_DE_MASMORRA é quantas vitórias por dia pagam prêmio, somando todas as masmorras.
@@ -31,12 +30,37 @@ const (
 // ENTRADA_COVIL é a boca da masmorra, no paredão ao sul da Grota da Bruma, e a casa em que se para diante dela.
 var ENTRADA_COVIL = struct{ X, Y int }{22, 104}
 
-// PREMIO_COVIL são as peças que a vitória no Normal sorteia. O peso é a chance relativa.
+// DificuldadeCovil são os números de uma dificuldade. Os golpes são os mesmos em todas; mudam a força, o ritmo e o prêmio.
+type DificuldadeCovil struct {
+	ID, Nome string
+	Nivel    int                   // combate que exige de cada pessoa
+	Chefe    int                   // nível que a tela mostra na chefe
+	Material string                // de que são as peças, para a tela
+	sufixo   string                // o mesmo, nos nomes dos itens
+	XP       float64               // experiência da vitória
+	Vida     float64               // quanto multiplica a vida da chefe e dos casulos
+	Ataque   [COVIL_MAXIMO]float64 // ataque da chefe por tamanho do time
+	Ritmo    float64               // quanto encurta a espera entre raízes e entre casulos
+	Raizes   int                   // raízes a mais por vez
+}
+
+// DIFICULDADES_COVIL, da mais fácil à mais difícil. Medidas com TestMasmorraMedicao: com ataque muito maior, um golpe
+// em cheio derruba quem tem o nível mínimo, e o time cai em cadeia.
+var DIFICULDADES_COVIL = []DificuldadeCovil{
+	{ID: "normal", Nome: "Normal", Nivel: COVIL_NIVEL, Chefe: 20, Material: "ferro", sufixo: "ferro", XP: 3000,
+		Vida: 1, Ataque: [COVIL_MAXIMO]float64{35, 48, 60, 60, 60}, Ritmo: 1},
+	{ID: "dificil", Nome: "Difícil", Nivel: 24, Chefe: 28, Material: "prata-lua", sufixo: "lua", XP: 6000,
+		Vida: 1.7, Ataque: [COVIL_MAXIMO]float64{65, 88, 108, 108, 108}, Ritmo: 0.85, Raizes: 1},
+	{ID: "pesadelo", Nome: "Pesadelo", Nivel: 34, Chefe: 38, Material: "estelita", sufixo: "estelar", XP: 12000,
+		Vida: 2.5, Ataque: [COVIL_MAXIMO]float64{112, 152, 188, 188, 188}, Ritmo: 0.7, Raizes: 1},
+}
+
+// PREMIO_COVIL são os tipos de peça que a vitória sorteia, no material da dificuldade. O peso é a chance relativa.
 var PREMIO_COVIL = []struct {
-	Item string
+	Peca string
 	Peso float64
 }{
-	{"espada_ferro", 3}, {"cota_ferro", 3}, {"machado_ferro", 1}, {"picareta_ferro", 1}, {"vara_ferro", 1}, {"foice_ferro", 1},
+	{"espada", 3}, {"cota", 3}, {"machado", 1}, {"picareta", 1}, {"vara", 1}, {"foice", 1},
 }
 
 // Masmorra guarda as salas abertas.
@@ -157,6 +181,9 @@ func (mm *Masmorra) Entrar(p *Jogador) Resultado {
 	if cv != nil && len(cv.dentro) >= COVIL_MAXIMO {
 		return Falha(fmt.Sprintf("A sala está cheia: cabem %d.", COVIL_MAXIMO))
 	}
+	if cv != nil && !mm.Teste && m.Nivel(p, PericiaCombate) < cv.dif().Nivel {
+		return Falha(fmt.Sprintf("Seu grupo escolheu o %s, que exige combate %d; o seu é %d.", cv.dif().Nome, cv.dif().Nivel, m.Nivel(p, PericiaCombate)))
+	}
 	if cv == nil {
 		mm.proxima++
 		cv = novoCovil(mm, mm.proxima)
@@ -164,20 +191,23 @@ func (mm *Masmorra) Entrar(p *Jogador) Resultado {
 		mm.Salas[cv.ID] = cv
 	}
 	if mm.Teste {
-		mm.emprestar(p)
+		mm.emprestar(p, cv.dif().Nivel)
 	}
 	cv.receber(p)
 	return Resultado{Ok: true}
 }
 
 // emprestar prepara quem testa: nível e equipamento, sem precisar evoluir antes.
-func (mm *Masmorra) emprestar(p *Jogador) {
+func (mm *Masmorra) emprestar(p *Jogador, nivel int) {
 	m := mm.mundo
-	if m.Nivel(p, PericiaCombate) < COVIL_NIVEL {
-		p.D.XP[PericiaCombate] = XpDoNivel(20)
+	if m.Nivel(p, PericiaCombate) < nivel {
+		p.D.XP[PericiaCombate] = XpDoNivel(nivel + 4)
 	}
 	vestir(p.D, m.Nivel(p, PericiaCombate))
 	p.D.Vida = float64(m.VidaMaxima(p))
+	m.tocarLook(p)
+	p.Mudou |= MudVida | MudMaxVidaLv
+	MarcarEuSujo(p, EuVitals|EuXP|EuInv|EuDesgaste|EuEquipado)
 }
 
 // vestir dá o equipamento e a comida do nível, para companheiros e para o servidor de teste.
@@ -248,7 +278,7 @@ func (mm *Masmorra) Restam(conta int64) int {
 	return max(0, PREMIOS_DE_MASMORRA-h.n)
 }
 
-func (mm *Masmorra) sortearPeca() string {
+func (mm *Masmorra) sortearPeca(d *DificuldadeCovil) string {
 	total := 0.0
 	for _, q := range PREMIO_COVIL {
 		total += q.Peso
@@ -256,15 +286,20 @@ func (mm *Masmorra) sortearPeca() string {
 	s := mm.mundo.sorte() * total
 	for _, q := range PREMIO_COVIL {
 		if s -= q.Peso; s < 0 {
-			return q.Item
+			return q.Peca + "_" + d.sufixo
 		}
 	}
-	return PREMIO_COVIL[0].Item
+	return PREMIO_COVIL[0].Peca + "_" + d.sufixo
 }
 
 // concluir registra a luta e os prêmios. Quem caiu lutando também recebe; quem saiu por vontade própria, não.
 func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 	m := mm.mundo
+	d, nome := cv.dif(), "Covil das Raízes"
+	if cv.Dificuldade > 0 {
+		nome += " (" + d.Nome + ")"
+	}
+	dados, _ := json.Marshal(map[string]string{"dificuldade": d.ID})
 	estado := EstadoEventoFracassada
 	if venceu {
 		estado = EstadoEventoConcluida
@@ -278,7 +313,7 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 	id := fmt.Sprintf("%s:%d:%d", MASMORRA_COVIL, cv.Inicio, cv.ID)
 	fim := cv.Fim
 	oc := LinhaOcorrencia{ID: id, Modelo: MASMORRA_COVIL, Categoria: "masmorra", Inicio: cv.Inicio, Fim: &fim,
-		Estado: string(estado), Fase: cv.Fase, Semana: SemanaDe(cv.Inicio), Dados: "{}", Salvo: m.Agora}
+		Estado: string(estado), Fase: cv.Fase, Semana: SemanaDe(cv.Inicio), Dados: string(dados), Salvo: m.Agora}
 	f := &fimDeSala{}
 	linhas := []LinhaParticipacao{}
 	premios := map[int64]PremioEvento{}
@@ -318,10 +353,10 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 		case mm.Restam(p.D.ID) == 0:
 			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 		default:
-			peca := mm.sortearPeca()
+			peca := mm.sortearPeca(d)
 			q.Premio = ITENS[peca].Nome
-			premios[p.D.ID] = PremioEvento{Nome: "Covil das Raízes", Modo: maior, Itens: map[string]int{peca: 1},
-				XP: jsRound(COVIL_XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+			premios[p.D.ID] = PremioEvento{Nome: nome, Modo: maior, Itens: map[string]int{peca: 1},
+				XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
 			mm.hoje[p.D.ID] = premiosDoDia{dia: InicioDoDia(m.Agora), n: PREMIOS_DE_MASMORRA - mm.Restam(p.D.ID) + 1}
 		}
 	}
@@ -348,17 +383,36 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 	mm.gravaEm = 0
 }
 
+// DificuldadeVista é o que a tela mostra de cada dificuldade.
+type DificuldadeVista struct {
+	Nome     string `json:"nome"`
+	Nivel    int    `json:"nivel"`
+	Chefe    int    `json:"chefe"`
+	Material string `json:"material"`
+	XP       int    `json:"xp"`
+}
+
+// VistaDificuldades vai nos dados estáticos, uma vez só.
+func VistaDificuldades() []DificuldadeVista {
+	out := make([]DificuldadeVista, 0, len(DIFICULDADES_COVIL))
+	for _, d := range DIFICULDADES_COVIL {
+		out = append(out, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, XP: int(d.XP)})
+	}
+	return out
+}
+
 // VistaMasmorra é o que vê quem está diante da entrada.
 type VistaMasmorra struct {
-	T       string   `json:"t"`
-	Agora   int64    `json:"agora"`
-	Estado  string   `json:"estado"` // "porta" ou "longe"
-	Dentro  bool     `json:"dentro"`
-	Nivel   int      `json:"nivel"`
-	Premio  int      `json:"premios"` // quantos ainda restam hoje
-	Teste   bool     `json:"teste"`
-	Gente   []string `json:"gente"` // quem do grupo já está lá dentro
-	Lutando bool     `json:"lutando"`
+	T           string   `json:"t"`
+	Agora       int64    `json:"agora"`
+	Estado      string   `json:"estado"` // "porta" ou "longe"
+	Dentro      bool     `json:"dentro"`
+	Nivel       int      `json:"nivel"`
+	Premio      int      `json:"premios"` // quantos ainda restam hoje
+	Teste       bool     `json:"teste"`
+	Gente       []string `json:"gente"` // quem do grupo já está lá dentro
+	Lutando     bool     `json:"lutando"`
+	Dificuldade int      `json:"dificuldade"` // a que o grupo escolheu
 }
 
 // Chave muda quando há algo novo a mostrar ao jogador; é o que evita mandar a mesma vista de novo.
@@ -401,7 +455,7 @@ func (mm *Masmorra) Vista(p *Jogador, compacta bool) any {
 	}
 	v.Estado, v.Premio = "porta", mm.Restam(p.D.ID)
 	if cv := mm.doGrupo(p); cv != nil {
-		v.Lutando = cv.Estado == CovilLuta
+		v.Lutando, v.Dificuldade = cv.Estado == CovilLuta, cv.Dificuldade
 		for _, q := range cv.dentro {
 			if !ehBot(q.D.ID) {
 				v.Gente = append(v.Gente, q.D.Nome)
