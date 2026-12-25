@@ -129,7 +129,7 @@ type conexao struct {
 	covilInscrito         bool
 	euInitEnviado         bool
 	ultimoProgressoTick   uint64
-	ultimoGrupoVer        uint64
+	ultimoGrupoChave      string // chaveGrupo do último retrato enviado; vazia pede outro
 	ultimoGrupoVitals     []protocolo.GrupoMembroVital
 	ultimoGrupoVitalsTick uint64
 	camX, camY            int
@@ -204,6 +204,7 @@ type quadroRede struct {
 	euV1            map[int64][]byte
 	euColdV2        map[int64][]byte
 	grupoV1         map[int64]string
+	grupoChave      map[int64]string
 	grupoColdV2     map[int64][]byte
 	progChave       map[int64]string
 	progFullV1      map[int64][]byte
@@ -227,6 +228,7 @@ func (q *quadroRede) preparar() {
 		q.euV1 = map[int64][]byte{}
 		q.euColdV2 = map[int64][]byte{}
 		q.grupoV1 = map[int64]string{}
+		q.grupoChave = map[int64]string{}
 		q.grupoColdV2 = map[int64][]byte{}
 		q.progChave = map[int64]string{}
 		q.progFullV1 = map[int64][]byte{}
@@ -240,6 +242,7 @@ func (q *quadroRede) preparar() {
 		clear(q.euV1)
 		clear(q.euColdV2)
 		clear(q.grupoV1)
+		clear(q.grupoChave)
 		clear(q.grupoColdV2)
 		clear(q.progChave)
 		clear(q.progFullV1)
@@ -1184,7 +1187,7 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 		c.seq = 0
 		clear(c.entVistas)
 		clear(c.seenLook)
-		c.ultimoGrupoVer = 0
+		c.ultimoGrupoChave = ""
 		c.ultimoGrupoVitals = nil
 		c.ultimoGrupoVitalsTick = 0
 		c.ultimoConserto = -1
@@ -1617,7 +1620,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			r.enviarFrioBytes(c, r.euColdInicialBytes(p))
 			r.enviarFrioBytes(c, r.grupoBytes(p))
 			c.stMu.Lock()
-			c.ultimoGrupoVer = w.GrupoVer
+			c.ultimoGrupoChave = r.chaveGrupo(p)
 			c.ultimoConserto = consertoInit
 			c.ultimoVenda = vendaInit
 			c.stMu.Unlock()
@@ -2266,6 +2269,28 @@ func mapaSlot(m map[jogo.Slot]string) map[string]string {
 	return out
 }
 
+// chaveGrupo resume o que só o retrato completo do grupo leva: quem é membro, quem lidera e os convites.
+// Vida, posição e presença ficam de fora, porque vão em SecGrupoVitals. Chamar sob m.mu.
+func (r *Rede) chaveGrupo(p *jogo.Jogador) string {
+	gs := r.mundo.Grupos
+	g := gs.De(p)
+	if g == nil && !gs.TemConvites(p.D.ID) {
+		return "-"
+	}
+	var sb strings.Builder
+	sb.WriteByte('-')
+	if g != nil {
+		fmt.Fprintf(&sb, "g%d,%d", g.ID, g.Lider)
+		for _, mb := range g.Membros {
+			fmt.Fprintf(&sb, ",%d", mb.ID)
+		}
+	}
+	for _, c := range gs.ConvitesPara(p) {
+		fmt.Fprintf(&sb, ";%d", c.ID)
+	}
+	return sb.String()
+}
+
 func (r *Rede) grupoBytes(p *jogo.Jogador) []byte {
 	w := r.mundo
 	g := w.Grupos.De(p)
@@ -2396,7 +2421,7 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		cCovil := c.covil
 		cCovilDentro := c.covilDentro
 		cCovilInsc := c.covilInscrito
-		cGrupoVer := c.ultimoGrupoVer
+		cGrupoChave := c.ultimoGrupoChave
 		cEuColdFull := c.precisaEuColdFull
 		cUltConserto := c.ultimoConserto
 		c.stMu.Unlock()
@@ -2512,8 +2537,12 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			if r.quadros%grupoCada == 0 && snap.grupoV1[conta] == "" {
 				snap.grupoV1[conta] = string(r.grupoBytes(p))
 			}
-		} else if w.GrupoVer != cGrupoVer && snap.grupoColdV2[conta] == nil {
-			snap.grupoColdV2[conta] = codificarCold(r.grupoBytes(p))
+		} else if r.quadros%grupoCada == 0 || cGrupoChave == "" {
+			chave := r.chaveGrupo(p)
+			if chave != cGrupoChave && snap.grupoColdV2[conta] == nil {
+				snap.grupoChave[conta] = chave
+				snap.grupoColdV2[conta] = codificarCold(r.grupoBytes(p))
+			}
 		}
 
 		// ocorrências de eventos
@@ -2759,13 +2788,11 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 		if raw := snap.euColdV2[conta]; raw != nil {
 			listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
 		}
-		if q.GrupoVer != c.ultimoGrupoVer {
-			if raw := snap.grupoColdV2[conta]; raw != nil {
-				c.ultimoGrupoVer = q.GrupoVer
-				c.ultimoGrupoVitals = nil
-				c.ultimoGrupoVitalsTick = 0
-				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
-			}
+		if raw := snap.grupoColdV2[conta]; raw != nil && c.ultimoGrupoChave != snap.grupoChave[conta] {
+			c.ultimoGrupoChave = snap.grupoChave[conta]
+			c.ultimoGrupoVitals = nil
+			c.ultimoGrupoVitalsTick = 0
+			listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
 		}
 		if ch, ok := snap.progChave[conta]; ok {
 			mudou := ch != c.andamento

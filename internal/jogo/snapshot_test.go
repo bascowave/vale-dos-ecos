@@ -87,7 +87,7 @@ func TestGradeFixaEVizinhosNoBuffer(t *testing.T) {
 	_ = w.mundo.VizinhosNoBuffer(500, 500, 5, 5, buf)
 }
 
-func TestDirtyBitsLookVerGrupoVerECapturarQuadroConcorrente(t *testing.T) {
+func TestDirtyBitsLookVerGrupoECapturarQuadroConcorrente(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
 	bia := w.jogador("Bia")
@@ -115,16 +115,15 @@ func TestDirtyBitsLookVerGrupoVerECapturarQuadroConcorrente(t *testing.T) {
 		t.Fatalf("Personalizar: LookVer=%d->%d Mudou=%d EuSujo=%d", lvAntes, ana.LookVer, ana.Mudou, ana.EuSujo)
 	}
 
-	// Formar grupo atualiza GrupoVer e GrupoID em ambos.
-	gvAntes := w.mundo.GrupoVer
+	// Formar grupo atualiza GrupoID em ambos.
 	if r := w.mundo.Grupos.Convidar(ana, "Bia"); !r.Ok {
 		t.Fatalf("Convidar: %s", r.Erro)
 	}
 	if r := w.mundo.Grupos.Responder(bia, true); !r.Ok {
 		t.Fatalf("Responder: %s", r.Erro)
 	}
-	if w.mundo.GrupoVer <= gvAntes || ana.GrupoID() == 0 || ana.GrupoID() != bia.GrupoID() {
-		t.Fatalf("grupo não atualizado: gv=%d->%d ana=%d bia=%d", gvAntes, w.mundo.GrupoVer, ana.GrupoID(), bia.GrupoID())
+	if ana.GrupoID() == 0 || ana.GrupoID() != bia.GrupoID() {
+		t.Fatalf("grupo não atualizado: ana=%d bia=%d", ana.GrupoID(), bia.GrupoID())
 	}
 
 	// Ouro + XP marcam bits exatos em EuSujo.

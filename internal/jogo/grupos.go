@@ -105,12 +105,6 @@ func (g *Grupos) TemConvites(conta int64) bool {
 	return len(g.Convites[conta]) > 0
 }
 
-func (g *Grupos) tocarVersao() {
-	if g.Mundo != nil {
-		g.Mundo.GrupoVer++
-	}
-}
-
 func (g *Grupos) definirGrupoJogador(conta, grupoID int64) {
 	if g.Mundo != nil {
 		if p := g.Mundo.Jogadores[conta]; p != nil {
@@ -158,15 +152,10 @@ func (g *Grupos) ConvitesPara(p *Jogador) []Membro {
 	if c == nil {
 		return []Membro{}
 	}
-	removeu := false
 	for id, ate := range c {
 		if ate < g.Mundo.Agora || g.Mundo.Jogadores[id] == nil {
 			delete(c, id)
-			removeu = true
 		}
-	}
-	if removeu {
-		g.tocarVersao()
 	}
 	ids := make([]int64, 0, len(c))
 	for id := range c {
@@ -237,7 +226,6 @@ func (g *Grupos) Convidar(p *Jogador, nome string) Resultado {
 		g.Convites[q.D.ID] = c
 	}
 	c[p.D.ID] = g.Mundo.Agora + validadeConvite
-	g.tocarVersao()
 	g.Mundo.Evento(q, "convite", fmt.Sprintf("%s convidou você para um grupo.", p.D.Nome))
 	return Resultado{Ok: true}
 }
@@ -283,7 +271,6 @@ func (g *Grupos) Responder(p *Jogador, aceita bool, nome ...string) Resultado {
 			}
 		}
 		g.Recusas[fmt.Sprintf("%d>%d", c.ID, p.D.ID)] = g.Mundo.Agora + esperaRecusa
-		g.tocarVersao()
 		g.Mundo.Evento(quem, "resposta_grupo", fmt.Sprintf("%s recusou o convite.", p.D.Nome))
 		return Resultado{Ok: true}
 	}
@@ -305,7 +292,6 @@ func (g *Grupos) Responder(p *Jogador, aceita bool, nome ...string) Resultado {
 	g.DoPersonagem[p.D.ID] = gr
 	g.definirGrupoJogador(p.D.ID, gr.ID)
 	delete(g.Convites, p.D.ID)
-	g.tocarVersao()
 	g.gravar()
 	liderNome := ""
 	for _, m := range gr.Membros {
@@ -403,7 +389,6 @@ func (g *Grupos) remover(gr *Grupo, id int64) {
 		}
 		g.avisar(gr, "grupo", fmt.Sprintf("%s saiu do grupo. Quem lidera é %s.", m.Nome, liderNome))
 	}
-	g.tocarVersao()
 	g.gravar()
 }
 

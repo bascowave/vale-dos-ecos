@@ -141,7 +141,6 @@ type JogadorSnap struct {
 type QuadroSnap struct {
 	Quadro          uint64
 	Agora           int64
-	GrupoVer        uint64
 	EventosVer      int
 	CovilVer        int
 	CovilTemGente   bool
@@ -365,7 +364,6 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 	}
 	dst.Quadro = m.Quadros
 	dst.Agora = m.Agora
-	dst.GrupoVer = m.GrupoVer
 	if m.Eventos != nil {
 		dst.EventosVer = m.Eventos.Versao
 	} else {

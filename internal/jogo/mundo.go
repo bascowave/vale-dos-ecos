@@ -5,6 +5,7 @@
 package jogo
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -210,7 +211,6 @@ type Mundo struct {
 	Falas           []Fala
 	Efeitos         []Efeito
 	Quadros         uint64
-	GrupoVer        uint64
 
 	chefes          []*CriaturaViva
 	avisos          map[*CriaturaViva]bool
@@ -327,7 +327,6 @@ func NewMundo(banco *Banco, o *OpcoesMundo) *Mundo {
 		Moradores:       map[int64]bool{},
 		Falas:           []Fala{},
 		Efeitos:         []Efeito{},
-		GrupoVer:        1,
 		chefes:          []*CriaturaViva{},
 		avisos:          map[*CriaturaViva]bool{},
 		porTipo:         map[string][]*NoRecurso{},
@@ -632,9 +631,6 @@ func (m *Mundo) reposicionar(e Entidade) {
 		c.Bloco = b
 	}
 	marcarEntidadeMudou(e, MudPos)
-	if p, ok := e.(*Jogador); ok && p.grupoID != 0 {
-		m.GrupoVer++
-	}
 	m.mudou(e)
 }
 
@@ -657,12 +653,6 @@ func (m *Mundo) tocarLook(p *Jogador) {
 	}
 	p.Mudou |= MudLook
 	m.mudou(p)
-}
-
-func (m *Mundo) tocarGrupoSeEmGrupo(p *Jogador) {
-	if p != nil && p.grupoID != 0 {
-		m.GrupoVer++
-	}
 }
 
 func (m *Mundo) mudou(e Entidade) {
@@ -1086,9 +1076,6 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	m.Contratos.Renovar(p)
 	m.Jogadores[conta] = p
 	m.por(p)
-	if p.grupoID != 0 {
-		m.GrupoVer++
-	}
 	if m.Feitos != nil {
 		m.Feitos.Entrou(p)
 	}
@@ -1236,7 +1223,6 @@ func (m *Mundo) Retirar(id int64) {
 	}
 	m.tirar(p)
 	delete(m.Jogadores, id)
-	m.tocarGrupoSeEmGrupo(p)
 	m.esquecer(p)
 }
 
@@ -1497,15 +1483,20 @@ func (m *Mundo) montarLoteSalvamento(todos, clonar bool) *loteSalvamento {
 	return lote
 }
 
-func (m *Mundo) persistirLote(lote *loteSalvamento) error {
+// persistirLote grava o lote numa transação só. Se ela falhar, tenta cada parte separada: uma ficha ou um
+// registro com erro não pode impedir o resto de ser salvo. Devolve o que ficou sem gravar, ou nil.
+func (m *Mundo) persistirLote(lote *loteSalvamento) *loteSalvamento {
 	if lote == nil || m.Banco == nil {
 		return nil
 	}
-	return m.Banco.Transacao(func() error {
-		if len(lote.dados) > 0 {
-			if err := m.Banco.SalvarLoteComSeq(lote.dados, lote.seq); err != nil {
-				return err
-			}
+	medir := func(k string, v [2]int64) error {
+		partes := strings.SplitN(k, "|", 2)
+		morador := len(partes) == 2 && partes[1] == "1"
+		return m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1])
+	}
+	err := m.Banco.Transacao(func() error {
+		if err := m.Banco.SalvarLoteComSeq(lote.dados, lote.seq); err != nil {
+			return err
 		}
 		if err := m.Banco.Gravar("demanda", lote.demanda); err != nil {
 			return err
@@ -1519,14 +1510,67 @@ func (m *Mundo) persistirLote(lote *loteSalvamento) error {
 			}
 		}
 		for k, v := range lote.medido {
-			partes := strings.SplitN(k, "|", 2)
-			morador := len(partes) == 2 && partes[1] == "1"
-			if err := m.Banco.SomarEconomia(lote.dia, partes[0], morador, v[0], v[1]); err != nil {
+			if err := medir(k, v); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+	if err == nil {
+		return nil
+	}
+	fmt.Fprintf(os.Stderr, "Salvamento: o lote de %d personagem(ns) falhou: %v\n", len(lote.dados), err)
+
+	// Com o banco fora do ar, tentar parte por parte só faria esperar: tudo volta no próximo salvamento.
+	ctx, cancelar := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancelar()
+	if err := m.Banco.DB.PingContext(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "Salvamento: banco fora do ar, nada foi gravado: %v\n", err)
+		return lote
+	}
+
+	resto := &loteSalvamento{medido: map[string][2]int64{}}
+	m.salvarDividindo(lote.dados, lote.seq, resto)
+	// Cada parte tem a sua transação: no PostgreSQL, um erro dentro de uma transação condena o resto dela.
+	// Demanda, chefes e ocorrências não entram em resto porque todo salvamento já os grava de novo.
+	parte := func(nome string, f func() error) bool {
+		err := m.Banco.Transacao(f)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Salvamento: %s ficou sem gravar: %v\n", nome, err)
+		}
+		return err == nil
+	}
+	parte("a demanda", func() error { return m.Banco.Gravar("demanda", lote.demanda) })
+	parte("o estado dos chefes", func() error { return m.Banco.Gravar("chefes", lote.chefes) })
+	for _, oc := range lote.ocorrencias {
+		parte("a ocorrência "+oc.ID, func() error { return m.Banco.GravarOcorrencia(oc) })
+	}
+	for k, v := range lote.medido {
+		if !parte("a medida de ouro "+k, func() error { return medir(k, v) }) {
+			resto.medido[k] = v
+		}
+	}
+	return resto
+}
+
+// salvarDividindo grava as fichas partindo a lista ao meio a cada erro, até isolar as que não gravam.
+// Assim um defeito numa ficha custa poucas transações, e não uma por personagem.
+func (m *Mundo) salvarDividindo(dados []*DadosPersonagem, seq uint64, resto *loteSalvamento) {
+	if len(dados) == 0 {
+		return
+	}
+	err := m.Banco.SalvarLoteComSeq(dados, seq)
+	if err == nil {
+		return
+	}
+	if len(dados) == 1 {
+		fmt.Fprintf(os.Stderr, "Salvamento: a conta %d ficou sem gravar: %v\n", dados[0].ID, err)
+		resto.ids = append(resto.ids, dados[0].ID)
+		return
+	}
+	meio := len(dados) / 2
+	m.salvarDividindo(dados[:meio], seq, resto)
+	m.salvarDividindo(dados[meio:], seq, resto)
 }
 
 // AguardarSalvamento espera o término de qualquer gravação assíncrona em andamento.
@@ -1559,9 +1603,7 @@ func (m *Mundo) SalvarTudoAssincrono() {
 			m.saveMu.Unlock()
 			m.saveWg.Done()
 		}()
-		if err := m.persistirLote(lote); err != nil {
-			m.registrarFalhaLote(lote)
-		}
+		m.registrarFalhaLote(m.persistirLote(lote))
 	}()
 }
 
@@ -1586,8 +1628,8 @@ func (m *Mundo) Fechar() {
 func (m *Mundo) salvarMundo(todos bool) {
 	m.AguardarSalvamento()
 	lote := m.montarLoteSalvamento(todos, false)
-	if err := m.persistirLote(lote); err != nil {
-		m.registrarFalhaLote(lote)
+	if resto := m.persistirLote(lote); resto != nil {
+		m.registrarFalhaLote(resto)
 		m.reaplicarFalhasSalvo()
 	}
 }
@@ -1835,7 +1877,6 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 			p.D.Vida = float64(m.VidaMaxima(p))
 			p.Mudou |= MudVida | MudMaxVidaLv
 			m.tocarLook(p)
-			m.tocarGrupoSeEmGrupo(p)
 			maskSubiu := EuVitals | EuDicas
 			if m.Folego {
 				maskSubiu |= EuFolego
@@ -2072,7 +2113,6 @@ func (m *Mundo) assumir(p *Jogador) {
 	m.largar(p)
 	MarcarEuSujo(p, EuFlags|EuPlano|EuAlvo)
 	m.tocarLook(p)
-	m.tocarGrupoSeEmGrupo(p)
 }
 
 // Tomar é o botão "Assumir": segura o personagem sem precisar andar.
@@ -2508,7 +2548,6 @@ func (m *Mundo) IniciarPlano(p *Jogador, bruto Plano, origem string, breveOpt ..
 	m.Evento(p, "plano", texto+".")
 	MarcarEuSujo(p, EuPlano|EuFlags)
 	m.tocarLook(p)
-	m.tocarGrupoSeEmGrupo(p)
 	res := Resultado{Ok: true}
 	if len(avisos) > 0 {
 		res.Avisos = avisos
@@ -2534,7 +2573,6 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	m.largar(p)
 	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
 	m.tocarLook(p)
-	m.tocarGrupoSeEmGrupo(p)
 	m.Evento(p, "plano_"+como, texto)
 	volta := p.D.Interrompido
 	if volta == nil {
@@ -2585,7 +2623,6 @@ func (m *Mundo) Retomar(p *Jogador) {
 	m.Evento(p, "devolvido", "Controle devolvido ao Eco.")
 	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
 	m.tocarLook(p)
-	m.tocarGrupoSeEmGrupo(p)
 }
 
 // PermitirAgente liga ou desliga o controle por agente.
@@ -2613,7 +2650,6 @@ func (m *Mundo) DispensarAgente(p *Jogador) {
 	p.Assumido = false
 	MarcarEuSujo(p, EuFlags|EuPlano)
 	m.tocarLook(p)
-	m.tocarGrupoSeEmGrupo(p)
 }
 
 // SalvarNoGrimorio guarda um plano: sem plano explícito, o recente com esse nome ou o último iniciado.
@@ -2740,7 +2776,6 @@ func (m *Mundo) Comer(p *Jogador, item string) Resultado {
 	m.efeito(p.X, p.Y, map[string]any{"k": "cura", "i": p.ID, "v": i.Cura})
 	p.Mudou |= MudVida
 	MarcarEuSujo(p, EuVitals|EuInv|EuFlags)
-	m.tocarGrupoSeEmGrupo(p)
 	m.mudou(p)
 	return Resultado{Ok: true}
 }
@@ -2909,7 +2944,6 @@ func (m *Mundo) Tick(agora int64) {
 			}
 			m.tirar(p)
 			delete(m.Jogadores, p.D.ID)
-			m.tocarGrupoSeEmGrupo(p)
 			m.esquecer(p)
 		}
 	}
@@ -3118,13 +3152,12 @@ func (m *Mundo) cronometrar(p *Jogador) {
 }
 
 // sincronizarEstadoJogador detecta transições implícitas (ex: timeout de AgenteEm, foco/flags/ação)
-// garantindo que LookVer, Mudou, EuSujo e GrupoVer reflitam fielmente o estado atual.
+// garantindo que LookVer, Mudou e EuSujo reflitam fielmente o estado atual.
 func (m *Mundo) sincronizarEstadoJogador(p *Jogador) {
 	if ctrl := m.Controle(p); ctrl != p.ultimoControle {
 		p.ultimoControle = ctrl
 		p.Mudou |= MudAcao
 		m.tocarLook(p)
-		m.tocarGrupoSeEmGrupo(p)
 		MarcarEuSujo(p, EuFlags)
 	}
 	alvo := ""
@@ -3160,7 +3193,6 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			p.Dur = 0
 			p.Mudou |= MudVida
 			MarcarEuSujo(p, EuVitals|EuFlags)
-			m.tocarGrupoSeEmGrupo(p)
 			m.reposicionar(p)
 		}
 		return
@@ -3220,7 +3252,6 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			p.D.Vida = math.Min(float64(max), p.D.Vida+float64(max)*reg)
 			p.Mudou |= MudVida
 			MarcarEuSujo(p, EuVitals)
-			m.tocarGrupoSeEmGrupo(p)
 			m.mudou(p)
 		}
 	}
@@ -3734,7 +3765,6 @@ func (m *Mundo) ferir(p *Jogador, dano float64, tipo, k, de string) {
 	m.efeito(p.X, p.Y, f)
 	p.Mudou |= MudVida
 	MarcarEuSujo(p, EuVitals|EuFlags)
-	m.tocarGrupoSeEmGrupo(p)
 	m.mudou(p)
 	if p.D.Vida <= 0 {
 		m.derrubar(p, tipo)
@@ -3936,7 +3966,6 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	}
 	p.Mudou |= MudVida
 	MarcarEuSujo(p, EuVitals|EuOuro|EuAlvo|EuProgresso|EuFlags)
-	m.tocarGrupoSeEmGrupo(p)
 	m.mudou(p)
 }
 
