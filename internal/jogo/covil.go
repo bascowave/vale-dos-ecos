@@ -1,5 +1,6 @@
-// A luta da Escora Viva, a chefe do Covil das Raízes (docs/PROPOSTA-COVIL.md). Cada Covil é a sala de um grupo;
-// quem abre as salas, cuida da entrada e dos prêmios é a Masmorra (masmorra.go).
+// A sala de um grupo numa masmorra e a luta da Escora Viva, a chefe do Covil das Raízes (docs/PROPOSTA-COVIL.md).
+// Cada Covil é uma sala, também das outras masmorras: nelas, os golpes da chefe ficam em `luta` (cofre.go).
+// Quem abre as salas, cuida das entradas e dos prêmios é a Masmorra (masmorra.go).
 
 package jogo
 
@@ -74,6 +75,13 @@ var CRIATURAS_COVIL = map[string]Criatura{
 	},
 	CASULO: {Nome: "Casulo", Nivel: 20, Vida: int(casuloVida), Passo: 1000, Saque: []Saque{}},
 	RAIZ:   {Nome: "Raiz", Nivel: 20, Vida: raizGolpes, Passo: 1000, Saque: []Saque{}},
+	CONTADORA: {
+		Nome: "Contadora de Cinzas", Nivel: 20, Vida: int(COVIL_VIDA), Ataque: covilAtaqueBase, Defesa: 10, Passo: 420, Saque: []Saque{},
+		Pancada: &Pancada{Cada: 7000, Aviso: 1300, Raio: 2, Forca: 2.2, Onde: "alvo"},
+		Troca:   8000,
+		Falas: &Falas{Inicio: "O cofre só abre para o dono. Qual é o seu nome?", Ajuda: []string{"Um momento. Vou contar de novo."},
+			Furia: "Está errado! Conta OUTRA VEZ!", Queda: "Fechou. Pode levar, então."},
+	},
 }
 
 // covilComida é quanta comida leva um companheiro (e quem usa o servidor de teste).
@@ -92,8 +100,20 @@ const (
 // alvoNoChao é um golpe anunciado numa casa só: brasa que vira raiz ou pedra do teto.
 type alvoNoChao struct {
 	x, y  int
+	desde int64
 	em    int64
 	pedra bool
+	forca float64 // quanto fere, se não for o de uma pedra
+}
+
+// lutaPropria são os golpes de uma chefe que não é a Escora Viva.
+type lutaPropria interface {
+	comecar()
+	passo()
+	limparChao()
+	ajustar(dano float64) float64 // o dano de um golpe na chefe
+	ajudar(r *companheiro)        // a vez de um companheiro
+	vista(v *VistaCovil)
 }
 
 // PartesCovil é o que cada um fez na luta.
@@ -112,6 +132,8 @@ type PartesCovil struct {
 type Covil struct {
 	mundo       *Mundo
 	masmorra    *Masmorra
+	porta       *portaMasmorra
+	luta        lutaPropria // nil é a luta da Escora Viva
 	ID          uint32
 	Dificuldade int // posição em DIFICULDADES_COVIL
 	Time        int // tamanho do time: as vagas que sobram são dos companheiros
@@ -147,7 +169,7 @@ type Covil struct {
 
 // abrirSala cava a sala no canto do vale onde menos se passa. Recursos e criaturas pesam:
 // a sala não toma lugar de coleta.
-func (m *Mapa) abrirSala() (int, int) {
+func (m *Mapa) abrirSala(chao uint8, outras []*portaMasmorra) (int, int) {
 	const borda = 3
 	l, a := SALA_LARGURA+2*borda, SALA_ALTURA+2*borda
 	ocupado := make([]int, m.Lado*m.Lado)
@@ -161,6 +183,13 @@ func (m *Mapa) abrirSala() (int, int) {
 	}
 	for _, e := range m.Estruturas {
 		marcar(e.X, e.Y, 10_000)
+	}
+	for _, o := range outras { // nem a sala de outra masmorra; as paredes podem ser as mesmas
+		for y := o.Sala.Y; y < o.Sala.Y+SALA_ALTURA; y++ {
+			for x := o.Sala.X; x < o.Sala.X+SALA_LARGURA; x++ {
+				marcar(x, y, 10_000)
+			}
+		}
 	}
 	for _, c := range m.Casas {
 		for y := c.Y; y < c.Y+c.A; y++ {
@@ -177,7 +206,7 @@ func (m *Mapa) abrirSala() (int, int) {
 		}
 	}
 	for _, r := range m.Recursos {
-		marcar(r.X, r.Y, 1000)
+		marcar(r.X, r.Y, 5000)
 	}
 	for _, q := range m.Criaturas {
 		marcar(q.X, q.Y, 1000)
@@ -202,7 +231,7 @@ func (m *Mapa) abrirSala() (int, int) {
 		for x := mx; x < mx+l; x++ {
 			k := m.I(x, y)
 			if x >= sx && x < sx+SALA_LARGURA && y >= sy && y < sy+SALA_ALTURA {
-				m.Chao[k], m.Bloqueado[k] = T.Terra, 0
+				m.Chao[k], m.Bloqueado[k] = chao, 0
 			} else {
 				m.Chao[k], m.Bloqueado[k] = T.Penhasco, 1
 			}
@@ -215,13 +244,6 @@ func (m *Mapa) abrirSala() (int, int) {
 		}
 	}
 	m.Recursos = recursos
-	criaturas := m.Criaturas[:0]
-	for _, c := range m.Criaturas {
-		if !na(c.X, c.Y) {
-			criaturas = append(criaturas, c)
-		}
-	}
-	m.Criaturas = criaturas
 	cenario := m.Cenario[:0]
 	for _, e := range m.Cenario {
 		if !na(e.X, e.Y) {
@@ -230,11 +252,40 @@ func (m *Mapa) abrirSala() (int, int) {
 	}
 	m.Cenario = cenario
 	m.alcance = m.alcancaveis()
+	for i := range m.Criaturas { // quem vivia ali passa para a casa livre mais próxima
+		if c := &m.Criaturas[i]; na(c.X, c.Y) {
+			c.X, c.Y = m.livrePerto(c.X, c.Y)
+		}
+	}
 	return sx, sy
 }
 
-func novoCovil(mm *Masmorra, id uint32) *Covil {
-	cv := &Covil{mundo: mm.mundo, masmorra: mm, ID: id, Estado: CovilEspera, Versao: 1, Time: COVIL_TIME, pedido: COVIL_TIME, Sala: mm.Sala}
+// livrePerto é a casa mais próxima a que se chega a pé e onde nenhuma criatura nasce.
+func (m *Mapa) livrePerto(x, y int) (int, int) {
+	for d := 1; d < m.Lado; d++ {
+		for b := y - d; b <= y+d; b++ {
+			for a := x - d; a <= x+d; a++ {
+				if cheb(a, b, x, y) != d || !m.Dentro(a, b) || !m.Livre(a, b) || m.alcance[m.I(a, b)] == 0 {
+					continue
+				}
+				usada := false
+				for _, c := range m.Criaturas {
+					usada = usada || (c.X == a && c.Y == b)
+				}
+				if !usada {
+					return a, b
+				}
+			}
+		}
+	}
+	return x, y
+}
+
+func novoCovil(mm *Masmorra, po *portaMasmorra, id uint32) *Covil {
+	cv := &Covil{mundo: mm.mundo, masmorra: mm, porta: po, ID: id, Estado: CovilEspera, Versao: 1, Time: COVIL_TIME, pedido: COVIL_TIME, Sala: po.Sala}
+	if po.modelo.luta != nil {
+		cv.luta = po.modelo.luta(cv)
+	}
 	cv.limpar()
 	return cv
 }
@@ -245,9 +296,12 @@ func (cv *Covil) limpar() {
 	cv.casulos, cv.chao = nil, nil
 	cv.N, cv.Fase = 0, 0
 	cv.escorandoAt, cv.abertaAte, cv.casuloAte, cv.recomecaEm = 0, 0, 0, 0
+	if cv.luta != nil {
+		cv.luta.limparChao()
+	}
 }
 
-func (cv *Covil) naSala(x, y int) bool { return cv.masmorra.naSala(x, y) }
+func (cv *Covil) naSala(x, y int) bool { return cv.porta.naSala(x, y) }
 
 // Dentro diz se o jogador está na sala por ter entrado nela. Quem cai sai da lista na hora.
 func (cv *Covil) Dentro(p *Jogador) bool {
@@ -262,9 +316,6 @@ func (cv *Covil) Dentro(p *Jogador) bool {
 	return false
 }
 
-// CovilFases devolve a definição estática das fases do Covil (usada em dados estáticos cacheados).
-func CovilFases() []FaseModelo { return FASES_COVIL }
-
 func (cv *Covil) mudou() { cv.Versao++ }
 
 // ===== entrar, começar e sair ===============================================
@@ -273,7 +324,7 @@ func (cv *Covil) mudou() { cv.Versao++ }
 func (cv *Covil) receber(p *Jogador) {
 	m := cv.mundo
 	if p.D.Plano != nil {
-		m.EncerrarPlano(p, "parado", "Rotina encerrada para entrar no Covil.")
+		m.EncerrarPlano(p, "parado", "Rotina encerrada para entrar na masmorra.")
 	}
 	m.largar(p)
 	p.Veneno = nil
@@ -285,7 +336,7 @@ func (cv *Covil) receber(p *Jogador) {
 	x, y := cv.lugar()
 	cv.masmorra.levar(p, x, y)
 	if cv.Chefe == nil {
-		cv.Chefe = cv.surgir(ESCORA, cv.Sala.X+cv.Sala.L/2, cv.Sala.Y+3, COVIL_VIDA)
+		cv.Chefe = cv.surgir(cv.porta.modelo.Chefe, cv.Sala.X+cv.Sala.L/2, cv.Sala.Y+3, COVIL_VIDA)
 	}
 	cv.acertarTime()
 	cv.mudou()
@@ -346,7 +397,10 @@ func (cv *Covil) EscolherTime(p *Jogador, n int) Resultado {
 }
 
 // dif são as regras da dificuldade escolhida.
-func (cv *Covil) dif() *DificuldadeCovil { return &DIFICULDADES_COVIL[cv.Dificuldade] }
+func (cv *Covil) dif() *DificuldadeCovil { return &cv.porta.modelo.Dificuldades[cv.Dificuldade] }
+
+// ficha é a da chefe desta sala.
+func (cv *Covil) ficha() Criatura { return CRIATURAS_COVIL[cv.porta.modelo.Chefe] }
 
 // EscolherDificuldade troca a dificuldade antes da luta. Todas as pessoas da sala precisam ter o nível dela.
 func (cv *Covil) EscolherDificuldade(p *Jogador, n int) Resultado {
@@ -355,10 +409,10 @@ func (cv *Covil) EscolherDificuldade(p *Jogador, n int) Resultado {
 		return Falha("Só quem abriu a sala escolhe a dificuldade.")
 	case cv.Estado != CovilEspera:
 		return Falha("A luta já começou.")
-	case n < 0 || n >= len(DIFICULDADES_COVIL):
+	case n < 0 || n >= len(cv.porta.modelo.Dificuldades):
 		return Falha("Essa dificuldade não existe.")
 	}
-	d := DIFICULDADES_COVIL[n]
+	d := cv.porta.modelo.Dificuldades[n]
 	for _, q := range cv.pessoas() {
 		if nivel := cv.mundo.Nivel(q, PericiaCombate); nivel < d.Nivel && !cv.masmorra.Teste {
 			return Falha(fmt.Sprintf("O %s exige combate %d; o de %s é %d.", d.Nome, d.Nivel, q.D.Nome, nivel))
@@ -394,7 +448,7 @@ func (cv *Covil) acertarTime() {
 		return
 	}
 	for n := cv.Time - len(gente); n > 0; n-- {
-		r := cv.masmorra.novoCompanheiro(len(cv.bots), nivel)
+		r := cv.masmorra.novoCompanheiro(len(cv.bots), nivel, cv.porta)
 		r.p.SalaID = cv.ID
 		r.p.X, r.p.Y = cv.lugar()
 		cv.mundo.Moradores[r.p.D.ID] = true // de fora de conquistas, economia e classificações
@@ -430,7 +484,7 @@ func (cv *Covil) embora(p *Jogador) {
 		q.saiu = true
 	}
 	p.SalaID = SalaMundo
-	e := cv.masmorra.Entrada
+	e := cv.porta.Entrada
 	cv.masmorra.levar(p, e.X, e.Y)
 	if cv.Estado == CovilEspera {
 		cv.acertarTime()
@@ -486,7 +540,10 @@ func (cv *Covil) iniciar() {
 	for _, p := range cv.dentro {
 		cv.partes[p] = &PartesCovil{Nome: p.D.Nome, comida: cv.comida(p), modos: map[string]float64{}}
 	}
-	cv.mundo.dizer(c, CRIATURAS_COVIL[ESCORA].Falas.Inicio)
+	if cv.luta != nil {
+		cv.luta.comecar()
+	}
+	cv.mundo.dizer(c, cv.ficha().Falas.Inicio)
 	c.Mudou |= MudVida | MudMaxVidaLv
 	cv.mundo.mudou(c)
 	cv.mudou()
@@ -519,7 +576,7 @@ func (cv *Covil) Tick() {
 				cv.acertarTime()
 			}
 		} else if p.D.Plano != nil {
-			m.EncerrarPlano(p, "parado", "Rotinas não funcionam dentro do Covil.")
+			m.EncerrarPlano(p, "parado", "Rotinas não funcionam dentro da masmorra.")
 		}
 	}
 	gente := len(cv.pessoas())
@@ -570,6 +627,9 @@ func (cv *Covil) limparChao() {
 		cv.mundo.Remover(c)
 	}
 	cv.casulos, cv.chao, cv.casuloAte = nil, nil, 0
+	if cv.luta != nil {
+		cv.luta.limparChao()
+	}
 	cv.guardados = map[*Jogador]*CriaturaViva{}
 }
 
@@ -606,8 +666,27 @@ func (cv *Covil) sortear(l []*Jogador) *Jogador {
 	return l[int(cv.mundo.sorte()*float64(len(l)))]
 }
 
+// enfurecer: a luta que se arrasta fica mais dura.
+func (cv *Covil) enfurecer() {
+	m, c := cv.mundo, cv.Chefe
+	if c.Furioso || m.Agora-cv.Inicio <= COVIL_FURIA_APOS {
+		return
+	}
+	c.Furioso = true
+	m.dizer(c, cv.ficha().Falas.Furia)
+	for _, p := range cv.dentro {
+		m.Evento(p, "luta", "A "+cv.ficha().Nome+" se enfureceu!")
+	}
+	cv.mudou()
+}
+
 func (cv *Covil) passo() {
-	m, t, c := cv.mundo, cv.mundo.Agora, cv.Chefe
+	cv.enfurecer()
+	if cv.luta != nil {
+		cv.luta.passo()
+		return
+	}
+	t, c := cv.mundo.Agora, cv.Chefe
 	f := c.Vida / c.VidaMax
 	if cv.Fase < 2 && f <= covilFases[cv.Fase+1] {
 		cv.Fase++
@@ -617,14 +696,6 @@ func (cv *Covil) passo() {
 		cv.mudou()
 	} else if cv.Fase == 2 && cv.escorandoAt == 0 && t >= cv.escorarEm {
 		cv.escorar()
-	}
-	if !c.Furioso && t-cv.Inicio > COVIL_FURIA_APOS {
-		c.Furioso = true
-		m.dizer(c, CRIATURAS_COVIL[ESCORA].Falas.Furia)
-		for _, p := range cv.dentro {
-			m.Evento(p, "luta", "A Escora Viva se enfureceu!")
-		}
-		cv.mudou()
 	}
 	cv.cairNoChao()
 	if cv.Estado != CovilLuta {
@@ -685,7 +756,7 @@ func (cv *Covil) agir(livres []*Jogador) {
 		if len(outros) > 0 {
 			c.Alvo = cv.sortear(outros)
 		}
-		c.TrocaEm = t + int64(CRIATURAS_COVIL[ESCORA].Troca)
+		c.TrocaEm = t + int64(cv.ficha().Troca)
 	}
 	if c.Alvo.Agressor == nil {
 		c.Alvo.Agressor = c
@@ -720,7 +791,7 @@ func (cv *Covil) lancarRaizes(livres []*Jogador) {
 		i := int(m.sorte() * float64(len(soltos)))
 		p := soltos[i]
 		soltos = append(soltos[:i:i], soltos[i+1:]...)
-		cv.chao = append(cv.chao, alvoNoChao{x: p.X, y: p.Y, em: t + raizAviso})
+		cv.chao = append(cv.chao, alvoNoChao{x: p.X, y: p.Y, desde: t, em: t + raizAviso})
 		m.efeito(p.X, p.Y, map[string]any{"k": "brasa", "ms": raizAviso})
 	}
 }
@@ -744,7 +815,7 @@ func (cv *Covil) cairNoChao() {
 				continue
 			}
 			if a.pedra {
-				m.atingir(cv.Chefe, p, pedraForca)
+				m.atingir(cv.Chefe, p, a.forca)
 			} else if cv.presos[p] == nil {
 				cv.prender(p)
 			}
@@ -906,7 +977,7 @@ func (cv *Covil) soltarPedras() {
 				return // uma pedra só por casa
 			}
 		}
-		cv.chao = append(cv.chao, alvoNoChao{x: x, y: y, em: t + pedraAviso, pedra: true})
+		cv.chao = append(cv.chao, alvoNoChao{x: x, y: y, desde: t, em: t + pedraAviso, pedra: true, forca: pedraForca})
 		pedras = append(pedras, [2]int{x, y})
 	}
 	for _, p := range cv.livres() {
@@ -944,7 +1015,7 @@ func (cv *Covil) NaLuta(_ string, p *Jogador) bool { return cv.Luta("", p) }
 func (cv *Covil) EntrarNaLuta(p *Jogador, _ string) Resultado {
 	switch {
 	case !cv.Dentro(p):
-		return Falha("Entre na sala do Covil para lutar.")
+		return Falha("Entre na sala da masmorra para lutar.")
 	case cv.guardados[p] != nil:
 		return Falha("Você está num casulo. Espere seus colegas.")
 	case cv.Estado == CovilEspera:
@@ -962,6 +1033,8 @@ func (cv *Covil) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
 	switch {
 	case c.Tipo == RAIZ:
 		return 1
+	case cv.luta != nil:
+		return cv.luta.ajustar(dano)
 	case c == cv.Chefe && cv.aberta():
 		return math.Round(dano * COVIL_BRASA)
 	}
@@ -1031,14 +1104,14 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 			}
 		}
 		m.Remover(c)
-	case ESCORA:
+	case cv.porta.modelo.Chefe:
 		c.Vida = 0
-		m.dizer(c, CRIATURAS_COVIL[ESCORA].Falas.Queda)
+		m.dizer(c, cv.ficha().Falas.Queda)
 		cv.encerrar(CovilVitoria)
 		c.Mudou |= MudVida
 		m.mudou(c)
 		for _, p := range cv.dentro {
-			m.Evento(p, "chefe", fmt.Sprintf("A Escora Viva caiu em %s!", tempoCurto(cv.Fim-cv.Inicio)))
+			m.Evento(p, "chefe", fmt.Sprintf("A %s caiu em %s!", cv.ficha().Nome, tempoCurto(cv.Fim-cv.Inicio)))
 		}
 	}
 	cv.mudou()
@@ -1050,6 +1123,7 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 type VistaCovil struct {
 	T           string        `json:"t"`
 	Agora       int64         `json:"agora"`
+	Masmorra    string        `json:"masmorra"`
 	Estado      EstadoCovil   `json:"estado"`
 	Dentro      bool          `json:"dentro"`
 	Dono        bool          `json:"dono"`        // quem escolhe o time e a dificuldade e começa
@@ -1066,10 +1140,14 @@ type VistaCovil struct {
 	Chefe       string        `json:"chefe"`
 	Inicio      int64         `json:"inicio"`
 	Fim         int64         `json:"fim"`
-	Escora      int64         `json:"escora"`  // até quando segura o teto
-	Aberta      int64         `json:"aberta"`  // até quando o peito fica aberto
-	Casulos     int64         `json:"casulos"` // prazo para quebrar os casulos
-	Volta       int64         `json:"volta"`   // quando a sala fecha
+	Escora      int64         `json:"escora"`            // até quando segura o teto
+	Aberta      int64         `json:"aberta"`            // até quando o peito fica aberto
+	Casulos     int64         `json:"casulos"`           // prazo para quebrar os casulos
+	Volta       int64         `json:"volta"`             // quando a sala fecha
+	Fechada     int64         `json:"fechada,omitempty"` // Cofre: prazo para ocupar os pratos
+	Pratos      []Ponto       `json:"pratos,omitempty"`
+	Moeda       int64         `json:"moeda,omitempty"`    // Cofre: quando as moedas caem
+	Marcados    []string      `json:"marcados,omitempty"` // e quem as leva
 	Partes      []PartesCovil `json:"partes"`
 }
 
@@ -1086,9 +1164,9 @@ func (cv *Covil) VistaCompacta(p *Jogador) VistaCovil {
 func (cv *Covil) vista(p *Jogador, comFases bool) VistaCovil {
 	var fases []FaseModelo
 	if comFases {
-		fases = FASES_COVIL
+		fases = cv.porta.modelo.Fases
 	}
-	v := VistaCovil{T: "covil", Agora: cv.mundo.Agora, Estado: cv.Estado, Maximo: COVIL_MAXIMO, Fase: cv.Fase, Fases: fases,
+	v := VistaCovil{T: "covil", Agora: cv.mundo.Agora, Masmorra: cv.porta.modelo.ID, Estado: cv.Estado, Maximo: COVIL_MAXIMO, Fase: cv.Fase, Fases: fases,
 		Gente: []string{}, Dificuldade: cv.Dificuldade, Time: cv.Time, Pessoas: len(cv.pessoas()), Partes: []PartesCovil{},
 		Inicio: cv.Inicio, Fim: cv.Fim, Escora: cv.escorandoAt, Aberta: cv.abertaAte, Casulos: cv.casuloAte, Volta: cv.recomecaEm}
 	for _, q := range cv.dentro {
@@ -1096,6 +1174,9 @@ func (cv *Covil) vista(p *Jogador, comFases bool) VistaCovil {
 	}
 	if cv.Chefe != nil {
 		v.Chefe = cv.Chefe.ID
+	}
+	if cv.luta != nil {
+		cv.luta.vista(&v)
 	}
 	if p != nil {
 		v.Dentro, v.Preso, v.Casulo = cv.Dentro(p), cv.presos[p] != nil, cv.guardados[p] != nil

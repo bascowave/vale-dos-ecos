@@ -446,7 +446,9 @@ func montarConquistas() []*Conquista {
 		l = append(l, trioConquista(
 			baseConquista{familia: FamiliaColeta, cartao: "coleta_" + k, cartaoNome: rec.Nome, icone: rec.Item},
 			def.Nomes, def.Metas,
-			func(m int) string { return fmt.Sprintf("Tire %s unidades de %s da natureza.", FormatarIntPTBR(m), produtoNome(rec.Item)) },
+			func(m int) string {
+				return fmt.Sprintf("Tire %s unidades de %s da natureza.", FormatarIntPTBR(m), produtoNome(rec.Item))
+			},
 			func(m int) []ParteConquista { return umaParte([]string{"coleta:" + k}, m) },
 			"",
 		)...)
@@ -497,7 +499,9 @@ func montarConquistas() []*Conquista {
 		l = append(l, trioConquista(
 			baseConquista{familia: FamiliaOficio, cartao: "oficio_pecas_" + k, cartaoNome: j.Nome, icone: j.Pecas[0]},
 			j.Linha.Nomes, j.Linha.Metas,
-			func(m int) string { return fmt.Sprintf("Faça %s %s, de qualquer tipo.", FormatarIntPTBR(m), minusculaPT(j.Nome)) },
+			func(m int) string {
+				return fmt.Sprintf("Faça %s %s, de qualquer tipo.", FormatarIntPTBR(m), minusculaPT(j.Nome))
+			},
 			func(m int) []ParteConquista { return umaParte(chaves, m) },
 			"",
 		)...)
@@ -528,7 +532,9 @@ func montarConquistas() []*Conquista {
 	l = append(l, trioConquista(
 		baseConquista{familia: FamiliaPericias, cartao: "patente", cartaoNome: "Patente", icone: "ui_perfil"},
 		[3]string{"Rosto conhecido", "Palavra de mestre", "Lenda viva"}, [3]int{110, 170, 240},
-		func(m int) string { return fmt.Sprintf("Chegue à patente %s, com soma %d dos níveis.", patenteNomes[m], m) },
+		func(m int) string {
+			return fmt.Sprintf("Chegue à patente %s, com soma %d dos níveis.", patenteNomes[m], m)
+		},
 		func(m int) []ParteConquista { return umaParte([]string{"soma"}, m) },
 		"",
 	)...)
@@ -601,6 +607,7 @@ func montarConquistas() []*Conquista {
 	// Futuras (eventos e masmorras)
 	alfa := baseConquista{familia: FamiliaEventos, cartao: "evento_lobo_alfa", cartaoNome: "Lobo Alfa", icone: "presa"}
 	prado := baseConquista{familia: FamiliaEventos, cartao: "evento_invasao_prado", cartaoNome: "Invasão do Prado", icone: "erva_sol"}
+	cofre := baseConquista{familia: FamiliaMasmorras, cartao: "masmorra_cofre_cinzas", cartaoNome: "Cofre das Cinzas", icone: "coroa"}
 	covil := baseConquista{familia: FamiliaMasmorras, cartao: "masmorra_covil_raizes", cartaoNome: "Covil das Raízes", icone: "madeira_brasa"}
 	l = append(l, trioConquista(alfa,
 		[3]string{"Quem uiva por último", "Matilha de um só", "O bosque obedece"}, [3]int{1, 25, 100},
@@ -633,6 +640,18 @@ func montarConquistas() []*Conquista {
 		criarConquista(covil, "3", ptrRaridade(RaridadeEpica), "O que cresce no escuro",
 			"Conclua o Covil das Raízes 50 vezes. Valem até 2 por dia.",
 			umaParte([]string{"masmorra:covil_raizes"}, 50), ReqMasmorras),
+		criarConquista(cofre, "tentativa", nil, "Do lado de dentro",
+			"Vá até o fim do Cofre das Cinzas com participação válida, mesmo perdendo.",
+			umaParte([]string{"tentativa:cofre_cinzas"}, 1), ReqMasmorras),
+		criarConquista(cofre, "1", ptrRaridade(RaridadeRara), "A conta fechou",
+			"Conclua o Cofre das Cinzas pela primeira vez.",
+			umaParte([]string{"masmorra:cofre_cinzas"}, 1), ReqMasmorras),
+		criarConquista(cofre, "2", ptrRaridade(RaridadeRara), "Prova dos nove",
+			"Conclua o Cofre das Cinzas 10 vezes. Valem até 2 por dia.",
+			umaParte([]string{"masmorra:cofre_cinzas"}, 10), ReqMasmorras),
+		criarConquista(cofre, "3", ptrRaridade(RaridadeEpica), "Tesouro de Toada",
+			"Conclua o Cofre das Cinzas 50 vezes. Valem até 2 por dia.",
+			umaParte([]string{"masmorra:cofre_cinzas"}, 50), ReqMasmorras),
 	)
 	return l
 }

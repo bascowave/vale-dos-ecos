@@ -53,7 +53,7 @@ func TestMasmorraEntrada(t *testing.T) {
 	if r := mm.Entrar(p); r.Ok {
 		t.Fatal("de longe não entra")
 	}
-	mm.levar(p, mm.Entrada.X, mm.Entrada.Y)
+	mm.levar(p, mm.Portas[0].Entrada.X, mm.Portas[0].Entrada.Y)
 	p.CombateEm = s.m.Agora
 	if r := mm.Entrar(p); r.Ok {
 		t.Fatal("a masmorra não serve para fugir de luta")
@@ -227,7 +227,7 @@ func TestMasmorraReconexao(t *testing.T) {
 	q := s.m.Entrar(p.D.ID)
 	q.Conexoes = 1
 	s.andar(100, nil)
-	e := s.m.Masmorra.Entrada
+	e := s.m.Masmorra.Portas[0].Entrada
 	if q.X != e.X || q.Y != e.Y || q.SalaID != SalaMundo {
 		t.Fatalf("voltou em %d,%d, sala %d", q.X, q.Y, q.SalaID)
 	}
@@ -253,6 +253,10 @@ func TestMasmorraMedicao(t *testing.T) {
 	if lutas == 0 {
 		t.Skip("defina COVIL_MEDIR=20 para medir")
 	}
+	porta := 0
+	if os.Getenv("COVIL_QUAL") == "cofre" {
+		porta = 1
+	}
 	for _, caso := range [][2]int{{0, 16}, {0, 20}, {1, 24}, {1, 28}, {2, 34}, {2, 38}} {
 		nivel := caso[1]
 		for _, atento := range []float64{0.5, 0.85} {
@@ -262,6 +266,8 @@ func TestMasmorraMedicao(t *testing.T) {
 					venceu, ms := 0, int64(0)
 					for k := 0; k < lutas; k++ {
 						s := novoVale(t, uint32(1000*n+10*nivel+k+1), 1, nivel)
+						e := s.m.Masmorra.Portas[porta].Entrada
+						s.m.Masmorra.levar(s.p[0], e.X, e.Y)
 						s.entrar(s.p[0])
 						s.cv.EscolherDificuldade(s.p[0], caso[0])
 						s.cv.EscolherTime(s.p[0], n)

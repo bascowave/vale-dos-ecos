@@ -1,6 +1,6 @@
-// Masmorras: a entrada no vale, uma sala para cada grupo, os companheiros que completam o time e os prêmios.
-// Todas as salas ficam no mesmo canto do mapa, cavado uma vez só. Quem está em salas diferentes não se vê nem se
-// atinge: é o campo SalaID de cada corpo que separa uma da outra. A luta em si está em covil.go.
+// Masmorras: as entradas no vale, uma sala para cada grupo, os companheiros que completam o time e os prêmios.
+// As salas de cada masmorra ficam no mesmo canto do mapa, cavado uma vez só. Quem está em salas diferentes não se vê nem se
+// atinge: é o campo SalaID de cada corpo que separa uma da outra. As lutas estão em covil.go e cofre.go.
 
 package jogo
 
@@ -11,10 +11,12 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 )
 
 const (
-	MASMORRA_COVIL = "covil_raizes" // o mesmo nome que as conquistas usam
+	MASMORRA_COVIL = "covil_raizes" // os mesmos nomes que as conquistas usam
+	MASMORRA_COFRE = "cofre_cinzas"
 
 	COVIL_NIVEL     = 16
 	COVIL_TIME      = 3   // tamanho do time quando ninguém escolhe outro
@@ -27,8 +29,36 @@ const (
 	calmaParaEntrar = int64(5000) // tempo sem lutar, para a masmorra não servir de fuga
 )
 
-// ENTRADA_COVIL é a boca da masmorra, no paredão ao sul da Grota da Bruma, e a casa em que se para diante dela.
-var ENTRADA_COVIL = struct{ X, Y int }{22, 104}
+// ModeloMasmorra é o que muda de uma masmorra para outra.
+type ModeloMasmorra struct {
+	ID, Nome     string
+	Onde         string // para quem ainda não chegou lá
+	Tipo         string // desenho da entrada
+	Boca         Ponto  // a entrada; para-se uma casa abaixo dela
+	Chefe        string
+	Chao         uint8
+	Fases        []FaseModelo
+	Dificuldades []DificuldadeCovil
+	luta         func(*Covil) lutaPropria // nil é a da Escora Viva
+}
+
+// MASMORRAS, na ordem em que a tela mostra.
+var MASMORRAS = []*ModeloMasmorra{
+	{ID: MASMORRA_COVIL, Nome: "Covil das Raízes", Onde: "ao sul da Grota da Bruma", Tipo: "covil", Boca: Ponto{X: 22, Y: 104},
+		Chefe: ESCORA, Chao: T.Terra, Fases: FASES_COVIL, Dificuldades: DIFICULDADES_COVIL},
+	{ID: MASMORRA_COFRE, Nome: "Cofre das Cinzas", Onde: "no muro a noroeste das Ruínas de Cinza", Tipo: "cofre_cinzas", Boca: Ponto{X: 127, Y: 119},
+		Chefe: CONTADORA, Chao: T.Ruina, Fases: FASES_COFRE, Dificuldades: DIFICULDADES_COFRE, luta: novaLutaCofre},
+}
+
+// masmorraDe acha o modelo pelo nome, ou nil.
+func masmorraDe(id string) *ModeloMasmorra {
+	for _, q := range MASMORRAS {
+		if q.ID == id {
+			return q
+		}
+	}
+	return nil
+}
 
 // DificuldadeCovil são os números de uma dificuldade. Os golpes são os mesmos em todas; mudam a força, o ritmo e o prêmio.
 type DificuldadeCovil struct {
@@ -38,10 +68,11 @@ type DificuldadeCovil struct {
 	Material string                // de que são as peças, para a tela
 	sufixo   string                // o mesmo, nos nomes dos itens
 	XP       float64               // experiência da vitória
+	Ouro     int64                 // ouro da vitória, no lugar da peça
 	Vida     float64               // quanto multiplica a vida da chefe e dos casulos
 	Ataque   [COVIL_MAXIMO]float64 // ataque da chefe por tamanho do time
 	Ritmo    float64               // quanto encurta a espera entre raízes e entre casulos
-	Raizes   int                   // raízes a mais por vez
+	Raizes   int                   // raízes a mais por vez; no Cofre, moedas
 }
 
 // DIFICULDADES_COVIL, da mais fácil à mais difícil. Medidas com TestMasmorraMedicao: com ataque muito maior, um golpe
@@ -55,6 +86,16 @@ var DIFICULDADES_COVIL = []DificuldadeCovil{
 		Vida: 2.5, Ataque: [COVIL_MAXIMO]float64{112, 152, 188, 188, 188}, Ritmo: 0.7, Raizes: 1},
 }
 
+// DIFICULDADES_COFRE pagam em ouro, perto do que 10 minutos de caça rendem no nível que cada uma exige.
+var DIFICULDADES_COFRE = []DificuldadeCovil{
+	{ID: "normal", Nome: "Normal", Nivel: COVIL_NIVEL, Chefe: 20, Material: "ouro", XP: 3000, Ouro: 600,
+		Vida: 1, Ataque: [COVIL_MAXIMO]float64{38, 46, 48, 48, 48}, Ritmo: 1},
+	{ID: "dificil", Nome: "Difícil", Nivel: 24, Chefe: 28, Material: "ouro", XP: 6000, Ouro: 1200,
+		Vida: 1.5, Ataque: [COVIL_MAXIMO]float64{72, 78, 82, 74, 72}, Ritmo: 0.85, Raizes: 1},
+	{ID: "pesadelo", Nome: "Pesadelo", Nivel: 34, Chefe: 38, Material: "ouro", XP: 12000, Ouro: 2400,
+		Vida: 2.1, Ataque: [COVIL_MAXIMO]float64{142, 142, 138, 122, 118}, Ritmo: 0.7, Raizes: 1},
+}
+
 // PREMIO_COVIL são os tipos de peça que a vitória sorteia, no material da dificuldade. O peso é a chance relativa.
 var PREMIO_COVIL = []struct {
 	Peca string
@@ -65,11 +106,10 @@ var PREMIO_COVIL = []struct {
 
 // Masmorra guarda as salas abertas.
 type Masmorra struct {
-	mundo   *Mundo
-	Teste   bool // empresta nível e equipamento a quem entra; só no computador de quem testa
-	Sala    struct{ X, Y, L, A int }
-	Entrada Ponto
-	Salas   map[uint32]*Covil
+	mundo  *Mundo
+	Teste  bool // empresta nível e equipamento a quem entra; só no computador de quem testa
+	Portas []*portaMasmorra
+	Salas  map[uint32]*Covil
 
 	proxima uint32
 	proxBot int64
@@ -90,24 +130,49 @@ type fimDeSala struct {
 
 func ehBot(id int64) bool { return id < 0 }
 
-// abrirMasmorra põe a entrada na Grota e cava as salas.
-func (m *Mapa) abrirMasmorra() (int, int) {
-	x, y := m.abrirSala()
-	m.Estruturas = append(m.Estruturas, Estrutura{ID: "e_covil", Tipo: "covil", Nome: "Covil das Raízes", Papel: "Masmorra", X: ENTRADA_COVIL.X, Y: ENTRADA_COVIL.Y})
-	m.Bloqueado[m.I(ENTRADA_COVIL.X, ENTRADA_COVIL.Y)] = 1
-	return x, y
+// portaMasmorra é uma masmorra neste mapa: por onde se entra e onde ficam as salas dela.
+type portaMasmorra struct {
+	modelo  *ModeloMasmorra
+	Sala    struct{ X, Y, L, A int }
+	Entrada Ponto
 }
 
-// NewMasmorra monta as salas sobre um mapa em que abrirMasmorra já passou.
-func NewMasmorra(m *Mundo, x, y int, teste bool) *Masmorra {
-	mm := &Masmorra{mundo: m, Teste: teste, Entrada: Ponto{X: ENTRADA_COVIL.X, Y: ENTRADA_COVIL.Y + 1}, Salas: map[uint32]*Covil{}, hoje: map[int64]premiosDoDia{}}
-	mm.Sala.X, mm.Sala.Y, mm.Sala.L, mm.Sala.A = x, y, SALA_LARGURA, SALA_ALTURA
-	return mm
-}
-
-func (mm *Masmorra) naSala(x, y int) bool {
-	s := mm.Sala
+func (po *portaMasmorra) naSala(x, y int) bool {
+	s := po.Sala
 	return x >= s.X && x < s.X+s.L && y >= s.Y && y < s.Y+s.A
+}
+
+// abrirMasmorras põe as entradas no vale e cava as salas.
+func (m *Mapa) abrirMasmorras() []*portaMasmorra {
+	portas := []*portaMasmorra{}
+	for _, q := range MASMORRAS {
+		po := &portaMasmorra{modelo: q, Entrada: Ponto{X: q.Boca.X, Y: q.Boca.Y + 1}}
+		po.Sala.L, po.Sala.A = SALA_LARGURA, SALA_ALTURA
+		po.Sala.X, po.Sala.Y = m.abrirSala(q.Chao, portas)
+		portas = append(portas, po)
+	}
+	for _, q := range MASMORRAS {
+		m.Estruturas = append(m.Estruturas, Estrutura{ID: "e_" + q.Tipo, Tipo: q.Tipo, Nome: q.Nome, Papel: "Masmorra", X: q.Boca.X, Y: q.Boca.Y})
+		m.Bloqueado[m.I(q.Boca.X, q.Boca.Y)] = 1
+	}
+	return portas
+}
+
+// NewMasmorra monta as salas nas portas que abrirMasmorras deixou no mapa.
+func NewMasmorra(m *Mundo, portas []*portaMasmorra, teste bool) *Masmorra {
+	return &Masmorra{mundo: m, Teste: teste, Portas: portas, Salas: map[uint32]*Covil{}, hoje: map[int64]premiosDoDia{}}
+}
+
+// Saida é a entrada da masmorra em cujas salas a casa fica, ou nil se ela é do vale.
+func (mm *Masmorra) Saida(x, y int) *Ponto {
+	if mm != nil {
+		for _, po := range mm.Portas {
+			if po.naSala(x, y) {
+				return &po.Entrada
+			}
+		}
+	}
+	return nil
 }
 
 // salaDe devolve a sala em que o jogador está, ou nil.
@@ -121,14 +186,26 @@ func (m *Mundo) salaDe(p *Jogador) *Covil {
 // SalaDe é a versão de salaDe para o transporte. Chamar com m.mu tomado.
 func (m *Mundo) SalaDe(p *Jogador) *Covil { return m.salaDe(p) }
 
-// Perto diz se o jogador está diante da entrada.
-func (mm *Masmorra) Perto(p *Jogador) bool {
-	return mm.naPorta(p) || (mm.Teste && p.SalaID == SalaMundo)
+// portaDe é a masmorra diante de cuja entrada o jogador está. No servidor de teste, de longe, vale a primeira.
+func (mm *Masmorra) portaDe(p *Jogador) *portaMasmorra {
+	if mm == nil || p.SalaID != SalaMundo {
+		return nil
+	}
+	for _, po := range mm.Portas {
+		if cheb(p.X, p.Y, po.Entrada.X, po.Entrada.Y) <= pertoDaEntrada {
+			return po
+		}
+	}
+	if mm.Teste {
+		return mm.Portas[0]
+	}
+	return nil
 }
 
 // naPorta: diante da entrada nenhuma criatura começa briga, para o grupo se juntar em paz.
 func (mm *Masmorra) naPorta(p *Jogador) bool {
-	return mm != nil && p.SalaID == SalaMundo && cheb(p.X, p.Y, mm.Entrada.X, mm.Entrada.Y) <= pertoDaEntrada
+	po := mm.portaDe(p)
+	return po != nil && cheb(p.X, p.Y, po.Entrada.X, po.Entrada.Y) <= pertoDaEntrada
 }
 
 func (mm *Masmorra) grupoDe(p *Jogador) int64 {
@@ -138,8 +215,8 @@ func (mm *Masmorra) grupoDe(p *Jogador) int64 {
 	return 0
 }
 
-// doGrupo é a sala que o grupo do jogador abriu, se há alguma.
-func (mm *Masmorra) doGrupo(p *Jogador) *Covil {
+// doGrupo é a sala que o grupo do jogador abriu nesta masmorra, se há alguma.
+func (mm *Masmorra) doGrupo(p *Jogador, po *portaMasmorra) *Covil {
 	g := mm.grupoDe(p)
 	if g == 0 {
 		return nil
@@ -150,16 +227,24 @@ func (mm *Masmorra) doGrupo(p *Jogador) *Covil {
 	}
 	slices.Sort(ids)
 	for _, id := range ids {
-		if cv := mm.Salas[id]; cv.grupo == g && (cv.Estado == CovilEspera || cv.Estado == CovilLuta) {
+		if cv := mm.Salas[id]; cv.grupo == g && cv.porta == po && (cv.Estado == CovilEspera || cv.Estado == CovilLuta) {
 			return cv
 		}
 	}
 	return nil
 }
 
-// Entrar leva o jogador à sala do grupo dele ou abre uma nova.
-func (mm *Masmorra) Entrar(p *Jogador) Resultado {
-	m := mm.mundo
+// Entrar leva o jogador à sala do grupo dele ou abre uma nova, na masmorra da entrada em que ele está. No servidor
+// de teste dá para dizer qual.
+func (mm *Masmorra) Entrar(p *Jogador, qual ...string) Resultado {
+	m, po := mm.mundo, mm.portaDe(p)
+	if mm.Teste && po != nil && len(qual) > 0 {
+		for _, q := range mm.Portas {
+			if q.modelo.ID == qual[0] {
+				po = q
+			}
+		}
+	}
 	switch {
 	case m.Moradores[p.D.ID]:
 		return Falha("Moradores não entram em masmorras.")
@@ -167,14 +252,18 @@ func (mm *Masmorra) Entrar(p *Jogador) Resultado {
 		return Falha("Espere voltar à vila.")
 	case p.SalaID != SalaMundo:
 		return Falha("Você já está na sala.")
-	case !mm.Perto(p):
-		return Falha("Vá até a entrada do Covil, ao sul da Grota da Bruma.")
-	case !mm.Teste && m.Nivel(p, PericiaCombate) < COVIL_NIVEL:
-		return Falha(fmt.Sprintf("O Covil das Raízes exige combate %d; o seu é %d.", COVIL_NIVEL, m.Nivel(p, PericiaCombate)))
+	case po == nil:
+		onde := []string{}
+		for _, q := range mm.Portas {
+			onde = append(onde, "a do "+q.modelo.Nome+" fica "+q.modelo.Onde)
+		}
+		return Falha("Vá até a entrada: " + strings.Join(onde, "; ") + ".")
+	case !mm.Teste && m.Nivel(p, PericiaCombate) < po.modelo.Dificuldades[0].Nivel:
+		return Falha(fmt.Sprintf("O %s exige combate %d; o seu é %d.", po.modelo.Nome, po.modelo.Dificuldades[0].Nivel, m.Nivel(p, PericiaCombate)))
 	case p.CombateEm != 0 && m.Agora-p.CombateEm < calmaParaEntrar:
 		return Falha("Termine a luta antes de entrar.")
 	}
-	cv := mm.doGrupo(p)
+	cv := mm.doGrupo(p, po)
 	if cv != nil && cv.Estado != CovilEspera {
 		return Falha("Seu grupo já está lutando. Espere a luta terminar.")
 	}
@@ -186,7 +275,7 @@ func (mm *Masmorra) Entrar(p *Jogador) Resultado {
 	}
 	if cv == nil {
 		mm.proxima++
-		cv = novoCovil(mm, mm.proxima)
+		cv = novoCovil(mm, po, mm.proxima)
 		cv.grupo = mm.grupoDe(p)
 		mm.Salas[cv.ID] = cv
 	}
@@ -295,7 +384,7 @@ func (mm *Masmorra) sortearPeca(d *DificuldadeCovil) string {
 // concluir registra a luta e os prêmios. Quem caiu lutando também recebe; quem saiu por vontade própria, não.
 func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 	m := mm.mundo
-	d, nome := cv.dif(), "Covil das Raízes"
+	d, nome, modelo := cv.dif(), cv.porta.modelo.Nome, cv.porta.modelo.ID
 	if cv.Dificuldade > 0 {
 		nome += " (" + d.Nome + ")"
 	}
@@ -310,9 +399,9 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 			gente++
 		}
 	}
-	id := fmt.Sprintf("%s:%d:%d", MASMORRA_COVIL, cv.Inicio, cv.ID)
+	id := fmt.Sprintf("%s:%d:%d", modelo, cv.Inicio, cv.ID)
 	fim := cv.Fim
-	oc := LinhaOcorrencia{ID: id, Modelo: MASMORRA_COVIL, Categoria: "masmorra", Inicio: cv.Inicio, Fim: &fim,
+	oc := LinhaOcorrencia{ID: id, Modelo: modelo, Categoria: "masmorra", Inicio: cv.Inicio, Fim: &fim,
 		Estado: string(estado), Fase: cv.Fase, Semana: SemanaDe(cv.Inicio), Dados: string(dados), Salvo: m.Agora}
 	f := &fimDeSala{}
 	linhas := []LinhaParticipacao{}
@@ -349,14 +438,19 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 		switch {
 		case !venceu:
 		case !elegivel:
-			m.Evento(p, "aviso", "Você quase não golpeou a Escora Viva: esta vitória não rendeu prêmio.")
+			m.Evento(p, "aviso", "Você quase não golpeou a "+cv.ficha().Nome+": esta vitória não rendeu prêmio.")
 		case mm.Restam(p.D.ID) == 0:
 			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 		default:
-			peca := mm.sortearPeca(d)
-			q.Premio = ITENS[peca].Nome
-			premios[p.D.ID] = PremioEvento{Nome: nome, Modo: maior, Itens: map[string]int{peca: 1},
-				XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+			pr := PremioEvento{Nome: nome, Modo: maior, Ouro: d.Ouro, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+			if d.Ouro > 0 {
+				q.Premio = fmt.Sprintf("%d de ouro", d.Ouro)
+			} else {
+				peca := mm.sortearPeca(d)
+				pr.Itens = map[string]int{peca: 1}
+				q.Premio = ITENS[peca].Nome + ", no cofre da vila"
+			}
+			premios[p.D.ID] = pr
 			mm.hoje[p.D.ID] = premiosDoDia{dia: InicioDoDia(m.Agora), n: PREMIOS_DE_MASMORRA - mm.Restam(p.D.ID) + 1}
 		}
 	}
@@ -389,14 +483,31 @@ type DificuldadeVista struct {
 	Nivel    int    `json:"nivel"`
 	Chefe    int    `json:"chefe"`
 	Material string `json:"material"`
+	Ouro     int64  `json:"ouro,omitempty"`
 	XP       int    `json:"xp"`
 }
 
-// VistaDificuldades vai nos dados estáticos, uma vez só.
-func VistaDificuldades() []DificuldadeVista {
-	out := make([]DificuldadeVista, 0, len(DIFICULDADES_COVIL))
-	for _, d := range DIFICULDADES_COVIL {
-		out = append(out, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, XP: int(d.XP)})
+// PortaVista é uma masmorra nos dados estáticos, que vão uma vez só.
+type PortaVista struct {
+	ID           string             `json:"id"`
+	Nome         string             `json:"nome"`
+	Chefe        string             `json:"chefe"`
+	Sala         any                `json:"sala"`
+	Entrada      Ponto              `json:"entrada"`
+	Fases        []FaseModelo       `json:"fases"`
+	Dificuldades []DificuldadeVista `json:"dificuldades"`
+}
+
+// VistaPortas descreve as masmorras abertas.
+func (mm *Masmorra) VistaPortas() []PortaVista {
+	out := []PortaVista{}
+	for _, po := range mm.Portas {
+		q := po.modelo
+		v := PortaVista{ID: q.ID, Nome: q.Nome, Chefe: q.Chefe, Sala: po.Sala, Entrada: po.Entrada, Fases: q.Fases}
+		for _, d := range q.Dificuldades {
+			v.Dificuldades = append(v.Dificuldades, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, Ouro: d.Ouro, XP: int(d.XP)})
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -405,7 +516,8 @@ func VistaDificuldades() []DificuldadeVista {
 type VistaMasmorra struct {
 	T           string   `json:"t"`
 	Agora       int64    `json:"agora"`
-	Estado      string   `json:"estado"` // "porta" ou "longe"
+	Masmorra    string   `json:"masmorra"` // a desta entrada
+	Estado      string   `json:"estado"`   // "porta" ou "longe"
 	Dentro      bool     `json:"dentro"`
 	Nivel       int      `json:"nivel"`
 	Premio      int      `json:"premios"` // quantos ainda restam hoje
@@ -420,14 +532,15 @@ func (mm *Masmorra) Chave(p *Jogador) string {
 	if cv := mm.daVista(p); cv != nil {
 		return fmt.Sprintf("s%d.%d", cv.ID, cv.Versao)
 	}
-	if !mm.Perto(p) {
+	po := mm.portaDe(p)
+	if po == nil {
 		return ""
 	}
 	n, luta := 0, false
-	if cv := mm.doGrupo(p); cv != nil {
+	if cv := mm.doGrupo(p, po); cv != nil {
 		n, luta = cv.Versao, cv.Estado == CovilLuta
 	}
-	return fmt.Sprintf("p%d.%d.%t", mm.Restam(p.D.ID), n, luta)
+	return fmt.Sprintf("p%s.%d.%d.%t", po.modelo.ID, mm.Restam(p.D.ID), n, luta)
 }
 
 // daVista é a sala que o jogador acompanha: a dele ou, se caiu, a do time que ainda luta.
@@ -450,11 +563,12 @@ func (mm *Masmorra) Vista(p *Jogador, compacta bool) any {
 		return cv.vista(p, !compacta)
 	}
 	v := VistaMasmorra{T: "covil", Agora: mm.mundo.Agora, Estado: "longe", Nivel: COVIL_NIVEL, Teste: mm.Teste, Gente: []string{}}
-	if !mm.Perto(p) {
+	po := mm.portaDe(p)
+	if po == nil {
 		return v
 	}
-	v.Estado, v.Premio = "porta", mm.Restam(p.D.ID)
-	if cv := mm.doGrupo(p); cv != nil {
+	v.Masmorra, v.Estado, v.Premio = po.modelo.ID, "porta", mm.Restam(p.D.ID)
+	if cv := mm.doGrupo(p, po); cv != nil {
 		v.Lutando, v.Dificuldade = cv.Estado == CovilLuta, cv.Dificuldade
 		for _, q := range cv.dentro {
 			if !ehBot(q.D.ID) {

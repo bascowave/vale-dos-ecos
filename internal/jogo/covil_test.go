@@ -49,7 +49,7 @@ func novoVale(t *testing.T, seed uint32, n, nivel int) *salaTeste {
 		p.D.XP[PericiaCombate] = XpDoNivel(nivel)
 		vestir(p.D, nivel)
 		p.D.Vida = float64(m.VidaMaxima(p))
-		m.Masmorra.levar(p, m.Masmorra.Entrada.X, m.Masmorra.Entrada.Y)
+		m.Masmorra.levar(p, m.Masmorra.Portas[0].Entrada.X, m.Masmorra.Portas[0].Entrada.Y)
 		s.p = append(s.p, p)
 	}
 	return s
@@ -131,7 +131,10 @@ func TestCovilSoExisteLigado(t *testing.T) {
 	if a, b := len(m.Mapa.Recursos), len(s.m.Mapa.Recursos); a != b {
 		t.Fatalf("a sala tirou %d pontos de coleta do vale", a-b)
 	}
-	if e := s.m.Masmorra.Entrada; s.m.Mapa.Caminho(n.X, n.Y, e.X, e.Y) == nil {
+	if a, b := len(m.Mapa.Criaturas), len(s.m.Mapa.Criaturas); a != b {
+		t.Fatalf("a sala tirou %d criaturas do vale", a-b)
+	}
+	if e := s.m.Masmorra.Portas[0].Entrada; s.m.Mapa.Caminho(n.X, n.Y, e.X, e.Y) == nil {
 		t.Fatal("não dá para chegar à entrada a pé")
 	}
 	for y := 0; y < SALA_ALTURA; y++ {
@@ -294,7 +297,7 @@ func TestCovilQuedaESaida(t *testing.T) {
 	if s.cv.Estado != CovilLuta || s.cv.Chefe.VidaMax != 9000 {
 		t.Fatalf("estado %s, vida %v", s.cv.Estado, s.cv.Chefe.VidaMax)
 	}
-	e := s.m.Masmorra.Entrada
+	e := s.m.Masmorra.Portas[0].Entrada
 	if r := s.cv.Sair(b); !r.Ok || b.X != e.X || b.Y != e.Y || b.SalaID != SalaMundo {
 		t.Fatal("sair leva à entrada")
 	}

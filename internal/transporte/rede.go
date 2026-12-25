@@ -1378,13 +1378,7 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 	if m.Masmorra != nil {
 		payload["covil"] = map[string]any{
 			"criaturas": jogo.CRIATURAS_COVIL,
-			"chefe":     jogo.ESCORA,
-			"sala":      m.Masmorra.Sala,
-			"entrada":   m.Masmorra.Entrada,
-			"nivel":     jogo.COVIL_NIVEL,
-			"fases":     jogo.CovilFases(),
-
-			"dificuldades": jogo.VistaDificuldades(),
+			"masmorras": m.Masmorra.VistaPortas(),
 		}
 	}
 	return payload
@@ -1723,7 +1717,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 			break
 		}
 		if str("op") == "entrar" {
-			erro(w.Masmorra.Entrar(p))
+			erro(w.Masmorra.Entrar(p, str("masmorra")))
 			break
 		}
 		cv := w.SalaDe(p)

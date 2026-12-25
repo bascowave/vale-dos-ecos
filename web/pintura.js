@@ -329,6 +329,31 @@ oGBBbBkkkBkk
 oGBbbBkkkkkk
 oBbbBkkkkkkk
 .ooooooooooo`, { g: '#8b8494', G: '#69627a', b: '#8a5a3a', B: '#5f3a2a', k: '#160d1c' }),
+  cofre_cinzas: M(`
+........oooo
+......oogggg
+.....oggggGG
+....ogggGkkk
+...oggGkkkkk
+..ogGGkkkkkk
+..oGgkkkkooo
+.oggGkkoyyyy
+.oggkkoyyyYY
+.ggGkoyyYccy
+oGGGkyyYcccy
+oggGoyyccccy
+oggGoyYcccch
+ogGGoyYyyyhh
+oGgGoyYyyyhh
+oggGoyYcccch
+oggGoyyccccy
+oGGGkyyYcccy
+oggGkoyyYccy
+oggGkkoyyyYY
+ogGGkkkoyyyy
+oggggggggggg
+oGGGGGGGGGGG
+.ooooooooooo`, { g: '#8b8494', G: '#69627a', c: '#524a63', y: '#f2b63d', Y: '#b97a26', h: '#ffe08a', k: '#160d1c' }),
   cofre: M(`
 ........
 ........

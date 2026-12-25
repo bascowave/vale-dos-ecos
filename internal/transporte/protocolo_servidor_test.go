@@ -604,7 +604,7 @@ func TestHTTPCacheDadosMapaECompressao(t *testing.T) {
 	if dados["versao"] != st.srv.versao || dados["lado"] != float64(160) {
 		t.Fatalf("dados metadados inesperados: versao=%v lado=%v", dados["versao"], dados["lado"])
 	}
-	if covil, ok := dados["covil"].(map[string]any); !ok || covil["fases"] == nil {
+	if covil, ok := dados["covil"].(map[string]any); !ok || len(covil["masmorras"].([]any)) != 2 || covil["masmorras"].([]any)[1].(map[string]any)["fases"] == nil {
 		t.Fatalf("dados.covil deveria trazer fases estáticas: %v", dados["covil"])
 	}
 	// Verifica que o catálogo derivado de /dados.<ver>.json gera o mesmo MundoHash de OP_HELLO_S.
