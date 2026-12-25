@@ -62,7 +62,7 @@ const (
 type chatItem struct {
 	Em     int64  `json:"em"`
 	De     string `json:"de"`
-	ID     string `json:"id"`
+	ID     int64  `json:"id"`
 	Agente bool   `json:"agente"`
 	Grupo  bool   `json:"grupo"`
 	Texto  string `json:"texto"`

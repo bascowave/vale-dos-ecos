@@ -259,7 +259,7 @@ func (b *Banco) AoFechar(fn func()) {
 // Fechar fecha o banco (incluindo o pool somente leitura, se separado).
 func (b *Banco) Fechar() error {
 	b.mu.Lock()
-	ganchos := append([]func() nil, b.aoFechar...)
+	ganchos := b.aoFechar
 	b.aoFechar = nil
 	b.mu.Unlock()
 	for _, fn := range ganchos {

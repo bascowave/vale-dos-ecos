@@ -807,12 +807,18 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 		"senha": "senha forte desafios v2",
 	}, "")
 	tok := reg["token"].(string)
-	conta := int64(reg["conta"].(float64))
+	conta, ok := st.srv.banco.ContaPorNome("HeroinaV2")
+	if !ok {
+		t.Fatal("conta HeroinaV2 não encontrada")
+	}
 
-	wsURL := "ws" + strings.TrimPrefix(st.http.URL, "http") + "/ws"
+	u, _ := url.Parse(st.http.URL)
+	u.Scheme = "ws"
+	u.Path = "/ws"
+	org := "http://" + u.Host
+
 	dialer := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV2, protocolo.SubprotocoloV1}}
-	hdr := http.Header{"Cookie": {"vale_sessao=" + tok}}
-	conn, resp, err := dialer.Dial(wsURL, hdr)
+	conn, resp, err := dialer.Dial(u.String(), http.Header{"Origin": []string{org}})
 	if err != nil {
 		t.Fatalf("dial v2: %v", err)
 	}
@@ -836,7 +842,7 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 	if err != nil || mt != websocket.BinaryMessage {
 		t.Fatalf("ler OP_HELLO_S: mt=%d err=%v", mt, err)
 	}
-	fr, err := protocolo.DecodificarFrame(b, st.srv.rede.catalogo)
+	fr, err := protocolo.DecodificarFrame(b)
 	if err != nil || fr.Cab.Opcode != protocolo.OpHelloS || fr.HelloS == nil {
 		t.Fatalf("OP_HELLO_S inválido: %+v err=%v", fr, err)
 	}
@@ -845,7 +851,7 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 	}
 
 	// Entra no jogo e gera um miniboss de desafio perto do jogador.
-	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+	if err := conn.WriteJSON(map[string]any{"t": "entrar", "token": tok}); err != nil {
 		t.Fatal(err)
 	}
 	var viuFolegoCold bool
@@ -862,7 +868,7 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 		if mt != websocket.BinaryMessage {
 			continue
 		}
-		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		f, err := protocolo.DecodificarFrame(raw)
 		if err != nil {
 			t.Fatalf("decodificar frame inicial: %v", err)
 		}
@@ -897,7 +903,7 @@ func TestVEPv2DesafiosEFolegoIntegracao(t *testing.T) {
 		if mt != websocket.BinaryMessage {
 			continue
 		}
-		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		f, err := protocolo.DecodificarFrame(raw)
 		if err != nil {
 			t.Fatalf("decodificar frame spawn: %v", err)
 		}
@@ -927,12 +933,22 @@ func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
 		"nome":  "OuvinteV1",
 		"senha": "senha forte chat v1",
 	}, "")
+	tokV2 := regV2["token"].(string)
+	tokV1 := regV1["token"].(string)
+	contaV2, okV2 := st.srv.banco.ContaPorNome("FalanteV2")
+	contaV1, okV1 := st.srv.banco.ContaPorNome("OuvinteV1")
+	if !okV2 || !okV1 {
+		t.Fatalf("contas não encontradas: v2=%v v1=%v", okV2, okV1)
+	}
 
-	wsURL := "ws" + strings.TrimPrefix(st.http.URL, "http") + "/ws"
+	u, _ := url.Parse(st.http.URL)
+	u.Scheme = "ws"
+	u.Path = "/ws"
+	org := "http://" + u.Host
 
 	// Conecta cliente V2.
 	dialV2 := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV2}}
-	cV2, _, err := dialV2.Dial(wsURL, http.Header{"Cookie": {"vale_sessao=" + regV2["token"].(string)}})
+	cV2, _, err := dialV2.Dial(u.String(), http.Header{"Origin": []string{org}})
 	if err != nil {
 		t.Fatalf("dial v2: %v", err)
 	}
@@ -945,24 +961,22 @@ func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
 	if _, _, err := cV2.ReadMessage(); err != nil {
 		t.Fatal(err)
 	}
-	if err := cV2.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+	if err := cV2.WriteJSON(map[string]any{"t": "entrar", "token": tokV2}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Conecta cliente legado V1 (deve continuar recebendo {"t":"chat"} individual).
 	dialV1 := websocket.Dialer{Subprotocols: []string{protocolo.SubprotocoloV1}}
-	cV1, _, err := dialV1.Dial(wsURL, http.Header{"Cookie": {"vale_sessao=" + regV1["token"].(string)}})
+	cV1, _, err := dialV1.Dial(u.String(), http.Header{"Origin": []string{org}})
 	if err != nil {
 		t.Fatalf("dial v1: %v", err)
 	}
 	defer cV1.Close()
-	if err := cV1.WriteMessage(websocket.TextMessage, []byte(`{"t":"entrar"}`)); err != nil {
+	if err := cV1.WriteJSON(map[string]any{"t": "entrar", "token": tokV1}); err != nil {
 		t.Fatal(err)
 	}
 
 	// Espera ambos entrarem.
-	contaV2 := int64(regV2["conta"].(float64))
-	contaV1 := int64(regV1["conta"].(float64))
 	esperarEntrada := time.Now().Add(3 * time.Second)
 	for time.Now().Before(esperarEntrada) {
 		st.srv.mundo.Travar()
@@ -975,11 +989,14 @@ func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
 	}
 
 	// 3 personagens falam no mesmo intervalo: V2 recebe em lote {"t":"chats","lista":[...]}; V1 recebe {"t":"chat"} individuais.
-	_, reg3 := st.jsonReq("POST", "/api/registrar", map[string]any{
+	_, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
 		"nome":  "FalanteExtra",
 		"senha": "senha forte chat extra",
 	}, "")
-	conta3 := int64(reg3["conta"].(float64))
+	conta3, ok3 := st.srv.banco.ContaPorNome("FalanteExtra")
+	if !ok3 {
+		t.Fatal("conta FalanteExtra não encontrada")
+	}
 	st.srv.mundo.Travar()
 	pV2 := st.srv.mundo.Jogadores[contaV2]
 	pV1 := st.srv.mundo.Jogadores[contaV1]
@@ -1000,8 +1017,7 @@ func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
 
 	// Envia 4 mensagens globais em rajada pelo WS de cV2: 3 consomem a rajada, a 4ª aciona o limite suave global.
 	for i := 1; i <= 4; i++ {
-		msg, _ := json.Marshal(map[string]any{"t": "chat", "texto": "rajada " + string(rune('0'+i))})
-		if err := cV2.WriteMessage(websocket.TextMessage, msg); err != nil {
+		if err := cV2.WriteJSON(map[string]any{"t": "chat", "texto": "rajada " + string(rune('0'+i))}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1021,7 +1037,7 @@ func TestVEPv2ChatBatchingECooldownGlobal(t *testing.T) {
 		if mt != websocket.BinaryMessage {
 			continue
 		}
-		f, err := protocolo.DecodificarFrame(raw, st.srv.rede.catalogo)
+		f, err := protocolo.DecodificarFrame(raw)
 		if err != nil || f.Cab.Opcode != protocolo.OpJSONCold {
 			continue
 		}
