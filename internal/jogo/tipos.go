@@ -1,0 +1,370 @@
+// Tipos compartilhados do núcleo do jogo: personagem, jogador em memória, criaturas
+// vivas, nós de recurso, efeitos, eventos, falas, balanços e o resultado padrão.
+//
+// Porte fiel de src/mundo.ts (interfaces), src/mercado.ts, src/contratos.ts,
+// src/grupos.ts e src/ranking.ts. Os nomes JSON são os mesmos do TypeScript.
+
+package jogo
+
+// Resultado é a resposta padrão das ações: {ok, valor?, avisos?, erro?}.
+type Resultado struct {
+	Ok     bool     `json:"ok"`
+	Valor  any      `json:"valor,omitempty"`
+	Avisos []string `json:"avisos,omitempty"`
+	Erro   string   `json:"erro,omitempty"`
+}
+
+// Falha devolve um Resultado negado com a mensagem de erro.
+func Falha(msg string) Resultado { return Resultado{Ok: false, Erro: msg} }
+
+// Modo é o modo de controle do personagem no ranking: 'h' humano, 'r' rotina, 'a' agente.
+type Modo string
+
+// XpPorModo é a experiência acumulada por modo de controle e por perícia.
+type XpPorModo map[Modo]map[Pericia]int
+
+// Balanco é o que aconteceu com o personagem num período (online, ausência ou história).
+type Balanco struct {
+	Desde  int64           `json:"desde"`
+	Itens  map[string]int  `json:"itens"`
+	XP     map[Pericia]int `json:"xp"`
+	Ouro   int64           `json:"ouro"`
+	Abates map[string]int  `json:"abates"`
+	Mortes int             `json:"mortes"`
+	Avisos []string        `json:"avisos,omitempty"`
+}
+
+func novoBalanco(desde int64) *Balanco {
+	return &Balanco{
+		Desde:  desde,
+		Itens:  map[string]int{},
+		XP:     map[Pericia]int{},
+		Abates: map[string]int{},
+	}
+}
+
+func (b *Balanco) juntar(outro *Balanco) {
+	if outro == nil {
+		return
+	}
+	for k, v := range outro.Itens {
+		b.Itens[k] += v
+	}
+	for k, v := range outro.XP {
+		b.XP[k] += v
+	}
+	b.Ouro += outro.Ouro
+	for k, v := range outro.Abates {
+		b.Abates[k] += v
+	}
+	b.Mortes += outro.Mortes
+	b.Avisos = append(b.Avisos, outro.Avisos...)
+}
+
+// HistoriaDeVida é o acumulado de toda a vida do personagem (o TS chama de Historia;
+// o nome foi alongado porque missoes.go já declara o tipo Historia para os capítulos).
+type HistoriaDeVida struct {
+	Balanco
+	Contratos int `json:"contratos"`
+	Missoes   int `json:"missoes,omitempty"`
+}
+
+// Contrato é um pedido de um quadro (missão ou trabalho avulso) aceito pelo personagem.
+type Contrato struct {
+	ID         int64   `json:"id"`
+	Quadro     string  `json:"quadro"`
+	Tamanho    int     `json:"tamanho"`
+	Tipo       string  `json:"tipo"`
+	Alvo       string  `json:"alvo"`
+	Quantidade int     `json:"quantidade"`
+	Feito      int     `json:"feito"`
+	Ouro       int64   `json:"ouro"`
+	XP         int     `json:"xp"`
+	Pericia    Pericia `json:"pericia"`
+	Aceito     bool    `json:"aceito,omitempty"`
+}
+
+// EtapaQuadro é o progresso da missão do povoado dentro do quadro.
+type EtapaQuadro struct {
+	N     int `json:"n"`
+	Feito int `json:"feito"`
+}
+
+// Quadro é o conjunto de contratos de um povoado num ciclo.
+type Quadro struct {
+	Ciclo     int          `json:"ciclo"`
+	Postos    int          `json:"postos"`
+	Confianca int          `json:"confianca"`
+	Missao    int          `json:"missao"`
+	Etapa     *EtapaQuadro `json:"etapa"`
+}
+
+// Monte são itens no chão, à espera do dono. Só ele vê e pega.
+type Monte struct {
+	ID      int    `json:"id"`
+	Item    string `json:"item"`
+	N       int    `json:"n"`
+	X       int    `json:"x"`
+	Y       int    `json:"y"`
+	Ate     int64  `json:"ate"`
+	Largado bool   `json:"largado,omitempty"`
+}
+
+// PrimeirosLista são os quatro primeiros passos mostrados a quem acabou de chegar.
+var PrimeirosLista = []string{"andar", "coletar", "rotina", "contrato"}
+
+// DadosPersonagem é o que fica salvo no banco para cada personagem.
+//
+// Jogador.D aponta para a cópia viva deste struct (ponteiro, para que promoções de
+// nível, dano e gravações enxerguem o mesmo estado sem cópias).
+type DadosPersonagem struct {
+	ID              int64              `json:"id"`
+	Nome            string             `json:"nome"`
+	X               int                `json:"x"`
+	Y               int                `json:"y"`
+	Vida            float64            `json:"vida"`
+	Ouro            int64              `json:"ouro"`
+	Aparencia       Aparencia          `json:"aparencia"`
+	Criado          int64              `json:"criado"`
+	XP              map[Pericia]int    `json:"xp"`
+	Mochila         map[string]int     `json:"mochila"`
+	Cofre           map[string]int     `json:"cofre"`
+	Equipado        map[Slot]string    `json:"equipado"`
+	Contratos       []Contrato         `json:"contratos"`
+	ProximoContrato int64              `json:"proximoContrato"`
+	Quadros         map[string]*Quadro `json:"quadros,omitempty"`
+	Grimorio        map[string]Plano   `json:"grimorio"`
+	Plano           *EstadoPlano       `json:"plano"`
+	Interrompido    *EstadoPlano       `json:"interrompido,omitempty"`
+	Instintos       Instintos          `json:"instintos"`
+	AgentePermitido bool               `json:"agentePermitido"`
+	Ausencia        *Balanco           `json:"ausencia"`
+	UltimaPresenca  int64              `json:"ultimaPresenca"`
+	Alforjes        int                `json:"alforjes,omitempty"`
+	Frase           string             `json:"frase,omitempty"`
+	Historia        *HistoriaDeVida    `json:"historia,omitempty"`
+	Primeiros       *[]string          `json:"primeiros,omitempty"`
+	XpModo          XpPorModo          `json:"xpModo,omitempty"`
+	Chao            []Monte            `json:"chao,omitempty"`
+	ProximoMonte    int                `json:"proximoMonte,omitempty"`
+	Fragmentos      int                `json:"fragmentos,omitempty"`
+	Titulos         []string           `json:"titulos,omitempty"`
+	Titulo          string             `json:"titulo,omitempty"`
+	Feitos          *DadosFeitos       `json:"feitos,omitempty"`
+	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
+}
+
+// Corpo é o que toda entidade do mundo tem em comum (o "corpo" do TS).
+type Corpo struct {
+	ID     string `json:"id"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Bloco  int    `json:"bloco"`
+	Versao int    `json:"versao"`
+	JSON   string `json:"json"`
+	Classe string `json:"classe"`
+}
+
+func (c *Corpo) GetCorpo() *Corpo { return c }
+
+// Entidade é qualquer coisa que ocupa o mapa e aparece para os clientes.
+type Entidade interface {
+	GetCorpo() *Corpo
+}
+
+// Direcao é o rumo que o jogador está segurando (pode ser diagonal).
+type Direcao struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// Foco é o alvo que o jogador está mirando: atacar uma criatura, coletar um recurso ou pegar um monte.
+type Foco struct {
+	Tipo string `json:"tipo"`
+	ID   string `json:"id"`
+	Auto bool   `json:"auto,omitempty"` // revide automático, sem ordem direta
+}
+
+// Progresso é a tarefa demorada em andamento (fabricar na bancada).
+type Progresso struct {
+	Tipo string `json:"tipo"`
+	Item string `json:"item"`
+	Fim  int64  `json:"fim"`
+	Dur  int    `json:"dur"`
+}
+
+// VenenoAtivo é o veneno que uma criatura passou no jogador.
+type VenenoAtivo struct {
+	Dano   int    `json:"dano"`
+	Restam int    `json:"restam"`
+	Em     int64  `json:"em"`
+	De     string `json:"de"`
+}
+
+// AvisoCriatura é o grito de pancada que antecede o golpe em área de um chefe.
+type AvisoCriatura struct {
+	X     int   `json:"x"`
+	Y     int   `json:"y"`
+	Raio  int   `json:"raio"`
+	Desde int64 `json:"desde"`
+	Fim   int64 `json:"fim"`
+}
+
+// Jogador é a entidade em memória de um personagem conectado (ou com rotina rodando).
+type Jogador struct {
+	Corpo
+	D *DadosPersonagem `json:"d"`
+	// Controle
+	Pastagem    bool // reservado
+	Rota        []int
+	RotaPara    string
+	RotaEm      int64
+	Direcao     *Direcao
+	Foco        *Foco
+	OrdemEm     int64
+	Progresso   *Progresso
+	Agressor    *CriaturaViva
+	Fuga        bool
+	Descansando bool
+	Guardando   bool
+	EsperaAte   int64
+	Evitar      map[string]int64
+	Veneno      *VenenoAtivo
+	Conexoes    int
+	AgenteEm    int64
+	Assumido    bool
+	SoltaEm     int64 // quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
+	Relogio     int64 // última vez que o tempo do plano foi contado
+	Eventos     []Evento
+	Ouvintes    []*Ouvinte
+	Balanco     *Balanco
+	Sujo        bool
+	FalouEm     int64
+	AvisoChaoEm int64
+	Recentes    []Plano
+	// Temporizadores
+	Dur       int
+	LivreEm   int64
+	GolpeEm   int64
+	ComerEm   int64
+	CombateEm int64
+	RenasceEm int64
+	RegenEm   int64
+	Alvo      int64 // reservado
+}
+
+// CriaturaViva é a criatura em memória. (conteudo.go já usa o nome Criatura para a
+// definição da espécie em CRIATURAS; o TS chama as duas de Criatura.)
+type CriaturaViva struct {
+	Corpo
+	Tipo      string            `json:"tipo"`
+	Vida      float64           `json:"vida"`
+	OrigemX   int               `json:"origemX"`
+	OrigemY   int               `json:"origemY"`
+	Alvo      *Jogador          `json:"alvo"`
+	Dur       int               `json:"dur"`
+	LivreEm   int64             `json:"livreEm"`
+	GolpeEm   int64             `json:"golpeEm"`
+	RenasceEm int64             `json:"renasceEm"`
+	Danos     map[int64]float64 `json:"danos"`
+	Voltando  bool              `json:"voltando"`
+	Aviso     *AvisoCriatura    `json:"aviso"`
+	PancadaEm int64             `json:"pancadaEm"`
+	LutaDesde int64             `json:"lutaDesde"`
+	TrocaEm   int64             `json:"trocaEm"`
+	Invocou    int               `json:"invocou"`
+	Furioso    bool              `json:"furioso"`
+	VidaMax    float64           `json:"vidaMax"`
+	RecuperaEm int64             `json:"recuperaEm,omitempty"`
+	Evento     string            `json:"evento,omitempty"`
+	Meta       *Ponto            `json:"meta,omitempty"`
+	Rota       []int             `json:"rota,omitempty"`
+}
+
+// NoRecurso é um nó de recurso em memória (madeira, minério, erva...).
+type NoRecurso struct {
+	Corpo
+	Tipo      string `json:"tipo"`
+	Cargas    int    `json:"cargas"`
+	RenasceEm int64  `json:"renasceEm"`
+}
+
+// Fala é uma mensagem do chat local ou do grupo.
+type Fala struct {
+	T      int64  `json:"t"`
+	De     string `json:"de"`
+	ID     int64  `json:"id"`
+	Agente bool   `json:"agente"`
+	Texto  string `json:"texto"`
+	Grupo  *int64 `json:"grupo,omitempty"`
+}
+
+// Ouvinte é um ouvinte de eventos do diário. Ponteiro para que o transporte
+// possa remover exatamente o ouvinte que registrou (funções não são comparáveis em Go).
+type Ouvinte struct {
+	F func(Evento)
+}
+
+// Evento é uma linha do diário do personagem (com número de sequência).
+type Evento struct {
+	Seq   int64  `json:"seq"`
+	T     int64  `json:"t"`
+	Tipo  string `json:"tipo"`
+	Texto string `json:"texto"`
+}
+
+// Efeito é um efeito visual/sonoro enviado aos clientes.
+type Efeito struct {
+	X int            `json:"x"`
+	Y int            `json:"y"`
+	F map[string]any `json:"f"`
+}
+
+// Perfil é o resumo público de um personagem (para o ranking e a ficha).
+type PerfilHistoria struct {
+	Desde     int64          `json:"desde"`
+	Abates    map[string]int `json:"abates"`
+	Mortes    int            `json:"mortes"`
+	Contratos int            `json:"contratos"`
+	Missoes   int            `json:"missoes"`
+	Coletados int            `json:"coletados"`
+}
+
+type Perfil struct {
+	ID         string          `json:"id"`
+	Nome       string          `json:"nome"`
+	Frase      string          `json:"frase"`
+	Aparencia  Aparencia       `json:"aparencia"`
+	Equipado   map[Slot]string `json:"equipado"`
+	Criado     int64           `json:"criado"`
+	Niveis     map[Pericia]int `json:"niveis"`
+	Patente    *int            `json:"patente"`
+	Titulo     string          `json:"titulo,omitempty"`
+	Controle   *string         `json:"controle"`
+	VidaMaxima int             `json:"vidaMaxima"`
+	Ataque     int             `json:"ataque"`
+	Defesa     int             `json:"defesa"`
+	Historia   PerfilHistoria   `json:"historia"`
+	Conquistas *FichaConquistas `json:"conquistas,omitempty"`
+}
+
+// Lancamento é um lançamento do mercado feito em nome de uma conta.
+type Lancamento struct {
+	Ouro      int64
+	Item      string
+	N         int
+	Devolucao bool
+	Aviso     string
+}
+
+// Demanda é o quanto o povoado ainda quer de um item (histórico de preços).
+type Demanda struct {
+	Fator float64 `json:"fator"`
+	Em    int64   `json:"em"`
+}
+
+// Personalizacao é o que o jogador pode mudar da própria aparência e frase.
+type Personalizacao struct {
+	Aparencia *Aparencia
+	Frase     *string
+}

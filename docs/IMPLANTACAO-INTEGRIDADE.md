@@ -16,7 +16,9 @@ Entrega pequena, sem recurso novo para quem joga: conferência de itens e quanti
 O banco usa WAL: copiar só o `vale.db` com o jogo ligado pode deixar dados de fora. No terminal do contêiner, com o jogo no ar:
 
 ```sh
-node -e "const {DatabaseSync}=require('node:sqlite');const f='/app/dados/backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.db';new DatabaseSync('/app/dados/vale.db').exec(\"VACUUM INTO '\"+f+\"'\");const d=new DatabaseSync(f,{readOnly:true});console.log(f,d.prepare('PRAGMA integrity_check').get(),d.prepare('SELECT COUNT(*) personagens FROM personagens').get())"
+F="/app/dados/backup-$(date -u +%Y-%m-%dT%H-%M-%S-%3NZ).db"
+sqlite3 /app/dados/vale.db "VACUUM INTO '$F'"
+sqlite3 -readonly "$F" "PRAGMA integrity_check; SELECT COUNT(*) FROM personagens;"
 ```
 
 - [ ] `integrity_check: 'ok'` e o número de personagens esperado.
@@ -29,8 +31,8 @@ O histórico de negócios só guarda 7 dias, e valores inválidos são retirados
 Na sua máquina, sobre a cópia, nunca no servidor:
 
 ```sh
-node scripts/auditoria-saldos.ts caminho/da/copia.db          # só o número das contas
-node scripts/auditoria-saldos.ts caminho/da/copia.db --nomes  # com o nome do personagem
+go run ./cmd/auditoria-saldos caminho/da/copia.db          # só o número das contas
+go run ./cmd/auditoria-saldos caminho/da/copia.db --nomes  # com o nome do personagem
 ```
 
 `invalido`: valor impossível. `alto`: saldo ou negócio muito acima do resto. `conferir`: não bate com a história do personagem, mas pode ter explicação. Nada é corrigido sozinho; decida caso a caso.

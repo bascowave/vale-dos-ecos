@@ -1,4 +1,4 @@
-// Opções de personalização: nomes e cores. A ordem dos campos e a quantidade de opções são as mesmas de src/aparencia.ts.
+// Opções de personalização: nomes e cores. A ordem dos campos e a quantidade de opções são as mesmas de internal/jogo/aparencia.go.
 export const OPCOES = {
   corpo: ['Homem', 'Mulher'],
   pele: [['Porcelana', '#f9dcc4'], ['Clara', '#f6cfa6'], ['Rosada', '#f0be94'], ['Dourada', '#d79a6a'], ['Morena', '#c07f50'], ['Castanha', '#a9683f'], ['Escura', '#7f4a2f'], ['Retinta', '#5a3322']],

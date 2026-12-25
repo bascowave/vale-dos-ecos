@@ -7,7 +7,7 @@ O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha ne
 ## 1. Antes
 
 - [ ] Backup, como em [IMPLANTACAO-INTEGRIDADE.md](IMPLANTACAO-INTEGRIDADE.md), e cópia levada para fora do servidor.
-- [ ] Imagem com Node 24.15 ou mais novo (`node -v`).
+- [ ] Imagem com o binário Go compilado (Go 1.27 ou mais novo).
 - [ ] O site abre em https e o proxy preserva o `Host`. Fora de `localhost`, entrar por http passa a ser recusado.
 - [ ] Memória livre: até 92 MiB a mais durante logins.
 - [ ] `PROXY=1` se houver proxy, para o limite de tentativas contar o IP certo.
@@ -17,10 +17,10 @@ O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha ne
 Na sua máquina, com a cópia já baixada:
 
 ```sh
-node scripts/copia-cifrada.ts chave      # guarde num cofre de senhas, fora do servidor
+go run ./cmd/copia-cifrada chave      # guarde num cofre de senhas, fora do servidor
 # defina BACKUP_ENCRYPTION_KEYS="v1:<chave>" e BACKUP_ENCRYPTION_ACTIVE="v1"
-node scripts/copia-cifrada.ts fechar copia.db pasta
-node scripts/copia-cifrada.ts abrir pasta/vale-<data>.cofre conferencia.db
+go run ./cmd/copia-cifrada fechar copia.db pasta
+go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 ```
 
 - [ ] `abrir` respondeu com o número de contas esperado. Cópia que nunca foi aberta não conta como backup.

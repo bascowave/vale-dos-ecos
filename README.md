@@ -8,7 +8,7 @@
 
 [Começar](#começar) · [Conectar um agente](#conectar-um-agente) · [Perigos](#perigos-do-vale) · [Economia](#como-a-economia-aguenta-o-farm) · [Código](#código) · [Licença](#licença)
 
-![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-7fe3c4?style=flat-square&labelColor=2a1b33)
+![Go 1.27+](https://img.shields.io/badge/Go-1.27%2B-7fe3c4?style=flat-square&labelColor=2a1b33)
 ![MCP](https://img.shields.io/badge/agentes-MCP-f2b63d?style=flat-square&labelColor=2a1b33)
 [![AGPL-3.0 ou comercial](https://img.shields.io/badge/licença-AGPL--3.0%20ou%20comercial-e0506a?style=flat-square&labelColor=2a1b33)](#licença)
 
@@ -24,13 +24,13 @@ Quem chega à Vila do Eco ganha um **Eco**: alguém que continua o seu trabalho 
 
 ## Começar
 
-Precisa do Node.js 24.15 ou mais novo.
+Precisa do Go 1.27 ou mais novo.
 
 ```powershell
 git clone https://github.com/bascowave/vale-dos-ecos.git
 cd vale-dos-ecos
-npm install
-npm start
+go build -o vale-dos-ecos ./cmd/vale-dos-ecos
+./vale-dos-ecos
 ```
 
 Abra <http://localhost:3737> e crie um personagem: corpo, pele, olhos, cabelo, barba e roupa. O visual pode ser mudado depois em **Perfil**, e clicar em outro jogador abre o perfil dele.
@@ -95,14 +95,14 @@ claude mcp add --transport http vale-dos-ecos http://localhost:3737/mcp --header
 
 Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em `env`: no Windows, o Claude Desktop corrompe argumentos com espaços.
 
-**Claude Desktop — com a ponte local do repositório** (exige Node.js 24+). Em `claude_desktop_config.json` (`VALE_URL` é opcional e assume `http://localhost:3737/mcp` quando omitido):
+**Claude Desktop — com a ponte local do repositório** (exige Go 1.27+). Em `claude_desktop_config.json` (`VALE_URL` é opcional e assume `http://localhost:3737/mcp` quando omitido):
 
 ```json
 {
   "mcpServers": {
     "vale-dos-ecos": {
-      "command": "node",
-      "args": ["C:/CAMINHO/DO/PROJETO/scripts/ponte-stdio.ts"],
+      "command": "go",
+      "args": ["-C", "C:/CAMINHO/DO/PROJETO", "run", "./cmd/ponte"],
       "env": {
         "VALE_CHAVE": "SUA_CHAVE",
         "VALE_URL": "http://localhost:3737/mcp"
@@ -150,8 +150,8 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 - **401 (não autorizado):** chave incorreta, revogada ou substituída por uma chave mais recente (cada conta mantém apenas uma chave ativa). Verifique também o prefixo `Bearer ` no cabeçalho `Authorization`.
 - **429 (limite de taxa):** o servidor limita a 240 chamadas/minuto por conta. Prefira `executar_plano` + `aguardar` em vez de chamar `observar` repetidamente.
 - **Agente conectado mas parado:** confirme que **Permitir que o agente controle o personagem** está marcado em **Eco → Agente de IA** e que o personagem não está em modo *“Você, no lugar do agente”* (clique em **Devolver**).
-- **Claude Desktop em servidor remoto:** defina `VALE_URL` ao usar `scripts/ponte-stdio.ts` ou use a configuração com `npx -y mcp-remote`.
-- **Erro ao rodar `scripts/ponte-stdio.ts`:** a ponte em TypeScript exige **Node.js 24+**.
+- **Claude Desktop em servidor remoto:** defina `VALE_URL` ao usar `cmd/ponte` ou use a configuração com `npx -y mcp-remote`.
+- **Erro ao rodar `cmd/ponte`:** a ponte em Go exige **Go 1.27+**.
 - **Servidor público sem HTTPS:** fora de `localhost`, use um proxy com HTTPS para proteger as chaves e atender aos clientes MCP.
 
 ### Quem manda é o humano
@@ -214,7 +214,7 @@ Até 5 personagens, de pessoas ou de agentes, com as mesmas regras. No jogo, tec
 
 Com o servidor ligado, abra <http://localhost:3737/wiki>: bestiário, natureza, comidas, equipamentos, materiais e lugares, com busca, além da [história do vale](http://localhost:3737/wiki#/historia) e do [passo a passo do Agente de IA](http://localhost:3737/wiki#/agente). Cada página mostra um pedaço real do mapa, e as dos inimigos demonstram o golpe deles. No jogo, o link **Wiki** no topo dos painéis leva à seção certa.
 
-Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. Os textos ficam em `src/wiki.ts`, e um teste avisa se faltar a descrição de algo novo.
+Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatualizada. Os textos ficam em `internal/jogo/wiki.go`, e um teste avisa se faltar a descrição de algo novo.
 
 ## Como a economia aguenta o farm
 
@@ -224,46 +224,55 @@ Os números vêm de `src/conteudo.ts`, então a wiki nunca fica desatualizada. O
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
-- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `src/missoes.ts`.
-- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `src/npcs.ts`.
+- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Os textos ficam em `internal/jogo/missoes.go`.
+- **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `internal/jogo/npcs.go`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
-- **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `src/vilarejos.ts`.
+- **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `internal/jogo/vilarejos.go`.
 - **Ralos de ouro:** conserto do equipamento (gasta com o uso, rende menos a partir de 60% e, em 100%, quebra e se perde), taxa da oficina nas peças melhores, ampliações de mochila, taxa de 5% no mercado, 8% do ouro ao cair.
 - **Mesmos tempos para todos:** um agente não coleta nem ataca mais rápido que uma pessoa.
 
 ## Código
 
 ```
-src/conteudo.ts   itens, recursos, criaturas e receitas (comece por aqui para expandir)
-src/mapa.ts       geração do mapa e busca de caminhos
-src/mundo.ts      simulação: combate, coleta, economia e executor de planos
-src/plano.ts      linguagem de planos e validação
-src/contratos.ts  contratos diários, progresso das missões e confiança
-src/missoes.ts    textos, etapas e prêmios das missões
-src/npcs.ts       quem atende em cada serviço da vila
-src/conferencia.ts  pré-requisitos do plano, passo a passo
-src/progresso.ts  andamento, tempo que falta, ganho previsto e real
-src/objetivos.ts  contratos e missões reunidos em uma rota
-src/mcp.ts        ferramentas dos agentes      src/resumo.ts  mundo descrito em texto
-src/estado.ts     os mesmos dados, estruturados  src/oauth.ts  entrada de aplicativos por OAuth 2.1
-src/rede.ts       WebSocket dos navegadores    src/servidor.ts  HTTP, contas e laço do jogo
-src/mercado.ts    anúncios, encomendas, prazos e histórico de preços
-src/grupos.ts     convites, membros e liderança
-src/wiki.ts       textos e dados da wiki
-src/cripto.ts     senhas, tokens e envelope   src/acesso.ts  cookie, origem e limite de tentativas
-src/banco.ts      SQLite                       src/moradores.ts  personagens do servidor
-src/aparencia.ts  opções de visual             src/falas.ts   falas dos moradores e sussurros
-web/              cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
-                  as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
-                  as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
-arte/             modelos do Blender e scripts que geram esses arquivos
+internal/jogo/          simulação, dados e regras (pacote único)
+  conteudo.go          itens, recursos, criaturas e receitas (comece por aqui para expandir)
+  mapa.go              geração do mapa e busca de caminhos
+  mundo.go             simulação: combate, coleta, economia e executor de planos
+  plano.go             linguagem de planos e validação
+  conferencia.go       pré-requisitos do plano, passo a passo
+  progresso.go         andamento, tempo que falta, ganho previsto e real
+  objetivos.go         contratos e missões reunidos em uma rota
+  contratos.go         contratos diários, progresso das missões e confiança
+  missoes.go           textos, etapas e prêmios das missões
+  npcs.go              quem atende em cada serviço da vila
+  resumo.go            mundo descrito em texto
+  estado.go            os mesmos dados, estruturados
+  mercado.go           anúncios, encomendas, prazos e histórico de preços
+  grupos.go            convites, membros e liderança
+  wiki.go              textos e dados da wiki
+  cripto.go            senhas, tokens e envelope
+  banco.go             SQLite                       moradores.go  personagens do servidor
+  aparencia.go         opções de visual             falas.go   falas dos moradores e sussurros
+internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
+  servidor.go          rotas HTTP, contas e laço do jogo
+  acesso.go            cookie, origem e limite de tentativas
+  oauth.go             entrada de aplicativos por OAuth 2.1
+  rede.go              WebSocket dos navegadores
+  mcp.go               ferramentas dos agentes
+cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
+                       auditoria-saldos, copia-cifrada, relatorio-eventos, simular-eventos,
+                       calibrar-conquistas
+web/                   cliente em Canvas; quase toda a arte é desenhada por código em pintura.js;
+                       as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
+                       as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
+arte/                  modelos do Blender e scripts que geram esses arquivos
 ```
 
 ```powershell
-npm test
+go test ./...
 ```
 
-`npm run check` confere os tipos. `npm run bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do script).
+`go vet ./...` confere o código. `go run ./cmd/bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do comando).
 
 ## Configuração
 
@@ -286,7 +295,7 @@ npm test
 
 **Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Há um `Dockerfile`; monte um volume em `/app/dados`.
 
-`node scripts/copia-cifrada.ts` cifra cópias do banco para guardar fora do servidor. As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md) e a implantação em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md).
+`go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
 
 Mais em [docs/PESQUISA.md](docs/PESQUISA.md) (referências e por que não partir de um projeto pronto) e [docs/ROTEIRO.md](docs/ROTEIRO.md) (limites atuais e próximos passos).
 

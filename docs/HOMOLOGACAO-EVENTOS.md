@@ -25,9 +25,9 @@ Roteiro para conferir num servidor separado, com contas fictícias. A chave `EVE
 
 ## Acompanhar
 
-`node scripts/relatorio-eventos.ts copia.db 14`, numa cópia do banco, mostra participação, vitórias, quedas, prêmios, peso no ouro do dia e se o portão da Fase 2 passa. "Pares a conferir" pede olhar humano: amigos e o próprio agente também jogam juntos.
+`go run ./cmd/relatorio-eventos copia.db 14`, numa cópia do banco, mostra participação, vitórias, quedas, prêmios, peso no ouro do dia e se o portão da Fase 2 passa. "Pares a conferir" pede olhar humano: amigos e o próprio agente também jogam juntos.
 
-`node scripts/simular-eventos.ts invasao_prado 1x5,3x5 4` repete o balanceamento em memória.
+`go run ./cmd/simular-eventos invasao_prado 1x5,3x5 4` repete o balanceamento em memória.
 
 ## Desligar e voltar atrás
 

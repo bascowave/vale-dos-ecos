@@ -29,8 +29,8 @@ Outro valor impede o servidor de subir.
 
 1. Cópia de segurança do banco, como em [IMPLANTACAO-INTEGRIDADE.md](IMPLANTACAO-INTEGRIDADE.md).
 2. `CONQUISTAS=contar` por duas semanas. As metas atuais vêm de simulação (1h30, 7h30 e 30h), não de jogo real.
-3. Numa cópia do banco, fora do servidor: `node scripts/calibrar-conquistas.ts copia.db`. O script só lê e só trata coleta, caça e ofício. O ritmo é o intervalo entre feitos iguais seguidos, com até 5 minutos entre eles.
-4. Ajuste as metas em `src/conquistas.ts` **antes** de publicar e rode `npm test`.
+3. Numa cópia do banco, fora do servidor: `go run ./cmd/calibrar-conquistas copia.db`. O utilitário só lê e só trata coleta, caça e ofício. O ritmo é o intervalo entre feitos iguais seguidos, com até 5 minutos entre eles.
+4. Ajuste as metas em `internal/jogo/conquistas.go` **antes** de publicar e rode `go test ./...`.
 5. `CONQUISTAS=1`. Quem já tem direito recebe ao entrar, num aviso só, com a data da publicação.
 
 Voltar para `0`, ou para uma versão sem conquistas, não apaga nada: a tabela `conquistas` e o campo `feitos` do personagem ficam parados. O que for feito nesse período não conta.
