@@ -18,19 +18,20 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 |---|---|---|---|
 | 1 | 13 | 4–5 | 5 |
 | 7 | 28–29 | 10–14 | 12–14 |
-| 14 | 34 | 16 | 16–17 |
-| 30 | 34 | 21–27 | 23–28 |
+| 14 | 34 | 15–17 | 15–18 |
+| 30 | 34 | 20–27 | 23–28 |
 | 60 | 34 | 30–34 | 32–36 |
 | 90 | 34 | 34 | 36 |
 
 - **Quem joga sozinho termina no máximo 34:** `atalaia 4` e `abrigo 4` pedem chefes, que o simulador só libera para grupo.
-- **Fim da história:** o agente esgota a que pode fazer entre os dias 10 e 12; o humano, entre 55 e 78; o grupo termina tudo entre 53 e 75. Com 4 h por dia (`-minutos 240`), são 21 a 28 dias para o humano e 21 a 27 para o grupo.
-- **A maior espera do humano** é de 6 a 8 dias, até `porteira 5` (Corte 17), entre os dias 9 e 21. A do grupo é de 5 a 8 dias, até `salina 4`.
+- **Fim da história:** o agente esgota a que pode fazer entre os dias 10 e 11; o humano, entre 55 e 79; o grupo termina tudo entre 53 e 75. Com 4 h por dia (`-minutos 240`), são 21 a 28 dias para o humano e 21 a 27 para o grupo.
+- **A maior espera** é de 6 a 8 dias, já no fim da história: até `vila 4` ou `salina 4` para o humano, até `salina 4` para o grupo.
+- **`porteira 5`** pede Corte 17 e barras de ferro. Com barras de aço, pedia também o treino até Ofício 14, e a espera era de 6 a 8 dias. Agora é de no máximo 2.
 - **`porteira 6`** pede Pesca 22, no meio do treino que vai do 19 de `moinho 6` ao 26 de `salina 3`. A espera até ele, que era de 6 a 9 dias, caiu para 2 a 4.
 - **`moinho 6`** pede Pesca 19 e Coleta 19. A `ladeira 4`, que vem antes, agora pede a Coleta, e a espera até ele caiu de 6 a 9 dias para 3 a 5.
-- **O cedro** passou de Corte 28 para 26, o nível do peixe-lua e do lírio-de-sal. `vila 4` termina entre os dias 50 e 70, e `salina 3`, entre 45 e 63.
+- **O cedro** passou de Corte 28 para 26, o nível do peixe-lua e do lírio-de-sal. `vila 4` termina entre os dias 50 e 71, e `salina 3`, entre 45 e 63.
 - **Cooperar quase não acelera:** o grupo ajuda no Combate, e o que segura a história são as perícias de coleta e o Ofício.
-- **Os eventos também não:** sem nenhuma vitória cheia, o humano termina os mesmos 21 capítulos em 30 dias (com 65% de atividade). A vitória só paga Combate, que já sobra.
+- **Os eventos também não:** sem nenhuma vitória cheia, o humano termina 21 capítulos em 30 dias (com 65% de atividade), praticamente os mesmos. A vitória só paga Combate, que já sobra.
 - **Repetição:** perto de 70% do tempo do humano, e de 90% do agente, é treino para liberar o próximo capítulo.
 
 ## Prêmios de estelita

@@ -438,6 +438,14 @@ func TestOsQueSubiramFicaNoMeioDoTreinoDePesca(t *testing.T) {
 	}
 }
 
+// Os dois lados da cerca já pede treino de Corte. O de Ofício, para o aço, fica com a Pedra picada.
+func TestOsDoisLadosDaCercaNaoPedeOTreinoDoAco(t *testing.T) {
+	cerca, pedra := ExigenciaDaMissao(Historias["porteira"].Missoes[4]), ExigenciaDaMissao(Historias["moinho"].Missoes[3])
+	if cerca[PericiaOficio] >= pedra[PericiaOficio] {
+		t.Errorf("cerca %v, pedra picada %v", cerca, pedra)
+	}
+}
+
 func TestMissoesEtapasEmOrdemPremioUmaVezEProximoCapitulo(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Fábio")

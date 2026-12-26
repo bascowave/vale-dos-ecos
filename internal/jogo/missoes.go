@@ -267,8 +267,8 @@ var Historias = map[string]Historia{
 				Abertura: "Desceu um lobo dos picos. Branco. Os daqui não atacam e não fogem: ficam olhando, como quem tenta lembrar de um parente.",
 				Etapas: []Etapa{
 					{Tipo: TipoEntregar, Alvo: "madeira_aroeira", Quantidade: 210, Texto: "Primeiro a cerca do norte. Se a briga vier, que não venha para cima das casas."},
-					{Tipo: TipoFabricar, Alvo: "barra_aco", Quantidade: 45, Texto: "E aço para as trancas. Não é para prender ninguém, é para eu poder dormir."},
-					{Tipo: TipoEntregar, Alvo: "barra_aco", Quantidade: 45, Texto: "Isso. Tranca boa é a que abre fácil do lado certo."},
+					{Tipo: TipoFabricar, Alvo: "barra_ferro", Quantidade: 60, Texto: "E ferro para as trancas. Não é para prender ninguém, é para eu poder dormir."},
+					{Tipo: TipoEntregar, Alvo: "barra_ferro", Quantidade: 60, Texto: "Isso. Tranca boa é a que abre fácil do lado certo."},
 					{Tipo: TipoDesafio, Alvo: "desgarrado", Quantidade: 1, Texto: "Ele está no bosque, e está com medo. Lobo com medo é pior do que lobo com fome. Canse-o, e não caia."},
 				},
 				Fim:   "Voltou mancando e deitou do lado de lá. O da cerca deitou do lado de cá. Tirei a tranca. Metade com metade, eles que se entendam.",
