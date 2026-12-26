@@ -1,5 +1,5 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
-import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
+import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { arDe } from './atmosfera.js';
@@ -165,6 +165,7 @@ function receber(m) {
           const salto = Math.max(Math.abs(n.x - a.px), Math.abs(n.y - a.py)) > 3 || !n.d;
           a.ax = salto ? n.x : a.px; a.ay = salto ? n.y : a.py; a.t0 = t; a.dur = (n.d || 1) + 25; a.ate = t + a.dur + 60;
         }
+        if (eraRec && n.k === 'r' && !mudouCasa && !a.g && n.g) a.voltou = t;
         Object.assign(a, n);
         if (a.k === 'r' && (!eraRec || mudouCasa)) marcarRecurso(a, 1);
       }
@@ -454,11 +455,13 @@ function moldura(e, x, y, t) {
 }
 function desenharEntidade(e, x, y, t) {
   if (e.k === 'r') {
+    const volta = e.g && e.voltou !== undefined ? t - e.voltou : -1;
     if (e.t.startsWith('cardume')) {
+      if (desenharVolta(g, e, x, y, Z, t, volta, calmo)) return;
       if (e.g) desenharCardume(g, e.t, x, y, Z, t, e.x, e.y); return;
     }
     const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
-    sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
+    sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); if (desenharVolta(g, e, x, y, Z, t, volta, calmo)) return; g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
   }
   const anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
   const folha = e.k === 'c' && animacao(e.t);

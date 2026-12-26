@@ -4,7 +4,7 @@ Interface escura e quente, em roxo-ameixa, sobre um mundo de pixel art. Duas cor
 
 ## As regras que não mudam
 
-1. `humano` marca o que é da pessoa; `eco` marca o que é do agente. Não troque nem use como enfeite. São duas exceções: o foco do teclado, que também é `eco`, e o **eco da terra**, um gesto que se repete sem ninguém. No mundo, ele é verde-água **translúcido**, como na introdução. O agente se distingue pelas ondas no chão.
+1. `humano` marca o que é da pessoa; `eco` marca o que é do agente. Não troque nem use como enfeite. São duas exceções: o foco do teclado, que também é `eco`, e o **eco da terra**, um gesto que se repete sem ninguém. No mundo, ele é verde-água **translúcido**, como na introdução. O agente se distingue pelas ondas no chão. É assim que um recurso esgotado volta: o eco sobe do chão e o corpo aparece em seguida, em 1,6 s (`desenharVolta`, em `web/pintura.js`). Já dá para colher desde o começo.
 2. A cor nunca informa sozinha. Junte uma palavra, um ícone ou uma forma.
 3. Tudo tem contorno em `tinta` (`#2a1b33`): sprites, molduras e letras sobre o mundo. Não use preto puro.
 4. Pixels ficam inteiros. Amplie a arte só por 2x, 3x e assim por diante, com `image-rendering: pixelated`.
