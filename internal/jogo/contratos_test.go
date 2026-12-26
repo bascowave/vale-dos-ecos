@@ -412,6 +412,14 @@ func TestMissoesTodoQuadroTemHistoriaValida(t *testing.T) {
 	}
 }
 
+// Cedro, peixe-lua e lírio são o mesmo degrau: com o cedro dois níveis acima, a história parava à espera de Corte.
+func TestCedroNoMesmoDegrauDaPescaEDaColeta(t *testing.T) {
+	cedro, peixe, lirio := RECURSOS["arvore_cedro"].Nivel, RECURSOS["cardume_lua"].Nivel, RECURSOS["lirio"].Nivel
+	if cedro != peixe || cedro != lirio {
+		t.Errorf("cedro %d, peixe-lua %d, lírio %d", cedro, peixe, lirio)
+	}
+}
+
 func TestMissoesEtapasEmOrdemPremioUmaVezEProximoCapitulo(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Fábio")
