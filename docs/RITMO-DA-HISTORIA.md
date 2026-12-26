@@ -24,9 +24,10 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 | 90 | 34 | 34 | 36 |
 
 - **Quem joga sozinho termina no máximo 34:** `atalaia 4` e `abrigo 4` pedem chefes, que o simulador só libera para grupo.
-- **Fim da história:** o agente esgota a que pode fazer entre os dias 10 e 12; o humano, entre 56 e 79; o grupo termina tudo entre 53 e 77. Com 4 h por dia (`-minutos 240`), são 21 a 29 dias para o humano e 21 a 28 para o grupo.
-- **A maior espera do humano** é de 6 a 9 dias, até `moinho 6` (Pesca 19 e Coleta 19). A espera até `porteira 6` (Pesca 26) é quase igual. A do grupo, no ritmo de 65%, é de 10 dias, até `salina 4`.
-- **O cedro** passou de Corte 28 para 26, o nível do peixe-lua e do lírio-de-sal. `vila 4`, que era a maior espera (7 a 11 dias), termina entre os dias 33 e 46, em vez de 53 a 74. Em troca, `salina 3` volta para os dias 51 a 72, porque o simulador treina Corte antes de Pesca.
+- **Fim da história:** o agente esgota a que pode fazer entre os dias 10 e 12; o humano, entre 55 e 78; o grupo termina tudo entre 53 e 75. Com 4 h por dia (`-minutos 240`), são 21 a 28 dias para o humano e 21 a 27 para o grupo.
+- **A maior espera** é até `porteira 6` (Pesca 26): de 6 a 9 dias para o humano e de 6 a 8 para o grupo.
+- **`moinho 6`** pede Pesca 19 e Coleta 19. A `ladeira 4`, que vem antes, agora pede a Coleta, e a espera até ele caiu de 6 a 9 dias para 3 a 5.
+- **O cedro** passou de Corte 28 para 26, o nível do peixe-lua e do lírio-de-sal. `vila 4` termina entre os dias 43 e 61, em vez de 53 a 74, e `salina 3`, entre 50 e 71.
 - **Cooperar quase não acelera:** o grupo ajuda no Combate, e o que segura a história são as perícias de coleta e o Ofício.
 - **Os eventos também não:** sem nenhuma vitória cheia, o humano termina os mesmos 21 capítulos em 30 dias (com 65% de atividade). A vitória só paga Combate, que já sobra.
 - **Repetição:** perto de 70% do tempo do humano, e de 90% do agente, é treino para liberar o próximo capítulo.
