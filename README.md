@@ -267,7 +267,7 @@ internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
 protocol/              contrato VEP-v2 (vep-v2.json), vetores de ouro (vectors.json) e paridade JS (test_parity.mjs)
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
                        auditoria-saldos, copia-cifrada, importar-postgres, relatorio-eventos, simular-eventos, simular-desafios,
-                       calibrar-conquistas
+                       simular-historia, calibrar-conquistas
 web/                   cliente em Canvas (ES Modules vanilla, zero bundler);
                        protocolo.js e rede.js implementam VEP-v2 resiliente com fallback vale-v1;
                        dom.js centraliza criação segura de DOM;
