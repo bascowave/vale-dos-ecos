@@ -205,7 +205,7 @@ var RECURSOS, ordemRecursos = montarMapa([]par[Recurso]{
 	{"carvalho", Recurso{Nome: "Carvalho", Pericia: PericiaCorte, Nivel: 9, Item: "madeira_carvalho", XP: 22, Tempo: 3200, Cargas: 6, Renasce: 50_000}},
 	{"arvore_aroeira", Recurso{Nome: "Aroeira", Pericia: PericiaCorte, Nivel: 14, Item: "madeira_aroeira", XP: 28, Tempo: 3700, Cargas: 5, Renasce: 65_000}},
 	{"arvore_brasa", Recurso{Nome: "Árvore de pau-brasa", Pericia: PericiaCorte, Nivel: 19, Item: "madeira_brasa", XP: 42, Tempo: 4200, Cargas: 5, Renasce: 80_000}},
-	{"arvore_cedro", Recurso{Nome: "Cedro-branco", Pericia: PericiaCorte, Nivel: 28, Item: "madeira_cedro", XP: 72, Tempo: 5000, Cargas: 5, Renasce: 100_000}},
+	{"arvore_cedro", Recurso{Nome: "Cedro-branco", Pericia: PericiaCorte, Nivel: 26, Item: "madeira_cedro", XP: 72, Tempo: 5000, Cargas: 5, Renasce: 100_000}},
 	{"cobre", Recurso{Nome: "Veio de cobre", Pericia: PericiaMineracao, Nivel: 1, Item: "minerio_cobre", XP: 11, Tempo: 2600, Cargas: 5, Renasce: 35_000}},
 	{"ferro", Recurso{Nome: "Veio de ferro", Pericia: PericiaMineracao, Nivel: 10, Item: "minerio_ferro", XP: 23, Tempo: 3500, Cargas: 5, Renasce: 55_000}},
 	{"hulha", Recurso{Nome: "Veio de hulha", Pericia: PericiaMineracao, Nivel: 15, Item: "hulha", XP: 29, Tempo: 4000, Cargas: 5, Renasce: 70_000}},

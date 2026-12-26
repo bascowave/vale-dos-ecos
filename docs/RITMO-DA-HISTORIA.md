@@ -20,13 +20,13 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 | 7 | 28 | 10–14 | 12–14 |
 | 14 | 34 | 16 | 16–17 |
 | 30 | 34 | 21–27 | 23–28 |
-| 60 | 34 | 29–34 | 32–36 |
+| 60 | 34 | 29–34 | 31–36 |
 | 90 | 34 | 34 | 36 |
 
 - **Quem joga sozinho termina no máximo 34:** `atalaia 4` e `abrigo 4` pedem chefes, que o simulador só libera para grupo.
-- **Fim da história:** o agente esgota a que pode fazer entre os dias 11 e 12; o humano, entre 58 e 82; o grupo termina tudo entre 56 e 78. Com 4 h por dia (`-minutos 240`), são 22 a 30 dias para o humano e 22 a 28 para o grupo.
-- **A maior espera do humano** é de 7 a 11 dias, antes de `vila 4`, até Corte 28. Depois vêm `moinho 6` (Pesca 19 e Coleta 19) e `porteira 6` (Pesca 26), com 6 a 9 dias cada. A espera de 10 a 15 dias até `ladeira 3`, que era a maior com 32 capítulos, acabou com os capítulos dos níveis 14 a 17.
-- **`salina 3`** deixou de pedir cedro (Corte 28) e termina de 7 a 10 dias antes para o humano. O fim da história não mudou, porque `vila 4` e `abrigo 3` ainda pedem Corte 28.
+- **Fim da história:** o agente esgota a que pode fazer entre os dias 10 e 12; o humano, entre 56 e 79; o grupo termina tudo entre 53 e 77. Com 4 h por dia (`-minutos 240`), são 21 a 29 dias para o humano e 21 a 28 para o grupo.
+- **A maior espera do humano** é de 6 a 9 dias, até `moinho 6` (Pesca 19 e Coleta 19). A espera até `porteira 6` (Pesca 26) é quase igual. A do grupo, no ritmo de 65%, é de 10 dias, até `salina 4`.
+- **O cedro** passou de Corte 28 para 26, o nível do peixe-lua e do lírio-de-sal. `vila 4`, que era a maior espera (7 a 11 dias), termina entre os dias 33 e 46, em vez de 53 a 74. Em troca, `salina 3` volta para os dias 51 a 72, porque o simulador treina Corte antes de Pesca.
 - **Cooperar quase não acelera:** o grupo ajuda no Combate, e o que segura a história são as perícias de coleta e o Ofício.
 - **Os eventos também não:** sem nenhuma vitória cheia, o humano termina os mesmos 21 capítulos em 30 dias (com 65% de atividade). A vitória só paga Combate, que já sobra.
 - **Repetição:** perto de 70% do tempo do humano, e de 90% do agente, é treino para liberar o próximo capítulo.
@@ -44,7 +44,7 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 
 - **Barras não ajudam:** os 50 golens de gelo de `salina 4` já largam estelita bruta de sobra. O que segura é o Ofício, 30 para a lâmina e 31 para a cota.
 - **Só as duas peças prontas encurtam**, e aí ninguém precisa mais do Ofício acima do 24 para terminar a história. Por isso as duas peças continuam por conta de quem joga.
-- **Sem ferramentas de estelita como prêmio:** elas pedem nível 29 na perícia, e a história não passa de Corte 28, Pesca 26, Coleta 26 e Mineração 20. Quatro capítulos davam uma que quase ninguém podia usar ainda; agora dão barras de prata-lua, cedro, elixires e a vara de prata-lua. A troca não mudou o ritmo.
+- **Sem ferramentas de estelita como prêmio:** elas pedem nível 29 na perícia, e a história não passa de Corte 26, Pesca 26, Coleta 26 e Mineração 20. Quatro capítulos davam uma que quase ninguém podia usar ainda; agora dão barras de prata-lua, cedro, elixires e a vara de prata-lua. A troca não mudou o ritmo.
 
 ## Como a conta é feita
 
