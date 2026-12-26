@@ -42,7 +42,7 @@ func TestDesafiosUmPorCapituloEForaDoJogoComum(t *testing.T) {
 				if e.Tipo != TipoDesafio {
 					continue
 				}
-				if i != len(mi.Etapas)-1 || n < 1 || n > 3 || vistos[e.Alvo] {
+				if i != len(mi.Etapas)-1 || n < 1 || vistos[e.Alvo] {
 					t.Errorf("%s: desafio fora do lugar ou repetido", mi.Nome)
 				}
 				vistos[e.Alvo] = true
@@ -50,9 +50,9 @@ func TestDesafiosUmPorCapituloEForaDoJogoComum(t *testing.T) {
 			if (n == 1 || n == 2) != nova {
 				t.Errorf("%s: etapas novas = %v", mi.Nome, nova)
 			}
-			// o quarto capítulo fecha com desafio nos quadros que não fecham com um chefe do mapa
-			if ult := mi.Etapas[len(mi.Etapas)-1]; n == 3 && ult.Tipo != TipoDesafio && !CRIATURAS[ult.Alvo].Chefe {
-				t.Errorf("%s: o quarto capítulo termina sem luta", mi.Nome)
+			// a história fecha com desafio nos quadros que não fecham com um chefe do mapa
+			if ult := mi.Etapas[len(mi.Etapas)-1]; n == len(Historias[id].Missoes)-1 && ult.Tipo != TipoDesafio && !CRIATURAS[ult.Alvo].Chefe {
+				t.Errorf("%s: a história termina sem luta", mi.Nome)
 			}
 			if n != 2 {
 				continue
@@ -248,5 +248,42 @@ func TestDesafiosEmGrupoSoContaParaQuemEstaNaEtapaEFicaDePe(t *testing.T) {
 	fim := len(Historias["moinho"].Missoes[1].Etapas)
 	if a.D.Quadros["moinho"].Etapa.N != fim || b.D.Quadros["moinho"].Etapa.N != fim-1 {
 		t.Errorf("etapas: %d e %d", a.D.Quadros["moinho"].Etapa.N, b.D.Quadros["moinho"].Etapa.N)
+	}
+}
+
+// Os capítulos dos níveis 14 a 17 entraram antes do que era o quarto: ninguém perde nem repete o que já fez.
+func TestCapitulosNovosNaoEmbaralhamOProgresso(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Veterana")
+	k := w.mundo.Contratos
+	etapa := &EtapaQuadro{N: 1, Regra: REGRA_DESAFIOS}
+	antigos := map[string]string{"moinho": "Farinha para longe", "porteira": "Os que subiram", "ladeira": "Galeria do norte"}
+	for id, antigo := range antigos {
+		fim, novos := len(Historias[id].Missoes), 2
+		if id == "ladeira" {
+			novos = 0
+		}
+		if fim != 4+novos || Historias[id].Missoes[fim-1].Nome != antigo {
+			t.Fatalf("%s: a ordem dos capítulos mudou", id)
+		}
+		for _, c := range []struct {
+			antes  int
+			etapa  *EtapaQuadro
+			depois int
+		}{{2, etapa, 2}, {3, nil, 3}, {3, etapa, 3 + novos}, {4, nil, 4 + novos}} {
+			p.D.Quadros[id] = &Quadro{Missao: c.antes, Etapa: c.etapa}
+			for vez := 0; vez < 2; vez++ { // converte uma vez só
+				if q := k.Quadro(p, id); q.Missao != c.depois || q.Etapa != c.etapa {
+					t.Errorf("%s: do %d foi para %d, esperado %d", id, c.antes, q.Missao, c.depois)
+				}
+			}
+		}
+	}
+	// o progresso feito já na ordem nova não anda sozinho
+	p.D.Quadros["moinho"] = nil
+	q := k.Quadro(p, "moinho")
+	q.Missao, q.Etapa = 3, etapa
+	if clonarQuadros(p.D.Quadros)["moinho"].Ordem != ORDEM_CAPITULOS || k.Quadro(p, "moinho").Missao != 3 {
+		t.Error("converteu quem já estava na ordem nova")
 	}
 }
