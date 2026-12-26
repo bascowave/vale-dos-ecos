@@ -1,5 +1,6 @@
 // As missões do vale: cada quadro tem uma história em capítulos, feita uma única vez por personagem.
-// Para escrever um capítulo novo, acrescente-o ao fim da lista (o progresso salvo é a posição nela).
+// Para escrever um capítulo novo, acrescente-o ao fim da lista (o progresso salvo é a posição nela). No meio,
+// só com uma conversão do progresso, como a de Quadro.converterOrdem.
 // As etapas são feitas em ordem. Nível exigido, ouro e experiência saem delas (veja contratos.go);
 // Itens é o prêmio extra.
 package jogo
@@ -16,6 +17,22 @@ const (
 // REGRA_DESAFIOS marca quem aceitou o capítulo já com as etapas novas no fim. Quem estava no meio dele antes
 // termina pelo combinado antigo, com o prêmio antigo.
 const REGRA_DESAFIOS = 1
+
+// ORDEM_CAPITULOS marca o quadro cujo progresso já conta os dois capítulos dos níveis 14 a 17, que entraram no
+// Moinho Velho e na Porteira antes do capítulo que era o quarto.
+const ORDEM_CAPITULOS = 1
+
+// converterOrdem leva, uma vez só, o progresso antigo para a ordem nova: quem já tinha aceitado ou terminado o
+// antigo quarto capítulo continua nele, sem voltar aos dois que entraram antes.
+func (q *Quadro) converterOrdem(id string) {
+	if q.Ordem >= ORDEM_CAPITULOS {
+		return
+	}
+	q.Ordem = ORDEM_CAPITULOS
+	if (id == "moinho" || id == "porteira") && (q.Missao > 3 || q.Missao == 3 && q.Etapa != nil) {
+		q.Missao += 2
+	}
+}
 
 // Etapa é um passo de uma missão, feito na ordem em que aparece.
 type Etapa struct {
@@ -158,6 +175,30 @@ var Historias = map[string]Historia{
 				Itens: map[string]int{"manto_seda": 1},
 			},
 			{
+				Nome:     "Pedra picada",
+				Abertura: "A mó gastou. Pedra de moinho se pica à mão, sulco por sulco, e o ferro que eu tenho só faz cócega nela.",
+				Etapas: []Etapa{
+					{Tipo: TipoEntregar, Alvo: "hulha", Quantidade: 130, Texto: "Hulha das minas. Lenha não esquenta o bastante para fazer aço."},
+					{Tipo: TipoFabricar, Alvo: "barra_aco", Quantidade: 60, Texto: "Agora o aço, para os picões. Cada sulco cega um."},
+					{Tipo: TipoEntregar, Alvo: "barra_aco", Quantidade: 60, Texto: "Escute a pedra enquanto eu bato. Quando ela para de reclamar, o sulco está fundo."},
+					{Tipo: TipoEntregar, Alvo: "seda", Quantidade: 60, Texto: "E seda para a peneira. Farinha com pedra dentro ninguém perdoa."},
+				},
+				Fim:   "Está torta de um lado. Fui eu que fiz, então eu sei qual. No tempo em que moía sozinha, ninguém sabia nem que a pedra gastava.",
+				Itens: map[string]int{"picareta_aco": 1},
+			},
+			{
+				Nome:     "Mesa na estrada",
+				Abertura: "Fico pensando em quem corria por aqui. Correu no meio da minha roça e ninguém lhe deu nem um pão. Quero uma mesa na beira da estrada.",
+				Etapas: []Etapa{
+					{Tipo: TipoEntregar, Alvo: "madeira_aroeira", Quantidade: 110, Texto: "Aroeira, que pega chuva e não apodrece. A mesa vai ficar do lado de fora."},
+					{Tipo: TipoEntregar, Alvo: "hulha", Quantidade: 190, Texto: "Forno aceso a noite inteira. Eu fico junto, não se preocupe."},
+					{Tipo: TipoDesafio, Alvo: "papa_farinha", Quantidade: 1, Texto: "Um urso sentiu o cheiro e já levou duas fornadas. Está no bosque, de barriga cheia. Ensine a ele que a mesa é de quem passa."},
+				},
+				Fim:   "De manhã faltavam três pães, e tinha uma flor em cima da toalha. Não sei quem foi. Amanhã eu ponho a mesa de novo.",
+				Itens: map[string]int{"tucunare_assado": 15, "pocao_vida": 5},
+				Exige: map[string]int{string(PericiaMineracao): 17},
+			},
+			{
 				Nome:     "Farinha para longe",
 				Abertura: "Mói-se devagar, mas sobrou. A primeira carroça de farinha feita à mão sai esta semana, e o caminho não ajuda.",
 				Etapas: []Etapa{
@@ -211,6 +252,30 @@ var Historias = map[string]Historia{
 				Itens: map[string]int{"cota_ferro": 1},
 			},
 			{
+				Nome:     "Mourão de aroeira",
+				Abertura: "A porteira ficou boa. A cerca é que não acompanhou. Mourão tem de ser de aroeira: dura mais do que quem finca.",
+				Etapas: []Etapa{
+					{Tipo: TipoVisitar, Alvo: "bosque", Quantidade: 1, Texto: "Antes de derrubar, ande por lá. A mais velha, deixe em pé. Você vai saber qual é."},
+					{Tipo: TipoEntregar, Alvo: "madeira_aroeira", Quantidade: 170, Texto: "Um mourão a cada seis passos. Para cada um, eu já separei uma muda."},
+					{Tipo: TipoCacar, Alvo: "goblin", Quantidade: 55, Texto: "Os goblins arrancam as mudas de noite. Dizem que árvore em fila é coleira. Afaste-os até elas pegarem."},
+				},
+				Fim:   "Plantei as mudas fora de fila, de propósito. Não arrancaram mais nenhuma. Era só perguntar, pelo jeito.",
+				Itens: map[string]int{"machado_aco": 1},
+			},
+			{
+				Nome:     "Os dois lados da cerca",
+				Abertura: "Desceu um lobo dos picos. Branco. Os daqui não atacam e não fogem: ficam olhando, como quem tenta lembrar de um parente.",
+				Etapas: []Etapa{
+					{Tipo: TipoEntregar, Alvo: "madeira_aroeira", Quantidade: 210, Texto: "Primeiro a cerca do norte. Se a briga vier, que não venha para cima das casas."},
+					{Tipo: TipoFabricar, Alvo: "barra_aco", Quantidade: 45, Texto: "E aço para as trancas. Não é para prender ninguém, é para eu poder dormir."},
+					{Tipo: TipoEntregar, Alvo: "barra_aco", Quantidade: 45, Texto: "Isso. Tranca boa é a que abre fácil do lado certo."},
+					{Tipo: TipoDesafio, Alvo: "desgarrado", Quantidade: 1, Texto: "Ele está no bosque, e está com medo. Lobo com medo é pior do que lobo com fome. Canse-o, e não caia."},
+				},
+				Fim:   "Voltou mancando e deitou do lado de lá. O da cerca deitou do lado de cá. Tirei a tranca. Metade com metade, eles que se entendam.",
+				Itens: map[string]int{"foice_aco": 1, "elixir": 3},
+				Exige: map[string]int{string(PericiaCorte): 17},
+			},
+			{
 				Nome:     "Os que subiram",
 				Abertura: "Lembra dos lobos que foram atrás do dono? O da cerca agora uiva virado para os picos. E, de uns dias para cá, respondem.",
 				Etapas: []Etapa{
@@ -220,7 +285,7 @@ var Historias = map[string]Historia{
 					{Tipo: TipoDesafio, Alvo: "sem_coleira", Quantidade: 1, Texto: "Falta a que manda ficar. Tem marca de coleira no pescoço, mas a coleira ela mesma roeu. Não precisa odiar. Precisa ficar de pé."},
 				},
 				Fim:   "Desceram três. Os da cerca foram cheirar, e ninguém brigou. Deixei a porteira aberta esta noite. Uma vez só.",
-				Itens: map[string]int{"machado_estelar": 1},
+				Itens: map[string]int{"madeira_cedro": 25},
 			},
 		},
 	},
@@ -273,7 +338,7 @@ var Historias = map[string]Historia{
 					{Tipo: TipoDesafio, Alvo: "quebra_escora", Quantidade: 1, Texto: "Tem um goblin que não aceita escora nenhuma, nem a deles. Diz que teto alheio tem mais é que cair. Pare esse antes que ele acerte."},
 				},
 				Fim:   "De manhã a galeria do norte estava escorada. Cada viga de um jeito, nenhuma igual à outra. Não caiu nenhuma.",
-				Itens: map[string]int{"picareta_estelar": 1},
+				Itens: map[string]int{"barra_lua": 15},
 			},
 		},
 	},
@@ -376,7 +441,7 @@ var Historias = map[string]Historia{
 					{Tipo: TipoDesafio, Alvo: "voz_da_lama", Quantidade: 1, Texto: "No brejo, uma gosma aprendeu o recado e repete tudo trocado. Enquanto ela falar, não escuto o resto."},
 				},
 				Fim:   "Agora dá para ouvir melhor. Era uma pessoa só, e ia com pressa. Continua faltando o nome, mas já sei onde ele parou.",
-				Itens: map[string]int{"foice_estelar": 1},
+				Itens: map[string]int{"vara_lua": 1, "elixir": 6},
 			},
 		},
 	},
@@ -428,7 +493,7 @@ var Historias = map[string]Historia{
 					{Tipo: TipoDesafio, Alvo: "carregador", Quantidade: 1, Texto: "Um passou. Está na beira da água, de braços abertos, como quem carrega uma coisa pesada. Só que não tem nada ali."},
 				},
 				Fim:   "Não batem. Encostei todos no ouvido, e nada: é silêncio de quem esqueceu. Pus perto dos lírios, na sombra.",
-				Itens: map[string]int{"vara_estelar": 1, "elixir": 10},
+				Itens: map[string]int{"elixir": 20},
 			},
 		},
 	},
