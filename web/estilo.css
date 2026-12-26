@@ -227,6 +227,15 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 .erro { color: var(--perigo); font-weight: 700; } .erro:empty { display: none; }
 @media (max-width: 640px) { #criador form { grid-template-columns: minmax(0, 1fr); padding: 14px; gap: 12px; } .previa { grid-template-columns: 150px 1fr; align-items: end; } .ajustes { min-height: 0; } .conta { grid-template-columns: 1fr; } }
 
+/* Cena: barras, nome da chefe e nada mais. O resto do jogo some, mas continua recebendo. */
+#cena { position: fixed; inset: 0; z-index: 3; visibility: hidden; display: grid; align-content: end; justify-items: center; gap: 4px; padding: 0 24px calc(13dvh + 14px); text-align: center; cursor: pointer; }
+#cena::before, #cena::after { content: ''; position: absolute; left: 0; right: 0; height: 13dvh; background: #160d1c; transition: translate .35s ease-out; } #cena::before { top: 0; translate: 0 -100%; } #cena::after { bottom: 0; translate: 0 100%; }
+#cena strong { font: 700 56px/1 Titulo, sans-serif; color: var(--texto); text-shadow: 0 3px 0 var(--tinta), 0 0 18px var(--tinta); text-wrap: balance; } #cena span { font-size: 20px; font-weight: 700; color: var(--humano); text-shadow: 0 2px 0 var(--tinta), 0 0 10px var(--tinta); }
+#cena :is(strong, span) { opacity: 0; translate: 0 10px; transition: opacity .25s, translate .25s ease-out; } #cena span { transition-delay: .15s; } #cena.climax :is(strong, span) { opacity: 1; translate: 0 0; }
+#cena button { position: absolute; z-index: 1; right: calc(16px + var(--dir)); bottom: calc(12px + var(--pe)); }
+.em-cena #cena { visibility: visible; } .em-cena #cena::before, .em-cena #cena::after { translate: 0 0; } .em-cena #jogo, .em-cena #jogo * { visibility: hidden; }
+@media (max-width: 700px), (max-height: 480px) { #cena strong { font-size: 38px; } #cena span { font-size: 17px; } }
+@media (max-width: 700px) and (orientation: portrait) { #cena { padding-bottom: 25dvh; } } /* em pé, o time aparece logo acima da barra */
 #queda { z-index: 3; padding: 0 24px; gap: 6px; font-size: 18px; position: fixed; inset: 0; display: grid; place-content: center; text-align: center; background: #2a1b33d9; pointer-events: none; } #q-dica { font-weight: 700; } #queda strong { font: 700 44px Titulo, sans-serif; color: var(--perigo); }
 
 /* No toque: áreas de 44 px e o nome no lugar da tecla de atalho. */
