@@ -60,10 +60,14 @@ body:not(.fora) #portal { display: none; }
 #lado > * { pointer-events: auto; flex: none; }
 #conversa, #painel { position: fixed; }
 #ficha, #equipe, #comando, #evento, #covil, #primeiros, #conversa, #painel { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 10px 12px; }
-#ficha { display: grid; gap: 6px; grid-template-columns: 52px minmax(0, 1fr); } #ficha > :nth-child(n+4) { grid-column: 1 / -1; } #ficha > .linha:nth-child(2) { flex-wrap: wrap; align-content: center; row-gap: 0; }
-#f-rosto { grid-row: span 2; width: 52px; height: 52px; padding: 0; overflow: hidden; background: #7fb4cf; } #f-rosto:hover:not(:disabled) { background: #a5d2e6; border-color: var(--humano); }
-#f-rosto canvas { width: 48px; height: 48px; image-rendering: pixelated; display: block; }
-#f-vida { align-self: end; display: flex; gap: 6px; align-items: center; min-width: 0; } #f-vida .barra { flex: 1; } #f-comer { position: relative; z-index: 1; flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; background: var(--tinta); } #f-comer .ic { width: 20px; height: 20px; } #f-comer.chama { border-color: var(--humano); background: #6b4a35; }
+/* Um risco dourado em cada canto, por dentro da moldura. */
+#ficha, #equipe, #comando, #evento, #covil, #primeiros, #painel, #missao, #ensino { --c: var(--humano); background-image: linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0); background-repeat: no-repeat; background-size: 9px 2px, 2px 9px; background-position: 4px 4px, 4px 4px, right 4px top 4px, right 4px top 4px, left 4px bottom 4px, left 4px bottom 4px, right 4px bottom 4px, right 4px bottom 4px; }
+#lado:has(#comando.eco) :is(#ficha, #comando), #painel.do-eco { --c: var(--eco); }
+#ficha { display: grid; gap: 0 10px; grid-template-columns: 40px minmax(0, 1fr); } #ficha > :is(.linha, #f-folego) { grid-column: 1 / -1; margin-top: 6px; }
+#f-rosto { grid-area: 1 / 1 / span 2; align-self: center; width: 40px; height: 40px; padding: 0; overflow: hidden; background: #7fb4cf; } #f-rosto:hover:not(:disabled) { background: #a5d2e6; border-color: var(--humano); }
+#f-rosto canvas { width: 36px; height: 36px; image-rendering: pixelated; display: block; }
+#f-nivel { grid-area: 1 / 1 / span 2; place-self: end start; z-index: 1; min-width: 22px; margin: 0 0 -4px -4px; padding: 0 5px; border-radius: 3px; background: var(--tinta); box-shadow: 0 0 0 1px var(--humano); color: var(--humano); font: 700 14px/18px Texto, sans-serif; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+#f-vida { grid-column: 2; display: flex; gap: 6px; align-items: center; min-width: 0; } #f-vida > div { flex: 1; display: grid; gap: 3px; min-width: 0; } #f-pv { font-size: 14px; line-height: 1.15; font-variant-numeric: tabular-nums; } #f-vida .vida { height: 9px; } #f-vida .xp { height: 4px; } #f-comer { position: relative; z-index: 1; flex: none; width: 26px; height: 26px; padding: 0; display: grid; place-items: center; background: var(--tinta); } #f-comer .ic { width: 20px; height: 20px; } #f-comer.chama { border-color: var(--humano); background: #6b4a35; }
 #equipe { display: grid; gap: 7px; padding-block: 8px; }
 #evento, #covil { display: grid; gap: 6px; border-color: var(--humano); font-size: 15px; } #evento[hidden], #covil[hidden] { display: none; } #evento strong, #covil strong { color: var(--humano); } #evento .contagem, #covil .contagem { font-weight: 700; flex: none; } #evento p, #covil p { line-height: 1.25; } .pontos { display: grid; gap: 6px; }
 .ponto { display: grid; gap: 2px; font-size: 13px; line-height: 1.2; } .ponto .barra { height: 7px; } .ponto.nosso i { background: #7cc46a; } .ponto.inimigo i { background: var(--vida); } .ponto.caiu { opacity: .7; text-decoration: line-through; }
@@ -72,7 +76,7 @@ body:not(.fora) #portal { display: none; }
 .metas { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 15px; } .metas li { display: grid; grid-template-columns: 34px 1fr auto; gap: 8px; } .metas .feita > :first-child { color: var(--humano); }
 #equipe .linha { font-size: 15px; line-height: 1.2; } #equipe .barra { height: 6px; margin-top: 2px; } #equipe .ausente { opacity: .8; }
 .q-a { color: var(--eco); } .q-r { color: var(--humano); } .fraco.peq { font-size: 13px; }
-#f-nome { font-size: 21px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #f-nivel, #f-xp { color: var(--fraco); } #f-xp { font-size: 14px; } #f-ouro { color: var(--humano); font-weight: 700; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; } #f-ouro .ic { width: 16px; height: 16px; }
+#f-nome { grid-column: 2; font-size: 19px; line-height: 1.1; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #f-xp { color: var(--fraco); } #f-xp { font-size: 14px; } #f-ouro { color: var(--humano); font-weight: 700; display: flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; } #f-ouro .ic { width: 16px; height: 16px; }
 .barra { position: relative; height: 18px; background: var(--tinta); border-radius: 2px; overflow: hidden; }
 .barra i { position: absolute; inset: 0 auto 0 0; width: 0; transition: width .2s; }
 .barra span { position: absolute; inset: 0; text-align: center; font-size: 13px; line-height: 18px; font-weight: 700; text-shadow: 0 1px 0 #0008; font-variant-numeric: tabular-nums; }
@@ -97,6 +101,17 @@ body:not(.fora) #portal { display: none; }
 .autorizar fieldset { border: 2px solid var(--linha); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; } #consentimento { display: grid; gap: 14px; } #consentimento .linha { justify-content: flex-start; } #consentimento button { min-height: 44px; padding: 6px 18px; }
 #mini { position: fixed; top: 12px; right: 12px; width: 168px; height: 168px; border: 2px solid var(--tinta); box-shadow: 0 0 0 2px var(--linha); border-radius: 5px; cursor: pointer; image-rendering: pixelated; background: var(--tinta); }
 #f-lugar { position: fixed; top: 186px; right: 12px; width: 168px; padding: 2px 8px; text-align: center; font-weight: 700; font-size: 15px; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; } #f-lugar:empty { display: none; }
+/* Como jogar: embaixo do personagem, sem cobrir o que está em volta dele. */
+#ensino { position: fixed; z-index: 1; left: 50%; translate: -50% 0; bottom: 92px; width: min(400px, calc(100vw - 24px)); display: grid; gap: 10px; padding: 14px 16px; background-color: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; } #ensino h2 { font-size: 24px; font-weight: 500; text-align: center; } #ensino button { min-height: 44px; }
+#ensino ul { list-style: none; padding: 0; display: grid; gap: 6px; } #ensino li { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 10px; line-height: 1.2; } #ensino strong { color: var(--humano); } #jogo:has(#painel:not([hidden])) #ensino, #jogo:has(#conversa:not(.min)) #ensino { display: none; }
+/* A missão que se segue, com a seta para onde ela manda. */
+#missao { display: grid; gap: 2px; justify-items: start; padding: 9px 12px; background-color: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; text-align: left; font-size: 15px; font-weight: 400; line-height: 1.25; } #missao:hover:not(:disabled) { background-color: var(--fundo-solido); border-color: var(--humano); }
+#missao strong { color: var(--humano); font-size: 16px; } #missao.pronto strong { color: var(--eco); } .rumo { display: flex; align-items: center; gap: 7px; font-weight: 700; font-variant-numeric: tabular-nums; } .rumo i { width: 14px; height: 14px; background: var(--humano); clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%); } #missao.pronto .rumo i { background: var(--eco); }
+/* O nome da área ao entrar nela: grande, breve, acima do personagem e sem segurar o toque. */
+#area { position: fixed; top: 24dvh; left: 50%; translate: -50% 0; width: min(560px, 100vw); padding: 12px 56px 14px; display: grid; justify-items: center; gap: 3px; text-align: center; pointer-events: none; background: linear-gradient(90deg, #33233d00, #33233de6 22% 78%, #33233d00); animation: area 2.8s both; }
+#area::before, #area::after { content: ''; position: absolute; left: 14%; right: 14%; height: 2px; background: linear-gradient(90deg, #ffd27a00, var(--humano) 30% 70%, #ffd27a00); } #area::before { top: 0; } #area::after { bottom: 0; }
+#area strong { font: 500 40px/1.05 Titulo, sans-serif; color: var(--texto); text-shadow: 0 2px 0 var(--tinta); text-wrap: balance; } #area span { font-size: 18px; line-height: 1.2; color: var(--humano); font-weight: 700; } #area.alto span { color: var(--perigo); }
+@keyframes area { 0% { opacity: 0; translate: -50% 8px; } 10%, 82% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; } }
 /* Eventos, chefes e masmorras: abaixo do minimapa, some enquanto um painel está aberto. */
 #agenda { position: fixed; top: 222px; right: 12px; width: 168px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 6px; z-index: 1; } #jogo:has(#painel:not([hidden])) #agenda { display: none; }
 #ag-botao { width: 100%; min-height: 44px; padding: 4px 10px; display: grid; background: var(--fundo); text-align: left; line-height: 1.2; } #ag-botao > * { display: flex; justify-content: space-between; gap: 6px; } #ag-botao i { font-style: normal; color: var(--fraco); } #ag-botao small { font-size: 13px; font-weight: 400; } #ag-botao small > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #ag-botao.vivo { border-color: var(--humano); } #ag-botao.vivo .contagem { color: var(--humano); font-weight: 700; }
@@ -134,7 +149,7 @@ body:not(.fora) #portal { display: none; }
 .selo { position: absolute; right: -5px; top: -6px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--humano); color: var(--tinta); font: 700 13px/20px Texto, sans-serif; text-align: center; }
 #menu button::after { content: attr(data-nome); position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 0; padding: 2px 9px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 3px; font-size: 15px; white-space: nowrap; pointer-events: none; visibility: hidden; z-index: 3; }
 #menu button:focus-visible::after { visibility: visible; } @media (hover: hover) { #menu button:hover::after { visibility: visible; } }
-#painel { right: 12px; bottom: 100px; width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 322px); display: flex; flex-direction: column; padding: 0; background: var(--fundo-solido); }
+#painel { right: 12px; bottom: 100px; width: min(420px, calc(100vw - 24px)); max-height: calc(100dvh - 322px); display: flex; flex-direction: column; padding: 0; background-color: var(--fundo-solido); }
 #painel.largo { width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 112px); z-index: 2; }
 #painel header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 8px; border-bottom: 2px solid var(--linha); } #painel h2 { font-size: 26px; }
 #painel h2, #criador h2 { font-weight: 500; } /* no peso 700 os vãos do "e" e do "c" fecham abaixo de uns 34 px */
@@ -181,7 +196,8 @@ input[type=range] { padding: 0; accent-color: var(--humano); width: 100%; }
 .retrato { image-rendering: pixelated; aspect-ratio: 48 / 44; width: 100%; border: 2px solid var(--linha); border-radius: 4px; display: block; }
 .perfil-topo { text-align: center; } #painel .perfil-topo h3 { font: 500 26px/1.1 Titulo, sans-serif; }
 .boneco { display: grid; grid-template-columns: 64px 1fr 64px; gap: 12px; align-items: center; } .boneco > div { display: grid; gap: 8px; }
-.peca { display: grid; justify-items: center; font-size: 13px; } .peca .vaga { width: 48px; border: 2px solid var(--linha); border-radius: 3px; }
+.peca { display: grid; justify-items: center; font-size: 13px; } .peca .vaga { width: 52px; border: 2px solid var(--linha); border-radius: 3px; } .peca .vaga.sel { border-color: var(--humano); }
+.peca .falta { border-style: dashed; } .peca .falta .ic { filter: brightness(0) invert(1); opacity: .16; }
 .frase { text-align: center; font-style: italic; overflow-wrap: anywhere; } .q-h { color: var(--texto); }
 .numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: 6px; } .numeros > div { display: grid; text-align: center; background: var(--alto); border-radius: 4px; padding: 6px 4px; line-height: 1.15; } .numeros strong { font-size: 20px; } .numeros span { font-size: 14px; }
 .niveis { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; }
@@ -236,6 +252,9 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #conversa, #conversa:not(.min) { width: auto; right: 12px; bottom: calc(92px + var(--pe)); } #conversa.min { right: auto; } .rolo { height: 62px; }
   #menu { left: 4px; right: 4px; bottom: calc(6px + var(--pe)); padding: 4px; gap: 1px; justify-content: center; } #menu button { flex: 0 1 60px; min-width: 0; height: 54px; border-width: 1px; align-content: center; } #menu .eco { height: 64px; margin: -10px 0 0; }
   #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
+  #area { top: max(24dvh, calc(218px + var(--topo))); } #jogo:has(#painel:not([hidden])) #missao { display: none; } /* abaixo da missão e dos eventos; com painel aberto, o pouco que sobra é do personagem */
+  #ensino { bottom: calc(92px + var(--pe)); } #jogo:has(#ensino:not([hidden])) #conversa.min { display: none; }
+  #area strong { font-size: 32px; } #area span { font-size: 16px; } #missao { padding: 8px; font-size: 14px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #primeiros:not([hidden])) { display: none; }
   #painel, #painel.largo { left: 12px; width: auto; bottom: calc(92px + var(--pe)); max-height: 60dvh; z-index: 2; } #painel.largo { max-height: max(60dvh, calc(100dvh - 250px)); }
 }
 /* Em pé, sete botões maiores: Perfil abre pelo rosto e Mapa pelo minimapa. */
@@ -259,6 +278,8 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #menu .ic, #menu .eco .ic { width: 32px; height: 32px; } #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.1; letter-spacing: -.02em; }
   #conversa, #conversa.min { left: calc(8px + var(--esq)); right: auto; bottom: calc(6px + var(--pe)); } #conversa:not(.min) { left: calc(206px + var(--esq)); width: min(300px, calc(100vw - 214px - var(--esq) - var(--dir))); bottom: calc(72px + var(--pe)); z-index: 1; } .so-pequena { display: grid; } #primeiros { padding: 8px; } #primeiros li:not(.agora), #comando:not([hidden]) ~ #primeiros { display: none; } .rolo { height: 62px; }
   #painel, #painel.largo { left: auto; right: calc(8px + var(--dir)); top: calc(8px + var(--topo)); bottom: calc(72px + var(--pe)); width: min(420px, calc(100vw - 214px - var(--esq) - var(--dir))); max-height: none; z-index: 2; }
+  #ensino { bottom: calc(74px + var(--pe)); gap: 6px; padding: 8px 14px; } #ensino h2 { font-size: 20px; } #ensino ul { gap: 2px; } #ensino .ic { width: 24px; height: 24px; }
+  #area { top: 14dvh; width: min(420px, calc(100vw - 300px)); padding: 8px 20px; } #area strong { font-size: 28px; } #area span { font-size: 15px; } #missao { padding: 7px 8px; font-size: 14px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #primeiros:not([hidden])) { display: none; }
   #painel.largo { width: auto; bottom: calc(8px + var(--pe)); z-index: 3; } #painel.largo #painel-corpo { grid-template-columns: auto minmax(90px, 180px); } #painel.largo #mapa-grande { width: calc(100dvh - 96px - var(--topo) - var(--pe)); } #painel header { padding: 5px 10px; } #painel-corpo { padding: 10px; } .boneco { grid-template-columns: 64px minmax(0, 170px) 64px; justify-content: center; }
 }
 /* Com o teclado aberto sobra pouca altura: a barra sai e o campo desce até ele. */

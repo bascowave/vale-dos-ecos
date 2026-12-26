@@ -131,7 +131,7 @@ function receber(m) {
       break;
     }
     case 'entrou':
-      semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
+      semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); break;
     case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
     case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
@@ -220,6 +220,23 @@ function fazerMinimapa() {
 function lugarDe(x, y) {
   let m = null, d = 1.15; for (const l of J.mundo?.lugares ?? []) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m;
 }
+/** O nome da área, grande, ao entrar nela. Entra-se pelo raio e só se sai 15% além dele (o alcance de lugarDe): na divisa o aviso não pisca. */
+const area = { atual: null, vista: null, desde: 0, ate: 0, ditas: new Map() };
+function anunciarArea(eu, t) {
+  const b = $('#area'); if (!b.hidden && t > area.ate) b.hidden = true; if (!eu || !J.eu) return;
+  let l = covil.dentro() ? { id: 'masmorra', nome: covil.nome() } : lugarDe(eu.x, eu.y);
+  if (l?.raio && l.id !== area.atual && Math.hypot(l.x - eu.x, l.y - eu.y) > l.raio) l = null;
+  const id = l?.id ?? null; if (id !== area.vista) { area.vista = id; area.desde = t; }
+  if (id === area.atual || t - area.desde < 600) return; // só de passagem pela borda
+  if (!l) { area.atual = null; return; }
+  if (J.eu.caido || !$('#painel').hidden || J.ent.get(J.eu.alvo)?.k === 'c') return; // no meio da luta ou lendo um painel, espera
+  area.atual = id; if (t - (area.ditas.get(id) ?? -1e9) < 60_000) return; area.ditas.set(id, t);
+  const alto = l.nivel && !l.vilarejo && parseInt(l.nivel, 10) > paineis.nivelEm('combate');
+  const texto = id === 'masmorra' ? 'Masmorra' : id === 'vila' || l.vilarejo ? 'Zona segura' : `Nível ${l.nivel.replace('-', ' a ')}${alto ? ', acima do seu' : ''}`; // seguras são a vila e os vilarejos: Mapa.Seguro, no servidor
+  b.hidden = true; b.firstElementChild.textContent = l.nome; b.lastElementChild.textContent = texto; b.classList.toggle('alto', !!alto); void b.offsetWidth; b.hidden = false; area.ate = t + 2800; // o reflow recomeça a animação
+  $('#dito').textContent = `${l.nome}. ${texto}.`;
+}
+function esquecerArea() { area.atual = area.vista = null; area.ditas.clear(); $('#area').hidden = true; }
 function bloco(bx, by) {
   const k = by * 100 + bx; let c = blocos.get(k);
   if (!c) { c = pintarBloco(chaoVisto, J.mundo.lado, bx, by); blocos.set(k, c); if (blocos.size > 60) blocos.delete(blocos.keys().next().value); }
@@ -360,6 +377,7 @@ function quadro(t) {
       if (e.ev && !c.chefe && mirado !== e) { const y = topo - 2 * Z - (calmo ? 0 : Math.round((Math.sin(t / 250) + 1) / 2) * Z); for (const [r, cor] of [[4, '#2a1b33'], [2.6, '#ff9a76']]) { g.fillStyle = cor; g.beginPath(); g.moveTo(cx - r * Z, y - r * Z); g.lineTo(cx + r * Z, y - r * Z); g.lineTo(cx, y + r * 0.6 * Z); g.fill(); } } // invasor: igual ao bicho comum, então leva uma marca
     } else if (e.k === 'r' && mirado === e) { const r = J.mundo.recursos[e.t]; rotulo(e.g ? `${r.nome} · ${J.mundo.pericias[r.pericia]} ${r.nivel}` : `${r.nome} (esgotado)`, cx, Y(e.py) - (e.t.startsWith('cardume') ? 0 : /pinheiro|carvalho|arvore/.test(e.t) && e.g ? 18 : 2) * Z, '#fff6e0', { sempre: true }); }
   }
+  for (const [a, texto] of licoes(eu)) desenharLicao(texto, X(a.px) + 8 * Z, Y(a.py) - (a.k === 'c' ? animacao(a.t)?.acima ?? 2 : /pinheiro|carvalho|arvore/.test(a.t) ? 18 : 2) * Z, t);
   for (const p of pontos) { const cx = X(p.x) + 8 * Z, topo = Y(p.y) - (p.pessoa ? 2 + ACIMA : 3) * Z; if (p.v > 0) { vida(cx, topo + Z, { k: 'j', v: p.v, m: p.m }, 18); rotulo(p.nome, cx, topo - Z, HUMANO); } }
   if (mirado?.item) contorno(`${mirado.n}× ${J.mundo.itens[mirado.item].nome}`, X(mirado.x) + 8 * Z, Y(mirado.y) - Z, HUMANO);
   if (mirado?.tipo && !mirado.papel) contorno(mirado.nome, X(mirado.x) + 8 * Z, Y(mirado.y) - 3 * Z, HUMANO);
@@ -377,7 +395,7 @@ function quadro(t) {
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
-  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: covil.nome() } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; }
+  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: covil.nome() } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); }
   if (t - podadoEm > 5000) { podadoEm = t; for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
@@ -522,6 +540,23 @@ function arrastar(t) {
 }
 for (const f of ['pointerup', 'pointercancel', 'pointerleave']) cv.addEventListener(f, () => { arrasto = null; });
 addEventListener('blur', () => { arrasto = null; });
+// O que o jogador ainda não fez por toque: enquanto falta, o alvo mais próximo diz como se faz.
+const aprendeu = new Set((localStorage.getItem('vale.aprendeu') ?? '').split(',').filter(Boolean));
+function aprender(id) { if (!aprendeu.has(id)) { aprendeu.add(id); localStorage.setItem('vale.aprendeu', [...aprendeu].join(',')); } }
+J.reensinar = () => { aprendeu.clear(); localStorage.removeItem('vale.aprendeu'); paineis.ensinar(); };
+/** Uma lição por vez: o bicho e, depois, o recurso mais próximo que dá para o nível de quem joga, longe o bastante para a dica não parecer apontar para o próprio personagem. Some se é a rotina ou o agente que está jogando. */
+function licoes(eu) {
+  if (aprendeu.size > 1 || !eu || !J.eu || J.eu.caido || J.eu.alvo || J.eu.plano?.situacao === 'rodando' || paineis.agenteJoga() || covil.dentro() || !$('#ensino').hidden) return [];
+  const v = semMouse.matches ? 'Toque' : 'Clique', longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), perto = f => [...J.ent.values()].filter(a => longe(a) <= 7 && (Math.abs(a.x - eu.x) > 1 || a.y - eu.y > 2 || eu.y - a.y > 3) && f(a)).sort((a, b) => longe(a) - longe(b))[0], l = [];
+  if (!aprendeu.has('atacar')) l.push([perto(a => a.k === 'c' && a.v > 0 && !a.ev && J.mundo.criaturas[a.t].nivel <= paineis.nivelEm('combate') + 1), `${v} para atacar`]);
+  if (!aprendeu.has('coletar')) l.push([perto(a => a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel), `${v} para coletar`]);
+  return l.filter(q => q[0]).slice(0, 1);
+}
+function desenharLicao(texto, cx, y, t) {
+  const h = letra(12, 13); g.font = `700 ${h}px Texto, sans-serif`; g.textAlign = 'center'; const l = g.measureText(texto).width + h * 1.2, a = h * 1.7, b = y - h * 0.6 - (calmo ? 0 : (Math.sin(t / 260) + 1) * Z);
+  g.fillStyle = '#ffd27a'; g.strokeStyle = '#2a1b33'; g.lineWidth = Math.max(2, Z * 0.7); g.beginPath(); g.roundRect(cx - l / 2, b - a, l, a, h * 0.4); g.stroke(); g.fill();
+  g.beginPath(); g.moveTo(cx - h * 0.45, b - 1); g.lineTo(cx + h * 0.45, b - 1); g.lineTo(cx, b + h * 0.5); g.fill(); g.fillStyle = '#2a1b33'; g.fillText(texto, cx, b - a * 0.31);
+}
 const pos = e => { const r = W / innerWidth; return { x: e.clientX * r, y: e.clientY * r }; };
 cv.addEventListener('pointermove', e => { rato = pos(e); if (arrasto) arrasto.p = rato; cv.style.cursor = achar(rato.x, rato.y) ? 'pointer' : 'default'; });
 cv.addEventListener('pointerleave', () => { rato = { x: -1, y: -1 }; });
@@ -530,7 +565,7 @@ cv.addEventListener('pointerdown', e => {
   aoEncontro = null; tocado = a && e.pointerType !== 'mouse' ? { a, i: a.k ? a.i : null, ate: performance.now() + 4000 } : null;
   if (a?.tipo) { const quem = paineis.atendente(a); if (quem) J.falarCom(quem); else { enviar({ t: 'ir', x: a.x, y: a.y }); paineis.abrir(a.tipo); } return; }
   if (a?.k === 'j') { if (+a.i.slice(1) > 5e8) avisar('Um companheiro do servidor: ajuda na masmorra e não ganha prêmio.'); else paineis.verPerfil(a.n); return; }
-  if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
+  if (a) { if (a.k === 'r' && !a.g) { avisar('Esgotado. Volta a crescer em instantes.'); return; } if (a.k) aprender(a.k === 'c' ? 'atacar' : 'coletar'); enviar({ t: 'alvo', id: a.i }); marca = { x: a.x, y: a.y, t: performance.now() }; return; }
   const c = casaEm(p), t = performance.now(); if (c) { irAte(c); arrasto = { p, p0: p, c, t, ini: t }; }
 });
 const teclas = new Set(), RUMO = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
@@ -570,7 +605,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
