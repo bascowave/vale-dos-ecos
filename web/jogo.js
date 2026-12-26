@@ -27,6 +27,12 @@ let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cena = criarCena(J, { calmo }), covil = criarCovil(J, { avisar, calmo, cena });
+let intro = null;
+/** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
+const baixarIntroducao = () => import('./introducao.js');
+async function assistir() {
+  if (intro) return; try { const { criarIntroducao } = await baixarIntroducao(); intro ??= criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; } }); } catch (e) { console.warn('Sem introdução:', e.message); }
+}
 
 function marcarRecurso(e, delta) {
   if (!e || e.k !== 'r' || !J.mundo) return;
@@ -224,7 +230,7 @@ function lugarDe(x, y) {
 /** O nome da área, grande, ao entrar nela. Entra-se pelo raio e só se sai 15% além dele (o alcance de lugarDe): na divisa o aviso não pisca. */
 const area = { atual: null, vista: null, desde: 0, ate: 0, ditas: new Map() };
 function anunciarArea(eu, t) {
-  const b = $('#area'); if (!b.hidden && t > area.ate) b.hidden = true; if (!eu || !J.eu || cena.ativa()) return;
+  const b = $('#area'); if (!b.hidden && t > area.ate) b.hidden = true; if (!eu || !J.eu || cena.ativa() || intro) return;
   let l = covil.dentro() ? { id: 'masmorra', nome: covil.nome() } : lugarDe(eu.x, eu.y);
   if (l?.raio && l.id !== area.atual && Math.hypot(l.x - eu.x, l.y - eu.y) > l.raio) l = null;
   const id = l?.id ?? null; if (id !== area.vista) { area.vista = id; area.desde = t; }
@@ -292,12 +298,12 @@ function quadro(t) {
   if (!J.mundo) return;
   for (const e of J.ent.values()) if (e.t0) { const f = Math.min(1, (t - e.t0) / e.dur); e.px = e.ax + (e.x - e.ax) * f; e.py = e.ay + (e.y - e.ay) * f; if (f === 1) e.t0 = 0; }
   const eu = J.ent.get(J.id), foco = eu ? { x: eu.px, y: eu.py } : alvoCam;
-  const naCena = cena.camera(t, eu ? { x: eu.px * 16 + 8, y: eu.py * 16 + 4 } : null);
+  const naCena = intro?.camera() ?? cena.camera(t, eu ? { x: eu.px * 16 + 8, y: eu.py * 16 + 4 } : null);
   if (naCena) { cam.x = naCena.x; cam.y = naCena.y; livre = { x: 0, y: 0 }; } else if (foco) {
     const fx = foco.x * 16 + 8, fy = foco.y * 16 + 4;
     if (!cam.pronta || Math.hypot(fx - cam.x, fy - cam.y) > 400) { cam.x = fx; cam.y = fy; cam.pronta = true; } else { const s = eu ? 0.16 : 0.05; cam.x += (fx - cam.x) * s; cam.y += (fy - cam.y) * s; }
   }
-  const f = calmo || !eu ? 1 : 0.18; if (!eu) livre = { x: innerWidth > 820 ? 0.16 * W : 0, y: 0 }; // na entrada, a cena fica à direita do formulário
+  const f = calmo || !eu ? 1 : 0.18; if (!eu && !naCena) livre = { x: innerWidth > 820 ? 0.16 * W : 0, y: 0 }; // na entrada, a cena fica à direita do formulário
   desvio.x += (livre.x - desvio.x) * f; desvio.y += (livre.y - desvio.y) * f; arrastar(t);
   const [ox, oy] = origem(), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
   const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
@@ -333,7 +339,7 @@ function quadro(t) {
   }
 
   covil.prepararQuadro(J.ent, t);
-  covil.noChao(g, t, X, Y, Z);
+  covil.noChao(g, t, X, Y, Z); intro?.noChao(g, X, Y, Z);
   for (const d of meusDesafios()) { const l = 7 * 16 * Z; g.save(); g.setLineDash([4 * Z, 4 * Z]); g.lineWidth = Z; g.strokeStyle = '#ff7a5caa'; g.strokeRect(X(d.x - 3), Y(d.y - 3), l, l); g.restore(); } // onde o desafio da missão aparece
   for (const o of paineis.ev.minhas()) { // até onde vale a luta de que se participa
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
@@ -346,9 +352,10 @@ function quadro(t) {
   for (const s of montes()) pilha.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
   const naTela = e => e.px >= x0 - 2 && e.px <= x1 + 2 && e.py >= y0 - 2 && e.py <= y1 + 3;
   const sala = covil.dentro() ? 1000 : 0; if (sala) pilha.push({ z: 999, f: () => covil.escurecer(g, X, Y) }); // na masmorra: o cenário, o escuro e só então quem está nela
-  for (const e of J.ent.values()) if (naTela(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  const chega = intro?.quemChega(t); if (chega) pilha.push({ z: chega.z, f: () => chega.f(g, X, Y, Z, sombra) }); // na introdução, no lugar do personagem parado
+  for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
-  luz(t, X, Y);
+  luz(t, X, Y); intro?.noAr(g, t, X, Y, Z);
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
   tiros = tiros.filter(p => t - p.t < 220);
@@ -607,11 +614,15 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { intro?.parar(); paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
-$('#criar').addEventListener('click', () => abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); entrou(); } }));
+$('#criar').addEventListener('click', () => {
+  let criou = false; baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
+  abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); criou = true; entrou(); } }).addEventListener('close', () => { if (criou) assistir(); });
+});
+$('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); });
 async function vivos() {
