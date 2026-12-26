@@ -250,3 +250,12 @@ func TestDesafiosEmGrupoSoContaParaQuemEstaNaEtapaEFicaDePe(t *testing.T) {
 		t.Errorf("etapas: %d e %d", a.D.Quadros["moinho"].Etapa.N, b.D.Quadros["moinho"].Etapa.N)
 	}
 }
+
+// O material extra da lagoa já pediu Corte 28 num capítulo que não pedia Corte, e segurava a história por dias.
+func TestLagoaNaoPedeCorteAlemDoCapituloAnterior(t *testing.T) {
+	ms := Historias["salina"].Missoes
+	antes, lagoa := ExigenciaDaMissao(ms[1]), ExigenciaDaMissao(ms[2])
+	if lagoa[PericiaCorte] > antes[PericiaCorte] {
+		t.Errorf("%s pede Corte %d; o capítulo anterior, %d", ms[2].Nome, lagoa[PericiaCorte], antes[PericiaCorte])
+	}
+}

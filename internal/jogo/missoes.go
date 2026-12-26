@@ -412,7 +412,7 @@ var Historias = map[string]Historia{
 					{Tipo: TipoCacar, Alvo: "caranguejo", Quantidade: 80, Texto: "Abra passagem. Devagar, que eles não começaram a briga."},
 					{Tipo: TipoEntregar, Alvo: "peixe_lua", Quantidade: 115, Texto: "Os peixes de lá brilham de noite. Traga alguns, para eu ver de perto."},
 					{Tipo: TipoEntregar, Alvo: "lirio_sal", Quantidade: 115, Texto: "E lírios da beira. Vou plantar por cima. Raiz segura melhor que pedra."},
-					{Tipo: TipoEntregar, Alvo: "madeira_cedro", Quantidade: 60, Texto: "Cedro dos picos, para cercar os lírios. Só madeira de frio aguenta o sal.", Nova: true},
+					{Tipo: TipoEntregar, Alvo: "madeira_brasa", Quantidade: 90, Texto: "Pau-brasa, para cercar os lírios. Qualquer outra madeira o sal come antes do inverno.", Nova: true},
 					{Tipo: TipoDesafio, Alvo: "velha_couraca", Quantidade: 1, Texto: "E a dona da lagoa, claro. A mais velha. Ela não sai de cima da pedra, e nós precisamos que saia.", Nova: true},
 				},
 				Fim:   "Plantado. Quem passar vai ver só flor. O que tem embaixo fica entre nós e quem perguntar direito.",
