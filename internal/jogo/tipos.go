@@ -98,6 +98,7 @@ type Quadro struct {
 	Confianca int          `json:"confianca"`
 	Missao    int          `json:"missao"`
 	Etapa     *EtapaQuadro `json:"etapa"`
+	Ordem     int          `json:"ordem,omitempty"` // ORDEM_CAPITULOS em quem já conta os capítulos na ordem atual
 }
 
 // Monte são itens no chão, à espera do dono. Só ele vê e pega.

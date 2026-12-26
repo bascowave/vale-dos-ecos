@@ -28,6 +28,7 @@ cmd/
   relatorio-eventos/    relatório de ocorrências/eventos
   simular-eventos/      simulação de eventos
   simular-desafios/     simulação de desafios de missão
+  simular-historia/     ritmo da história por perfil de jogador (docs/RITMO-DA-HISTORIA.md)
   calibrar-conquistas/  calibração de conquistas
 
 internal/jogo/          núcleo da simulação, regras, economia e persistência
@@ -39,7 +40,7 @@ internal/jogo/          núcleo da simulação, regras, economia e persistência
   curva.go              curva de XP (FOLEGO=1) e migração atômica UsarCurva()
   cripto.go             Argon2id (ARGON_CONCORRENCIA), scrypt legado, tokens, PKCE, envelope
   medidor.go            telemetria de ticks lentos e SONDA=1
-  mapa.go, plano.go, conferencia.go, progresso.go, objetivos.go, contratos.go,
+  mapa.go, plano.go, conferencia.go, previsao_entregas.go, progresso.go, objetivos.go, contratos.go,
   missoes.go, desafios.go, npcs.go, eventos.go, ocorrencias.go, covil.go,
   cofre.go, mina.go, masmorra.go, companheiros.go,
   conquistas.go, feitos.go, folego.go, mercado.go, grupos.go, ranking.go,

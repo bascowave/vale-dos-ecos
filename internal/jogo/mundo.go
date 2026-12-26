@@ -2261,21 +2261,6 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 	for _, s := range d.Chao {
 		chao[s.Item] += s.N
 	}
-	temTrabalho := false
-	for _, c := range d.Contratos {
-		if c.Aceito {
-			temTrabalho = true
-			break
-		}
-	}
-	if !temTrabalho {
-		for _, q := range d.Quadros {
-			if q.Etapa != nil {
-				temTrabalho = true
-				break
-			}
-		}
-	}
 	partida := Partida{
 		XP:            d.XP,
 		Mochila:       d.Mochila,
@@ -2285,7 +2270,8 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 		Ouro:          d.Ouro,
 		Capacidade:    m.Capacidade(p),
 		Instintos:     d.Instintos,
-		TemTrabalho:   temTrabalho,
+		Contratos:     d.Contratos,
+		Quadros:       d.Quadros,
 		Encomendas:    encomendas,
 		VendasAbertas: vendasAbertas,
 		EmPerigo:      !m.Mapa.Seguro(p.X, p.Y),

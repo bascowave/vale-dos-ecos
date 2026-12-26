@@ -225,7 +225,7 @@ Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatu
 - **Moradores que fabricam:** alguns compram material, produzem e revendem com o ouro que ganham, pelas mesmas regras.
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
-- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. Do segundo capítulo em diante, quase todos terminam num desafio: um inimigo com nome, só para quem está na etapa, que pede equipamento mínimo e é preciso vencer sem cair. Os textos ficam em `internal/jogo/missoes.go`.
+- **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. A partir do segundo, quase todo capítulo termina num desafio: um inimigo com nome, só para quem está na etapa, que pede equipamento mínimo e é preciso vencer sem cair. Os textos ficam em `internal/jogo/missoes.go`.
 - **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `internal/jogo/npcs.go`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `internal/jogo/vilarejos.go`.
@@ -267,7 +267,7 @@ internal/transporte/   servidor HTTP, WebSocket, OAuth 2.1 e MCP
 protocol/              contrato VEP-v2 (vep-v2.json), vetores de ouro (vectors.json) e paridade JS (test_parity.mjs)
 cmd/                   vale-dos-ecos (servidor), ponte (MCP stdio), bots, ver-mapa,
                        auditoria-saldos, copia-cifrada, importar-postgres, relatorio-eventos, simular-eventos, simular-desafios,
-                       calibrar-conquistas
+                       simular-historia, calibrar-conquistas
 web/                   cliente em Canvas (ES Modules vanilla, zero bundler);
                        protocolo.js e rede.js implementam VEP-v2 resiliente com fallback vale-v1;
                        dom.js centraliza criação segura de DOM;

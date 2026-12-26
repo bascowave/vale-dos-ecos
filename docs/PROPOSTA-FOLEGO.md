@@ -88,7 +88,7 @@ Os capítulos 2 e 3 dos 8 quadros, e o 5 do Moinho Velho e da Porteira, terminam
 - **Equipamento mínimo.** A melhor arma e a melhor armadura que o nível exigido permite, ou superiores.
 - **Combate mínimo.** Dois níveis abaixo do inimigo. Passa a valer também em capítulos que antes só pediam coleta e ofício.
 - **Material de outra região.** O capítulo 3 ganhou uma entrega a mais, antes da luta.
-- **Níveis 14 a 17.** Os capítulos 4 e 5 do Moinho Velho e da Porteira pedem hulha, aço e aroeira. Entraram no fim dessas histórias para não deslocar o progresso salvo de ninguém.
+- **Níveis 14 a 17.** Os capítulos 4 e 5 do Moinho Velho e da Porteira pedem hulha, aço e aroeira. Entraram antes do capítulo do 26 ao 34 desses quadros, que passou a ser o sexto; o progresso salvo é convertido uma vez, em `converterOrdem`.
 - **Em grupo.** Colegas na mesma etapa lutam juntos, e cada um soma 85% da vida dele.
 - **Prêmio.** Soma ao capítulo 15 minutos de caça no nível do inimigo, com teto de um nível.
 - **Quem já tinha aceitado o capítulo** termina com as etapas e o prêmio antigos.
@@ -102,6 +102,23 @@ Medido com o motor, sozinho, no nível mínimo e com o equipamento mínimo, 10 l
 | 5 comidas boas | vence 11 de 160 |
 
 A luta dura perto de 1 minuto e gasta de 6 a 11 comidas boas. A dificuldade está em chegar preparado: com a rotina, que desvia dos golpes sozinha, quem leva comida boa de sobra vence. Para repetir: `go run ./cmd/simular-desafios`.
+
+### Capítulos do 26 ao 34
+
+Do Combate 26 ao 36 quase não havia história: dos 26 capítulos, só 3 ficavam depois do 24. Os 6 quadros que paravam no terceiro capítulo ganharam mais um. Com os dos níveis 14 a 17, são 36 capítulos e 24 desafios.
+
+| Quadro | Capítulo | Combate mínimo | Desafio | Prêmio |
+|---|---|---|---|---|
+| Moinho Velho | Farinha para longe | 26 | O Moedor, 28, Pedreira Velha | foice de prata-lua |
+| Ladeira | Galeria do norte | 27 | Quebra-Escora, 29, Minas Altas | picareta de estelita |
+| Pouso Seco | A volta pelo sul | 28 | Voz da Lama, 30, Brejo Sussurrante | foice de estelita |
+| Vila do Eco | Quem sobe para tocar | 29 | O Sineiro, 31, Ruínas de Cinza | barras de estelita e núcleo de gelo |
+| Porteira | Os que subiram | 30 | Sem-Coleira, 32, Picos do Inverno | machado de estelita |
+| Salina | O que desceu com o gelo | 34 | O Carregador, 35, Costa Partida | vara de estelita |
+
+- **Confiança:** pedem “Da casa” (32 pontos), como todos do quarto em diante.
+- **Quem já tinha terminado a história de um quadro** encontra o capítulo novo aberto lá.
+- **Conquista dos capítulos:** a meta da primeira edição continua em 26, que agora não é mais a lista inteira.
 
 ### Recursos intermediários
 

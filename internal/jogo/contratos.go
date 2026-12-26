@@ -349,6 +349,7 @@ func (c *Contratos) Quadro(p *Jogador, id string) *Quadro {
 		q = &Quadro{Ciclo: -1, Postos: 0, Confianca: 0, Missao: 0, Etapa: nil}
 		p.D.Quadros[id] = q
 	}
+	q.converterOrdem(id)
 	return q
 }
 

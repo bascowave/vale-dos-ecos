@@ -39,7 +39,8 @@ type Partida struct {
 	Ouro          int64
 	Capacidade    int
 	Instintos     Instintos
-	TemTrabalho   bool
+	Contratos     []Contrato
+	Quadros       map[string]*Quadro
 	Encomendas    map[string]bool
 	VendasAbertas bool
 	EmPerigo      bool
@@ -117,6 +118,7 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 	}
 	cap := d.Capacidade
 	perigo := false
+	trab := novoTrabalho(d)
 
 	somar := func(k string, minV, maxV float64) {
 		t := de(total, k)
@@ -461,21 +463,29 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 				anota(AvisoImpossivel, nao)
 			}
 		case "entregar_contratos":
-			if d.TemTrabalho {
+			if trab.tem() {
 				ouroMax = math.Inf(1)
 				for _, f := range xp {
 					f.max = math.Inf(1)
 				}
-				for _, i := range ordemItens {
-					de(total, i).max = math.Inf(1)
-				}
-				for i, tf := range total {
-					if Guardavel(i) {
-						tf.min = 0
-					}
-				}
 			}
+			// Só perde a garantia o que este quadro pede, e só ganha teto o que a missão dele dá.
+			trab.entregar(quadroDoPasso(p), estoque{
+				certo:  func(i string, n int) bool { return minDe(total, i) >= float64(n) },
+				talvez: func(i string, n int) bool { return maxDe(total, i) >= float64(n) },
+				tirar:  func(i string, n int, certo bool) { tirar(i, float64(n), certo) },
+				premiar: func(itens map[string]int, certo bool) {
+					for i, n := range itens { // o prêmio vai para o cofre
+						t := de(total, i)
+						t.max += float64(n)
+						if certo {
+							t.min += float64(n)
+						}
+					}
+				},
+			})
 		}
+		trab.registrarPasso(p)
 
 		if passosViagem[p.Acao] || d.EmPerigo {
 			perigo = true

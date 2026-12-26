@@ -509,6 +509,7 @@ func TestMissoesIrAoLugarEFabricarContamPelaRotina(t *testing.T) {
 	if p.D.Cofre["elixir"] != 5 {
 		t.Errorf("elixir: %d", p.D.Cofre["elixir"])
 	}
+	q.Missao = len(Historias["vila"].Missoes)
 	if w.mundo.Contratos.AceitarMissao(p, "vila").Ok {
 		t.Error("a história acabou")
 	}
