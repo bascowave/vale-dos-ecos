@@ -251,6 +251,15 @@ func TestDesafiosEmGrupoSoContaParaQuemEstaNaEtapaEFicaDePe(t *testing.T) {
 	}
 }
 
+// O material extra da lagoa já pediu Corte 28 num capítulo que não pedia Corte, e segurava a história por dias.
+func TestLagoaNaoPedeCorteAlemDoCapituloAnterior(t *testing.T) {
+	ms := Historias["salina"].Missoes
+	antes, lagoa := ExigenciaDaMissao(ms[1]), ExigenciaDaMissao(ms[2])
+	if lagoa[PericiaCorte] > antes[PericiaCorte] {
+		t.Errorf("%s pede Corte %d; o capítulo anterior, %d", ms[2].Nome, lagoa[PericiaCorte], antes[PericiaCorte])
+	}
+}
+
 // Os capítulos dos níveis 14 a 17 entraram antes do que era o quarto: ninguém perde nem repete o que já fez.
 func TestCapitulosNovosNaoEmbaralhamOProgresso(t *testing.T) {
 	w := novoMundo(t)
