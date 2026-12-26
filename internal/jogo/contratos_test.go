@@ -429,6 +429,15 @@ func TestGaleriaDoNorteDivideOTreinoDaFarinhaParaLonge(t *testing.T) {
 	}
 }
 
+// Entre a Pesca 19 da Farinha para longe e a 26 da lagoa não há peixe novo: Os que subiram fica no meio do treino.
+func TestOsQueSubiramFicaNoMeioDoTreinoDePesca(t *testing.T) {
+	pesca := func(id string, n int) int { return ExigenciaDaMissao(Historias[id].Missoes[n])[PericiaPesca] }
+	antes, meio, depois := pesca("moinho", 5), pesca("porteira", 5), pesca("salina", 2)
+	if antes >= meio || meio >= depois {
+		t.Errorf("Pesca %d, %d, %d", antes, meio, depois)
+	}
+}
+
 func TestMissoesEtapasEmOrdemPremioUmaVezEProximoCapitulo(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Fábio")

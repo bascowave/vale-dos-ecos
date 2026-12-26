@@ -281,11 +281,12 @@ var Historias = map[string]Historia{
 				Etapas: []Etapa{
 					{Tipo: TipoVisitar, Alvo: "picos", Quantidade: 1, Texto: "Suba e escute. Quero saber se é resposta ou se é só o vento."},
 					{Tipo: TipoCacar, Alvo: "lobo_branco", Quantidade: 75, Texto: "Os mais bravos não deixam os outros descerem. Tire esses do caminho, e só esses."},
-					{Tipo: TipoEntregar, Alvo: "peixe_lua", Quantidade: 70, Texto: "Peixe-lua brilha no escuro. Vou deixar um rastro até aqui embaixo."},
+					{Tipo: TipoEntregar, Alvo: "tucunare", Quantidade: 110, Texto: "Tucunaré, que lobo fareja de longe. Vou deixar um rastro até aqui embaixo."},
 					{Tipo: TipoDesafio, Alvo: "sem_coleira", Quantidade: 1, Texto: "Falta a que manda ficar. Tem marca de coleira no pescoço, mas a coleira ela mesma roeu. Não precisa odiar. Precisa ficar de pé."},
 				},
 				Fim:   "Desceram três. Os da cerca foram cheirar, e ninguém brigou. Deixei a porteira aberta esta noite. Uma vez só.",
 				Itens: map[string]int{"madeira_cedro": 25},
+				Exige: map[string]int{string(PericiaPesca): 22},
 			},
 		},
 	},
