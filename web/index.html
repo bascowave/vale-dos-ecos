@@ -28,7 +28,7 @@
   </section>
   <p id="vivos" aria-live="off"></p>
   <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
-  <p><a href="/wiki#/historia">Ler a história do vale</a> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
+  <p><a href="/wiki#/historia">Ler a história do vale</a>, <button type="button" id="rever">ver a introdução</button> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia.</p>
 </main>
 
@@ -75,6 +75,7 @@
   <nav id="menu" aria-label="Painéis"></nav>
   <aside id="painel" aria-labelledby="painel-titulo" hidden><header><h2 id="painel-titulo" tabindex="-1"></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
 </div>
+<div id="cena"><strong aria-hidden="true"></strong><span aria-hidden="true"></span><button type="button" class="fino">Pular</button></div>
 <div id="queda" hidden><strong>Você caiu.</strong><span id="q-causa"></span><span id="q-dica"></span></div>
 <div id="rede" role="status"></div>
 <div id="avisos" role="status"></div>

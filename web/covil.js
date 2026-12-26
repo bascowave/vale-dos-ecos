@@ -7,7 +7,7 @@ const ESCORA = 'escora_viva', CONTADORA = 'contadora_cinzas', LANTERNEIRA = 'lan
 const MAX_CHAO = 256;
 const chaveCasa = (x, y) => ((y & 0xffff) << 16) | (x & 0xffff);
 
-export function criarCovil(J, { avisar, calmo }) {
+export function criarCovil(J, { avisar, calmo, cena }) {
   let dados = null, sala = null, v = null, // dados: todas as masmorras; sala: a do cartão
     caixa = null, visto = '';
   let chao = [], abrigo = null, sobras = [], folhasCarregadas = false, temporizador = 0, casulosQuadro = -1;
@@ -50,6 +50,7 @@ export function criarCovil(J, { avisar, calmo }) {
     if (typeof m.agora === 'number') J.relogio = m.agora - Date.now();
     if (m.dentro && !folhasCarregadas) { folhasCarregadas = true; carregarFolhasDoCovil(); }
     if (!m.dentro) abrigo = null;
+    if (!m.dentro || m.estado !== 'espera') cena.parar(); else if (antes && !antes.dentro) cena.tocar(sala.chefe); // só ao entrar: quem reconecta já está na sala
     if (m.dentro && antes) {
       if (m.escora && !antes.escora) avisar('O teto está caindo: corra para perto da Escora!', 'ruim');
       if (m.casulos && !antes.casulos && !m.casulo) avisar('Quebre o casulo antes que ele se feche!', 'ruim');
@@ -243,5 +244,5 @@ export function criarCovil(J, { avisar, calmo }) {
   const nivelDe = c => v?.dentro && [sala.chefe, CASULO, RAIZ].some(k => c === J.mundo.criaturas[k]) ? dificuldade()?.chefe ?? c.nivel : c.nivel;
 
   return { ligar, nivelDe, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
-    dentro: () => !!v?.dentro, escurecer, nome: () => sala?.nome ?? '', ligado: () => !!sala, sair: () => { v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
+    dentro: () => !!v?.dentro, escurecer, nome: () => sala?.nome ?? '', ligado: () => !!sala, sair: () => { cena.parar(); v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
 }
