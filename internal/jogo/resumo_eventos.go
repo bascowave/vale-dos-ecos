@@ -155,7 +155,7 @@ func ResumirDetalhe(id ModeloId) string {
 	}
 	linhas := []string{
 		fmt.Sprintf("%s: %s", c.Nome, c.Resumo),
-		fmt.Sprintf("Área: %d casas em volta de (%d,%d). Dura no máximo %s. Combate %d+, recomendado %d a %d.", c.Raio, c.X, c.Y, TempoCurto(c.Limite), c.Minimo, c.Recomendado[0], c.Recomendado[1]),
+		fmt.Sprintf("Área: %d casas em volta de (%d,%d). Dura no máximo %s. Combate %d+, recomendado %d a %d; acima disso, os inimigos crescem com o nível do time.", c.Raio, c.X, c.Y, TempoCurto(c.Limite), c.Minimo, c.Recomendado[0], c.Recomendado[1]),
 		"Fases:",
 	}
 	for i, f := range c.Fases {

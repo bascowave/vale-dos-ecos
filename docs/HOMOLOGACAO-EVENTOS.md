@@ -27,7 +27,23 @@ Roteiro para conferir num servidor separado, com contas fictícias. A chave `EVE
 
 `go run ./cmd/relatorio-eventos copia.db 14`, numa cópia do banco, mostra participação, vitórias, quedas, prêmios, peso no ouro do dia e se o portão da Fase 2 passa. "Pares a conferir" pede olhar humano: amigos e o próprio agente também jogam juntos.
 
-`go run ./cmd/simular-eventos invasao_prado 1x5,3x5 4` repete o balanceamento em memória.
+`go run ./cmd/simular-eventos invasao_prado 1x5,3x5 4` repete o balanceamento em memória. Um time de níveis diferentes se escreve com `+`: `1x24+2x5`.
+
+## Dificuldade por nível
+
+Até o topo do nível recomendado (8 na Invasão, 12 no Alfa), nada muda. Acima dele, as regras de `internal/jogo/escala_eventos.go` valem assim:
+
+- **Vida dos inimigos:** segue a média de quem entrou na luta. Quem chega no meio pode aumentar a vida do chefe, nunca diminuir.
+- **Dano recebido:** segue o nível de quem apanha. Um nível 5 ao lado de um 38 apanha como sempre.
+- **Participação:** o golpe mínimo por invasor e o dano sofrido são medidos pelo nível de cada um.
+- **Prêmio:** não muda.
+
+| Time | Invasão antes | Invasão agora | Alfa antes | Alfa agora |
+|---|---|---|---|---|
+| 1 de nível 24 | 205 s | 328 s | 70 s | 282 s |
+| 2 de nível 24 | 183 s | 294 s | 68 s | 275 s |
+
+Medido com a melhor arma e armadura do nível e 25 comidas por pessoa.
 
 ## Desligar e voltar atrás
 

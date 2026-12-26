@@ -53,7 +53,7 @@ export function criarEventos(J, f) {
       return el('div', { class: 'cartao' + (emCurso(o) ? ' pronto' : '') },
         el('div', { class: 'linha' }, el('h3', {}, m.nome), el('span', { class: 'fraco' }, { minichefe: 'Minichefe', evento: 'Evento comunitário' }[m.categoria])),
         el('p', { class: emCurso(o) ? 'destaque' : '' }, ...situacao(o)), el('p', {}, m.resumo),
-        el('p', { class: 'fraco' }, `Combate ${m.minimo} ou mais; melhor entre ${m.recomendado[0]} e ${m.recomendado[1]}. ${o.inscritos === 1 ? '1 inscrito' : `${num(o.inscritos)} inscritos`}.`), d,
+        el('p', { class: 'fraco' }, `Combate ${m.minimo} ou mais; melhor entre ${m.recomendado[0]} e ${m.recomendado[1]}. Acima disso, os inimigos crescem com o nível do time. ${o.inscritos === 1 ? '1 inscrito' : `${num(o.inscritos)} inscritos`}.`), d,
         meu ? el('p', { class: 'destaque' }, 'Você está inscrito.') : nao ? el('p', { class: 'falta' }, nao) : null,
         el('div', { class: 'acoes' },
           meu ? f.confirma('sair' + o.id, 'Sair', () => sair(o)) : el('button', { class: 'forte', disabled: !!nao, onclick: () => participar(o) }, 'Participar'),

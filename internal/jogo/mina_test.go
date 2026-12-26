@@ -233,11 +233,11 @@ func TestMinaApagao(t *testing.T) {
 	}
 	juntos(a, b)
 	s.andar(luzDura, nil)
-	if l.apagaoAte != 0 || s.cv.AjustarGolpe(c, 10) != 16 || s.cv.Vista(a).Lampiao != nil {
+	if l.apagaoAte != 0 || s.cv.AjustarGolpe(c, nil, 10) != 16 || s.cv.Vista(a).Lampiao != nil {
 		t.Fatal("com todos na luz, a lanterna racha e o golpe vale 60% a mais")
 	}
 	s.andar(minaAberta, nil)
-	if s.cv.AjustarGolpe(c, 10) != 10 {
+	if s.cv.AjustarGolpe(c, nil, 10) != 10 {
 		t.Fatal("depois ela se refaz")
 	}
 	comecar()
@@ -249,7 +249,7 @@ func TestMinaApagao(t *testing.T) {
 		b.D.Vida = float64(s.m.VidaMaxima(b))
 		s.andar(TICK, nil)
 	}
-	if c.Vida <= antes || c.Vida > c.VidaMax*0.65 || s.cv.AjustarGolpe(c, 10) != 10 {
+	if c.Vida <= antes || c.Vida > c.VidaMax*0.65 || s.cv.AjustarGolpe(c, nil, 10) != 10 {
 		t.Fatalf("faltou alguém na luz: ela recupera vida e não se abre (%v)", c.Vida-antes)
 	}
 }
