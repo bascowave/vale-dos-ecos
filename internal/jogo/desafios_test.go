@@ -42,7 +42,7 @@ func TestDesafiosUmPorCapituloEForaDoJogoComum(t *testing.T) {
 				if e.Tipo != TipoDesafio {
 					continue
 				}
-				if i != len(mi.Etapas)-1 || (n != 1 && n != 2) || vistos[e.Alvo] {
+				if i != len(mi.Etapas)-1 || n == 0 || vistos[e.Alvo] {
 					t.Errorf("%s: desafio fora do lugar ou repetido", mi.Nome)
 				}
 				vistos[e.Alvo] = true
@@ -244,5 +244,29 @@ func TestDesafiosEmGrupoSoContaParaQuemEstaNaEtapaEFicaDePe(t *testing.T) {
 	fim := len(Historias["moinho"].Missoes[1].Etapas)
 	if a.D.Quadros["moinho"].Etapa.N != fim || b.D.Quadros["moinho"].Etapa.N != fim-1 {
 		t.Errorf("etapas: %d e %d", a.D.Quadros["moinho"].Etapa.N, b.D.Quadros["moinho"].Etapa.N)
+	}
+}
+
+// Os capítulos do Aço e da Aroeira entraram no fim: quem já tinha terminado a história continua dela.
+func TestCapitulosNovosContinuamHistoriaTerminada(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Veterana")
+	k := w.mundo.Contratos
+	for id, nomes := range map[string][2]string{"moinho": {"Que continue travada", "Pedra picada"}, "porteira": {"Uma porteira nova", "Mourão de aroeira"}} {
+		if ms := Historias[id].Missoes; len(ms) != 5 || ms[2].Nome != nomes[0] || ms[3].Nome != nomes[1] {
+			t.Fatalf("%s: a ordem dos capítulos mudou", id)
+		}
+		q := k.Quadro(p, id)
+		q.Missao, q.Etapa, q.Confianca = 3, nil, CONFIANCA[3].Pontos
+		matchRE(t, k.Trava(p, id), "Exige .*14")
+		for pericia := range p.D.XP {
+			p.D.XP[pericia] = XpDoNivel(17)
+		}
+		if tr := k.Trava(p, id); tr != "" {
+			t.Errorf("%s: %s", id, tr)
+		}
+		for pericia := range p.D.XP {
+			p.D.XP[pericia] = 0
+		}
 	}
 }

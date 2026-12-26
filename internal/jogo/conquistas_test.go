@@ -96,8 +96,9 @@ func TestConquistasIdsNomesEMetas(t *testing.T) {
 	for _, h := range Historias {
 		totalMissoes += len(h.Missoes)
 	}
-	if POR_ID["capitulos_3"].Partes[0].Meta != totalMissoes {
-		t.Fatalf("capitulos_3 meta=%d != total missoes=%d", POR_ID["capitulos_3"].Partes[0].Meta, totalMissoes)
+	// a meta publicada não muda quando entram capítulos novos: só não pode passar do que existe
+	if POR_ID["capitulos_3"].Partes[0].Meta > totalMissoes {
+		t.Fatalf("capitulos_3 meta=%d > total missoes=%d", POR_ID["capitulos_3"].Partes[0].Meta, totalMissoes)
 	}
 	if POR_ID["casa_3"].Partes[0].Meta != len(QUADROS) {
 		t.Fatalf("casa_3 meta=%d != quadros=%d", POR_ID["casa_3"].Partes[0].Meta, len(QUADROS))

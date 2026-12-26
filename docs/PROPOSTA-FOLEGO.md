@@ -81,13 +81,14 @@ As 2 primeiras vitórias do dia, somando chefes do mapa e eventos, pagam pelo n�
 
 ### Desafios das missões
 
-Os capítulos 2 e 3 dos 8 quadros agora terminam num desafio: 16 inimigos com nome próprio, do nível 8 ao 34. As regras estão em `internal/jogo/desafios.go`.
+Os capítulos 2 e 3 dos 8 quadros, e o 5 do Moinho Velho e da Porteira, terminam num desafio: 18 inimigos com nome próprio, do nível 8 ao 34. As regras estão em `internal/jogo/desafios.go`.
 
 - **Só para quem está na etapa.** Ele aparece quando a pessoa chega ao lugar ou usa o passo `desafio`. Quem não está na etapa não consegue bater nele, então um amigo forte não vence por ninguém.
 - **Vencer sem cair.** Quem cai ou se afasta mais de 14 casas sai da luta, e a próxima começa com ele inteiro. A rotina para na derrota, para não insistir sozinha.
 - **Equipamento mínimo.** A melhor arma e a melhor armadura que o nível exigido permite, ou superiores.
 - **Combate mínimo.** Dois níveis abaixo do inimigo. Passa a valer também em capítulos que antes só pediam coleta e ofício.
 - **Material de outra região.** O capítulo 3 ganhou uma entrega a mais, antes da luta.
+- **Níveis 14 a 17.** Os capítulos 4 e 5 do Moinho Velho e da Porteira pedem hulha, aço e aroeira. Entraram no fim dessas histórias para não deslocar o progresso salvo de ninguém.
 - **Em grupo.** Colegas na mesma etapa lutam juntos, e cada um soma 85% da vida dele.
 - **Prêmio.** Soma ao capítulo 15 minutos de caça no nível do inimigo, com teto de um nível.
 - **Quem já tinha aceitado o capítulo** termina com as etapas e o prêmio antigos.
