@@ -420,6 +420,15 @@ func TestCedroNoMesmoDegrauDaPescaEDaColeta(t *testing.T) {
 	}
 }
 
+// A Farinha para longe pede Pesca e Coleta 19 de uma vez. A Galeria do norte, que vem antes, já pede a Coleta:
+// assim há um capítulo entre um treino e o outro.
+func TestGaleriaDoNorteDivideOTreinoDaFarinhaParaLonge(t *testing.T) {
+	galeria, farinha := ExigenciaDaMissao(Historias["ladeira"].Missoes[3]), ExigenciaDaMissao(Historias["moinho"].Missoes[5])
+	if galeria[PericiaColeta] != farinha[PericiaColeta] || galeria[PericiaPesca] != 0 || farinha[PericiaPesca] == 0 {
+		t.Errorf("galeria %v, farinha %v", galeria, farinha)
+	}
+}
+
 func TestMissoesEtapasEmOrdemPremioUmaVezEProximoCapitulo(t *testing.T) {
 	w := novoMundo(t)
 	p := w.jogador("Fábio")

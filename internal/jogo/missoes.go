@@ -334,7 +334,7 @@ var Historias = map[string]Historia{
 				Etapas: []Etapa{
 					{Tipo: TipoFabricar, Alvo: "barra_aco", Quantidade: 55, Texto: "Aço, desta vez. Ferro avisa antes de ceder, mas avisa tarde."},
 					{Tipo: TipoEntregar, Alvo: "barra_aco", Quantidade: 55, Texto: "Metade é para nós. A outra metade eu esqueço na galeria do norte."},
-					{Tipo: TipoCacar, Alvo: "golem", Quantidade: 85, Texto: "Os golens estão abrindo os dois lados ao mesmo tempo. Segure enquanto a gente escora."},
+					{Tipo: TipoEntregar, Alvo: "arnica", Quantidade: 90, Texto: "Arnica, que nasce aqui mesmo entre as pedras. Escorar acaba com o ombro. Separe um punhado para o norte: ombro eles também têm."},
 					{Tipo: TipoDesafio, Alvo: "quebra_escora", Quantidade: 1, Texto: "Tem um goblin que não aceita escora nenhuma, nem a deles. Diz que teto alheio tem mais é que cair. Pare esse antes que ele acerte."},
 				},
 				Fim:   "De manhã a galeria do norte estava escorada. Cada viga de um jeito, nenhuma igual à outra. Não caiu nenhuma.",
