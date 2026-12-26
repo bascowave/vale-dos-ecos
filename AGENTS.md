@@ -28,6 +28,7 @@ cmd/
   relatorio-eventos/    relatório de ocorrências/eventos
   simular-eventos/      simulação de eventos
   simular-desafios/     simulação de desafios de missão
+  simular-historia/     ritmo da história por perfil de jogador (docs/RITMO-DA-HISTORIA.md)
   calibrar-conquistas/  calibração de conquistas
 
 internal/jogo/          núcleo da simulação, regras, economia e persistência
