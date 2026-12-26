@@ -176,6 +176,8 @@ type EstadoPlano struct {
 	FeitoAntes int `json:"feitoAntes,omitempty"`
 	// Pendencias são os passos que seguiram sem fazer tudo, por índice. O fim do plano as repete.
 	Pendencias map[int]string `json:"pendencias,omitempty"`
+	// Guardados é o que o próprio plano levou ao cofre sem um passo pedir: conta para o depositar com quantidade.
+	Guardados map[string]int `json:"guardados,omitempty"`
 }
 
 func (e *EstadoPlano) anotarPendencia(texto string) {

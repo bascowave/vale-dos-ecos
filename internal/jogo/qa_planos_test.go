@@ -147,6 +147,82 @@ func TestDepositarQuantidadeExplicita(t *testing.T) {
 	}
 }
 
+// O resto na mochila é tudo o que ficou, não só o que faltou do pedido.
+func TestDepositarComCofreCheioDizOQueFicaNaMochila(t *testing.T) {
+	for _, item := range []*string{ptrStr("minerio_cobre"), nil} {
+		w := novoMundo(t)
+		p := comoNoRelato(w, "Cheio")
+		p.D.Mochila["minerio_cobre"] = 79
+		p.D.Cofre["minerio_ferro"] = ESPACOS_COFRE
+		conf := rodar(t, w, p, 60, plano([]Passo{{Acao: "depositar", Item: item, Quantidade: ptrInt(1)}}))
+		matchRE(t, fimDe(p), "plano_falhou.*0 de 1×.*Ficam 79 na mochila")
+		if len(conf) != 1 || conf[0].Tipo != AvisoInterrompe || !strings.Contains(conf[0].Texto, "Ficam 79") {
+			t.Errorf("conferência: %+v", conf)
+		}
+		if p.D.Mochila["minerio_cobre"] != 79 {
+			t.Error(p.D.Mochila)
+		}
+	}
+}
+
+func TestDepositarMaisDoQueHaNaMochilaFalha(t *testing.T) {
+	casos := []struct {
+		nome      string
+		tem, pede int
+		fim       string
+	}{
+		{"nada", 0, 1, "Passo 1 falhou: não há Minério de cobre na mochila; o passo pede 1"},
+		{"menos", 5, 8, "Passo 1 falhou: depositou 5 de 8×.*Faltam 3"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			w := novoMundo(t)
+			p := comoNoRelato(w, "Falta")
+			p.D.Mochila["pao"], p.D.Mochila["minerio_cobre"] = 3, c.tem
+			p.D.Cofre["minerio_cobre"] = 40 // o que já estava no cofre não cumpre o passo
+			conf := rodar(t, w, p, 60, plano([]Passo{
+				{Acao: "depositar", Item: ptrStr("minerio_cobre"), Quantidade: ptrInt(c.pede)},
+				{Acao: "largar", Item: ptrStr("pao"), Quantidade: ptrInt(1)},
+			}))
+			matchRE(t, fimDe(p), "plano_falhou.*"+c.fim)
+			if !temTipoAviso(conf, AvisoInterrompe) {
+				t.Errorf("conferência: %+v", conf)
+			}
+			if p.D.Mochila["pao"] != 3 || p.D.Mochila["minerio_cobre"] != 0 || p.D.Cofre["minerio_cobre"] != 40+c.tem {
+				t.Error("itens:", p.D.Mochila, p.D.Cofre)
+			}
+		})
+	}
+}
+
+// O que o plano guardou no caminho vale uma vez só: não cumpre um segundo depósito nem um pedido maior.
+func TestDepositoAutomaticoContaUmaVez(t *testing.T) {
+	coleta := Passo{Acao: "coletar", Alvo: ptrStr("pinheiro"), Quantidade: ptrInt(30)}
+	deposita := func(n int) Passo {
+		return Passo{Acao: "depositar", Item: ptrStr("madeira_pinho"), Quantidade: ptrInt(n)}
+	}
+	casos := []struct {
+		nome   string
+		passos []Passo
+		fim    string
+	}{
+		{"pedido maior", []Passo{coleta, deposita(31)}, "Passo 2 falhou: depositou 30 de 31"},
+		{"segundo depósito", []Passo{coleta, deposita(30), deposita(1)}, "Passo 3 falhou: não há"},
+	}
+	for _, c := range casos {
+		t.Run(c.nome, func(t *testing.T) {
+			w := novoMundo(t)
+			p := comoNoRelato(w, "Umavez")
+			p.D.Mochila["pao"] = 120
+			conf := rodar(t, w, p, 900, plano(c.passos))
+			matchRE(t, fimDe(p), c.fim)
+			if p.D.Cofre["madeira_pinho"] != 30 || !temTipoAviso(conf, AvisoCondicional) {
+				t.Errorf("%v %+v", p.D.Cofre, conf)
+			}
+		})
+	}
+}
+
 // Coletar, voltar e depositar é o plano do relato: a conta só fecha seguindo os passos.
 func TestDepositarDepoisDeColetar(t *testing.T) {
 	w := novoMundo(t)

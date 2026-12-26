@@ -34,6 +34,47 @@ func moverAoCofre(mochila, cofre map[string]int, item string, n int) int {
 	return total
 }
 
+func copiarItens(itens map[string]int) map[string]int {
+	c := make(map[string]int, len(itens))
+	for k, n := range itens {
+		c[k] = n
+	}
+	return c
+}
+
+// anotarGuardados soma em guardados o que entrou no cofre desde `antes` e desconta o que saiu.
+func anotarGuardados(guardados, antes, cofre map[string]int) {
+	for k, n := range cofre {
+		if n > antes[k] {
+			guardados[k] += n - antes[k]
+		}
+	}
+	for k, n := range antes {
+		if n > cofre[k] && guardados[k] > 0 {
+			tirarDe(guardados, k, n-cofre[k])
+		}
+	}
+}
+
+// anotarGuardados registra no plano em curso o que foi ao cofre, ou saiu dele, sem ser por um passo depositar.
+func (m *Mundo) anotarGuardados(p *Jogador, antes map[string]int) {
+	e := p.D.Plano
+	if e == nil {
+		return
+	}
+	if e.Guardados == nil {
+		e.Guardados = map[string]int{}
+	}
+	anotarGuardados(e.Guardados, antes, p.D.Cofre)
+}
+
+// guardarNoCaminho esvazia a mochila no cofre sem um passo pedir.
+func (m *Mundo) guardarNoCaminho(p *Jogador) {
+	antes := copiarItens(p.D.Cofre)
+	m.depositar(p, "", math.MaxInt32)
+	m.anotarGuardados(p, antes)
+}
+
 func guardaveisDe(mochila map[string]int) []string {
 	itens := []string{}
 	for k, n := range mochila {
@@ -123,6 +164,14 @@ func textoDeposito(verbo, item string, n, quer, resto int) string {
 	return fmt.Sprintf("%s %d de %d× %s; o cofre guarda no máximo %d. Ficam %d na mochila.", verbo, n, quer, nome, ESPACOS_COFRE, resto)
 }
 
+// textoSemItem é o depósito que parou porque a mochila tinha menos do que o passo pede.
+func textoSemItem(verbo, item string, n, quer int) string {
+	if n < 1 {
+		return fmt.Sprintf("não há %s na mochila; o passo pede %d.", ITENS[item].Nome, quer)
+	}
+	return fmt.Sprintf("%s %d de %d× %s; é tudo o que havia na mochila. Faltam %d.", verbo, n, quer, ITENS[item].Nome, quer-n)
+}
+
 // textoCompra diz quanto veio, por quanto e o que faltou; motivo vazio é de quem já o disse antes.
 func textoCompra(verbo, item string, n, quer int, motivo string) string {
 	s := fmt.Sprintf("%s %d de %d× %s", verbo, n, quer, ITENS[item].Nome)
@@ -153,7 +202,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 	capacidade := d.Capacidade
 	livre := func() int { return maxInt(0, capacidade-Contar(mochila)) }
 	certo := !d.EmPerigo && len(d.Encomendas) == 0
-	guardou := false
+	guardados, coletou := map[string]int{}, map[string]bool{}
 	// O ouro só é seguido enquanto nada no caminho o faz subir ou descer sem dar para contar.
 	ouro, contaOuro, viajou := d.Ouro, !d.VendasAbertas, false
 	trab, ressalva := novoTrabalho(d), ""
@@ -179,6 +228,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 		switch p.Acao {
 		case "coletar":
 			item := RECURSOS[alvoTexto(p)].Item
+			coletou[item] = true
 			for falta := q; falta > 0; {
 				if livre() < 1 {
 					if d.Instintos.MochilaCheia == "parar" {
@@ -190,9 +240,10 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 							delete(mochila, i)
 						}
 					} else {
+						antes := copiarItens(cofre)
 						moverAoCofre(mochila, cofre, "", math.MaxInt32)
+						anotarGuardados(guardados, antes, cofre)
 					}
-					guardou = true
 					if livre() < 1 {
 						anota(AvisoCondicional, fmt.Sprintf("pela conta de agora, a mochila e o cofre enchem com %d de %d× %s, e o plano para aí.", q-falta, q, ITENS[item].Nome))
 						return r
@@ -215,11 +266,12 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 							return r // falta material: a outra conferência avisa
 						}
 					}
+					antes := copiarItens(cofre)
 					if !buscarMateriais(mochila, cofre, capacidade, ing, falta) {
 						para("não há espaço na mochila para os materiais.")
 						return r
 					}
-					guardou = true
+					anotarGuardados(guardados, antes, cofre)
 					continue
 				}
 				for i, m := range ing {
@@ -281,7 +333,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 				quer := aDepositar(mochila, k, limite)
 				if foi := moverAoCofre(mochila, cofre, k, limite); foi < quer {
 					if p.Quantidade != nil {
-						para(textoDeposito("só vai depositar", k, foi, quer, quer-foi))
+						para(textoDeposito("só vai depositar", k, foi, quer, aDepositar(mochila, k, math.MaxInt32)))
 						return r
 					}
 					anota(AvisoCondicional, fmt.Sprintf("pela conta de agora, só cabem %d de %d no cofre, que guarda %d; o resto fica na mochila e o plano segue.", foi, quer, ESPACOS_COFRE))
@@ -289,12 +341,19 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 				break
 			}
 			quer := minInt(q, mochila[k])
-			if quer < q && certo && !guardou {
-				anota(AvisoCondicional, fmt.Sprintf("a mochila terá %d× %s, não %d.", quer, ITENS[k].Nome, q))
-			}
-			if foi := moverAoCofre(mochila, cofre, k, quer); foi < quer {
-				para(textoDeposito("só vai depositar", k, foi, quer, mochila[k]))
+			ja := minInt(q-quer, minInt(guardados[k], cofre[k]))
+			foi := moverAoCofre(mochila, cofre, k, quer)
+			if foi < quer {
+				para(textoDeposito("só vai depositar", k, foi+ja, q, mochila[k]))
 				return r
+			}
+			// Depois de uma viagem, só a coleta diz quanto virá: o saque da caça e o mercado não entram na conta.
+			if foi+ja < q && (certo || coletou[k] && !itensDeCriatura[k]) {
+				para(textoSemItem("só vai depositar", k, foi+ja, q))
+				return r
+			}
+			if ja > 0 {
+				tirarDe(guardados, k, ja)
 			}
 		case "retirar":
 			tem := cofre[k]
@@ -306,8 +365,10 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 				para(textoRetirada("só vai retirar", k, leva, q, tem < q && leva == tem))
 				return r
 			}
+			antes := copiarItens(cofre)
 			tirarDe(cofre, k, leva)
 			mochila[k] += leva
+			anotarGuardados(guardados, antes, cofre)
 		case "anunciar":
 			certo, contaOuro = false, false
 			falta := minInt(q, mochila[k]+cofre[k])

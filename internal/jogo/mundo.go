@@ -1346,6 +1346,9 @@ func clonarEstadoPlano(e *EstadoPlano) *EstadoPlano {
 			cp.Pendencias[i] = s
 		}
 	}
+	if e.Guardados != nil {
+		cp.Guardados = copiarItens(e.Guardados)
+	}
 	cp.Ganhos = clonarBalanco(e.Ganhos)
 	return &cp
 }
@@ -4544,7 +4547,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 				m.Evento(p, "venda", fmt.Sprintf("Mochila cheia: vendeu tudo por %d de ouro.", o))
 			}
 		} else {
-			m.depositar(p, "", math.MaxInt32)
+			m.guardarNoCaminho(p)
 		}
 		p.Guardando = false
 		if m.Espaco(p) < 1 {
@@ -4908,9 +4911,17 @@ func (m *Mundo) conduzir(p *Jogador) {
 				n = *passo.Quantidade
 			}
 			quer := aDepositar(p.D.Mochila, item, n)
+			ja, pede := 0, quer
+			if item != "" && passo.Quantidade != nil {
+				ja, pede = minInt(n-quer, minInt(e.Guardados[item], p.D.Cofre[item])), n
+			}
 			foi := m.depositar(p, item, n)
 			if passo.Quantidade != nil && foi < quer {
-				falhar(textoDeposito("depositou", item, foi, quer, quer-foi))
+				falhar(textoDeposito("depositou", item, foi+ja, pede, aDepositar(p.D.Mochila, item, math.MaxInt32)))
+				return
+			}
+			if passo.Quantidade != nil && foi+ja < pede { // os passos seguintes contam com a quantidade pedida
+				falhar(textoSemItem("depositou", item, foi+ja, pede))
 				return
 			}
 			// Sem quantidade, é "o que couber": segue, mas sem dizer que guardou tudo.
@@ -4919,8 +4930,9 @@ func (m *Mundo) conduzir(p *Jogador) {
 				m.Evento(p, "aviso", fmt.Sprintf("Passo %d: %s", e.Indice+1, e.Pendencias[e.Indice]))
 			} else {
 				delete(e.Pendencias, e.Indice)
-				if item != "" && passo.Quantidade != nil && quer < n {
-					m.Evento(p, "aviso", fmt.Sprintf("Depositou %d× %s, tudo o que havia na mochila; o passo pedia %d.", foi, ITENS[item].Nome, n))
+				if ja > 0 {
+					tirarDe(e.Guardados, item, ja)
+					m.Evento(p, "aviso", fmt.Sprintf("Depositou %d× %s, tudo o que havia na mochila; o passo pedia %d e o plano já tinha guardado %d no caminho.", foi, ITENS[item].Nome, n, ja))
 				}
 			}
 			m.proximoPasso(p)
@@ -4948,8 +4960,10 @@ func (m *Mundo) conduzir(p *Jogador) {
 			}
 			return
 		}
+		antes := copiarItens(p.D.Cofre)
 		m.TirarDe(p.D.Cofre, item, n)
 		p.D.Mochila[item] += n
+		m.anotarGuardados(p, antes)
 		MarcarEuSujo(p, EuInv|EuCofre)
 		if n < q { // os passos seguintes contam com a quantidade pedida
 			falhar(textoRetirada("retirou", item, n, q, n == tem))
@@ -5303,7 +5317,7 @@ func (m *Mundo) abastecer(p *Jogador, e *EstadoPlano, g *Guarda) bool {
 			return true
 		}
 		if cheia == "depositar" && m.Espaco(p) < falta {
-			m.depositar(p, "", math.MaxInt32)
+			m.guardarNoCaminho(p)
 		}
 		sort.SliceStable(noCofre, func(i, j int) bool {
 			return ITENS[noCofre[i]].Preco < ITENS[noCofre[j]].Preco
@@ -5459,7 +5473,9 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 	if e != nil {
 		feito = e.Feito
 	}
+	antes := copiarItens(p.D.Cofre)
 	coube := buscarMateriais(p.D.Mochila, p.D.Cofre, m.Capacidade(p), ing, quantidade-feito)
+	m.anotarGuardados(p, antes)
 	MarcarEuSujo(p, EuInv|EuCofre)
 	if !coube {
 		falhar(fmt.Sprintf("não há espaço na mochila para os materiais. Fez %d de %d.", feito, quantidade))
