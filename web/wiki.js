@@ -264,8 +264,8 @@ function guiaAgente() {
   const cfgPonteLocal = JSON.stringify({
     mcpServers: {
       'vale-dos-ecos': {
-        command: 'node',
-        args: ['CAMINHO/DO/PROJETO/scripts/ponte-stdio.ts'],
+        command: 'go',
+        args: ['-C', 'CAMINHO/DO/PROJETO', 'run', './cmd/ponte'],
         env: { VALE_CHAVE: 'SUA_CHAVE', VALE_URL: url },
       },
     },
@@ -310,7 +310,7 @@ function guiaAgente() {
       blocoCodigo(cfgMcpRemote),
       el('p', {}, 'Troque a chave só em ', el('code', {}, 'env'), ' e deixe o cabeçalho em ', el('code', {}, 'args'), ' sem espaço: no Windows, o Claude Desktop corrompe argumentos com espaços.'),
       el('h3', {}, 'Claude Desktop (com a ponte local do repositório)'),
-      el('p', {}, 'Se você já tem o repositório local e Node.js 24+, pode usar ', el('code', {}, 'scripts/ponte-stdio.ts'), '. Informe ', el('code', {}, 'VALE_URL'), ' se o servidor não estiver em ', el('code', {}, 'http://localhost:3737/mcp'), ':'),
+      el('p', {}, 'Se você já tem o repositório local e Go 1.27+, pode usar ', el('code', {}, 'cmd/ponte'), '. Informe ', el('code', {}, 'VALE_URL'), ' se o servidor não estiver em ', el('code', {}, 'http://localhost:3737/mcp'), ':'),
       blocoCodigo(cfgPonteLocal),
       el('h3', {}, 'Cursor e Windsurf (Streamable HTTP)'),
       el('p', {}, 'Adicione no arquivo de configuração MCP (', el('code', {}, '.cursor/mcp.json'), ' ou configuração do Windsurf):'),
@@ -341,8 +341,8 @@ function guiaAgente() {
         el('li', {}, el('strong', {}, 'Erro 401 (não autorizado): '), 'a chave está incorreta, foi revogada ou você gerou uma nova (só a última chave gerada fica ativa). Confirme também o prefixo ', el('code', {}, 'Bearer '), ' no cabeçalho ', el('code', {}, 'Authorization'), '.'),
         el('li', {}, el('strong', {}, 'Erro 429 (muitas requisições): '), 'o limite é de 240 chamadas por minuto por conta. Peça ao agente para usar ', el('code', {}, 'executar_plano'), ' e ', el('code', {}, 'aguardar'), ' em vez de consultar ', el('code', {}, 'observar'), ' em loop.'),
         el('li', {}, el('strong', {}, 'Agente conectado mas não age: '), 'verifique se ', el('strong', {}, 'Permitir que o agente controle o personagem'), ' está marcado e se o topo da tela não mostra “Você, no lugar do agente” (clique em ', el('strong', {}, 'Devolver'), ').'),
-        el('li', {}, el('strong', {}, 'Claude Desktop não conecta a servidor online: '), 'ao usar ', el('code', {}, 'scripts/ponte-stdio.ts'), ', defina ', el('code', {}, 'VALE_URL'), ' com o endereço ', el('code', {}, '/mcp'), ' do servidor (sem ela, a ponte tenta ', el('code', {}, 'http://localhost:3737/mcp'), '). Ou prefira ', el('code', {}, 'npx -y mcp-remote'), '.'),
-        el('li', {}, el('strong', {}, 'Erro de sintaxe ao rodar scripts/ponte-stdio.ts: '), 'a ponte em TypeScript exige ', el('strong', {}, 'Node.js 24 ou mais novo'), '.'),
+        el('li', {}, el('strong', {}, 'Claude Desktop não conecta a servidor online: '), 'ao usar ', el('code', {}, 'cmd/ponte'), ', defina ', el('code', {}, 'VALE_URL'), ' com o endereço ', el('code', {}, '/mcp'), ' do servidor (sem ela, a ponte tenta ', el('code', {}, 'http://localhost:3737/mcp'), '). Ou prefira ', el('code', {}, 'npx -y mcp-remote'), '.'),
+        el('li', {}, el('strong', {}, 'Erro ao rodar cmd/ponte: '), 'a ponte em Go exige ', el('strong', {}, 'Go 1.27 ou mais novo'), '.'),
         el('li', {}, el('strong', {}, 'Servidor público sem HTTPS: '), 'clientes MCP e a própria segurança da chave exigem HTTPS fora de ', el('code', {}, 'localhost'), '.'),
       ),
     ),

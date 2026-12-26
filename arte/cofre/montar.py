@@ -4,7 +4,7 @@ from pathlib import Path
 from PIL import Image
 AQUI = Path(__file__).parent; SAIDA = AQUI.parent.parent / 'web' / 'arte'; L = 128
 js = "import('./contadora.mjs').then(m => process.stdout.write(JSON.stringify({ l: m.default.largura, a: m.default.altura, p: m.default.pixels() })))"
-f = json.loads(subprocess.run(['node', '-e', js], cwd=AQUI, capture_output=True, check=True, text=True).stdout)
+f = json.loads(subprocess.run(['bun', '-e', js], cwd=AQUI, capture_output=True, check=True, text=True).stdout)
 grade = Image.new('RGBA', (f['l'], f['a']))
 for x, y, c in f['p']: grade.putpixel((x, y), tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) + (255,))
 grade.save(AQUI / 'contadora.png', optimize=True)

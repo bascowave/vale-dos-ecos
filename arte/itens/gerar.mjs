@@ -1,4 +1,4 @@
-// Gera web/itens.js a partir de itens.mjs. Rode da raiz do projeto: node arte/itens/gerar.mjs
+// Gera web/itens.js a partir de itens.mjs. Rode da raiz do projeto: bun arte/itens/gerar.mjs
 import fs from 'node:fs';
 import folha from './itens.mjs';
 

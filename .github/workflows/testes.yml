@@ -17,10 +17,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
       - run: go vet ./...
       - run: go build ./...
       - run: go test -race -count=1 ./...
+      # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
+      - run: bun protocol/test_parity.mjs
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 10

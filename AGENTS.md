@@ -60,7 +60,7 @@ internal/transporte/    camada HTTP, WebSocket, OAuth 2.1 e MCP
 protocol/               contrato e testes de paridade entre Go e JS
   vep-v2.json           SSOT (Single Source of Truth) do protocolo VEP-v2
   vectors.json          10 vetores de ouro binários + FNV-1a + WireID
-  test_parity.mjs       suite Node 24 de paridade bit-a-bit contra web/protocolo.js
+  test_parity.mjs       suite (Node 24 e Bun) de paridade bit-a-bit contra web/protocolo.js
 
 web/                    cliente Canvas em ES Modules vanilla (embutido via //go:embed)
   embed.go              declaração //go:embed sincronizada com PUBLICOS
@@ -142,11 +142,12 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
 
 O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/testes.yml) com dois jobs executados em `push` (`main`) e `pull_request`:
 
-1. **Job `testes` (Go + Node 24, SQLite):**
+1. **Job `testes` (Go + Node 24 + Bun, SQLite):**
    - `go vet ./...`
    - `go build ./...`
    - `go test -race -count=1 ./...`
-   - `node protocol/test_parity.mjs`
+   - `node protocol/test_parity.mjs` (V8, motor do Chrome)
+   - `bun protocol/test_parity.mjs` (JavaScriptCore, motor do Safari)
 2. **Job `postgres` (serviço `postgres:17-alpine`):**
    - `TEST_DATABASE_URL=postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable go test -race -count=1 ./internal/jogo/...`
 

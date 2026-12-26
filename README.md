@@ -285,9 +285,10 @@ arte/                  modelos do Blender e scripts que geram esses arquivos; as
 ```powershell
 go test ./...
 node protocol/test_parity.mjs
+bun protocol/test_parity.mjs
 ```
 
-`go vet ./...` confere o código e `node protocol/test_parity.mjs` valida a paridade bit-a-bit do protocolo VEP-v2 entre Go e JS (com `TEST_DATABASE_URL`, `go test ./internal/jogo/...` também executa a suíte de integração contra PostgreSQL 17). `go run ./cmd/bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do comando).
+`go vet ./...` confere o código e `node protocol/test_parity.mjs` valida a paridade bit-a-bit do protocolo VEP-v2 entre Go e JS; o CI repete o teste com `bun`, que usa o motor do Safari (com `TEST_DATABASE_URL`, `go test ./internal/jogo/...` também executa a suíte de integração contra PostgreSQL 17). `go run ./cmd/bots -- 50 30` simula 50 jogadores por 30 s (veja o cabeçalho do comando).
 
 ## Configuração
 
