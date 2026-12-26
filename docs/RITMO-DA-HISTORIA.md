@@ -36,14 +36,14 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 
 | Prêmio | 1 h 30 por dia, 95% | 4 h por dia, 80% |
 |---|---|---|
-| Os atuais | 56,9 | 23,9 |
+| Os da primeira versão | 56,9 | 23,9 |
 | 5 barras de estelita em `ladeira 4` | 56,9 | 23,9 |
 | Cota de estelita pronta em `porteira 4` | 56,2 | 23,6 |
 | Cota pronta em `porteira 4` e lâmina pronta em `vila 4` | 52,6 | 22,3 |
 
 - **Barras não ajudam:** os 50 golens de gelo de `salina 4` já largam estelita bruta de sobra. O que segura é o Ofício, 30 para a lâmina e 31 para a cota.
-- **Só as duas peças prontas encurtam**, e aí ninguém precisa mais do Ofício acima do 24 para terminar a história. Por isso os prêmios ficaram como estão.
-- **As ferramentas de estelita** que quatro desses capítulos dão pedem nível 29 na perícia, e a história não passa de Corte 28, Pesca 26, Coleta 26 e Mineração 20. Quem as ganha ainda não pode usá-las.
+- **Só as duas peças prontas encurtam**, e aí ninguém precisa mais do Ofício acima do 24 para terminar a história. Por isso as duas peças continuam por conta de quem joga.
+- **Sem ferramentas de estelita como prêmio:** elas pedem nível 29 na perícia, e a história não passa de Corte 28, Pesca 26, Coleta 26 e Mineração 20. Quatro capítulos davam uma que quase ninguém podia usar ainda; agora dão barras de prata-lua, cedro, elixires e a vara de prata-lua. A troca não mudou os dias desta página.
 
 ## Como a conta é feita
 

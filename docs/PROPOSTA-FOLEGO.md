@@ -109,11 +109,11 @@ Do Combate 26 ao 36 quase não havia história: dos 26 capítulos, só 3 ficavam
 | Quadro | Capítulo | Combate mínimo | Desafio | Prêmio |
 |---|---|---|---|---|
 | Moinho Velho | Farinha para longe | 26 | O Moedor, 28, Pedreira Velha | foice de prata-lua |
-| Ladeira | Galeria do norte | 27 | Quebra-Escora, 29, Minas Altas | picareta de estelita |
-| Pouso Seco | A volta pelo sul | 28 | Voz da Lama, 30, Brejo Sussurrante | foice de estelita |
+| Ladeira | Galeria do norte | 27 | Quebra-Escora, 29, Minas Altas | 15 barras de prata-lua |
+| Pouso Seco | A volta pelo sul | 28 | Voz da Lama, 30, Brejo Sussurrante | vara de prata-lua e 6 elixires |
 | Vila do Eco | Quem sobe para tocar | 29 | O Sineiro, 31, Ruínas de Cinza | barras de estelita e núcleo de gelo |
-| Porteira | Os que subiram | 30 | Sem-Coleira, 32, Picos do Inverno | machado de estelita |
-| Salina | O que desceu com o gelo | 34 | O Carregador, 35, Costa Partida | vara de estelita |
+| Porteira | Os que subiram | 30 | Sem-Coleira, 32, Picos do Inverno | 25 cedros |
+| Salina | O que desceu com o gelo | 34 | O Carregador, 35, Costa Partida | 20 elixires |
 
 - **Confiança:** pedem “Da casa” (32 pontos), como os outros quartos capítulos.
 - **Quem já tinha terminado a história de um quadro** encontra o capítulo novo aberto lá.
