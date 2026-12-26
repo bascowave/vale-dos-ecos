@@ -36,9 +36,9 @@
   <div id="lado">
   <section id="ficha" aria-label="Seu personagem">
     <button id="f-rosto" title="Abrir perfil (F)" aria-label="Abrir perfil"></button>
-    <div class="linha"><strong id="f-nome"></strong><span id="f-nivel"></span></div>
-    <div id="f-vida"><div class="barra vida" role="img"><i></i><span></span></div><button id="f-comer" hidden></button></div>
-    <div class="barra xp" role="img"><i></i></div>
+    <span id="f-nivel"></span>
+    <strong id="f-nome"></strong>
+    <div id="f-vida"><div><span id="f-pv" aria-hidden="true"></span><div class="barra vida" role="img"><i></i></div><div class="barra xp" role="img"><i></i></div></div><button id="f-comer" hidden></button></div>
     <div class="linha"><span id="f-ouro"></span><span id="f-xp"></span></div>
     <div id="f-folego" hidden><span></span><div class="barra folego" role="img"><i></i></div></div>
   </section>
@@ -52,6 +52,8 @@
     <p id="c-progresso"></p>
   </section>
 
+  <button id="missao" title="Abrir Missões (C)" hidden></button>
+
   <section id="evento" aria-label="Evento" hidden></section>
 
   <section id="primeiros" aria-labelledby="pp-titulo" hidden></section>
@@ -59,7 +61,10 @@
 
   <canvas id="mini" width="160" height="160" title="Abrir mapa (M)"></canvas>
   <div id="f-lugar"></div>
+  <div id="area" aria-hidden="true" hidden><strong></strong><span></span></div>
   <section id="agenda" aria-label="O que está acontecendo" hidden></section>
+
+  <section id="ensino" aria-labelledby="ensino-titulo" hidden></section>
 
   <section id="conversa" class="min" aria-label="Chat e diário">
     <div class="abas"><button data-aba="chat" aria-pressed="false">Chat<span id="nao-lidas" hidden></span></button><button data-aba="diario" aria-pressed="false">Diário</button><button id="minimizar" aria-label="Minimizar conversa" title="Minimizar">–</button></div>
