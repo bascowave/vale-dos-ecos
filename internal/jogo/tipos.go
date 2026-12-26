@@ -325,6 +325,7 @@ type Jogador struct {
 	Mudou       uint8
 	EuSujo      uint32
 	FalouEm     int64
+	EscutaEm    Ponto // onde estava no último segundo, para saber se ficou parado
 	AvisoChaoEm int64
 	Recentes    []Plano
 	// Temporizadores

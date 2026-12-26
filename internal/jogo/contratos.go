@@ -143,7 +143,7 @@ func Esforco(tipo, alvo string) float64 {
 // MinutosPara estima minutos de rotina para o que falta, sem a viagem.
 // nil quando não dá para prever: chefe depende do grupo, visita depende da distância.
 func MinutosPara(tipo, alvo string, falta int) *int {
-	if tipo == "visitar" || tipo == TipoDesafio || (tipo == "cacar" && CRIATURAS[alvo].Chefe) {
+	if tipo == "visitar" || tipo == TipoDesafio || tipo == TipoEscutar || tipo == TipoDizer || (tipo == "cacar" && CRIATURAS[alvo].Chefe) {
 		return nil
 	}
 	if falta <= 0 {
@@ -202,11 +202,11 @@ func valor(tipo, alvo string) float64 {
 }
 
 func pedidoDaEtapa(e Etapa) (Pedido, bool) {
-	if e.Tipo == "visitar" || e.Tipo == TipoDesafio {
+	if e.Tipo == "visitar" || e.Tipo == TipoDesafio || e.Tipo == TipoEscutar {
 		return Pedido{}, false
 	}
 	t := "entregar"
-	if e.Tipo == "cacar" {
+	if e.Tipo == "cacar" || e.Tipo == TipoDizer { // dizer pede e paga o mesmo que vencer: quem erra tem de lutar
 		t = "cacar"
 	}
 	return Pedido{Tipo: t, Alvo: e.Alvo, Texto: ""}, true
@@ -843,6 +843,12 @@ func (c *Contratos) confiar(p *Jogador, id string, n int) {
 func DescreverPedido(q PedidoVisto) string {
 	if q.Tipo == "visitar" {
 		return fmt.Sprintf("Ir até %s", nomeDo(q.Alvo))
+	}
+	if q.Tipo == TipoEscutar {
+		return fmt.Sprintf("Ficar parado em %s, escutando, por %d segundos", nomeDo(q.Alvo), q.Quantidade)
+	}
+	if q.Tipo == TipoDizer {
+		return fmt.Sprintf("Dizer o recado, pelo chat, a até %d casas do %s", ALCANCE_RECADO, CRIATURAS[q.Alvo].Nome)
 	}
 	if q.Tipo == TipoDesafio {
 		d := DESAFIOS[q.Alvo]

@@ -12,6 +12,8 @@ const (
 	TipoFabricar = "fabricar" // produzir itens
 	TipoVisitar  = "visitar"  // conhecer um lugar
 	TipoDesafio  = "desafio"  // vencer, sem cair, o miniboss do capítulo (veja desafios.go)
+	TipoEscutar  = "escutar"  // ficar parado num lugar, por tantos segundos seguidos (veja recado.go)
+	TipoDizer    = "dizer"    // dizer a um chefe, pelo chat, o que ele espera ouvir (veja recado.go)
 )
 
 // REGRA_DESAFIOS marca quem aceitou o capítulo já com as etapas novas no fim. Quem estava no meio dele antes
@@ -36,11 +38,12 @@ func (q *Quadro) converterOrdem(id string) {
 
 // Etapa é um passo de uma missão, feito na ordem em que aparece.
 type Etapa struct {
-	Tipo       string `json:"tipo"`
-	Alvo       string `json:"alvo"` // criatura, item ou lugar
-	Quantidade int    `json:"quantidade"`
-	Texto      string `json:"texto"` // o que a pessoa diz ao pedir
-	Nova       bool   `json:"-"`     // entrou depois, no fim do capítulo: não vale para quem já o tinha aceito
+	Tipo       string   `json:"tipo"`
+	Alvo       string   `json:"alvo"` // criatura, item ou lugar
+	Quantidade int      `json:"quantidade"`
+	Texto      string   `json:"texto"` // o que a pessoa diz ao pedir
+	Ouve       []string `json:"-"`     // só em escutar: o que se ouve, aos poucos, enquanto se espera
+	Nova       bool     `json:"-"`     // entrou depois, no fim do capítulo: não vale para quem já o tinha aceito
 }
 
 // Missao é um capítulo da história de um quadro.
@@ -443,6 +446,18 @@ var Historias = map[string]Historia{
 				},
 				Fim:   "Agora dá para ouvir melhor. Era uma pessoa só, e ia com pressa. Continua faltando o nome, mas já sei onde ele parou.",
 				Itens: map[string]int{"vara_lua": 1, "elixir": 6},
+			},
+			{
+				Nome:     "Recado entregue",
+				Abertura: "A lata está cheia e não serve de nada em cima da minha prateleira. Leve o recado. O nome você vai ter de achar, porque eu não achei.",
+				Etapas: []Etapa{
+					{Tipo: TipoEscutar, Alvo: "brejo", Quantidade: 60, Texto: "Volte ao brejo e fique parado. Parado mesmo. Ele fala baixo e não repete para quem anda.", Ouve: Sussurros},
+					{Tipo: TipoEscutar, Alvo: "ruinas", Quantidade: 12, Texto: "Agora o muro de dentro, nas ruínas. Leia devagar: o que o fogo deixou é pouco.", Ouve: []string{"No muro, uma linha ainda se lê: “Fir...”. O resto é fuligem. Embaixo: “capitão da guarda”."}},
+					{Tipo: TipoDizer, Alvo: "guardiao", Quantidade: 1, Texto: "Chegue perto, espada baixa, e diga o recado inteiro, com o nome. Se errar, ele vai fazer o que sempre fez."},
+					{Tipo: TipoVisitar, Alvo: "atalaia", Quantidade: 1, Texto: "Venâncio guarda uma pedra sem nome. Passe lá antes de voltar. Ele vai querer saber o que gravar."},
+				},
+				Fim:   "Ontem ninguém acordou falando. Lavei a lata e pus flor dentro. O brejo continua lá, só que agora é brejo.",
+				Itens: map[string]int{"elixir": 10},
 			},
 		},
 	},

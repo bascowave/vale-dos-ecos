@@ -34,6 +34,8 @@ Capítulos terminados. A faixa vai de 65% a 95% do tempo conectado em atividade.
 - **Os eventos também não:** sem nenhuma vitória cheia, o humano termina 21 capítulos em 30 dias (com 65% de atividade), praticamente os mesmos. A vitória só paga Combate, que já sobra.
 - **Repetição:** perto de 70% do tempo do humano, e de 90% do agente, é treino para liberar o próximo capítulo.
 
+**Depois desta medição** entrou o `pouso 5`, e a história passou a ter 37 capítulos. Numa rodada de 90 dias, ele termina no mesmo dia do `pouso 4` ou no seguinte e não cria espera: não pede perícia nova, e só o Combate 24, abaixo do 28 do capítulo anterior.
+
 ## Prêmios de estelita
 
 `abrigo 3` e `salina 4` exigem a lâmina e a cota de estelita. Foram medidas três trocas nos prêmios dos quartos capítulos, com 3 rodadas cada, quando a história tinha 32 capítulos (o `porteira 4` da tabela é hoje o `porteira 6`). O dia é o do último capítulo que o humano termina sozinho:

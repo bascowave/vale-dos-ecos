@@ -85,7 +85,7 @@ const PEDRAS = [104, 106, 108].flatMap(y => [120, 121, 122, 123].map(x => [x, y]
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
   PEDRAS.slice(0, feitos >= 3 ? 12 : 4).forEach(([x, y], i) => m.set(y * lado + x, feitos < 3 || i === 11 ? 'pedra_lisa' : i % 3 === 1 ? 'pedra_flores' : 'pedra_nome'));
-  if (feitos >= 4) m.set(108 * lado + 125, 'pedra_lisa'); // a que ficou à parte, sem nome
+  if (feitos >= 4) m.set(108 * lado + 125, (quadros.pouso?.missao ?? 0) >= 5 ? 'pedra_flores' : 'pedra_lisa'); // a que ficou à parte, sem nome até o recado ser entregue
   return m;
 }
 
