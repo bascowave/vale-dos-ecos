@@ -156,18 +156,18 @@ func TestCofrePratos(t *testing.T) {
 	}
 	l.noiteEm, l.moedaEm, l.pratosEm = 1<<60, 1<<60, 1<<60
 	l.fechar(s.cv.livres())
-	if len(l.pratos) != 2 || s.cv.AjustarGolpe(c, 10) != 0 {
+	if len(l.pratos) != 2 || s.cv.AjustarGolpe(c, nil, 10) != 0 {
 		t.Fatal("um prato por pessoa, e fechada nada a fere")
 	}
 	por := func(p *Jogador, q Ponto) { p.X, p.Y, p.Dur = q.X, q.Y, 0; s.m.reposicionar(p) }
 	por(a, l.pratos[0])
 	s.andar(pratosFirmes+500, nil)
-	if s.cv.AjustarGolpe(c, 10) != 0 {
+	if s.cv.AjustarGolpe(c, nil, 10) != 0 {
 		t.Fatal("um prato só não abre")
 	}
 	por(b, l.pratos[1])
 	s.andar(pratosFirmes+200, nil)
-	if l.fechaAte != 0 || s.cv.AjustarGolpe(c, 10) != 16 {
+	if l.fechaAte != 0 || s.cv.AjustarGolpe(c, nil, 10) != 16 {
 		t.Fatal("com todos ocupados ela se abre, e o golpe vale 60% a mais")
 	}
 	s.andar(pratosAberta, nil)

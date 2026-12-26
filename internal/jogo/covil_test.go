@@ -241,7 +241,7 @@ func TestCovilCasulos(t *testing.T) {
 	if len(s.cv.presos) != 0 || len(s.cv.chao) != 0 {
 		t.Fatal("com o peito aberto, nenhuma raiz segura ninguém")
 	}
-	if s.cv.AjustarGolpe(c, 10) != 16 {
+	if s.cv.AjustarGolpe(c, nil, 10) != 16 {
 		t.Fatal("com o peito aberto o golpe vale 60% a mais")
 	}
 
