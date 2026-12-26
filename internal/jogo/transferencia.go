@@ -156,9 +156,13 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 	guardou := false
 	// O ouro só é seguido enquanto nada no caminho o faz subir ou descer sem dar para contar.
 	ouro, contaOuro, viajou := d.Ouro, !d.VendasAbertas, false
+	trab, ressalva := novoTrabalho(d), ""
 
 	for n, p := range plano.Passos {
 		anota := func(tipo TipoAviso, texto string) {
+			if tipo == AvisoCondicional {
+				texto += ressalva
+			}
 			r = append(r, Conferido{Passo: n + 1, Tipo: tipo, Texto: fmt.Sprintf("Passo %d (%s): %s", n+1, p.Acao, texto)})
 		}
 		para := func(texto string) {
@@ -310,7 +314,32 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 			leva := minInt(falta, mochila[k])
 			tirarDe(mochila, k, leva)
 			tirarDe(cofre, k, falta-leva)
-		default: // caça, eventos, entregas, mercado e chão: o que entra e sai não dá para contar
+		case "entregar_contratos":
+			contaOuro = false
+			tenho := func(i string) int { return mochila[i] + cofre[i] }
+			incerta := trab.entregar(quadroDoPasso(p), estoque{
+				certo: func(i string, n int) bool { return tenho(i) >= n },
+				// O saque da caça não entra nesta conta, então pode haver mais do que ela mostra.
+				talvez: func(i string, n int) bool { return tenho(i) >= n || itensDeCriatura[i] },
+				tirar: func(i string, n int, certo bool) {
+					if certo {
+						daMochila := minInt(n, mochila[i])
+						tirarDe(mochila, i, daMochila)
+						tirarDe(cofre, i, n-daMochila)
+					}
+				},
+				premiar: func(itens map[string]int, certo bool) {
+					if certo {
+						for i, n := range itens {
+							cofre[i] += n
+						}
+					}
+				},
+			})
+			if incerta {
+				ressalva = fmt.Sprintf(" A conta não inclui o que a entrega do passo %d pode liberar, porque ela depende do que acontecer no caminho.", n+1)
+			}
+		default: // caça, eventos, mercado e chão: o que entra e sai não dá para contar
 			if p.Acao != "ir" && p.Acao != "consertar" && p.Acao != "esperar" {
 				certo = false
 			}
@@ -321,6 +350,7 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 		if passosViagem[p.Acao] {
 			certo, viajou = false, true
 		}
+		trab.registrarPasso(p)
 	}
 	return r
 }
