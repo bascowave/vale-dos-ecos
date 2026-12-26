@@ -207,6 +207,8 @@ var tiposMIME = map[string]string{
 	".png":   "image/png",
 	".bin":   "application/octet-stream",
 	".woff2": "font/woff2",
+
+	".webmanifest": "application/manifest+json",
 }
 
 // PUBLICOS é a lista fechada de arquivos servidos (como no TS: nada fora dela).
@@ -250,6 +252,13 @@ func montarPublicos() map[string]string {
 		"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
 		"/fontes/texto-400.woff2":  "fontes/texto-400.woff2",
 		"/fontes/texto-700.woff2":  "fontes/texto-700.woff2",
+
+		// Aplicativo instalado pelo navegador (PWA).
+		"/app.webmanifest":            "app.webmanifest",
+		"/arte/icone-192.png":         "arte/icone-192.png",
+		"/arte/icone-512.png":         "arte/icone-512.png",
+		"/arte/icone-recorte-512.png": "arte/icone-recorte-512.png",
+		"/arte/icone-apple-180.png":   "arte/icone-apple-180.png",
 	}
 	for _, c := range jogo.OrdemCriaturas() {
 		m["/arte/"+c+".png"] = "arte/" + c + ".png"
@@ -291,7 +300,7 @@ func calcularVersao(m *jogo.Mundo) string {
 // .png ou .woff2.
 func extensaoComprimivel(ext string) bool {
 	switch ext {
-	case ".html", ".js", ".css", ".svg", ".json":
+	case ".html", ".js", ".css", ".svg", ".json", ".webmanifest":
 		return true
 	}
 	return false

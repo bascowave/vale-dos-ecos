@@ -72,6 +72,7 @@ web/                    cliente Canvas em ES Modules vanilla (embutido via //go:
   paineis.js, pintura.js, animacao.js, aparencia.js, personagem.js, corpo.js,
   criador.js, conquistas.js, eventos.js, agenda.js, covil.js, cenario.js,
   itens.js, construcoes.js, wiki.js, autorizar.js, sessao.js
+  app.webmanifest       aplicativo instalável (PWA); ícones em arte/icone-*.png, gerados por arte/icone/gerar.py
 
 deploy/                 stack pronta de produção VPS
   docker-compose.vps.yml  PostgreSQL 17 + vale-dos-ecos + Caddy 2

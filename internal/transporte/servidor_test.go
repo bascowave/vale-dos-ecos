@@ -5,6 +5,8 @@ package transporte
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -246,6 +248,30 @@ func TestServidorIntegracao(t *testing.T) {
 		resp, _ = st.req("GET", "/wiki", nil, nil)
 		if resp.StatusCode != 200 {
 			t.Fatalf("/wiki: %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("aplicativo instalável", func(t *testing.T) {
+		resp, b := st.req("GET", "/app.webmanifest", nil, nil)
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/manifest+json" {
+			t.Fatalf("manifesto: %d %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+		}
+		var m struct {
+			Icons []struct{ Src, Sizes string }
+		}
+		if err := json.Unmarshal(b, &m); err != nil || len(m.Icons) == 0 {
+			t.Fatalf("manifesto sem ícones: %v", err)
+		}
+		m.Icons = append(m.Icons, struct{ Src, Sizes string }{"/arte/icone-apple-180.png", "180x180"})
+		for _, i := range m.Icons {
+			resp, b := st.req("GET", i.Src, nil, nil)
+			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/png" {
+				t.Fatalf("%s: %d %q", i.Src, resp.StatusCode, resp.Header.Get("Content-Type"))
+			}
+			c, err := png.DecodeConfig(bytes.NewReader(b))
+			if err != nil || fmt.Sprintf("%dx%d", c.Width, c.Height) != i.Sizes {
+				t.Fatalf("%s: %dx%d, manifesto diz %s (%v)", i.Src, c.Width, c.Height, i.Sizes, err)
+			}
 		}
 	})
 
