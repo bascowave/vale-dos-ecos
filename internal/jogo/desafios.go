@@ -36,7 +36,7 @@ type Desafio struct {
 	Queda  string
 }
 
-// ordemDesafios segue os quadros. O id vai no progresso salvo só pela posição da etapa: pode mudar de texto, não de sentido.
+// ordemDesafios segue os quadros: primeiro os dos capítulos 2 e 3, depois os do 4. O id vai no progresso salvo só pela posição da etapa: pode mudar de texto, não de sentido.
 var ordemDesafios = []Desafio{
 	{"rebenta_forno", "Rebenta-Forno", "goblin", "acampamento", 12, "Forno teu, brasa minha!", "Queima! Queima tudo!", "Tá... bom... era só carvão."},
 	{"surdo", "O Surdo", "golem", "minas", 22, "TOC. TOC. TOC.", "TOC TOC TOC TOC TOC!", "Toc... silêncio."},
@@ -54,6 +54,12 @@ var ordemDesafios = []Desafio{
 	{"velha_couraca", "Velha Couraça", "caranguejo", "costa", 30, "Clac.", "Clac clac clac!", "Cl..."},
 	{"dono_da_trilha", "Dono da Trilha", "urso", "grota", 24, "Hrrrm.", "RRROOOAR!", "Hrm..."},
 	{"vigia_da_neve", "Vigia da Neve", "golem_gelo", "picos", 34, "Ninguém passa. Ninguém volta.", "O frio também é uma porta!", "Pode... passar."},
+	{"sineiro", "O Sineiro", "esqueleto", "ruinas", 31, "Está na hora.", "Toquem! TOQUEM ATÉ ALGUÉM VIR!", "Já... tocou?"},
+	{"moedor", "O Moedor", "golem", "pedreira", 28, "Rrroc. Rrroc. Rrroc.", "RRROC RRROC RRROC!", "Rrr... pó."},
+	{"sem_coleira", "Sem-Coleira", "lobo_branco", "picos", 32, "Grrrrr.", "AUUUUUUU!", "Uuuh..."},
+	{"quebra_escora", "Quebra-Escora", "goblin", "minas", 29, "Escora tua, teto meu!", "Cai! Cai! CAI!", "Essa... até que é boa."},
+	{"voz_da_lama", "Voz da Lama", "gosma", "brejo", 30, "...sul... arde... vou...", "NÃO ESQUECER! NÃO ESQUECER!", "...pode..."},
+	{"carregador", "O Carregador", "golem_gelo", "costa", 35, "Onde... ponho?", "PESADO. PESADO. PESADO!", "Posso... largar."},
 }
 
 func (d Desafio) GetNome() string { return d.Nome }

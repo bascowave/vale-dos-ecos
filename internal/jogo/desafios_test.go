@@ -42,13 +42,17 @@ func TestDesafiosUmPorCapituloEForaDoJogoComum(t *testing.T) {
 				if e.Tipo != TipoDesafio {
 					continue
 				}
-				if i != len(mi.Etapas)-1 || (n != 1 && n != 2) || vistos[e.Alvo] {
+				if i != len(mi.Etapas)-1 || n < 1 || n > 3 || vistos[e.Alvo] {
 					t.Errorf("%s: desafio fora do lugar ou repetido", mi.Nome)
 				}
 				vistos[e.Alvo] = true
 			}
 			if (n == 1 || n == 2) != nova {
 				t.Errorf("%s: etapas novas = %v", mi.Nome, nova)
+			}
+			// o quarto capítulo fecha com desafio nos quadros que não fecham com um chefe do mapa
+			if ult := mi.Etapas[len(mi.Etapas)-1]; n == 3 && ult.Tipo != TipoDesafio && !CRIATURAS[ult.Alvo].Chefe {
+				t.Errorf("%s: o quarto capítulo termina sem luta", mi.Nome)
 			}
 			if n != 2 {
 				continue
