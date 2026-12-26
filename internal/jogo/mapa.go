@@ -80,8 +80,9 @@ var OBRAS_VILAREJO = map[string]struct {
 	Casa int
 	Obra string
 }{
-	"moinho": {0, "moinho"},
-	"salina": {1, "casa_pescador"},
+	"moinho":  {0, "moinho"},
+	"salina":  {1, "casa_pescador"},
+	"atalaia": {1, "torre"},
 }
 
 // REGIOES são as regiões que dão forma ao terreno. Os vilarejos entram depois, nos vãos entre elas.

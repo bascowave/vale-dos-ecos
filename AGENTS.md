@@ -70,7 +70,7 @@ web/                    cliente Canvas em ES Modules vanilla (embutido via //go:
   jogo.js               laço principal, entrada, câmera, cálculo de viewport AOI
   dom.js                helper seguro de DOM (textContent, zero HTML vindo de jogadores)
   paineis.js, pintura.js, animacao.js, aparencia.js, personagem.js, corpo.js,
-  criador.js, conquistas.js, eventos.js, agenda.js, covil.js, cena.js, introducao.js, cenario.js,
+  criador.js, conquistas.js, eventos.js, agenda.js, covil.js, cena.js, introducao.js, cenario.js, atmosfera.js,
   itens.js, construcoes.js, wiki.js, autorizar.js, sessao.js
   app.webmanifest       aplicativo instalável (PWA); ícones em arte/icone-*.png, gerados por arte/icone/gerar.py
 

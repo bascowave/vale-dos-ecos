@@ -1,6 +1,9 @@
 package jogo
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // Enfeite é uma árvore ou um objeto grande do cenário: não se coleta nem se usa, mas ocupa lugar.
 // X, Y é a casa da base; as peças largas ocupam também a casa à direita. O desenho fica em web/cenario.js.
@@ -14,6 +17,7 @@ type Enfeite struct {
 var LARGAS = map[string]bool{
 	"pedregulho": true, "tronco_caido": true, "poco": true, "barraca": true,
 	"barco": true, "arco_ruina": true, "cristais_estelita": true, "monte_feno": true,
+	"fachada_queimada": true, "fachada_caida": true,
 }
 
 type plantio struct {
@@ -36,6 +40,14 @@ var PLANTIO = []plantio{
 	{"ruinas", "arco_ruina", 4}, {"ruinas", "coluna", 5}, {"ruinas", "coluna_quebrada", 6}, {"ruinas", "estandarte", 3}, {"ruinas", "arvore_seca", 4},
 	{"costa", "barco", 2}, {"costa", "mastro_partido", 3}, {"costa", "coqueiro", 8},
 	{"picos", "pedregulho", 2}, {"picos", "pinheiro_nevado", 11},
+}
+
+// RENQUES são as casas que sobraram das ruas das ruínas, todas iguais: primeiro as coladas, depois as que ficaram sozinhas.
+var RENQUES = [][]string{
+	{"fachada_queimada", "fachada_caida", "fachada_queimada"},
+	{"fachada_queimada", "fachada_caida", "fachada_queimada"},
+	{"fachada_queimada", "fachada_caida", "fachada_queimada"},
+	{"fachada_queimada"}, {"fachada_caida"}, {"fachada_queimada"}, {"fachada_queimada"},
 }
 
 // porVilarejo é o que cada vilarejo ganha, se couber entre as casas.
@@ -146,6 +158,72 @@ func (m *Mapa) plantar(seed uint32) {
 		for _, c := range melhor.casasDe() {
 			m.Bloqueado[m.I(c.X, c.Y)] = 1
 		}
+	}
+	m.plantarRenques(seed, cabe)
+}
+
+// plantarRenques põe os renques de fachadas nas ruínas, longe de onde o chefe luta. Tem sorteio próprio e vem por
+// último, para não mudar o lugar de nenhuma outra peça.
+func (m *Mapa) plantarRenques(seed uint32, cabe func(Enfeite) bool) {
+	var ruinas *Lugar
+	for i := range LUGARES {
+		if LUGARES[i].ID == "ruinas" {
+			ruinas = &LUGARES[i]
+		}
+	}
+	sorte := CriarSorteio(seed ^ 0x7e2075)
+	livre := func(x, y int) bool {
+		for _, c := range m.Criaturas {
+			if c.Tipo == "guardiao" && math.Hypot(float64(c.X-x), float64(c.Y-y)) < 8 {
+				return false
+			}
+		}
+		for _, e := range m.Cenario { // um renque não encosta em outro, nem por trás
+			if strings.HasPrefix(e.Peca, "fachada") && absInt(e.X-x) < 4 && absInt(e.Y-y) < 5 {
+				return false
+			}
+		}
+		for a := 0; a < 2; a++ { // só no chão da cidade
+			if m.Chao[m.I(x+a, y)] != T.Ruina || m.Chao[m.I(x+a, y+1)] != T.Ruina {
+				return false
+			}
+		}
+		// A fachada tem três casas de altura: atrás dela não pode nascer nem ficar nada que se procure.
+		for b := 1; b <= 3; b++ {
+			for a := 0; a < 2; a++ {
+				if !m.Livre(x+a, y-b) {
+					return false
+				}
+				for _, c := range m.Criaturas {
+					if c.X == x+a && c.Y == y-b {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	postos := 0
+	for k := 0; k < 12000 && postos < len(RENQUES); k++ {
+		renque := RENQUES[postos]
+		ang, d := sorte()*math.Pi*2, math.Sqrt(sorte())*float64(ruinas.Raio)
+		x, y := jsRound(float64(ruinas.X)+float64(math.Cos(ang)*d)), jsRound(float64(ruinas.Y)+float64(math.Sin(ang)*d))
+		grupo := make([]Enfeite, len(renque))
+		ok := true
+		for i, peca := range renque {
+			grupo[i] = Enfeite{Peca: peca, X: x + i*2, Y: y}
+			ok = ok && cabe(grupo[i]) && livre(x+i*2, y)
+		}
+		if !ok {
+			continue
+		}
+		for _, e := range grupo {
+			m.Cenario = append(m.Cenario, e)
+			for _, c := range e.casasDe() {
+				m.Bloqueado[m.I(c.X, c.Y)] = 1
+			}
+		}
+		postos++
 	}
 }
 

@@ -17,7 +17,7 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 	}
 	type lugar struct{ X, Y, A int }
 	onde := map[string]map[string]lugar{}
-	for _, f := range []string{"cenario", "natureza", "animado"} {
+	for _, f := range []string{"cenario", "natureza", "animado", "ruinas"} {
 		jogo, err := os.ReadFile("../../web/arte/" + f + ".png")
 		if err != nil {
 			t.Fatal(err)
@@ -63,6 +63,14 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 	for i, p := range segunda {
 		confere("natureza", string(p[1]), i*16, 72)
 	}
+	ruinas := regexp.MustCompile(`(\w+): \['ruinas', (\d+), 3[,\]]`).FindAllStringSubmatch(string(js), -1)
+	if len(ruinas) != 5 {
+		t.Fatalf("esperadas 5 peças pequenas na folha das ruínas, há %d", len(ruinas))
+	}
+	for _, p := range ruinas {
+		col, _ := strconv.Atoi(p[2])
+		confere("ruinas", p[1], col*16, 48)
+	}
 }
 
 func TestPlantioCompletoEDesenhado(t *testing.T) {
@@ -78,16 +86,21 @@ func TestPlantioCompletoEDesenhado(t *testing.T) {
 	for _, p := range PLANTIO {
 		pedidas[p.peca] += p.quantos
 	}
+	for _, renque := range RENQUES {
+		for _, peca := range renque {
+			pedidas[peca]++
+		}
+	}
 	for peca, n := range pedidas {
 		if conta[peca] < n {
 			t.Errorf("%s: couberam %d de %d", peca, conta[peca], n)
 		}
-		medida := regexp.MustCompile(`\b` + peca + `: \['(?:cenario|natureza)', \d+, \d+, (\d+), (\d+)\]`).FindSubmatch(js)
+		medida := regexp.MustCompile(`\b` + peca + `: \['(?:cenario|natureza|ruinas)', \d+, \d+, (\d+), (\d+)\]`).FindSubmatch(js)
 		if medida == nil {
 			t.Errorf("%s não está em GRANDES, de web/cenario.js", peca)
 			continue
 		}
-		if larga := string(medida[1]) == "32" && string(medida[2]) == "32"; larga != LARGAS[peca] {
+		if larga := string(medida[1]) == "32" && string(medida[2]) != "40"; larga != LARGAS[peca] {
 			t.Errorf("%s: o cliente e o servidor discordam da largura", peca)
 		}
 	}
@@ -123,6 +136,41 @@ func TestPlantioNaoFechaPassagemNemMexeNoResto(t *testing.T) {
 	for _, c := range m.Criaturas {
 		if ocupado[m.I(c.X, c.Y)] != "" {
 			t.Errorf("peça onde nasce %s", c.Tipo)
+		}
+	}
+}
+
+// Os renques entram por último: tirá-los deixa o vale exatamente como seria sem eles. E nenhum tapa onde nasce uma criatura.
+func TestRenquesDasRuinas(t *testing.T) {
+	m := NewMapa()
+	var fachadas []Enfeite
+	for i, e := range m.Cenario {
+		if e.Peca == "fachada_queimada" || e.Peca == "fachada_caida" {
+			fachadas = append(fachadas, e)
+		} else if len(fachadas) > 0 {
+			t.Fatalf("%s, na posição %d, veio depois dos renques", e.Peca, i)
+		}
+	}
+	i := 0
+	for _, renque := range RENQUES {
+		for k, peca := range renque {
+			if i >= len(fachadas) {
+				t.Fatalf("só couberam %d fachadas", len(fachadas))
+			}
+			if e, q := fachadas[i], fachadas[i-k]; e.Peca != peca || e.Y != q.Y || e.X != q.X+k*2 {
+				t.Errorf("fachada %d fora do renque: %+v", i, e)
+			}
+			i++
+		}
+	}
+	for _, e := range fachadas {
+		if m.Chao[m.I(e.X, e.Y)] != T.Ruina || m.Chao[m.I(e.X+1, e.Y)] != T.Ruina {
+			t.Errorf("fachada fora do chão da cidade, em %d,%d", e.X, e.Y)
+		}
+		for _, c := range m.Criaturas {
+			if c.X >= e.X && c.X < e.X+2 && c.Y <= e.Y && c.Y > e.Y-3 {
+				t.Errorf("%s nasce atrás de uma fachada, em %d,%d", c.Tipo, c.X, c.Y)
+			}
 		}
 	}
 }

@@ -1,8 +1,8 @@
-// Construções da vila e dos vilarejos. Folha de 352×160: as cinco construções em cima, alinhadas pela base, e os quadros das pás do moinho embaixo.
+// Construções da vila e dos vilarejos. Folha de 416×160: as seis construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho e o sino da capela.
 // Cada uma ocupa o chão de uma casa que já existe: 5×4, 4×4 ou 4×3 casas de 16 pixels. O que passa disso sobe, sem ocupar chão.
 import { azar, criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(352, 160, {
+const folha = criarFolha(416, 160, {
   t1: '#c9573f', t2: '#96383c', t3: '#6b2836', // telha da taverna
   a1: '#76708a', a2: '#575169', a3: '#3d374d', // ardósia da ferraria
   e1: '#8f7be8', e2: '#6553b8', e3: '#453886', // telha da capela
@@ -17,7 +17,7 @@ const folha = criarFolha(352, 160, {
   c1: '#fff8ea', c2: '#e6dccf', c3: '#c4b7b4', // cal
 });
 let vez = 0;
-const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64]];
+const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96]];
 const obra = (nome, regiao, desenhar) => { const [x, l, a] = onde[vez++]; folha.peca(nome, regiao, [x, 96 - a, l, a], f => desenhar(pinceis(f))); };
 
 function pinceis(f) {
@@ -132,7 +132,7 @@ obra('ferraria', 'Vila do Eco', ({ p, ret, txt, elipse, caixa, telhado, pedras, 
   caixa(24, 72, 5, 6, 'u'); ret(24, 73, 5, 5, 'vg'); ret(24, 75, 5, 1, 'G');
 });
 
-// ---------- capela: torre do sino, rosácea e vitrais ----------
+// ---------- capela: torre à espera de um sino, rosácea e vitrais ----------
 obra('capela', 'Vila do Eco', ({ p, ret, txt, elipse, caixa, telhado, pedras, porta }) => {
   // nave
   ret(3, 68, 58, 27, 'o'); ret(4, 68, 56, 26, 'c1'); ret(4, 68, 56, 3, 'c3'); ret(4, 71, 2, 18, 'c2'); ret(57, 71, 3, 18, 'c2'); pedras(4, 88, 56, 6, 13);
@@ -143,18 +143,8 @@ obra('capela', 'Vila do Eco', ({ p, ret, txt, elipse, caixa, telhado, pedras, po
   // torre
   ret(20, 22, 24, 73, 'o'); ret(21, 22, 22, 72, 'c1'); ret(21, 22, 2, 72, 'ri'); ret(39, 22, 4, 72, 'c2'); ret(42, 22, 1, 72, 'c3'); pedras(21, 88, 22, 6, 17);
   ret(20, 38, 24, 1, 'o'); ret(20, 36, 24, 2, 'c3');
-  // sino
-  ret(26, 25, 12, 11, 'o'); ret(27, 24, 10, 1, 'o'); ret(27, 25, 10, 11, 'br');
-  txt(28, 25, `
-    ...YY...
-    ..hyyY..
-    ..hyyY..
-    ..hyyY..
-    .hyyyyY.
-    .hyyyyY.
-    hyyyyyyY
-    oooooooo
-    ...yY...`);
+  // vão do sino, vazio: ele só aparece para quem ajudou a fundi-lo
+  ret(26, 25, 12, 11, 'o'); ret(27, 24, 10, 1, 'o'); ret(27, 25, 10, 11, 'br'); ret(27, 25, 10, 1, 'vG');
   // rosácea do Eco
   elipse(31.5, 49.5, 8, 8, 'o'); elipse(31.5, 49.5, 7, 7, 'p5'); elipse(31.5, 49.5, 5.6, 5.6, (x, y, u, v) => (Math.abs(u) < 0.12 || Math.abs(v) < 0.12 ? 'e3' : u * v > 0 ? 'e' : 'x')); elipse(31.5, 49.5, 1.8, 1.8, 'h');
   // porta em arco
@@ -231,6 +221,49 @@ obra('casa_pescador', 'Costa', ({ p, ret, txt, linha, elipse, caixa, telhado, po
   ret(39, 39, 3, 23, 'o'); ret(40, 46, 1, 16, 'a'); ret(39, 37, 3, 9, 'o'); ret(39, 38, 2, 7, 't'); ret(41, 38, 1, 7, 'b');
   caixa(50, 54, 10, 8, 't'); ret(50, 54, 10, 1, 'a'); ret(50, 58, 10, 1, 'B'); ret(50, 61, 10, 1, 'b'); ret(54, 54, 1, 8, 'b'); ret(52, 52, 6, 1, 'I'); p(52, 52, 'K'); p(57, 51, 'I'); ret(51, 51, 6, 1, 'o');
 });
+
+// ---------- torre da Atalaia: madeira de várias mãos, com remendos e estacas ----------
+obra('torre', 'Atalaia', ({ p, ret, linha, caixa, pedras }) => {
+  // pernas e travessas
+  const perna = (x0, x1) => { for (let y = 44; y < 92; y++) { const x = Math.round(x0 + (x1 - x0) * (y - 44) / 48); ret(x - 1, y, 6, 1, 'o'); p(x, y, 't'); ret(x + 1, y, 2, 1, 'vg'); p(x + 3, y, 'vG'); } };
+  const trava = (x0, y0, x1, y1) => { linha(x0, y0 - 1, x1, y1 - 1, ['o']); linha(x0, y0, x1, y1, ['m1']); linha(x0, y0 + 1, x1, y1 + 1, ['m2']); linha(x0, y0 + 2, x1, y1 + 2, ['o']); };
+  trava(17, 52, 46, 66); trava(46, 51, 16, 67); trava(14, 70, 49, 86); trava(49, 71, 13, 85);
+  perna(15, 9); perna(45, 51);
+  ret(11, 67, 43, 5, 'o'); ret(12, 68, 41, 1, 't'); ret(12, 69, 41, 2, 'm2');
+  // escada, com um degrau de outra madeira
+  for (const x of [28, 36]) { ret(x - 1, 45, 4, 48, 'o'); ret(x, 45, 1, 48, 'a'); ret(x + 1, 45, 1, 48, 'b'); }
+  for (let y = 49; y < 92; y += 5) { ret(30, y - 1, 6, 4, 'o'); ret(30, y, 6, 2, y === 64 ? 'z1' : 't'); }
+  // cabine
+  ret(9, 24, 46, 21, 'o'); for (let x = 10; x < 54; x++) { const k = (x - 10) % 6, q = azar((x - 10) / 6 | 0, 2); ret(x, 25, 1, 19, k === 5 ? 'm3' : q > 0.6 ? 'm1' : q > 0.25 ? 'vg' : 'm2'); }
+  ret(14, 26, 36, 10, 'o'); ret(15, 27, 34, 9, 'br'); // vão de onde se vigia
+  ret(30, 26, 3, 10, 'vg'); ret(30, 26, 1, 10, 't');
+  ret(7, 36, 50, 4, 'o'); ret(8, 37, 48, 1, 'a'); ret(8, 38, 48, 1, 'vg');
+  caixa(12, 40, 7, 4, 'z2'); ret(12, 40, 7, 1, 'z1'); p(13, 42, 'o'); p(17, 42, 'o'); // remendo
+  ret(6, 44, 52, 4, 'o'); ret(7, 45, 50, 1, 't'); ret(7, 46, 50, 1, 'vG');
+  // lampião aceso
+  ret(39, 27, 1, 2, 'G'); caixa(37, 29, 5, 6, 'f2'); ret(38, 30, 3, 3, 'f1'); ret(37, 29, 5, 1, 'G'); ret(37, 34, 5, 1, 'G');
+  // telhado de palha, mais caído de um lado
+  for (let x = 4; x < 60; x++) { const y0 = Math.round(5 + Math.abs(x - 30) * 0.42), fim = Math.round(22 + (x - 30) * 0.05 + azar(x >> 1, 6) * 2); for (let y = y0; y <= fim; y++) { const f = (y - y0 + Math.round(azar(x, 0) * 2)) % 6; p(x, y, y - y0 < 2 ? 'p1' : f === 5 ? 'p3' : azar(x, f, 2) > 0.7 ? 'p1' : 'p2'); } p(x, y0 - 1, 'o'); p(x, fim + 1, 'o'); }
+  for (const x of [4, 59]) ret(x, 17, 1, 7, 'o');
+  ret(26, 3, 9, 4, 'o'); ret(27, 4, 7, 2, 'm1');
+  // estacas: cada uma de uma altura
+  for (let k = 0; k < 10; k++) { const x = 1 + k * 6 + (k > 4 ? 3 : 0), h = 74 + Math.round(azar(k, 4) * 5); if (x > 26 && x < 38) continue;
+    p(x + 2, h - 2, 'o'); ret(x + 1, h - 1, 3, 1, 'o'); p(x + 2, h - 1, 'a'); ret(x, h, 5, 95 - h, 'o'); ret(x + 1, h, 1, 94 - h, 't'); ret(x + 2, h, 1, 94 - h, 'vg'); ret(x + 3, h, 1, 94 - h, 'vG'); }
+  for (const [x, w] of [[1, 25], [39, 24]]) { ret(x, 83, w, 4, 'o'); ret(x, 84, w, 1, 's'); ret(x, 85, w, 1, 'S'); }
+  pedras(27, 91, 12, 4, 21); ret(26, 90, 14, 1, 'o');
+});
+
+// ---------- o sino de Benedito, desenhado por cima da capela, com o canto em (28, 25) ----------
+folha.peca('capela_sino', 'Vila do Eco', [256, 96, 16, 16], ({ txt }) => txt(0, 0, `
+  ...GG...
+  ..iLLg..
+  ..iLlg..
+  ..iLlg..
+  .iLLllg.
+  .iLLllg.
+  iLLLlllg
+  oooooooo
+  ...sS...`), false);
 
 // ---------- pás do moinho: um quarto de volta em quatro quadros ----------
 for (let n = 0; n < 4; n++) folha.peca(`moinho_pas_${n}`, 'Prado das Ervas', [n * 64, 96, 64, 64], ({ p, elipse }) => {

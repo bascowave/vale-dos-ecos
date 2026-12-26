@@ -34,6 +34,20 @@
   "a": 64,
   "regiao": "Costa"
  },
+ "torre": {
+  "x": 352,
+  "y": 0,
+  "l": 64,
+  "a": 96,
+  "regiao": "Atalaia"
+ },
+ "capela_sino": {
+  "x": 256,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Vila do Eco"
+ },
  "moinho_pas_0": {
   "x": 0,
   "y": 96,

@@ -4,7 +4,7 @@ Interface escura e quente, em roxo-ameixa, sobre um mundo de pixel art. Duas cor
 
 ## As regras que não mudam
 
-1. `humano` marca o que é da pessoa; `eco` marca o que é do agente. Não troque nem use como enfeite. A exceção é o foco do teclado, que também é `eco`.
+1. `humano` marca o que é da pessoa; `eco` marca o que é do agente. Não troque nem use como enfeite. São duas exceções: o foco do teclado, que também é `eco`, e o **eco da terra**, um gesto que se repete sem ninguém. No mundo, ele é verde-água **translúcido**, como na introdução. O agente se distingue pelas ondas no chão.
 2. A cor nunca informa sozinha. Junte uma palavra, um ícone ou uma forma.
 3. Tudo tem contorno em `tinta` (`#2a1b33`): sprites, molduras e letras sobre o mundo. Não use preto puro.
 4. Pixels ficam inteiros. Amplie a arte só por 2x, 3x e assim por diante, com `image-rendering: pixelated`.
@@ -77,6 +77,13 @@ O agente se chama **Eco**. O mundo é **o vale**, em minúscula.
 - Um material se pinta com 3 ou 4 tons da mesma família `arte-`, da luz à sombra, dentro do contorno em `tinta`.
 - O branco da arte é `arte-claro-1` (`#fff6e0`), quente. O branco frio fica para a neve.
 - O verde do Eco na arte é `arte-eco` (`#7fe0c0`); na interface, `eco` (`#7fe3c4`).
+
+## Lugares
+
+- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora só as Ruínas de Cinza têm a sua.
+- **A mão e a repetição.** O que a vila fez é torto, remendado e quente, como a torre da Atalaia. O que a cidade antiga fez é reto, repetido e frio, como as fachadas das ruínas, todas iguais de propósito.
+- **O ar nunca esconde perigo.** Névoa, cinza e neve não podem tapar um inimigo nem um golpe anunciado.
+- **A história deixa marca.** O que muda com o progresso de cada pessoa é só desenho: o sino na capela e as pedras da Atalaia.
 
 ## Componentes
 
@@ -324,12 +331,12 @@ São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar u
 | `chao-penhasco-sombra` | `#6f6579` | Penhasco, manchas escuras do ruído. |
 | `chao-penhasco-base` | `#81778a` | Penhasco, tom principal; também é a cor no minimapa. |
 | `chao-penhasco-luz` | `#968c9c` | Penhasco, manchas claras do ruído. |
-| `chao-ruina-sombra` | `#80768a` | Ruína, manchas escuras do ruído. |
-| `chao-ruina-base` | `#918798` | Ruína, tom principal; também é a cor no minimapa. |
-| `chao-ruina-luz` | `#a298a6` | Ruína, manchas claras do ruído. |
-| `chao-muro-sombra` | `#5c5167` | Muro, manchas escuras do ruído. |
-| `chao-muro-base` | `#6d6178` | Muro, tom principal; também é a cor no minimapa. |
-| `chao-muro-luz` | `#837690` | Muro, manchas claras do ruído. |
+| `chao-ruina-sombra` | `#6f6461` | Ruína, manchas escuras do ruído. |
+| `chao-ruina-base` | `#82756f` | Ruína, tom principal; também é a cor no minimapa. |
+| `chao-ruina-luz` | `#958880` | Ruína, manchas claras do ruído. |
+| `chao-muro-sombra` | `#4d4148` | Muro, manchas escuras do ruído. |
+| `chao-muro-base` | `#5f5157` | Muro, tom principal; também é a cor no minimapa. |
+| `chao-muro-luz` | `#77686a` | Muro, manchas claras do ruído. |
 | `chao-brejo-sombra` | `#5d7355` | Brejo, manchas escuras do ruído. |
 | `chao-brejo-base` | `#6b8159` | Brejo, tom principal; também é a cor no minimapa. |
 | `chao-brejo-luz` | `#7c9263` | Brejo, manchas claras do ruído. |

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// As cinco construções estão no mapa, têm lugar na folha e cabem no chão da casa que ocupam.
+// As construções estão no mapa, têm lugar na folha e cabem no chão da casa que ocupam.
 func TestConstrucoesNoMapaENaFolha(t *testing.T) {
 	ler := func(arq string) []byte {
 		b, err := os.ReadFile(arq)
@@ -54,7 +54,7 @@ func TestConstrucoesNoMapaENaFolha(t *testing.T) {
 			t.Errorf("%s: desenho de %d×%d numa casa de %d×%d", c.Obra, l.L, l.A, c.L*16, c.A*16)
 		}
 	}
-	for _, nome := range []string{"taverna", "ferraria", "capela", "moinho", "casa_pescador"} {
+	for _, nome := range []string{"taverna", "ferraria", "capela", "moinho", "casa_pescador", "torre"} {
 		if vistas[nome] != 1 {
 			t.Errorf("%s: %d no mapa, esperada 1", nome, vistas[nome])
 		}

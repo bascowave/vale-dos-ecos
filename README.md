@@ -273,13 +273,14 @@ web/                   cliente em Canvas (ES Modules vanilla, zero bundler);
                        dom.js centraliza criação segura de DOM;
                        quase toda a arte é desenhada por código em pintura.js;
                        as criaturas animadas são folhas PNG em web/arte, tocadas por animacao.js;
-                       os enfeites do chão são sorteados por região em cenario.js;
+                       os enfeites do chão são sorteados por região em cenario.js, e a luz e o ar de cada uma ficam em atmosfera.js;
                        as construções com desenho próprio ficam em construcoes.js;
                        itens.js é gerado por arte/itens/gerar.mjs, não edite à mão;
                        as peças dos personagens ficam em pessoa.bin, e corpo.js junta e pinta
 deploy/                stack de produção VPS (docker-compose.vps.yml, postgresql.conf, Caddyfile, backup-pg.sh)
 arte/                  modelos do Blender e scripts que geram esses arquivos; as folhas de cenário ficam em arte/cenario
-                       os ícones de itens em arte/itens e as construções em arte/construcoes
+                       os ícones de itens em arte/itens e as construções em arte/construcoes;
+                       python arte/folha.py <arquivo.mjs> grava uma folha e a copia para web/arte
 ```
 
 ```powershell
