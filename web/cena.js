@@ -5,6 +5,8 @@ import { animacao } from './animacao.js';
 // poses: [a partir de quantos ms do clímax, quadros da folha que se alternam]. O clímax é quando o nome aparece e a tela treme.
 const ROTEIROS = {
   escora_viva: { nome: 'Escora Viva', frase: 'Ainda segura o teto', poses: [[-280, [17]], [0, [18, 19]]] }, // agacha, ergue a viga e o peito acende
+  contadora_cinzas: { nome: 'Contadora de Cinzas', frase: 'Ainda confere a conta', poses: [[-900, [17, 18]], [0, [21]]] }, // pesa na balança e ergue a chave em brasa
+  lanterneira_gelo: { nome: 'Lanterneira de Gelo', frase: 'Ainda guarda a luz', poses: [[-900, [17, 18]], [0, [21]]] }, // o lampião apagado se acende quando ela crava a vara
 };
 // ms: ir até a chefe, o clímax, começar a voltar e acabar. Quem já viu recebe a curta.
 const INTEIRA = { ir: 1000, climax: 1400, voltar: 3900, fim: 4600 }, CURTA = { ir: 450, climax: 500, voltar: 1700, fim: 2150 };
