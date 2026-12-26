@@ -102,6 +102,23 @@ Medido com o motor, sozinho, no nível mínimo e com o equipamento mínimo, 10 l
 
 A luta dura perto de 1 minuto e gasta de 6 a 11 comidas boas. A dificuldade está em chegar preparado: com a rotina, que desvia dos golpes sozinha, quem leva comida boa de sobra vence. Para repetir: `go run ./cmd/simular-desafios`.
 
+### Capítulos do 26 ao 34
+
+Do Combate 26 ao 36 quase não havia história: dos 26 capítulos, só 3 ficavam depois do 24. Os 6 quadros que paravam no terceiro capítulo ganharam um quarto, e agora são 32 capítulos e 22 desafios.
+
+| Quadro | Capítulo | Combate mínimo | Desafio | Prêmio |
+|---|---|---|---|---|
+| Moinho Velho | Farinha para longe | 26 | O Moedor, 28, Pedreira Velha | foice de prata-lua |
+| Ladeira | Galeria do norte | 27 | Quebra-Escora, 29, Minas Altas | picareta de estelita |
+| Pouso Seco | A volta pelo sul | 28 | Voz da Lama, 30, Brejo Sussurrante | foice de estelita |
+| Vila do Eco | Quem sobe para tocar | 29 | O Sineiro, 31, Ruínas de Cinza | barras de estelita e núcleo de gelo |
+| Porteira | Os que subiram | 30 | Sem-Coleira, 32, Picos do Inverno | machado de estelita |
+| Salina | O que desceu com o gelo | 34 | O Carregador, 35, Costa Partida | vara de estelita |
+
+- **Confiança:** pedem “Da casa” (32 pontos), como os outros quartos capítulos.
+- **Quem já tinha terminado a história de um quadro** encontra o capítulo novo aberto lá.
+- **Conquista dos capítulos:** a meta da primeira edição continua em 26, que agora não é mais a lista inteira.
+
 ### Recursos intermediários
 
 Pesca e Coleta não abriam nada do nível 12 ao 26, e Corte e Mineração passavam dez níveis no mesmo recurso. Agora cada uma tem um marco no meio do caminho.
