@@ -9,6 +9,6 @@ export function el(tag, props = {}, ...filhos) {
     else if (k.startsWith('aria')) e.setAttribute('aria-' + k.slice(4).toLowerCase(), v);
     else e[k] = v;
   }
-  e.append(...filhos.flat().filter(f => f !== null && f !== undefined && f !== false));
+  e.append(...filhos.flat(Infinity).filter(f => f !== null && f !== undefined && f !== false));
   return e;
 }
