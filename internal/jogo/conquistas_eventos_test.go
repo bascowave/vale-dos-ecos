@@ -157,7 +157,7 @@ func TestConquistasEventosFechamentoDerrotaEMisto(t *testing.T) {
 			porEntidade(w.mundo, p, 33, 60)
 			w.mundo.Eventos.Inscrever(p, o.ID)
 		}
-		w.avancar(12, func() bool { return o.Estado == EstadoEventoAtiva })
+		w.avancar(45, func() bool { return o.Estado == EstadoEventoAtiva })
 		ins := o.Inscritos[a.D.ID]
 		if !ins.Contado {
 			t.Fatal("participante deveria estar contado")

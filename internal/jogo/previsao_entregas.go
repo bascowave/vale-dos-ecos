@@ -6,10 +6,11 @@ package jogo
 type trabalho struct {
 	contratos []Contrato
 	quadros   map[string]*Quadro
+	incertos  map[int64]bool // contratos que receberam uma parte que a conferência não sabe medir
 }
 
 func novoTrabalho(d Partida) *trabalho {
-	t := &trabalho{quadros: map[string]*Quadro{}}
+	t := &trabalho{quadros: map[string]*Quadro{}, incertos: map[int64]bool{}}
 	for _, c := range d.Contratos {
 		if c.Aceito {
 			t.contratos = append(t.contratos, c)
@@ -110,11 +111,11 @@ func (t *trabalho) entregar(id string, s estoque) bool {
 			if x.Feito < x.Quantidade {
 				ficam = append(ficam, x)
 			}
-		case s.certo(x.Alvo, x.Quantidade):
-			s.tirar(x.Alvo, x.Quantidade, true)
+		case !t.incertos[x.ID] && s.certo(x.Alvo, x.Falta()):
+			s.tirar(x.Alvo, x.Falta(), true)
 		default:
-			if s.talvez(x.Alvo, x.Quantidade) {
-				s.tirar(x.Alvo, x.Quantidade, false)
+			if t.incertos[x.ID] || s.talvez(x.Alvo, x.Falta()) {
+				s.tirar(x.Alvo, x.Falta(), false)
 				incerta = true
 			}
 			ficam = append(ficam, x)
@@ -162,6 +163,26 @@ func (t *trabalho) entregar(id string, s estoque) bool {
 		return incerta
 	}
 	return true
+}
+
+// parcial leva ao contrato entre min e max unidades, até completar. Quem completou com certeza sai da lista.
+func (t *trabalho) parcial(id int64, min, max int) {
+	for i := range t.contratos {
+		x := &t.contratos[i]
+		if x.ID != id {
+			continue
+		}
+		falta := x.Falta()
+		min, max = minInt(min, falta), minInt(max, falta)
+		x.Entregue += min
+		if min < max {
+			t.incertos[id] = true
+		}
+		if x.Falta() == 0 {
+			t.contratos = append(t.contratos[:i], t.contratos[i+1:]...)
+		}
+		return
+	}
 }
 
 func quadroDoPasso(p Passo) string {

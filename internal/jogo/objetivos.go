@@ -19,8 +19,11 @@ type EtapaVista struct {
 	Tipo       string `json:"tipo"`
 	Alvo       string `json:"alvo"`
 	Quantidade int    `json:"quantidade"`
-	Feito      int    `json:"feito"`
+	Feito      int    `json:"feito"`    // em contratos de entrega, entregue + disponivel
 	Situacao   string `json:"situacao"` // "concluida" | "atual" | "pendente"
+	// Só em contratos de entrega aceitos: o que o quadro já recebeu e o que ainda está com o personagem.
+	Entregue   *int `json:"entregue,omitempty"`
+	Disponivel *int `json:"disponivel,omitempty"`
 }
 
 // RequisitoObjetivo é um nível ou confiança exigida.
@@ -255,11 +258,18 @@ func ListarObjetivos(m *Mundo, p *Jogador) []Objetivo {
 		} else {
 			prox = fmt.Sprintf(`contratos(operacao "aceitar", contrato %d)`, c.ID)
 		}
+		etapa := EtapaVista{N: 1, Tipo: c.Tipo, Alvo: c.Alvo, Quantidade: c.Quantidade, Feito: feito, Situacao: sit}
+		if c.Aceito && c.Tipo == TipoEntregar {
+			etapa.Entregue, etapa.Disponivel = ptrInt(c.Entregue), ptrInt(k.Disponivel(p, c))
+			if !pronto && *etapa.Disponivel > 0 {
+				prox += fmt.Sprintf(`; ou levar já o que tem, com {"acao":"entregar_parcial","contrato":%d}`, c.ID)
+			}
+		}
 		cid := c.ID
 		l = append(l, Objetivo{
 			ID: fmt.Sprintf("contrato:%d", c.ID), Tipo: "contrato", Contrato: &cid, Quadro: c.Quadro, Lugar: nomeDo(c.Quadro),
 			Nome: DescreverPedido(PedidoVisto{Tipo: c.Tipo, Alvo: c.Alvo, Quantidade: c.Quantidade}), Estado: estado, Etapa: etapaPtr,
-			Etapas:     []EtapaVista{{N: 1, Tipo: c.Tipo, Alvo: c.Alvo, Quantidade: c.Quantidade, Feito: feito, Situacao: sit}},
+			Etapas:     []EtapaVista{etapa},
 			Requisitos: []RequisitoObjetivo{requisito(f.Pericia, exige)}, Motivo: motivo,
 			Premio:       PremioObjetivo{Ouro: c.Ouro, XP: map[string]int{string(c.Pericia): c.XP}, Itens: map[string]int{}},
 			ProximoPasso: prox,
@@ -290,7 +300,10 @@ func novaFila(o Objetivo) *filaObj {
 		}
 		faltam := e.Quantidade - e.Feito
 		if e.Tipo == "entregar" {
-			faltam = e.Quantidade
+			faltam = e.Quantidade // o que está com o personagem sai do estoque, mais adiante
+			if e.Entregue != nil {
+				faltam -= *e.Entregue
+			}
 		}
 		if faltam > 0 {
 			etapas = append(etapas, etapaFila{tipo: e.Tipo, alvo: e.Alvo, faltam: faltam})
@@ -870,6 +883,10 @@ func ResumirPlanejamento(j Planejamento) string {
 				pref = "✓ "
 			} else if e.Situacao == "atual" {
 				pref = "→ "
+			}
+			if e.Entregue != nil {
+				etapas = append(etapas, fmt.Sprintf("%s%s %s, %s", pref, e.Tipo, e.Alvo, contaDaEntrega(e.Quantidade, *e.Entregue, *e.Disponivel)))
+				continue
 			}
 			etapas = append(etapas, fmt.Sprintf("%s%s %s %d/%d", pref, e.Tipo, e.Alvo, e.Feito, e.Quantidade))
 		}

@@ -271,7 +271,7 @@ export function criarPaineis(J) {
   /** Pede a rota de novo só quando algo que a muda mudou, e no máximo a cada 3 s. */
   function pedirRota() {
     if (document.hidden || aberto !== 'contratos' || quadro || abaMissoes !== 'andamento' || !J.eu) return;
-    const k = JSON.stringify([J.eu.contratos.map(c => [c.id, c.aceito, c.feito]), J.eu.quadros]), resta = 3000 - (performance.now() - rotaEm); if (k === pedidoDaRota && J.rota) return;
+    const k = JSON.stringify([J.eu.contratos.map(c => [c.id, c.aceito, c.feito, c.entregue]), J.eu.quadros]), resta = 3000 - (performance.now() - rotaEm); if (k === pedidoDaRota && J.rota) return;
     if (resta > 0) { clearTimeout(rotaDepois); rotaDepois = setTimeout(pedirRota, resta); return; }
     pedidoDaRota = k; rotaEm = performance.now(); J.enviar({ t: 'rota' });
   }
@@ -515,7 +515,7 @@ export function criarPaineis(J) {
   // Redesenha só quando os dados do painel mudam, e nunca enquanto se digita nele.
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu; pedirRota();
-    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(c => [c.id, c.aceito, c.feito, c.pronto]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
+    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(contaDoContrato).map(c => [c.id, c.aceito, c.feito, c.pronto, c.entregue, c.disponivel]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
     const s = aberto + JSON.stringify([dados, falando?.id, aberto === 'contratos' && Object.keys(e.quadros).filter(id => pertoDe(encarregado(id))), falando && [e.conserto, e.ouro, e.espacos, ampliando()]]); if (s === assinatura) return;
     if (!forcar && $('#painel').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select')) return;
     assinatura = s; $('#painel h2').textContent = falando ? falando.nome : MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; const partes = [falando && aberto !== 'contratos' && saudacao(falando), ...PAINEIS[aberto]()].flat(Infinity).filter(Boolean), rodape = partes.filter(p => p.classList?.contains('detalhe'));
@@ -724,7 +724,7 @@ export function criarPaineis(J) {
   // ----- Missões e contratos -----
   const aceitos = () => J.eu.contratos.filter(c => c.aceito), ofertasDe = id => J.eu.contratos.filter(c => c.quadro === id && !c.aceito), lugarDoQuadro = id => J.mundo.lugares.find(l => l.id === id);
   const entregarEm = id => ({ acao: 'entregar_contratos', ...(id === 'vila' ? {} : { alvo: id }) });
-  const prontosEm = id => J.eu.contratos.filter(c => c.quadro === id && c.pronto).length + (J.eu.quadros[id].pronta ? 1 : 0);
+  const prontosEm = id => J.eu.contratos.filter(c => c.quadro === id && contaDoContrato(c).pronto).length + (J.eu.quadros[id].pronta ? 1 : 0);
   const verQuadro = id => { quadro = id; corpo.scrollTop = 0; desenhar(true); };
   const oQuePede = q => (q.tipo === 'desafio' ? `Enfrentar ${J.mundo.criaturas[q.alvo].nome}, nível ${J.mundo.criaturas[q.alvo].nivel}, em ${lugarDoQuadro(J.mundo.desafios[q.alvo].lugar).nome}` : q.tipo === 'visitar' ? `Ir até ${lugarDoQuadro(q.alvo).nome}` : q.tipo === 'escutar' ? `Ficar parado em ${lugarDoQuadro(q.alvo).nome}, escutando, por ${num(q.quantidade)} segundos` : q.tipo === 'dizer' ? `Dizer o recado, com o nome, ao ${J.mundo.criaturas[q.alvo].nome}` : `${{ cacar: 'Caçar', entregar: 'Entregar', fabricar: 'Fabricar' }[q.tipo]} ${num(q.quantidade)}× ${q.tipo === 'cacar' ? J.mundo.criaturas[q.alvo].nome : nome(q.alvo)}`);
   const medida = (feito, total) => el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * feito) / total)}%` }));
@@ -830,13 +830,22 @@ export function criarPaineis(J) {
         el('button', { class: 'fino' + (r.ativa ? '' : ' forte'), onclick: () => J.enviar({ t: 'revanche', alvo: r.id }) }, r.ativa ? 'Desmarcar' : 'Marcar no mapa'),
         el('button', { class: 'fino', onclick: () => plano([{ acao: 'desafio', alvo: r.id }]) }, 'Mandar o Eco')));
   }
-  function cartaoDeContrato(c, comLugar) {
-    const m = J.mundo, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id }), cheio = aceitos().length >= m.maxAceitos;
-    return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, oQuePede(c)), el('span', { class: c.aceito ? '' : 'fraco' }, c.aceito ? `${num(c.feito)}/${num(c.quantidade)}` : m.tamanhos[c.tamanho])),
-      comLugar && el('p', { class: 'fraco' }, `${m.tamanhos[c.tamanho]} · ${lugarDoQuadro(c.quadro).nome}`), texto && el('p', { class: 'pedido' }, `“${texto}”`), c.aceito && medida(c.feito, c.quantidade),
+  /** O que o quadro já recebeu e o que ainda está com o personagem. A mochila e o cofre chegam antes da lista de contratos, então a conta é daqui. */
+  function contaDoContrato(c) {
+    if (!c.aceito || c.tipo !== 'entregar') return { ...c, entregue: 0, disponivel: 0, parte: false };
+    const entregue = c.entregue ?? 0, disponivel = Math.min(posse(c.alvo), c.quantidade - entregue), feito = entregue + disponivel, pronto = feito >= c.quantidade;
+    return { ...c, entregue, disponivel, feito, pronto, minutos: pronto || feito !== c.feito ? null : c.minutos, parte: true };
+  }
+  function cartaoDeContrato(bruto, comLugar) {
+    const c = contaDoContrato(bruto), m = J.mundo, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id }), cheio = aceitos().length >= m.maxAceitos;
+    return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, oQuePede(c)), el('span', { class: c.aceito ? '' : 'fraco' }, c.aceito ? (c.parte ? `${num(c.entregue)}/${num(c.quantidade)} entregues` : `${num(c.feito)}/${num(c.quantidade)}`) : m.tamanhos[c.tamanho])),
+      comLugar && el('p', { class: 'fraco' }, `${m.tamanhos[c.tamanho]} · ${lugarDoQuadro(c.quadro).nome}`), texto && el('p', { class: 'pedido' }, `“${texto}”`), c.aceito && medida(c.parte ? c.entregue : c.feito, c.quantidade),
+      c.parte && el('p', { class: 'fraco' }, `Entregue: ${num(c.entregue)}. Disponível com você: ${num(c.disponivel)}${c.disponivel ? ', ainda não entregue' : ''}.${c.pronto ? '' : ` Falta conseguir ${num(c.quantidade - c.feito)}.`}`),
       el('p', { class: 'fraco' }, `${num(c.ouro)} de ouro e ${num(c.xp)} de experiência em ${m.pericias[c.pericia]}`), !c.pronto && demora(c.minutos),
       el('div', { class: 'acoes' }, !c.aceito ? el('button', { class: 'fino forte', disabled: cheio, title: cheio ? 'Você já tem o máximo de contratos aceitos' : '', onclick: op('aceitar') }, cheio ? 'Limite de aceitos' : 'Aceitar')
-        : [c.pronto ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(c.quadro)]) }, 'Entregar') : el('button', { class: 'fino', onclick: () => plano([...cumprir(c), entregarEm(c.quadro)]) }, 'Mandar o Eco'), confirma('desistir ' + c.id, 'Desistir', op('desistir'), { class: 'fino', title: 'O pedido não volta hoje' })]));
+        : [c.pronto ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(c.quadro)]) }, 'Entregar') : el('button', { class: 'fino', onclick: () => plano([...cumprir(c), entregarEm(c.quadro)]) }, 'Mandar o Eco'),
+          !c.pronto && c.disponivel > 0 && el('button', { class: 'fino', title: 'Leva o que você tem e abre espaço. O pagamento sai inteiro quando completar', onclick: () => plano([{ acao: 'entregar_parcial', contrato: c.id }]) }, `Entregar parte (${num(c.disponivel)})`),
+          confirma('desistir ' + c.id, c.entregue ? `Desistir e perder ${num(c.entregue)}` : 'Desistir', op('desistir'), { class: 'fino', title: c.entregue ? 'O que já foi entregue não volta, e o pedido também não volta hoje' : 'O pedido não volta hoje' })]));
   }
   /** Passos para conseguir o que falta: colher, caçar quem carrega o item, ou juntar o material e fabricar. */
   function cumprir(c) {

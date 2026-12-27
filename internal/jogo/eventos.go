@@ -162,6 +162,7 @@ type ResultadoPessoalEventos struct {
 	Modo         string `json:"modo"`
 	Mortes       int    `json:"mortes"`
 	Premio       string `json:"premio"`
+	Motivo       string `json:"motivo"` // o que encerrou o evento: tempo, queda do chefe, fuga do Seu Nico
 }
 
 // PessoalEventos reúne os dados pessoais da aba Eventos e da ferramenta MCP.
@@ -513,7 +514,8 @@ func (ev *Eventos) fechada(o *Ocorrencia) bool {
 	return o.Fase == 3 && o.Chefe != nil && o.Chefe.Vida <= o.Chefe.VidaMax*0.5
 }
 
-// Inscrever inscreve um jogador numa ocorrência aberta ou futura.
+// Inscrever inscreve um jogador numa ocorrência aberta ou futura. A inscrição nova fecha quando o chefe passa da
+// metade da vida; quem se inscreveu antes disso pode chegar e lutar até o fim.
 func (ev *Eventos) Inscrever(p *Jogador, id string) Resultado {
 	o := ev.Vivas[id]
 	if o == nil {
@@ -593,25 +595,30 @@ func (ev *Eventos) Inscrito(id string, conta int64) bool {
 	return i != nil && !i.Saiu
 }
 
-// EntrarNaLuta inscreve automaticamente quando o jogador ataca uma criatura do evento.
+// EntrarNaLuta inscreve automaticamente quando o jogador ataca uma criatura do evento. Durante a contagem, a
+// inscrição vale, mas o ataque não.
 func (ev *Eventos) EntrarNaLuta(p *Jogador, id string) Resultado {
 	o := ev.Vivas[id]
-	if o != nil && ev.fechada(o) {
-		if i := o.Inscritos[p.D.ID]; i == nil || !i.Contado {
-			return Falha("A entrada nesta luta já fechou.")
-		}
+	r := ev.Inscrever(p, id)
+	if !r.Ok || o.Estado == EstadoEventoAtiva {
+		return r
 	}
-	return ev.Inscrever(p, id)
+	quando := "quando alguém inscrito chegar à área"
+	if o.ReunirEm != 0 {
+		quando = "em " + TempoCurto(o.ReunirEm-ev.mundo.Agora)
+	}
+	return Falha(fmt.Sprintf("%s ainda não pode ser atacado. Você está inscrito; a contagem para a luta termina %s.", MODELOS[o.Modelo].Nome, quando))
 }
 
-// Luta diz se o jogador pode mirar e bater nas criaturas da ocorrência.
+// Luta diz se o jogador pode mirar e bater nas criaturas da ocorrência. Antes do fim da contagem, ninguém pode:
+// quem chega primeiro, de qualquer nível e jogando ou pelo Eco, espera os outros.
 func (ev *Eventos) Luta(id string, p *Jogador) bool {
 	o := ev.Vivas[id]
-	if o == nil || (o.Estado != EstadoEventoAberta && o.Estado != EstadoEventoAtiva) {
+	if o == nil || o.Estado != EstadoEventoAtiva {
 		return false
 	}
 	i := o.Inscritos[p.D.ID]
-	return i != nil && !i.Saiu && (i.Contado || !ev.fechada(o))
+	return i != nil && !i.Saiu
 }
 
 // NaLuta diz se o jogador pode ser perseguido e atingido pelas criaturas da ocorrência.
@@ -753,18 +760,17 @@ func (ev *Eventos) passo(o *Ocorrencia, dt int64) {
 		}
 		o.AbertaEm = t
 		if o.ReunirEm == 0 {
-			o.ReunirEm = t + REUNIR
+			o.ReunirEm = t + m.Reunir
 			ev.Versao++
+			ev.avisar(o, fmt.Sprintf("%s: a luta começa em %s. Ninguém ataca antes.", m.Nome, TempoCurto(m.Reunir)), "ocorrencia")
 		}
 		if t >= o.ReunirEm {
 			ev.iniciar(o)
 		}
 		return
 	}
-	if !ev.fechada(o) {
-		for _, x := range la {
-			ev.contar(o, x.i, x.p)
-		}
+	for _, x := range la { // inscrição nova fecha na metade; quem está aqui se inscreveu a tempo
+		ev.contar(o, x.i, x.p)
 	}
 	temContado := false
 	for _, x := range la {
@@ -837,9 +843,8 @@ func (ev *Eventos) iniciar(o *Ocorrencia) {
 	o.ReunirEm = 0
 	if o.Modelo == ModeloLoboAlfa {
 		c := o.Chefe
-		perdeu := c.VidaMax - c.Vida
 		c.VidaMax = ev.vidaDoChefe(o)
-		c.Vida = c.VidaMax - perdeu
+		c.Vida = c.VidaMax
 		ev.mundo.Mudou(c)
 	} else {
 		o.Pontos = ev.montarPontos(o.N)
@@ -1168,11 +1173,8 @@ func (ev *Eventos) AoFerir(c *CriaturaViva, p *Jogador, dano float64) {
 		return
 	}
 	i := o.Inscritos[p.D.ID]
-	if i == nil {
+	if i == nil || o.Estado != EstadoEventoAtiva {
 		return
-	}
-	if o.Estado == EstadoEventoAberta {
-		ev.iniciar(o)
 	}
 	if !i.Contado {
 		ev.contar(o, i, p)
@@ -1786,6 +1788,7 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 		titulos = []string{}
 	}
 	ultimas, _ := ev.banco.UltimasParticipacoes(id, 8)
+	motivos, _ := ev.banco.MotivosDosEventos(id, 8)
 	res := make([]ResultadoPessoalEventos, 0, len(ultimas))
 	for _, l := range ultimas {
 		nome := l.Modelo
@@ -1808,6 +1811,7 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 		res = append(res, ResultadoPessoalEventos{
 			ID: l.Ocorrencia, Nome: nome, Em: l.Inicio, Estado: l.Estado, Elegivel: l.Elegivel != 0,
 			Contribuicao: jsRound(l.Contribuicao * 100), Pontos: l.Pontos, Modo: modoTxt, Mortes: l.Mortes, Premio: premioTxt,
+			Motivo: motivos[l.Ocorrencia],
 		})
 	}
 	return PessoalEventos{

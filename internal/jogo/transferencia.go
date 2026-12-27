@@ -400,6 +400,27 @@ func conferirEspaco(plano Plano, d Partida) []Conferido {
 			if incerta {
 				ressalva = fmt.Sprintf(" A conta não inclui o que a entrega do passo %d pode liberar, porque ela depende do que acontecer no caminho.", n+1)
 			}
+		case "entregar_parcial":
+			contaOuro = false
+			x, _ := aceitoDeEntrega(trab.contratos, contratoDoPasso(p))
+			if x == nil {
+				return r // a outra conferência diz o que há com o contrato
+			}
+			item, id, quantidade := x.Alvo, x.ID, x.Quantidade
+			leva := minInt(mochila[item]+cofre[item], x.Falta())
+			ficou := x.Entregue + leva
+			daMochila := minInt(leva, mochila[item])
+			tirarDe(mochila, item, daMochila)
+			tirarDe(cofre, item, leva-daMochila)
+			if itensDeCriatura[item] { // o saque da caça não entra nesta conta: pode ir mais do que ela mostra
+				trab.parcial(id, leva, quantidade)
+				ressalva = fmt.Sprintf(" A conta não inclui o que a caça render para a entrega do passo %d.", n+1)
+			} else {
+				trab.parcial(id, leva, leva)
+			}
+			if ficou < quantidade {
+				anota(AvisoCondicional, fmt.Sprintf("pela conta de agora, leva %d× %s e o contrato #%d fica com %d de %d entregues; o pagamento só sai ao completar.", leva, ITENS[item].Nome, id, ficou, quantidade))
+			}
 		default: // caça, eventos, mercado e chão: o que entra e sai não dá para contar
 			if p.Acao != "ir" && p.Acao != "consertar" && p.Acao != "esperar" {
 				certo = false

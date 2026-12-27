@@ -2152,6 +2152,30 @@ func (b *Banco) UltimasParticipacoes(conta int64, n int) ([]LinhaParticipacao, e
 	return lerParticipacoes(linhas)
 }
 
+// MotivosDosEventos devolve, por ocorrência, o que encerrou as n últimas de que a conta participou.
+func (b *Banco) MotivosDosEventos(conta int64, n int) (map[string]string, error) {
+	linhas, err := b.query(`SELECT o.id, o.dados FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+		WHERE p.conta = ? ORDER BY o.inicio DESC LIMIT ?`, conta, n)
+	if err != nil {
+		return nil, err
+	}
+	defer linhas.Close()
+	out := map[string]string{}
+	for linhas.Next() {
+		var id, dados string
+		if err := linhas.Scan(&id, &dados); err != nil {
+			return nil, err
+		}
+		var d struct {
+			Motivo string `json:"motivo"`
+		}
+		if json.Unmarshal([]byte(dados), &d) == nil && d.Motivo != "" { // masmorras não gravam motivo
+			out[id] = d.Motivo
+		}
+	}
+	return out, linhas.Err()
+}
+
 // VitoriasDesde conta vitórias elegíveis de uma conta no modelo desde o instante informado.
 func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) int {
 	var n int

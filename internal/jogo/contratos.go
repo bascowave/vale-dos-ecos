@@ -527,8 +527,12 @@ func (c *Contratos) Desistir(p *Jogador, id int64) Resultado {
 	if n < 0 {
 		return Falha("Você não tem esse contrato em andamento.")
 	}
+	x := p.D.Contratos[n]
 	p.D.Contratos = append(p.D.Contratos[:n], p.D.Contratos[n+1:]...)
 	MarcarEuSujo(p, EuContratos)
+	if x.Entregue > 0 { // devolver o material faria do quadro um cofre sem limite
+		return Resultado{Ok: true, Valor: fmt.Sprintf("Contrato devolvido. As %d× %s já entregues ficaram com o quadro, sem pagamento, e o pedido não volta hoje.", x.Entregue, ITENS[x.Alvo].Nome)}
+	}
 	return Resultado{Ok: true, Valor: "Contrato devolvido. Nada do que você juntou se perde, mas o pedido não volta hoje."}
 }
 
@@ -625,16 +629,23 @@ func (c *Contratos) tem(p *Jogador, item string) int {
 	return p.D.Mochila[item] + p.D.Cofre[item]
 }
 
-// Feito é o quanto do contrato já está cumprido.
+// Falta é o que o quadro ainda tem a receber de um contrato de entrega.
+func (x Contrato) Falta() int { return maxInt(0, x.Quantidade-x.Entregue) }
+
+// Disponivel é o que está na mochila e no cofre e serve para o que falta. Ainda é do personagem: nada foi entregue.
+func (c *Contratos) Disponivel(p *Jogador, x Contrato) int {
+	if x.Tipo != TipoEntregar {
+		return 0
+	}
+	return minInt(c.tem(p, x.Alvo), x.Falta())
+}
+
+// Feito é o quanto do contrato já está ao alcance: os abates ou, numa entrega, o entregue mais o disponível.
 func (c *Contratos) Feito(p *Jogador, x Contrato) int {
 	if x.Tipo == "cacar" {
 		return x.Feito
 	}
-	n := c.tem(p, x.Alvo)
-	if n > x.Quantidade {
-		n = x.Quantidade
-	}
-	return n
+	return x.Entregue + c.Disponivel(p, x)
 }
 
 // Pronto diz se um contrato aceito já pode ser entregue.
@@ -743,29 +754,11 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 			continue
 		}
 		if x.Tipo == "entregar" {
-			c.tomar(p, x.Alvo, x.Quantidade)
+			c.tomar(p, x.Alvo, x.Falta())
 		}
-		idx := -1
-		for i := range p.D.Contratos {
-			if p.D.Contratos[i].ID == x.ID {
-				idx = i
-				break
-			}
+		if c.concluir(p, x) {
+			n++
 		}
-		if idx >= 0 {
-			p.D.Contratos = append(p.D.Contratos[:idx], p.D.Contratos[idx+1:]...)
-		}
-		n++
-		w.GanharOuro(p, x.Ouro, "contratos")
-		w.GanharXp(p, x.Pericia, x.XP)
-		if p.D.Historia != nil {
-			p.D.Historia.Contratos++
-		}
-		w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido: +%d de ouro e +%d de experiência em %s.", x.Ouro, x.XP, PERICIAS[string(x.Pericia)]))
-		if w.Feitos != nil {
-			w.Feitos.Contrato(p, x.Tamanho)
-		}
-		c.confiar(p, id, ConfiancaDoContrato(x.Tamanho))
 	}
 	for c.MissaoPronta(p, id) {
 		n++
@@ -809,6 +802,88 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 		c.confiar(p, id, ConfiancaDaMissao(q.Missao-1))
 	}
 	return n
+}
+
+// concluir tira o contrato da lista e paga por ele. Quem já saiu da lista não recebe de novo.
+func (c *Contratos) concluir(p *Jogador, x Contrato) bool {
+	idx := -1
+	for i := range p.D.Contratos {
+		if p.D.Contratos[i].ID == x.ID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	p.D.Contratos = append(p.D.Contratos[:idx], p.D.Contratos[idx+1:]...)
+	MarcarEuSujo(p, EuContratos)
+	w := c.mundo
+	w.GanharOuro(p, x.Ouro, "contratos")
+	w.GanharXp(p, x.Pericia, x.XP)
+	if p.D.Historia != nil {
+		p.D.Historia.Contratos++
+	}
+	w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido: +%d de ouro e +%d de experiência em %s.", x.Ouro, x.XP, PERICIAS[string(x.Pericia)]))
+	if w.Feitos != nil {
+		w.Feitos.Contrato(p, x.Tamanho)
+	}
+	c.confiar(p, x.Quadro, ConfiancaDoContrato(x.Tamanho))
+	return true
+}
+
+// aceitoDeEntrega acha um contrato de entrega em andamento, ou diz por que ele não aceita entrega em partes.
+func aceitoDeEntrega(l []Contrato, id int64) (*Contrato, string) {
+	for i := range l {
+		x := &l[i]
+		if x.ID != id || !x.Aceito {
+			continue
+		}
+		if x.Tipo != TipoEntregar {
+			return nil, fmt.Sprintf("o contrato #%d é de caça: só contratos de entrega aceitam uma parte.", id)
+		}
+		return x, ""
+	}
+	return nil, fmt.Sprintf("você não tem o contrato #%d em andamento.", id)
+}
+
+// EntregarParcial leva ao quadro tudo o que há para um contrato, mesmo que não o complete. O material sai da mochila
+// e do cofre na hora; o pagamento sai inteiro, uma vez só, quando a última unidade chega. Repetir só leva o que
+// apareceu desde a última vez. Quem chama garante que o personagem está no quadro.
+func (c *Contratos) EntregarParcial(p *Jogador, id int64) (levou int, completo bool, erro string) {
+	x, erro := aceitoDeEntrega(p.D.Contratos, id)
+	if erro != "" {
+		return 0, false, erro
+	}
+	levou = c.Disponivel(p, *x)
+	if levou > 0 {
+		c.tomar(p, x.Alvo, levou)
+		x.Entregue += levou
+		MarcarEuSujo(p, EuContratos)
+	}
+	if x.Falta() > 0 {
+		return levou, false, ""
+	}
+	return levou, c.concluir(p, *x), ""
+}
+
+// emAberto descreve o que está aceito num quadro e ainda não pode ser concluído, ou "" se não há nada.
+func (c *Contratos) emAberto(p *Jogador, id string) string {
+	partes := []string{}
+	for _, x := range p.D.Contratos {
+		if x.Quadro != id || !x.Aceito || c.Pronto(p, x) {
+			continue
+		}
+		s := fmt.Sprintf("contrato #%d em %d de %d", x.ID, c.Feito(p, x), x.Quantidade)
+		if n := c.Disponivel(p, x); n > 0 {
+			s += fmt.Sprintf(" (%d seus, que o passo entregar_parcial pode levar já)", n)
+		}
+		partes = append(partes, s)
+	}
+	if len(partes) == 0 {
+		return ""
+	}
+	return juntar(partes, ", ") + "."
 }
 
 func (c *Contratos) tomar(p *Jogador, item string, n int) {

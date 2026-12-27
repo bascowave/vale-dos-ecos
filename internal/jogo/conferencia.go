@@ -52,7 +52,7 @@ type faixa struct {
 }
 
 var passosViagem = map[string]bool{
-	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "evento": true, "desafio": true,
+	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "entregar_parcial": true, "evento": true, "desafio": true,
 }
 
 var itensDeCriatura = func() map[string]bool {
@@ -487,6 +487,29 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 					}
 				},
 			})
+		}
+		if p.Acao == "entregar_parcial" {
+			id := contratoDoPasso(p)
+			if _, erro := aceitoDeEntrega(d.Contratos, id); erro != "" {
+				anota(AvisoImpossivel, erro)
+			} else if x, _ := aceitoDeEntrega(trab.contratos, id); x == nil {
+				anota(AvisoCondicional, fmt.Sprintf("um passo anterior já deve concluir o contrato #%d; se concluir, o plano para aqui.", id))
+			} else {
+				falta := x.Falta()
+				certo, talvez := minDe(total, x.Alvo), math.Min(maxDe(total, x.Alvo), float64(falta))
+				if talvez < 1 {
+					anota(AvisoCondicional, fmt.Sprintf("na primeira volta você não terá %s para o contrato #%d.", ITENS[x.Alvo].Nome, id))
+				}
+				if talvez >= float64(falta) { // pode completar e pagar
+					ouroMax = math.Inf(1)
+					for _, f := range xp {
+						f.max = math.Inf(1)
+					}
+				}
+				// O que fica é o que passar da falta, no mínimo e no máximo. Se a falta já era incerta, o teto não desce.
+				tirar(x.Alvo, float64(falta), !trab.incertos[id])
+				trab.parcial(id, int(math.Min(certo, float64(falta))), int(talvez))
+			}
 		}
 		trab.registrarPasso(p)
 

@@ -64,7 +64,7 @@ export function criarEventos(J, f) {
   // ----- ações -----
   const ir = o => { const m = modelo(o); if (J.enviar({ t: 'ir', x: m.x, y: m.y })) J.irPara(m.x, m.y); };
   const participar = o => J.enviar({ t: 'evento', op: 'participar', id: o.id }), sair = o => J.enviar({ t: 'evento', op: 'sair', id: o.id });
-  const trava = o => { const m = modelo(o), n = f.nivelEm('combate'); return n < m.minimo ? `Exige combate ${m.minimo}; o seu é ${n}.` : o.fechada ? 'A entrada fechou: a luta passou da metade.' : ''; };
+  const trava = o => { const m = modelo(o), n = f.nivelEm('combate'); return n < m.minimo ? `Exige combate ${m.minimo}; o seu é ${n}.` : o.fechada && !inscrito(o) ? 'A inscrição fechou: a luta passou da metade.' : ''; };
 
   // ----- painel -----
   function pedirPessoal() {
@@ -78,7 +78,7 @@ export function criarEventos(J, f) {
     let d; try { const r = await fetch('/api/eventos/ranking?' + q); d = r.ok ? await r.json() : null; } catch { d = null; }
     if (pedido !== st.pedido) return; st.rank = d; st.falhou = !d; if (f.aberto()) f.desenhar();
   }
-  const situacao = o => o.estado === 'ativa' ? [`Em luta: ${modelo(o).fases[o.fase].nome}. Resta `, contagem(o.ate)] : o.estado === 'aberta' ? ['Aberto agora. A luta começa quando alguém chegar.'] : [`Abre ${quando(o.inicio)}, em `, contagem(o.inicio)];
+  const situacao = o => o.estado === 'ativa' ? [`Em luta: ${modelo(o).fases[o.fase].nome}. Resta `, contagem(o.ate)] : o.estado === 'aberta' ? (o.comeca ? ['Reunindo gente. A luta começa em ', contagem(o.comeca)] : ['Aberto agora. A contagem para a luta começa quando alguém inscrito chegar.']) : [`Abre ${quando(o.inicio)}, em `, contagem(o.inicio)];
   /** Quanto vale a vitória cheia aqui, ou null se o servidor não tem ou se as de hoje já foram. */
   const cheia = id => (J.eu?.folego?.vitorias_cheias > 0 && J.eu.folego.vitoria_cheia[id]) || null;
   const avisoDaVitoria = id => { const q = J.eu?.folego?.vitorias_cheias; return !J.eu?.folego?.vitoria_cheia[id] ? null : el('p', { class: q ? 'destaque' : 'fraco' }, q ? `Vitória cheia: vale mais, conforme o seu nível. ${q === 1 ? 'Resta 1' : `Restam ${q}`} hoje, somando chefes e eventos.` : 'As vitórias cheias de hoje já foram. Até as 3 h, vale o prêmio comum.'); };
@@ -132,7 +132,7 @@ export function criarEventos(J, f) {
   const FIM = { concluida: 'Vitória', fracassada: 'Derrota', cancelada: 'Cancelado' };
   const resultados = () => !J.pessoal ? [el('p', { class: 'fraco' }, 'Carregando…')] : !J.pessoal.resultados.length ? [el('p', { class: 'fraco' }, 'Você ainda não participou de nenhum evento.')]
     : J.pessoal.resultados.map(r => el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `${r.nome}: ${FIM[r.estado]?.toLowerCase() ?? r.estado}`), el('span', { class: 'fraco' }, quando(r.em))),
-      el('p', {}, `Contribuição de ${r.contribuicao}% da parte justa, ${num(r.pontos)} pontos, ${r.modo}${r.mortes ? `, ${r.mortes} ${r.mortes === 1 ? 'queda' : 'quedas'}` : ''}.`), el('p', { class: 'fraco' }, r.premio ? `Prêmio: ${r.premio}.` : r.elegivel ? 'Sem prêmio.' : 'Abaixo do mínimo para prêmio e pontos.')));
+      el('p', {}, `Contribuição de ${r.contribuicao}% da parte justa, ${num(r.pontos)} pontos, ${r.modo}${r.mortes ? `, ${r.mortes} ${r.mortes === 1 ? 'queda' : 'quedas'}` : ''}.`), r.motivo && el('p', {}, r.motivo), el('p', { class: 'fraco' }, r.premio ? `Prêmio: ${r.premio}.` : r.elegivel ? 'Sem prêmio.' : 'Abaixo do mínimo para prêmio e pontos.')));
   const PARTES = { agenda, semana, ranking, resultados };
   const irPara = v => { st.aba = v; if (v === 'ranking') buscarRanking(); if (v === 'semana' || v === 'resultados') pedirPessoal(); f.desenhar(true); };
   const painel = () => [f.abas([['agenda', 'Agenda'], ['semana', 'Semana'], ['ranking', 'Ranking'], ['resultados', 'Resultados']], st.aba, irPara), ...PARTES[st.aba]()];
@@ -209,7 +209,7 @@ export function criarEventos(J, f) {
     const acao = !meu ? (trava(o) ? el('span', { class: 'fraco' }, trava(o)) : el('button', { class: 'forte fino', onclick: () => participar(o) }, 'Participar'))
       : !la ? el('button', { class: 'fino', onclick: () => ir(o) }, 'Ir até lá') : null;
     const desc = o.estado === 'ativa' ? [el('b', {}, `Fase ${o.fase + 1}: ${m.fases[o.fase].nome}`), ` · ${m.fases[o.fase].objetivo}`]
-      : [o.estado === 'aberta' ? (o.comeca ? 'A luta já vai começar.' : 'Aberto: vá até a área.') : 'Prepare comida e esteja na área quando abrir.'];
+      : [o.estado === 'aberta' ? (o.comeca ? 'Reunindo gente: ninguém ataca antes do fim da contagem.' : 'Aberto: vá até a área.') : 'Prepare comida e esteja na área quando abrir.'];
     s.replaceChildren(...[
       el('div', { class: 'ev-topo' }, boxRetrato(tipoRetrato),
         el('div', { class: 'ev-corpo' },

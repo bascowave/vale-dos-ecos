@@ -316,6 +316,15 @@ func pedidoContrato(c Contrato) PedidoVisto {
 	return PedidoVisto{Tipo: c.Tipo, Alvo: c.Alvo, Quantidade: c.Quantidade}
 }
 
+// contaDaEntrega separa o que o quadro já recebeu do que ainda é do personagem.
+func contaDaEntrega(quantidade, entregue, disponivel int) string {
+	s := fmt.Sprintf("entregue %d de %d, disponível %d (com você, ainda não entregue)", entregue, quantidade, disponivel)
+	if falta := quantidade - entregue - disponivel; falta > 0 {
+		s += fmt.Sprintf(", falta conseguir %d", falta)
+	}
+	return s
+}
+
 func pagoTexto(c Contrato) string {
 	return fmt.Sprintf("%d de ouro, %d xp de %s", c.Ouro, c.XP, c.Pericia)
 }
@@ -364,7 +373,11 @@ func EmAndamento(m *Mundo, p *Jogador) []string {
 		if k.Pronto(p, c) {
 			pronto = "PRONTO, entregue no quadro; "
 		}
-		l = append(l, fmt.Sprintf("  - contrato #%d (%s): %s → %s%s", c.ID, c.Quadro, pedido(pedidoContrato(c), &feito), pronto, pagoTexto(c)))
+		conta := pedido(pedidoContrato(c), &feito)
+		if c.Tipo == TipoEntregar {
+			conta = fmt.Sprintf("entregar %s, %s", c.Alvo, contaDaEntrega(c.Quantidade, c.Entregue, k.Disponivel(p, c)))
+		}
+		l = append(l, fmt.Sprintf("  - contrato #%d (%s): %s → %s%s", c.ID, c.Quadro, conta, pronto, pagoTexto(c)))
 	}
 	for _, d := range ordemDesafios {
 		if p.D.RevanchesAtivas[d.ID] && m.Desafios.RevancheDisponivel(p, d.ID) {
@@ -803,7 +816,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - O que não couber na mochila fica no chão por %d minutos e só o dono pode pegar; coletar e cacar já buscam o que ficou por perto. O passo largar joga um item no chão pelo mesmo tempo, e pegar recolhe tudo.
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
 - No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
-- Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre.
+- Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre; ele só leva o que completa um contrato. Para um pedido grande demais para juntar de uma vez, entregar_parcial{contrato} leva o que você tem agora: o material sai na hora, o quadro guarda a conta e o pagamento sai inteiro, uma vez só, quando completar. Desistir não devolve o que já foi entregue.
 - Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. O capítulo 2 e o 3 de cada quadro terminam num desafio: um inimigo com nome que só aparece para quem está nessa etapa. Vença sem cair, com o equipamento mínimo vestido e comida na mochila, pelo passo desafio; colegas de grupo na mesma etapa lutam juntos. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
 - Na vila, cada serviço tem quem o atenda: %s e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
@@ -817,7 +830,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, AlcanceConversa, listaNpcsVila())
 	case "planos":
 		return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
-Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade?} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}
+Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade?} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} entregar_parcial{contrato} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}
 - O personagem anda sozinho até onde o passo precisa; não é preciso "ir" antes de coletar, vender ou fabricar.
 - Em grupo: seguir acompanha um membro e ataca o que ele atacar; reunir_grupo espera os outros chegarem perto e falha se não vierem a tempo.
 - Mochila e cofre têm limite. retirar com quantidade que não cabe, ou que o cofre não tem, leva o que dá e para o plano dizendo quanto faltou; sem quantidade, retira 1. comprar com quantidade que não cabe também leva e paga só o que dá e para o plano; se o ouro não paga o que cabe, não compra nada. depositar com quantidade que não cabe no cofre, ou que a mochila não tem, faz o mesmo; o que o próprio plano já guardou no caminho, com a mochila cheia, conta. depositar sem quantidade é "o que couber": o que sobra fica na mochila, o plano segue e o fim diz o que ficou pendente. conferir_plano avisa antes, contando só a primeira volta.

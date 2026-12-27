@@ -30,11 +30,14 @@ func estadoTextoEvento(m *Mundo, v VistaOcorrencia) string {
 		}
 		fech := ""
 		if v.Fechada {
-			fech = ", entrada fechada"
+			fech = ", inscrição fechada"
 		}
 		return fmt.Sprintf("em luta, fase %d de %d (%s), resta %s%s", v.Fase+1, len(c.Fases), c.Fases[v.Fase].Nome, TempoCurto(ate), fech)
 	}
 	if v.Estado == EstadoEventoAberta {
+		if v.Comeca != nil {
+			return fmt.Sprintf("aberto, reunindo gente: a luta começa em %s e ninguém ataca antes", TempoCurto(max64i(0, *v.Comeca-m.Agora)))
+		}
 		return "aberto, esperando gente na área"
 	}
 	return fmt.Sprintf("abre em %s", TempoCurto(v.Inicio-m.Agora))
@@ -64,7 +67,11 @@ func DadosCalendario(m *Mundo, p *Jogador) map[string]any {
 		if abreSeg < 0 {
 			abreSeg = 0
 		}
-		var fase, objetivo, restaSeg any
+		var fase, objetivo, restaSeg, comecaSeg any
+		if v.Comeca != nil {
+			comecaSeg = max(0, jsRound(float64(*v.Comeca-m.Agora)/1000))
+		}
+		inscrito := m.Eventos.Inscrito(v.ID, p.D.ID)
 		if v.Estado == EstadoEventoAtiva {
 			fase = c.Fases[v.Fase].Nome
 			objetivo = c.Fases[v.Fase].Objetivo
@@ -89,12 +96,13 @@ func DadosCalendario(m *Mundo, p *Jogador) map[string]any {
 			"fase":                fase,
 			"objetivo":            objetivo,
 			"resta_segundos":      restaSeg,
+			"luta_em_segundos":    comecaSeg,
 			"entrada_fechada":     v.Fechada,
 			"inscritos":           v.Inscritos,
 			"combate_minimo":      c.Minimo,
 			"combate_recomendado": c.Recomendado,
-			"pode_entrar":         nivel >= c.Minimo && !v.Fechada,
-			"inscrito":            m.Eventos.Inscrito(v.ID, p.D.ID),
+			"pode_entrar":         nivel >= c.Minimo && (!v.Fechada || inscrito),
+			"inscrito":            inscrito,
 		})
 	}
 	return map[string]any{"agora": m.Agora, "eventos": eventos}
@@ -156,6 +164,7 @@ func ResumirDetalhe(id ModeloId) string {
 	linhas := []string{
 		fmt.Sprintf("%s: %s", c.Nome, c.Resumo),
 		fmt.Sprintf("Área: %d casas em volta de (%d,%d). Dura no máximo %s. Combate %d+, recomendado %d a %d; acima disso, os inimigos crescem com o nível do time.", c.Raio, c.X, c.Y, TempoCurto(c.Limite), c.Minimo, c.Recomendado[0], c.Recomendado[1]),
+		fmt.Sprintf("Entrada: a luta só começa %s depois que a primeira pessoa inscrita chega à área; até lá, ninguém ataca. Inscrição nova fecha quando o chefe passa da metade da vida; quem se inscreveu antes pode chegar até o fim.", TempoCurto(c.Reunir)),
 		"Fases:",
 	}
 	for i, f := range c.Fases {
@@ -281,8 +290,12 @@ func ResumirResultadosEventos(m *Mundo, p *Jogador) string {
 			if !x.Elegivel {
 				min = ". Abaixo do mínimo para prêmio"
 			}
-			linhas = append(linhas, fmt.Sprintf("- %s, %s: contribuição %d%% da parte justa, %d pontos, %s, %d queda(s)%s%s",
-				x.Nome, x.Estado, x.Contribuicao, x.Pontos, x.Modo, x.Mortes, premio, min))
+			motivo := ""
+			if x.Motivo != "" {
+				motivo = " (" + strings.TrimSuffix(x.Motivo, ".") + ")"
+			}
+			linhas = append(linhas, fmt.Sprintf("- %s, %s%s: contribuição %d%% da parte justa, %d pontos, %s, %d queda(s)%s%s",
+				x.Nome, x.Estado, motivo, x.Contribuicao, x.Pontos, x.Modo, x.Mortes, premio, min))
 		}
 	}
 	return strings.Join(linhas, "\n")
