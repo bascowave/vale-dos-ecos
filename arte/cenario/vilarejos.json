@@ -33,5 +33,82 @@
   "l": 16,
   "a": 16,
   "regiao": "Ladeira"
+ },
+ "muda": {
+  "x": 80,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "lobo_sentado": {
+  "x": 96,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "lobo_deitado": {
+  "x": 112,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "branco_deitado": {
+  "x": 128,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "porteira_velha": {
+  "x": 0,
+  "y": 16,
+  "l": 64,
+  "a": 48,
+  "regiao": "Porteira"
+ },
+ "porteira_velha_aberta": {
+  "x": 64,
+  "y": 16,
+  "l": 64,
+  "a": 48,
+  "regiao": "Porteira"
+ },
+ "porteira_nova": {
+  "x": 128,
+  "y": 16,
+  "l": 64,
+  "a": 48,
+  "regiao": "Porteira"
+ },
+ "porteira_nova_aberta": {
+  "x": 192,
+  "y": 16,
+  "l": 64,
+  "a": 48,
+  "regiao": "Porteira"
+ },
+ "cerca": {
+  "x": 0,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "cerca_aroeira": {
+  "x": 16,
+  "y": 64,
+  "l": 16,
+  "a": 16,
+  "regiao": "Porteira"
+ },
+ "presas": {
+  "x": 32,
+  "y": 64,
+  "l": 32,
+  "a": 16,
+  "regiao": "Porteira"
  }
 }

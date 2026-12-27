@@ -6,6 +6,7 @@ import { azar } from './pintura.js';
 const AR = {
   ruinas: { luz: [230, 213, 206], brilho: 0.4, ar: cinzas },
   ladeira: { luz: [244, 226, 194], brilho: 0.5, ar: poeira, raio: 9 },
+  porteira: { luz: [240, 240, 206], brilho: 0.25, ar: folhas, raio: 10 },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
@@ -51,6 +52,17 @@ function poeira(g, t, ox, oy, W, H, Z, forca) {
   for (let i = 0; i < quantos; i++) {
     const c = azar(i, 3, 71), x = volta(ox + azar(i, 1, 71) * L + s * (1.5 + c * 2) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 71) * A + (Math.sin(s * 0.5 + i) * 4 - s * c) * Z, A) - 20 * Z;
     g.globalAlpha = forca * (0.25 + 0.5 * (0.5 + 0.5 * Math.sin(s * (0.6 + c) + i))); g.fillStyle = i % 3 ? '#fff0c8' : '#d9b98a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Folhas do Pinheiral: poucas, que descem balançando. */
+function folhas(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 3600), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 73), giro = Math.sin(s * (1 + c) + i * 2);
+    const x = volta(ox + azar(i, 1, 73) * L + (s * (5 + c * 4) + giro * 6) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 73) * A + s * (7 + c * 5) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * 0.9; g.fillStyle = ['#a9c45c', '#e3b04a', '#6fa866'][i % 3];
+    const px = Math.round(x / Z) * Z, py = Math.round(y / Z) * Z; g.fillRect(px, py, (giro > 0 ? 2 : 1) * Z, (giro > 0 ? 1 : 2) * Z);
   }
   g.globalAlpha = 1;
 }

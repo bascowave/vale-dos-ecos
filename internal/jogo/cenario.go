@@ -53,7 +53,8 @@ var RENQUES = [][]string{
 // porVilarejo é o que cada vilarejo ganha, se couber entre as casas.
 var porVilarejo = []string{"poco", "macieira", "ipe_rosa", "lampiao"}
 
-// COBERTURA dá a um vilarejo o chão que é só dele, até o raio dado em casas, e troca as árvores que não vivem ali.
+// COBERTURA dá a um vilarejo o chão que é só dele, até o raio dado em casas, e troca as árvores que não são dali.
+// Com raio zero, o chão fica como está e só as árvores mudam.
 // Cada troca é de uma casa por uma casa, então não muda o sorteio.
 var COBERTURA = map[string]struct {
 	Chao  uint8
@@ -62,6 +63,7 @@ var COBERTURA = map[string]struct {
 }{
 	"abrigo":  {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
 	"ladeira": {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
+	"porteira": {Troca: map[string]string{"macieira": "pinheiro_alto", "ipe_rosa": "pinheiro_alto"}},
 }
 
 // casasDe devolve as casas que a peça ocupa.
@@ -173,7 +175,22 @@ func (m *Mapa) plantar(seed uint32) {
 			m.Bloqueado[m.I(c.X, c.Y)] = 1
 		}
 	}
+	m.cercar()
 	m.plantarRenques(seed, cabe)
+}
+
+// PORTEIRA é a casa do poste esquerdo da porteira de Gaspar. A passagem são as duas casas à direita dele, por onde a trilha desce.
+var PORTEIRA = Ponto{X: 60, Y: 63}
+
+// cercar põe a cerca da Porteira, de um lado e do outro da passagem. As pontas ficam abertas: ela não fecha nada, só mostra por onde se entra.
+func (m *Mapa) cercar() {
+	for x := PORTEIRA.X - 6; x <= PORTEIRA.X+10; x++ {
+		if x == PORTEIRA.X+1 || x == PORTEIRA.X+2 || !m.Livre(x, PORTEIRA.Y) {
+			continue
+		}
+		m.Cenario = append(m.Cenario, Enfeite{Peca: "cerca", X: x, Y: PORTEIRA.Y})
+		m.Bloqueado[m.I(x, PORTEIRA.Y)] = 1
+	}
 }
 
 // plantarRenques põe os renques de fachadas nas ruínas, longe de onde o chefe luta. Tem sorteio próprio e vem por
@@ -247,7 +264,7 @@ func (m *Mapa) cobrir(seed uint32) {
 	ruido := criarRuido(seed ^ 0x4e7e)
 	for _, l := range LUGARES {
 		c, ok := COBERTURA[l.ID]
-		if !ok {
+		if !ok || c.Raio == 0 {
 			continue
 		}
 		alcance := int(c.Raio) + 3

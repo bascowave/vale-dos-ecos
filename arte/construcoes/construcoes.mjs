@@ -1,8 +1,8 @@
-// Construções da vila e dos vilarejos. Folha de 544×160: as oito construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela e o fogo da casa aberta.
+// Construções da vila e dos vilarejos. Folha de 608×160: as nove construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela e o fogo da casa aberta.
 // Cada uma ocupa o chão de uma casa que já existe: 5×4, 4×4 ou 4×3 casas de 16 pixels. O que passa disso sobe, sem ocupar chão.
 import { azar, criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(544, 160, {
+const folha = criarFolha(608, 160, {
   t1: '#c9573f', t2: '#96383c', t3: '#6b2836', // telha da taverna
   a1: '#76708a', a2: '#575169', a3: '#3d374d', // ardósia da ferraria
   e1: '#8f7be8', e2: '#6553b8', e3: '#453886', // telha da capela
@@ -17,7 +17,7 @@ const folha = criarFolha(544, 160, {
   c1: '#fff8ea', c2: '#e6dccf', c3: '#c4b7b4', // cal
 });
 let vez = 0;
-const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72], [480, 64, 72]];
+const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72], [480, 64, 72], [544, 64, 64]];
 const obra = (nome, regiao, desenhar) => { const [x, l, a] = onde[vez++]; folha.peca(nome, regiao, [x, 96 - a, l, a], f => desenhar(pinceis(f))); };
 
 function pinceis(f) {
@@ -320,6 +320,28 @@ obra('boca_mina', 'Ladeira', ({ p, ret, linha, elipse, tufo, caixa, barril }) =>
   // a sopa
   ret(2, 58, 11, 1, 'o'); ret(1, 59, 13, 8, 'o'); ret(2, 60, 11, 6, 'G'); ret(3, 60, 2, 5, 'g'); ret(3, 59, 9, 1, 'n'); p(5, 59, 'f'); p(9, 59, 'y'); ret(3, 67, 9, 2, 'f3'); ret(5, 67, 5, 2, 'f2'); ret(2, 69, 11, 2, 'b'); linha(10, 55, 8, 59, ['a']);
   barril(53, 60);
+});
+
+// ---------- galpão da Porteira: aberto na frente, com a lenha empilhada até onde dá ----------
+obra('galpao', 'Porteira', ({ p, ret, linha, elipse, caixa }) => {
+  ret(3, 24, 58, 39, 'o'); for (let x = 4; x < 60; x++) ret(x, 25, 1, 37, (x - 4) % 7 === 6 ? 'o' : 'br');
+  // a lenha: toras de ponta, cada fila com um pouco de cada madeira
+  for (let f = 0; f < 5; f++) for (let k = 0; k < 6 - (f > 3 ? 2 : 0); k++) {
+    const x = 9 + k * 6 + f % 2 * 2, y = 58 - f * 6, [a, b] = [['a', 't'], ['s', 'a'], ['q', 'B'], ['a', 'b']][Math.floor(azar(k, f, 5) * 4)];
+    elipse(x, y, 3.6, 3.6, 'o'); elipse(x, y, 2.7, 2.7, a); p(x, y, b); p(x + 1, y, b); p(x - 1, y - 1, b); p(x + 1, y + 2, b);
+  }
+  // o cavalete e a serra
+  linha(47, 60, 51, 50, ['t', 'b']); linha(55, 60, 51, 50, ['t', 'b']); ret(45, 48, 13, 5, 'o'); ret(46, 49, 11, 2, 't'); ret(46, 51, 11, 1, 'b'); elipse(46.5, 50, 1.5, 1.6, 'a');
+  ret(47, 38, 11, 1, 'vg'); for (let x = 47; x < 57; x++) { p(x, 40, 'L'); p(x, 41, x % 2 ? 'g' : 'l'); } ret(56, 39, 2, 4, 'r'); // serra na parede
+  // postes, um deles trocado
+  for (const [x, a, b, c] of [[3, 'a', 't', 'b'], [42, 'm1', 'm2', 'm3'], [57, 't', 'vg', 'vG']]) { ret(x - 1, 22, 6, 41, 'o'); ret(x, 23, 1, 39, a); ret(x + 1, 23, 2, 39, b); ret(x + 3, 23, 1, 39, c); }
+  // lampião
+  ret(52, 25, 1, 2, 'G'); caixa(50, 27, 5, 6, 'f2'); ret(51, 28, 3, 3, 'f1'); ret(50, 27, 5, 1, 'G'); ret(50, 32, 5, 1, 'G');
+  // telhado de tábuas, com musgo e um remendo
+  for (let x = 0; x < 64; x++) { const y0 = Math.round(6 + x * 0.06), fim = 23 + (azar(x >> 2, 3) > 0.6 ? 1 : 0); for (let y = y0; y <= fim; y++) { const f = Math.floor((y - y0) / 6), d = (x + f * 5) % 11; p(x, y, y - y0 < 1 ? 'a' : (y - y0) % 6 === 5 || d === 0 ? 'm3' : azar((x + f * 5) / 11 | 0, f, 4) > 0.5 ? 'm1' : 'm2'); } p(x, y0 - 1, 'o'); p(x, fim + 1, 'o'); }
+  for (const x of [0, 63]) ret(x, 6, 1, 18, 'o');
+  for (const [x, y, w] of [[3, 7, 9], [20, 13, 6], [48, 10, 8], [36, 19, 7]]) { ret(x, y, w, 2, 'f'); ret(x + 1, y + 2, w - 3, 1, 'F'); }
+  caixa(27, 11, 9, 6, 'z2'); ret(27, 11, 9, 1, 'z1'); p(28, 13, 'o'); p(34, 13, 'o');
 });
 
 // ---------- o fogo dentro da casa aberta, desenhado por cima dela com o canto em (24, 49) ----------

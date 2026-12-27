@@ -72,8 +72,8 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 		confere("ruinas", p[1], col*16, 48)
 	}
 	vilarejos := regexp.MustCompile(`(\w+): \['vilarejos', (\d+), 0[,\]]`).FindAllStringSubmatch(string(js), -1)
-	if len(vilarejos) != 5 {
-		t.Fatalf("esperadas 5 peças na folha dos vilarejos, há %d", len(vilarejos))
+	if len(vilarejos) != 9 {
+		t.Fatalf("esperadas 9 peças na folha dos vilarejos, há %d", len(vilarejos))
 	}
 	for _, p := range vilarejos {
 		col, _ := strconv.Atoi(p[2])
@@ -192,7 +192,7 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	}
 	for _, l := range LUGARES {
 		c, ok := COBERTURA[l.ID]
-		if !ok {
+		if !ok || c.Raio == 0 {
 			continue
 		}
 		n := 0
@@ -211,9 +211,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 6 {
-		t.Fatalf("esperadas 6 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 8 {
+		t.Fatalf("esperadas 8 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
@@ -223,6 +223,37 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 				t.Errorf("marca em %d,%d: casa ocupada ou no meio do caminho", x, y)
 			}
 		}
+	}
+}
+
+// A cerca da Porteira deixa a trilha passar entre os dois postes, e o navegador desenha a porteira no mesmo lugar.
+func TestCercaDaPorteira(t *testing.T) {
+	m := NewMapa()
+	p := PORTEIRA
+	for i, livre := range []bool{false, true, true, false} {
+		if m.Livre(p.X+i, p.Y) != livre {
+			t.Errorf("casa %d,%d: livre deveria ser %v", p.X+i, p.Y, livre)
+		}
+	}
+	if m.Chao[m.I(p.X+1, p.Y)] != T.Terra || m.Chao[m.I(p.X+2, p.Y)] != T.Terra {
+		t.Error("a trilha não passa pela porteira")
+	}
+	n := 0
+	for _, e := range m.Cenario {
+		if e.Peca == "cerca" {
+			n++
+		}
+	}
+	if n < 12 {
+		t.Errorf("só %d pedaços de cerca", n)
+	}
+	js, err := os.ReadFile("../../web/porteira.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	onde := regexp.MustCompile(`PORTEIRA = \{ x: (\d+), y: (\d+) \}`).FindSubmatch(js)
+	if onde == nil || string(onde[1]) != strconv.Itoa(p.X) || string(onde[2]) != strconv.Itoa(p.Y) {
+		t.Errorf("web/porteira.js e o servidor discordam do lugar da porteira: %s", onde)
 	}
 }
 
