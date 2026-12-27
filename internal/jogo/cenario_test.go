@@ -226,9 +226,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES|FOGUEIRAS|PICARETA) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 14 {
-		t.Fatalf("esperadas 14 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES|FOGUEIRAS|PICARETA|GOLENS) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 15 {
+		t.Fatalf("esperadas 15 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
@@ -341,6 +341,28 @@ func TestPassarelaDoBrejo(t *testing.T) {
 			agua := m.Chao[m.I(p.X, p.Y)] == T.Agua
 			if ocupada[p] || (!agua && !m.Livre(p.X, p.Y)) || (peca == 'i') == agua {
 				t.Errorf("tábua %q em lugar errado, em %d,%d", peca, p.X, p.Y)
+			}
+		}
+	}
+}
+
+// As galerias das minas são só desenho: cada boca fica no pé de um paredão, com chão livre na frente.
+func TestGaleriasDasMinas(t *testing.T) {
+	m := NewMapa()
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bocas := regexp.MustCompile(`\{ p: 'galeria_\w+', x: (\d+), y: (\d+) \}`).FindAllSubmatch(js, -1)
+	if len(bocas) != 8 {
+		t.Fatalf("esperadas 8 galerias, há %d", len(bocas))
+	}
+	for _, b := range bocas {
+		x, _ := strconv.Atoi(string(b[1]))
+		y, _ := strconv.Atoi(string(b[2]))
+		for a := 0; a < 2; a++ {
+			if m.Chao[m.I(x+a, y)] != T.Penhasco || m.Chao[m.I(x+a, y-1)] != T.Penhasco || !m.Livre(x+a, y+1) {
+				t.Errorf("galeria em %d,%d: sem paredão atrás ou sem chão na frente", x, y)
 			}
 		}
 	}

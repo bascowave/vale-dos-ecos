@@ -11,6 +11,7 @@ const AR = {
   pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
   grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
   acampamento: { luz: [252, 226, 200], brilho: 0.35, ar: fagulhas },
+  minas: { luz: [190, 184, 204], brilho: 0.8, ar: poeira },
   // O brejo é abafado e baixo. Para quem entregou o recado, a névoa abre e ficam só os vaga-lumes.
   brejo: { luz: [200, 216, 188], brilho: 0.6, ar: abafado, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [226, 234, 208], ar: vagalumes } : null) },
   // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.

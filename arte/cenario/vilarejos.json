@@ -278,5 +278,54 @@
   "l": 32,
   "a": 32,
   "regiao": "Acampamento Goblin"
+ },
+ "blocos": {
+  "x": 144,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Minas Altas"
+ },
+ "golem_parado": {
+  "x": 160,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Minas Altas"
+ },
+ "galeria_reta": {
+  "x": 160,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "galeria_torta": {
+  "x": 192,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "galeria_remendada": {
+  "x": 224,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "galeria_torta_acesa": {
+  "x": 0,
+  "y": 144,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
+ },
+ "galeria_remendada_acesa": {
+  "x": 32,
+  "y": 144,
+  "l": 32,
+  "a": 32,
+  "regiao": "Minas Altas"
  }
 }

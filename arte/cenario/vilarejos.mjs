@@ -1,8 +1,8 @@
-// Marcas que a história deixa nos vilarejos e nas regiões, 256×144. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota os lampiões dos Picos a passarela do Brejo e, na última fila, as tendas dos goblins.
+// Marcas que a história deixa nos vilarejos e nas regiões, 256×176. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota os lampiões dos Picos a passarela do Brejo as tendas dos goblins e as galerias das Minas.
 import { criarFolha, azar } from './folha.mjs';
 
-const folha = criarFolha(256, 144, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33', a1: '#6fa7a0', a2: '#5b8f90', a3: '#4b7880' });
+const folha = criarFolha(256, 176, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33', a1: '#6fa7a0', a2: '#5b8f90', a3: '#4b7880' });
 const peca = (nome, regiao, col, f) => folha.peca(nome, regiao, [col * 16, 0, 16, 16], f);
 
 peca('lamparina', 'Ladeira', 0, ({ ret, p }) => {
@@ -202,5 +202,26 @@ tenda('tenda_galhos', 4, d => { const { p, linha, tufo, ret } = d; // meia-água
   for (let x = 2; x < 30; x++) { const y0 = Math.round(22 - x * 0.55); for (let y = y0; y < Math.min(29, y0 + 13 + (x >> 2)); y++) p(x, y, azar(x >> 1, y >> 1, 3) > 0.7 ? 'e0' : azar(x >> 1, y >> 1, 3) > 0.35 ? 'e1' : 'e2'); }
   for (const [x, y, r] of [[8, 19, 4], [16, 14, 5], [25, 9, 4]]) tufo(x, y, r, ['j2', 'e0', 'e1', 'e2']);
   boca(d, 21, 18, 29, 5); ret(28, 6, 2, 24, 'b'); ret(28, 6, 1, 24, 't'); linha(29, 7, 31, 3, ['t']); linha(13, 29, 15, 20, ['t', 'B']); });
+
+// ---------- Minas Altas: a galeria do golem, sempre a mesma, e as dos goblins, nunca a mesma ----------
+folha.peca('blocos', 'Minas Altas', [144, 96, 16, 16], ({ ret }) => { for (const [x, y] of [[2, 9], [8, 9], [5, 4]]) { ret(x, y, 6, 5, 'k3'); ret(x, y, 5, 4, 'k2'); ret(x, y, 5, 1, 'k1'); } });
+folha.peca('golem_parado', 'Minas Altas', [160, 96, 16, 16], ({ ret, elipse, p }) => {
+  elipse(8, 10, 5, 4, 'p7'); ret(4, 7, 8, 2, 'p6'); ret(1, 10, 3, 5, 'p7'); ret(1, 10, 2, 1, 'p5'); ret(12, 11, 3, 4, 'p8'); ret(5, 3, 6, 5, 'p6'); ret(5, 3, 6, 1, 'p5'); ret(6, 5, 2, 1, 'p8'); ret(9, 5, 1, 1, 'p8'); // sentado, de olhos fechados
+  ret(3, 13, 4, 2, 'p6'); ret(9, 13, 4, 2, 'p7'); ret(6, 2, 4, 1, 'f'); p(5, 3, 'f'); p(8, 1, 'x'); p(12, 10, 'f'); p(7, 10, 'k3'); p(8, 9, 'k3'); p(8, 11, 'k3'); });
+const galeriaGrande = (nome, x, y, f) => folha.peca(nome, 'Minas Altas', [x, y, 32, 32], f);
+galeriaGrande('galeria_reta', 160, 112, ({ ret, p }) => { // pedra cortada, no esquadro
+  ret(3, 6, 26, 26, 'k3'); ret(3, 6, 26, 6, 'k2'); ret(3, 6, 26, 1, 'k1'); for (const x of [9, 15, 21]) ret(x, 7, 1, 5, 'k3');
+  for (const x of [3, 24]) for (let y = 12; y < 32; y += 5) { ret(x, y, 5, 4, 'k2'); ret(x, y, 5, 1, 'k1'); }
+  ret(8, 12, 16, 20, 'br'); ret(8, 12, 16, 1, 'o'); for (const x of [12, 19]) ret(x, 22, 1, 10, 'k3'); for (const y of [24, 27, 30]) ret(11, y, 10, 1, 'k3'); // trilho reto, para dentro
+  p(15, 9, 'x'); p(16, 9, 'x'); });
+const buraco = ({ p }, cx, topo, l) => { for (let y = topo; y < 32; y++) { const k = Math.min(l, Math.round(Math.sqrt((y - topo) / 14) * l)) + Math.round(azar(y >> 1, cx) * 1.6 - 0.8); for (let x = cx - k - 2; x <= cx + k + 2; x++) p(x, y, x < cx - k ? 'p6' : x > cx + k ? 'p8' : 'br'); } };
+const torta = d => { const { linha, ret, p } = d; buraco(d, 16, 11, 8); for (const i of [0, 1, 2]) { linha(7 + i, 31, 9 + i, 13, [['t', 'b', 'B'][i]]); linha(23 + i, 31, 21 + i, 15, [['m', 'm', 'M'][i]]); linha(5, 10 + i, 27, 13 + i, [['a', 't', 'B'][i]]); }
+  linha(3, 9, 12, 7, ['e1']); linha(3, 10, 12, 8, ['e2']); p(10, 11, 'L'); p(23, 13, 'L'); ret(24, 17, 4, 5, 'r'); ret(24, 17, 4, 1, 'c'); };
+const remendada = d => { const { linha, ret, p } = d; buraco(d, 15, 9, 9); ret(5, 8, 21, 4, 'z2'); ret(5, 8, 21, 1, 'z1'); ret(13, 8, 1, 4, 'U'); for (const x of [6, 24]) p(x, 10, 'o'); // uma porta velha no lugar da viga
+  for (const i of [0, 1, 2]) { linha(6 + i, 31, 5 + i, 12, [['w', 's', 'S'][i]]); linha(24 + i, 31, 23 + i, 12, [['e1', 'e1', 'e3'][i]]); } linha(8, 20, 14, 12, ['t', 'B']); ret(16, 12, 6, 7, 'v'); ret(16, 12, 6, 1, 'X'); ret(17, 19, 2, 2, 'v'); };
+/** Metade do aço que alguém esqueceu, e uma lamparina de cada lado que coube. */
+const acesa = (d, x) => { d.ret(15, 13, 2, 18, 'G'); d.ret(15, 13, 1, 18, 'L'); d.ret(12, 12, 8, 2, 'g'); d.ret(x - 1, 20, 5, 1, 'c'); d.ret(x, 21, 3, 5, 'j2'); d.ret(x + 1, 22, 1, 3, 'j1'); d.ret(x - 1, 26, 5, 1, 'q'); };
+galeriaGrande('galeria_torta', 192, 112, torta); galeriaGrande('galeria_remendada', 224, 112, remendada);
+galeriaGrande('galeria_torta_acesa', 0, 144, d => { torta(d); acesa(d, 11); }); galeriaGrande('galeria_remendada_acesa', 32, 144, d => { remendada(d); acesa(d, 19); });
 
 export default folha;
