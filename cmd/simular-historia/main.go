@@ -573,7 +573,14 @@ func (s *sim) etapa(id string) (tarefa, bool) {
 	}
 	falta := e.Quantidade - feito
 	switch e.Tipo {
-	case jogo.TipoVisitar:
+	case jogo.TipoEscutar:
+		return tarefa{minutoVisita*60 + float64(falta), func() {
+			s.gastar(minutoVisita*60+float64(falta), false)
+			for range falta {
+				k.Registrar(s.p, e.Tipo, e.Alvo)
+			}
+		}}, true
+	case jogo.TipoVisitar, jogo.TipoDizer:
 		return tarefa{minutoVisita * 60, func() { s.gastar(minutoVisita*60, false); k.Registrar(s.p, e.Tipo, e.Alvo) }}, true
 	case jogo.TipoEntregar:
 		return tarefa{s.custo(e.Alvo, e.Quantidade), func() { s.obter(e.Alvo, e.Quantidade); k.Entregar(s.p, id) }}, true

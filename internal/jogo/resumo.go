@@ -338,6 +338,9 @@ func EmAndamento(m *Mundo, p *Jogador) []string {
 		meio := "tudo feito"
 		if temEtapa {
 			meio = pedido(pedidoEtapa(e), &feito)
+			if e.Tipo == TipoEscutar || e.Tipo == TipoDizer {
+				meio = DescreverPedido(PedidoVisto{Tipo: e.Tipo, Alvo: e.Alvo, Quantidade: e.Quantidade - feito})
+			}
 			if e.Tipo == TipoDesafio {
 				meio = m.Desafios.ComoVencer(p, DESAFIOS[e.Alvo])
 			}

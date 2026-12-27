@@ -377,7 +377,9 @@ func TestMissoesTodoQuadroTemHistoriaValida(t *testing.T) {
 				switch e.Tipo {
 				case TipoCacar:
 					_, ok = CRIATURAS[e.Alvo]
-				case TipoVisitar:
+				case TipoDizer:
+					ok = CRIATURAS[e.Alvo].Chefe
+				case TipoVisitar, TipoEscutar:
 					for _, l := range LUGARES {
 						if l.ID == e.Alvo {
 							ok = true

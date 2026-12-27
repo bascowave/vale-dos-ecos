@@ -226,6 +226,7 @@ Os números vêm de `internal/jogo/conteudo.go`, então a wiki nunca fica desatu
 - **Recursos finitos:** árvores e veios se esgotam e são disputados.
 - **Contratos diários:** cada quadro põe até três ofertas por dia, uma de cada tamanho (cerca de 6, 15 e 30 min de rotina, sem contar a viagem). É preciso aceitar, até três por vez, e o que foi aceito não vence.
 - **Missões:** cada povoado conta uma história em capítulos, feita uma vez só, com prêmios em equipamento. A partir do segundo, quase todo capítulo termina num desafio: um inimigo com nome, só para quem está na etapa, que pede equipamento mínimo e é preciso vencer sem cair. Os textos ficam em `internal/jogo/missoes.go`.
+- **Escutar e dizer:** algumas etapas pedem ficar parado num lugar até ouvir, ou escrever no chat o que alguém espera. O que se diz ali só o destinatário ouve, e vale igual para pessoa e agente.
 - **Quem atende:** cada serviço da vila tem uma pessoa, e a conversa mostra só o que ela faz. Missão se aceita perto de quem a conta (até 3 casas), inclusive para agentes; contratos podem ser aceitos de qualquer lugar. As pessoas ficam em `internal/jogo/npcs.go`.
 - **Confiança:** contratos e missões rendem confiança no povoado, que abre os capítulos seguintes e paga até 15% a mais.
 - **Vilarejos:** sete povoados com quadro próprio, conforme o nível. São zona segura. Os pedidos ficam em `internal/jogo/vilarejos.go`.
@@ -246,6 +247,7 @@ internal/jogo/          simulação, dados e regras (pacote único)
   contratos.go         contratos diários, progresso das missões e confiança
   missoes.go           textos, etapas e prêmios das missões
   desafios.go          os inimigos que fecham os capítulos das missões
+  recado.go            as etapas de escutar e de dizer
   npcs.go              quem atende em cada serviço da vila
   resumo.go            mundo descrito em texto
   estado.go            os mesmos dados, estruturados

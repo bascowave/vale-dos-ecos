@@ -1,6 +1,7 @@
 package jogo
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,8 +51,9 @@ func TestDesafiosUmPorCapituloEForaDoJogoComum(t *testing.T) {
 			if (n == 1 || n == 2) != nova {
 				t.Errorf("%s: etapas novas = %v", mi.Nome, nova)
 			}
-			// a história fecha com desafio nos quadros que não fecham com um chefe do mapa
-			if ult := mi.Etapas[len(mi.Etapas)-1]; n == len(Historias[id].Missoes)-1 && ult.Tipo != TipoDesafio && !CRIATURAS[ult.Alvo].Chefe {
+			// a história fecha com desafio nos quadros que não fecham com um chefe do mapa ou com o recado
+			recado := slices.ContainsFunc(mi.Etapas, func(e Etapa) bool { return e.Tipo == TipoDizer })
+			if ult := mi.Etapas[len(mi.Etapas)-1]; n == len(Historias[id].Missoes)-1 && ult.Tipo != TipoDesafio && !CRIATURAS[ult.Alvo].Chefe && !recado {
 				t.Errorf("%s: a história termina sem luta", mi.Nome)
 			}
 			if n != 2 {

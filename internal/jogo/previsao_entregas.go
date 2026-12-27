@@ -151,6 +151,9 @@ func (t *trabalho) entregar(id string, s estoque) bool {
 		if certo && (e.Tipo == TipoFabricar || e.Tipo == TipoDesafio) {
 			return incerta
 		}
+		if e.Tipo == TipoDizer { // só o jogador diz: nada depois disso sai de um plano
+			return incerta
+		}
 		certo = false // abates e visitas também acontecem no caminho
 	}
 	s.premiar(m.Itens, certo)

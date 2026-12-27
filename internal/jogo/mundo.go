@@ -2845,6 +2845,12 @@ func (m *Mundo) Falar(p *Jogador, texto string, agente bool, paraGrupo bool) Res
 	if paraGrupo && grupo == nil {
 		return Falha("Você não está em um grupo.")
 	}
+	if !paraGrupo {
+		if r, ouviu := m.Contratos.dizerRecado(p, lim); ouviu {
+			p.FalouEm = m.Agora
+			return r // o recado é só para quem o espera: não vai ao chat
+		}
+	}
 	p.FalouEm = m.Agora
 	f := Fala{T: m.Agora, De: p.D.Nome, ID: p.D.ID, Agente: agente, Texto: lim}
 	if paraGrupo && grupo != nil {
@@ -3299,6 +3305,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		if lugar != nil {
 			m.Contratos.Registrar(p, "visitar", lugar.ID)
 		}
+		m.Contratos.escutar(p, lugar)
 		if m.Feitos != nil && p.SalaID == SalaMundo {
 			m.Feitos.Permaneceu(p)
 		}
@@ -4095,7 +4102,7 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 		return
 	}
 	if c.Alvo == nil && def.Agressivo {
-		d := VISAO_CRIATURA + 1
+		d, espera := VISAO_CRIATURA+1, false
 		for _, e := range m.Vizinhos(c.X, c.Y, VISAO_CRIATURA, VISAO_CRIATURA) {
 			p, ok := e.(*Jogador)
 			if !ok || p.RenasceEm != 0 || p.SalaID != c.SalaID || m.Mapa.Seguro(p.X, p.Y) || m.Masmorra.naPorta(p) {
@@ -4104,10 +4111,18 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 			if !def.Chefe && m.Nivel(p, PericiaCombate) >= def.Nivel+4 {
 				continue
 			}
+			if def.Chefe && m.Contratos.trazRecado(p, c.Tipo) != "" {
+				espera = true // ouve antes de lutar
+				continue
+			}
 			if dd := cheb(c.X, c.Y, p.X, p.Y); dd < d {
 				d = dd
 				c.Alvo = p
 			}
+		}
+		if c.Alvo == nil && espera {
+			c.LivreEm = t + 500 // parado, para que se possa chegar perto e falar
+			return
 		}
 	}
 	if c.Alvo != nil {

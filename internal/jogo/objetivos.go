@@ -510,6 +510,18 @@ func MontarRota(m *Mundo, p *Jogador, objetivos []Objetivo) Rota {
 					f.etapas = f.etapas[1:]
 					continue
 				}
+				if e.tipo == TipoEscutar {
+					por(Passo{Acao: "ir", Alvo: ptrStr(e.alvo)})
+					if l := lugarPorID(e.alvo); l != nil {
+						aqui = Ponto{X: l.X, Y: l.Y}
+					}
+					parar(f, fmt.Sprintf("Depois de chegar, é preciso ficar parado em %s por %d segundos.", nomeDo(e.alvo), e.faltam))
+					continue
+				}
+				if e.tipo == TipoDizer {
+					parar(f, DescreverPedido(PedidoVisto{Tipo: e.tipo, Alvo: e.alvo, Quantidade: 1})+". Nenhum passo de rotina faz isso.")
+					continue
+				}
 				if e.tipo == TipoDesafio {
 					d := DESAFIOS[e.alvo]
 					if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
