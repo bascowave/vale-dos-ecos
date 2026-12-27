@@ -190,3 +190,43 @@ func TestEscutarOuveTudoUmaVez(t *testing.T) {
 		t.Errorf("etapa %d", q.Etapa.N)
 	}
 }
+
+// O brejo sussurra para quem ainda procura o recado e se cala para quem já o entregou.
+func TestBrejoSeCalaDepoisDoRecado(t *testing.T) {
+	w := novoMundo(t)
+	brejo := lugarPorID("brejo")
+	entra := func(nome string, missao, dx int) *Jogador {
+		p := w.jogador(nome)
+		p.Conexoes = 1
+		p.X, p.Y = brejo.X+dx, brejo.Y
+		w.mundo.Contratos.Quadro(p, "pouso").Missao = missao
+		return p
+	}
+	sussurros := func() (l []Efeito) {
+		w.mundo.Efeitos = nil
+		for range 20 {
+			w.mundo.sussurrar()
+		}
+		for _, e := range w.mundo.Efeitos {
+			if e.F["k"] == "sussurro" {
+				l = append(l, e)
+			}
+		}
+		return l
+	}
+	fim := len(Historias["pouso"].Missoes)
+	entra("Entregou", fim, -8)
+	if n := len(sussurros()); n != 0 {
+		t.Fatalf("o brejo ainda sussurrou %d vezes para quem entregou o recado", n)
+	}
+	procura := entra("Procura", fim-1, 8)
+	l := sussurros()
+	if len(l) != 20 {
+		t.Fatalf("esperava 20 sussurros para quem procura, vieram %d", len(l))
+	}
+	for _, e := range l {
+		if absInt(e.X-procura.X) > 5 {
+			t.Fatalf("sussurro em (%d,%d), longe de quem procura", e.X, e.Y)
+		}
+	}
+}
