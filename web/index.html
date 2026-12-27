@@ -79,9 +79,11 @@
   <aside id="painel" aria-labelledby="painel-titulo" hidden><header><h2 id="painel-titulo" tabindex="-1"></h2><a id="ajuda" target="_blank" rel="noopener" title="Abre em outra aba">Wiki</a><button id="fechar" aria-label="Fechar painel">✕</button></header><div id="painel-corpo"></div></aside>
 </div>
 <div id="som">
-  <button type="button" id="som-btn" aria-label="Música" aria-expanded="false" aria-controls="som-pop" title="Música"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges" aria-hidden="true"><path d="M2 5h3l4-3h1v12H9l-4-3H2z" fill="#2a1b33"/><path d="M3 6h2.5L9 3.5v9L5.5 10H3z" fill="#fff6e0"/><g class="som-on"><rect x="11" y="5" width="1" height="6" fill="#ffd27a"/><rect x="13" y="3" width="1" height="10" fill="#ffd27a"/></g><g class="som-off"><rect x="11" y="6" width="1" height="1" fill="#ff8f78"/><rect x="12" y="7" width="1" height="2" fill="#ff8f78"/><rect x="13" y="6" width="1" height="1" fill="#ff8f78"/><rect x="11" y="9" width="1" height="1" fill="#ff8f78"/><rect x="13" y="9" width="1" height="1" fill="#ff8f78"/></g></svg></button>
-  <div id="som-pop" role="group" aria-label="Ajustes de música" hidden>
+  <button type="button" id="som-btn" aria-label="Som" aria-expanded="false" aria-controls="som-pop" title="Som"><svg viewBox="0 0 16 16" width="24" height="24" shape-rendering="crispEdges" aria-hidden="true"><path d="M2 5h3l4-3h1v12H9l-4-3H2z" fill="#2a1b33"/><path d="M3 6h2.5L9 3.5v9L5.5 10H3z" fill="#fff6e0"/><g class="som-on"><rect x="11" y="5" width="1" height="6" fill="#ffd27a"/><rect x="13" y="3" width="1" height="10" fill="#ffd27a"/></g><g class="som-off"><rect x="11" y="6" width="1" height="1" fill="#ff8f78"/><rect x="12" y="7" width="1" height="2" fill="#ff8f78"/><rect x="13" y="6" width="1" height="1" fill="#ff8f78"/><rect x="11" y="9" width="1" height="1" fill="#ff8f78"/><rect x="13" y="9" width="1" height="1" fill="#ff8f78"/></g></svg></button>
+  <div id="som-pop" role="group" aria-label="Ajustes de som" hidden>
     <p id="som-faixa" class="fraco"></p>
+    <div class="linha"><label for="som-vol">Efeitos</label><span id="som-pct">75%</span></div>
+    <input id="som-vol" type="range" min="0" max="100" value="75" aria-label="Volume dos efeitos sonoros">
     <div class="linha"><label for="som-mus-vol">Música</label><span id="som-mus-pct">65%</span></div>
     <input id="som-mus-vol" type="range" min="0" max="100" value="65" aria-label="Volume da música">
     <button type="button" id="som-mudo" class="fino">Silenciar</button>

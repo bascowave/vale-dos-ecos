@@ -7,9 +7,9 @@ const ESCORA = 'escora_viva', CONTADORA = 'contadora_cinzas', LANTERNEIRA = 'lan
 const MAX_CHAO = 256;
 const chaveCasa = (x, y) => ((y & 0xffff) << 16) | (x & 0xffff);
 
-export function criarCovil(J, { avisar, calmo, cena }) {
+export function criarCovil(J, { avisar, calmo, cena, aoSom }) {
   let dados = null, sala = null, v = null, // dados: todas as masmorras; sala: a do cartão
-    caixa = null, visto = '';
+    caixa = null, visto = '', ultimoEstouro = -1e9;
   let chao = [], abrigo = null, sobras = [], folhasCarregadas = false, temporizador = 0, casulosQuadro = -1;
   const poses = new Map(), pecas = new Map(), casulos = new Set();
   J.relogio ??= 0;
@@ -58,6 +58,9 @@ export function criarCovil(J, { avisar, calmo, cena }) {
       if (m.fechada && !antes.fechada) avisar(m.pratos.length > 1 ? 'Ela se fechou: ocupem todos os pratos ao mesmo tempo!' : 'Ela se fechou: fique no prato!', 'ruim');
       if (m.lampiao && !antes.lampiao) avisar('Tudo se apagou: corra para o lampião aceso!', 'ruim');
       else if (m.lampiao && (m.lampiao.x !== antes.lampiao.x || m.lampiao.y !== antes.lampiao.y)) avisar('A luz mudou de lugar: siga o lampião!', 'ruim');
+      if (antes.estado === 'luta' && m.estado === 'vitoria') aoSom?.('vitoria');
+      else if (antes.estado === 'luta' && m.estado === 'derrota') aoSom?.('derrota');
+      else if ((m.escora && !antes.escora) || (m.aberta && !antes.aberta) || (m.fechada && !antes.fechada) || (m.lampiao && !antes.lampiao)) aoSom?.('chefe', sala?.chefe);
     }
     cartao();
   }
@@ -144,6 +147,7 @@ export function criarCovil(J, { avisar, calmo, cena }) {
     }
     for (const p of chao) {
       const x = X(p.x), y = Y(p.y), l = 16 * Z, f = Math.min(1, (t - p.t) / (p.ate - p.t)), k = l * f, estouro = t > p.ate;
+      if (estouro && !p.estourou) { p.estourou = true; if (t - ultimoEstouro >= 60) { ultimoEstouro = t; aoSom?.('estouro', p.x, p.y); } }
       g.fillStyle = estouro ? '#fff0c8b0' : '#e0402c48'; g.fillRect(x, y, l, l); if (!estouro) { g.fillStyle = '#e0402c70'; g.fillRect(x + (l - k) / 2, y + (l - k) / 2, k, k); }
       g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(x + Z / 2, y + Z / 2, l - Z, l - Z);
       const folha = p.k === 'brasa' && !estouro && animacao(RAIZ); if (folha) desenharQuadro(g, folha, 0, x, y, Z, false);
