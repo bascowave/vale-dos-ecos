@@ -298,3 +298,24 @@ func TestCapitulosNovosNaoEmbaralhamOProgresso(t *testing.T) {
 		t.Error("converteu quem já estava na ordem nova")
 	}
 }
+
+// Quem vai da vila a um desafio não passa à vista de um chefe.
+func TestDesafiosLongeDosChefes(t *testing.T) {
+	w := novoMundo(t)
+	m := w.mundo
+	for _, d := range ordemDesafios {
+		q := m.Desafios.Ponto(d)
+		rota := m.Mapa.Caminho(m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, q.X, q.Y, 1)
+		if len(rota) == 0 {
+			t.Fatalf("%s: não há caminho até (%d,%d)", d.Nome, q.X, q.Y)
+		}
+		if m.passaPorChefe(rota) {
+			t.Errorf("%s em (%d,%d): o caminho passa à vista de um chefe", d.Nome, q.X, q.Y)
+		}
+		for _, c := range m.chefes {
+			if n := cheb(q.X, q.Y, c.OrigemX, c.OrigemY); n <= VISAO_CRIATURA+4 {
+				t.Errorf("%s aparece a %d casas de %s", d.Nome, n, CRIATURAS[c.Tipo].Nome)
+			}
+		}
+	}
+}

@@ -204,11 +204,14 @@ func (ds *Desafios) Ponto(d Desafio) Ponto {
 	}
 	sort.SliceStable(cs, func(a, b int) bool { return cs[a].nota > cs[b].nota })
 	q, melhor := Ponto{X: l.X, Y: l.Y}, math.Inf(-1)
-	olhados := []Ponto{}
+	olhados, recusados := []Ponto{}, []Ponto{}
 	for _, c := range cs {
 		repetido := false
 		for _, o := range olhados {
 			repetido = repetido || cheb(o.X, o.Y, c.p.X, c.p.Y) < 5
+		}
+		for _, o := range recusados {
+			repetido = repetido || cheb(o.X, o.Y, c.p.X, c.p.Y) < 3
 		}
 		if repetido {
 			continue
@@ -216,17 +219,30 @@ func (ds *Desafios) Ponto(d Desafio) Ponto {
 		if len(olhados) == 10 {
 			break
 		}
-		olhados = append(olhados, c.p)
 		rota := m.Mapa.Caminho(m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, c.p.X, c.p.Y, 1)
-		if len(rota) == 0 {
+		if len(rota) == 0 || m.passaPorChefe(rota) {
+			recusados = append(recusados, c.p)
 			continue
 		}
+		olhados = append(olhados, c.p)
 		if nota := c.nota - float64(m.agressivasNaRota(rota)); nota > melhor {
 			q, melhor = c.p, nota
 		}
 	}
 	ds.pontos[d.ID] = q
 	return q
+}
+
+// passaPorChefe diz se um chefe enxergaria quem fizesse este caminho. Ele passeia até 4 casas de onde nasceu.
+func (m *Mundo) passaPorChefe(rota []int) bool {
+	for _, c := range m.chefes {
+		for _, k := range rota {
+			if cheb(k%m.Mapa.Lado, k/m.Mapa.Lado, c.OrigemX, c.OrigemY) <= VISAO_CRIATURA+4 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // agressivasNaRota conta quantas criaturas enxergariam quem fizesse este caminho.
