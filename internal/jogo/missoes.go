@@ -238,7 +238,7 @@ var Historias = map[string]Historia{
 				Abertura: "Esses lobos já tiveram casa, sabia? Uns subiram atrás do dono. Os daqui não quiseram.",
 				Etapas: []Etapa{
 					{Tipo: TipoVisitar, Alvo: "bosque", Quantidade: 1, Texto: "Vá olhar de perto. Conte quantos são antes de levantar a espada."},
-					{Tipo: TipoCacar, Alvo: "lobo", Quantidade: 75, Texto: "Só os que descem até a porteira. O bosque é deles."},
+					{Tipo: TipoCacar, Alvo: "lobo", Quantidade: 75, Texto: "São muitos descendo até a porteira, e toda noite vêm mais. Do bosque para dentro, deixe: lá é deles."},
 					{Tipo: TipoEntregar, Alvo: "presa", Quantidade: 30, Texto: "Penduro na entrada. Lobo entende recado."},
 					{Tipo: TipoDesafio, Alvo: "orelha_rasgada", Quantidade: 1, Texto: "Esse não entendeu o recado. É o da orelha rasgada. Olhe nos olhos dele e não caia.", Nova: true},
 				},
@@ -287,7 +287,7 @@ var Historias = map[string]Historia{
 				Abertura: "Lembra dos lobos que foram atrás do dono? O da cerca agora uiva virado para os picos. E, de uns dias para cá, respondem.",
 				Etapas: []Etapa{
 					{Tipo: TipoVisitar, Alvo: "picos", Quantidade: 1, Texto: "Suba e escute. Quero saber se é resposta ou se é só o vento."},
-					{Tipo: TipoCacar, Alvo: "lobo_branco", Quantidade: 75, Texto: "Os mais bravos não deixam os outros descerem. Tire esses do caminho, e só esses."},
+					{Tipo: TipoCacar, Alvo: "lobo_branco", Quantidade: 75, Texto: "Os mais bravos não deixam os outros descerem, e não são poucos. Vá tirando do caminho até sobrar passagem."},
 					{Tipo: TipoEntregar, Alvo: "tucunare", Quantidade: 110, Texto: "Tucunaré, que lobo fareja de longe. Vou deixar um rastro até aqui embaixo."},
 					{Tipo: TipoDesafio, Alvo: "sem_coleira", Quantidade: 1, Texto: "Falta a que manda ficar. Tem marca de coleira no pescoço, mas a coleira ela mesma roeu. Não precisa odiar. Precisa ficar de pé."},
 				},
@@ -328,7 +328,7 @@ var Historias = map[string]Historia{
 				Nome:     "Fim do expediente",
 				Abertura: "Tem golem cavando para o lado das casas. Não é maldade. Ninguém nunca disse a eles que podiam parar.",
 				Etapas: []Etapa{
-					{Tipo: TipoCacar, Alvo: "golem", Quantidade: 60, Texto: "Pare os que estão na nossa direção. Só esses."},
+					{Tipo: TipoCacar, Alvo: "golem", Quantidade: 60, Texto: "Pare os que vêm na nossa direção. São muitos, e não param sozinhos."},
 					{Tipo: TipoEntregar, Alvo: "nucleo", Quantidade: 12, Texto: "Quero os núcleos. Encoste um no ouvido: ainda está batendo ponto."},
 					{Tipo: TipoEntregar, Alvo: "barra_ferro", Quantidade: 45, Texto: "E agora uma parede, para o próximo ter de dar a volta."},
 					{Tipo: TipoEntregar, Alvo: "madeira_brasa", Quantidade: 60, Texto: "Pau-brasa, para um fogo que não faça fumaça lá embaixo. Você vai precisar enxergar.", Nova: true},
