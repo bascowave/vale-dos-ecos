@@ -30,6 +30,7 @@ const FAIXAS=[
 {id:'vale_cinzas',titulo:'Horizonte de Estelita',bpm:120,comp:'6/8',total:120,durComp:1.5,dur:180,eco:.375,refraoSeg:117,secoes:[[0,'Intro'],[12,'Verso A'],[36,'Refrão 1'],[60,'Picos do Inverno'],[78,'Clímax Final'],[108,'Retorno em G']]},
 ];
 const ORDEM_JOGO=['vale_manha','vale_bruma','vale_cinzas'];
+const CRUZAR=3,FRENTE=.6,URGENTE=.2,ATRASO=.05,POR_PASSO=6; // segundos (POR_PASSO: notas criadas por passo de 25 ms)
 function notasCompasso(id,c){
 const ev=[]; // [inst,nota,beat,dur,gain,pan,extra]
 const add=(i,n,b,d,g,p=0,ex=0)=>ev.push([i,n,b,d,g,p,ex]);
@@ -438,15 +439,28 @@ else if(inst=='pandeiro'&&noiseB){
 [0,.032].forEach((dt,k)=>{const s=ctx.createBufferSource(),bf=ctx.createBiquadFilter(),g=ctx.createGain(),nex=[bf,g];s.buffer=noiseB;bf.type=BP;bf.frequency.value=k?9400:8200;bf.Q.value=2;g.gain.setValueAtTime(.0001,t+dt);g.gain.linearRampToValueAtTime(a*(k?.52:1),t+dt+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dt+(k?.07:.12));s.connect(bf);bf.connect(g);ligarInst(g,out,nex,pan,.28,0);fim(s,nex);s.start(t+dt,.1+k*.13,.15);s.stop(t+dt+.16);});
 }
 }
-function agendarCompasso(p,c,t0){
+// O compasso entra na fila em ordem de tempo; as notas viram som aos poucos, para não travar o quadro.
+function enfileirarCompasso(p,c,t0){
 const f=faixaDe(p.id),bt=f.comp=='6/8'?.25:60/f.bpm;
-notasCompasso(f.id,c).forEach(([inst,nota,b,d,g,pan,ex])=>tocarNota(p.gain,inst,nota,t0+b*bt,d*bt,g,pan,ex));
+for(const[inst,nota,b,d,g,pan,ex]of notasCompasso(f.id,c))p.fila.push([t0+b*bt,inst,nota,d*bt,g,pan,ex]);
+p.fila.sort((a,b)=>a[0]-b[0]);
+}
+function tocarFila(p){
+const now=ctx.currentTime,mudo=prefs.mudoMusica||prefs.volMusica<=0;
+let i=0,n=0;
+for(;i<p.fila.length;i++){
+const[t,inst,nota,d,g,pan,ex]=p.fila[i];
+if(t<now-ATRASO)continue; // perdida numa trava ou enquanto mudo: só esta nota, não o compasso
+if(mudo||t>=now+FRENTE||(n>=POR_PASSO&&t>now+URGENTE))break;
+tocarNota(p.gain,inst,nota,Math.max(t,now),d,g,pan,ex);n++;
+}
+p.fila.splice(0,i);
 }
 function criarPista(id,inicioSeg=0,fade=0){
 const f=faixaDe(id),g=ctx.createGain(),now=ctx.currentTime;g.connect(hpfNode);
 if(fade>0){g.gain.setValueAtTime(.0001,now);g.gain.linearRampToValueAtTime(1,now+fade);}else g.gain.value=1;
 const comp=Math.max(0,Math.min(f.total-1,Math.floor(inicioSeg/f.durComp))),resto=inicioSeg-comp*f.durComp;
-return{id:f.id,gain:g,posComp:comp,nextT:now+.05-resto,inicioCtx:now-inicioSeg};
+return{id:f.id,gain:g,fila:[],posComp:comp,nextT:now+.05-resto,inicioCtx:now-inicioSeg};
 }
 function matarPista(p,fade=2.2){
 if(!p)return;const now=ctx.currentTime;
@@ -455,17 +469,22 @@ setTimeout(()=>{try{p.gain.disconnect();}catch{}if(pistaB===p)pistaB=null;},Math
 }
 function passo(){
 if(!tocando||!ctx||ctx.state!='running')return;
-const alvoT=ctx.currentTime+.16;
+const now=ctx.currentTime,alvoT=now+FRENTE;
+if(pistaA&&modo=='jogo'&&autoRevezar&&ORDEM_JOGO.includes(pistaA.id)){ // a próxima entra enquanto esta ainda toca o seu final
+const f=faixaDe(pistaA.id);
+if(pistaA.nextT+(f.total-pistaA.posComp)*f.durComp-now<=CRUZAR){trocarPara(ORDEM_JOGO[(ORDEM_JOGO.indexOf(f.id)+1)%ORDEM_JOGO.length],CRUZAR,0);return;}
+}
 for(const p of[pistaA,pistaB])if(p){
 const f=faixaDe(p.id);
 while(p.nextT<alvoT){
 if(p.posComp>=f.total){
-if(p===pistaA&&modo=='jogo'&&autoRevezar){trocarPara(ORDEM_JOGO[(ORDEM_JOGO.indexOf(f.id)+1)%ORDEM_JOGO.length],3,0);break;}
+if(p!==pistaA&&p.id!='login')break; // está saindo: termina sem recomeçar
 p.posComp=0;p.inicioCtx=p.nextT;
 }
-if(p.nextT>=ctx.currentTime-.05)agendarCompasso(p,p.posComp,p.nextT);
+if(p.nextT+f.durComp>now)enfileirarCompasso(p,p.posComp,p.nextT);
 p.posComp++;p.nextT+=f.durComp;
 }
+tocarFila(p);
 }
 }
 const ligarTimer=()=>{if(!timer&&!injetado)timer=setInterval(passo,25);};

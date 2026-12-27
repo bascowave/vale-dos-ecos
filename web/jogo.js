@@ -38,9 +38,9 @@ function sincronizarMusica() {
   musica.definirModo(modo);
   if (typeof pintarSom === 'function') pintarSom();
 }
+const GESTOS = ['pointerdown', 'pointerup', 'click', 'keydown']; // no toque, o navegador só libera o som quando o dedo sai da tela
 function removerDestravadores() {
-  removeEventListener('pointerdown', destravarSom);
-  removeEventListener('keydown', destravarSom);
+  for (const g of GESTOS) removeEventListener(g, destravarSom);
 }
 function aoAcordarAudio() {
   if (musica.getCtx()?.state === 'running') { vigiandoAudio = false; removerDestravadores(); sincronizarMusica(); }
@@ -57,8 +57,7 @@ function destravarSom() {
     c.addEventListener('statechange', vigiar);
   }
 }
-addEventListener('pointerdown', destravarSom, { passive: true });
-addEventListener('keydown', destravarSom, { passive: true });
+for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
 const baixarIntroducao = () => import('./introducao.js');
 async function assistir() {
