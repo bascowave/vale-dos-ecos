@@ -221,6 +221,7 @@ func montarPublicos() map[string]string {
 		"/autorizar":               "autorizar.html",
 		"/estilo.css":              "estilo.css",
 		"/jogo.js":                 "jogo.js",
+		"/musica.js":               "musica.js",
 		"/pintura.js":              "pintura.js",
 		"/animacao.js":             "animacao.js",
 		"/aparencia.js":            "aparencia.js",

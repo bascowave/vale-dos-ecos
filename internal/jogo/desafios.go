@@ -85,19 +85,7 @@ func (d Desafio) CombateMinimo() int { return d.Nivel - 2 }
 // EquipamentoMinimo é a melhor arma e a melhor armadura que o nível exigido já deixa vestir. Vale qualquer
 // peça do mesmo nível ou acima.
 func (d Desafio) EquipamentoMinimo() (arma, armadura string) {
-	for _, k := range ordemItens {
-		it := ITENS[k]
-		if it.Nivel > d.CombateMinimo() {
-			continue
-		}
-		if it.Slot == SlotArma && (arma == "" || it.Nivel > ITENS[arma].Nivel) {
-			arma = k
-		}
-		if it.Slot == SlotArmadura && (armadura == "" || it.Nivel > ITENS[armadura].Nivel) {
-			armadura = k
-		}
-	}
-	return arma, armadura
+	return melhorEquipamento(d.CombateMinimo())
 }
 
 // ficha calcula vida e ataque para quem chega com o mínimo exigido: assim o desafio acompanha qualquer
@@ -412,10 +400,10 @@ func (ds *Desafios) NaLuta(id string, p *Jogador) bool {
 }
 
 // AjustarGolpe não muda o golpe de quem luta.
-func (ds *Desafios) AjustarGolpe(_ *CriaturaViva, dano float64) float64 { return dano }
+func (ds *Desafios) AjustarGolpe(_ *CriaturaViva, _ *Jogador, dano float64) float64 { return dano }
 
 // Forca cresce na fúria.
-func (ds *Desafios) Forca(c *CriaturaViva) float64 {
+func (ds *Desafios) Forca(c *CriaturaViva, _ *Jogador) float64 {
 	if c.Furioso {
 		return CRIATURAS_DESAFIO[c.Tipo].Furia.Forca
 	}

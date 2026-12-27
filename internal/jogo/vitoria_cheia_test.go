@@ -85,6 +85,8 @@ func TestVitoriaCheiaNoEvento(t *testing.T) {
 		m.Folego = tc.folego
 		p := w.jogador("Cacadora")
 		prepararJogadorEvento(m, p, 23)
+		arma, armadura := melhorEquipamento(23)
+		p.D.Equipado = map[Slot]string{SlotArma: arma, SlotArmadura: armadura}
 		if tc.folego {
 			f := m.folego(p)
 			f.Gasto, f.Vitorias = FOLEGO_METADE, tc.usadas
