@@ -558,9 +558,9 @@ export function criarPaineis(J) {
     const v = encarregado(l.id), cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
     return [
       !falando && el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar')),
-      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${saudacaoDoFim(l.id) ?? v.saudacao}”`))),
-      el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `Confiança: ${grau.nome}`), el('span', {}, prox ? `${pontos}/${prox.pontos}` : num(pontos))), medida(prox ? pontos - grau.pontos : 1, prox ? prox.pontos - grau.pontos : 1), el('p', { class: 'fraco' }, [grau.bonus ? `Contratos daqui pagam ${Math.round(grau.bonus * 100)}% a mais.` : '', prox ? `Em “${prox.nome}”, ${Math.round(prox.bonus * 100)}% a mais.` : ''].filter(Boolean).join(' '))),
+      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${falaDoCapitulo(l.id) ?? saudacaoDoFim(l.id) ?? v.saudacao}”`))),
       cartaoDeMissao(l.id, false),
+      el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `Confiança: ${grau.nome}`), el('span', {}, prox ? `${pontos}/${prox.pontos}` : num(pontos))), medida(prox ? pontos - grau.pontos : 1, prox ? prox.pontos - grau.pontos : 1), el('p', { class: 'fraco' }, [grau.bonus ? `Contratos daqui pagam ${Math.round(grau.bonus * 100)}% a mais.` : '', prox ? `Em “${prox.nome}”, ${Math.round(prox.bonus * 100)}% a mais.` : ''].filter(Boolean).join(' '))),
       cs.length ? [el('h3', {}, 'Aceitos aqui'), ...cs.map(c => cartaoDeContrato(c, false))] : null,
       el('h3', {}, 'Contratos de hoje'),
       ofertas.length ? ofertas.map(c => cartaoDeContrato(c, false)) : el('p', { class: 'fraco' }, `Nada mais por hoje. O quadro troca em ${tempoAte(J.eu.renova)}. Nível indicado: ${l.nivel}.`),
@@ -569,6 +569,9 @@ export function criarPaineis(J) {
   }
   // Quem já ouviu a história inteira é recebido de outro jeito.
   const saudacaoDoFim = id => { const h = J.mundo.historias[id]; return J.eu.quadros[id].missao >= h.missoes.length ? h.depois : null; };
+  const textoDoCapitulo = (q, m) => q.etapa === null ? m.abertura : q.etapa < q.etapas ? m.etapas[q.etapa].texto : 'Tudo feito? Venha contar.';
+  // Na conversa, quem conta já começa pelo capítulo. Enquanto ele está trancado, fica a saudação de sempre.
+  const falaDoCapitulo = id => { const q = J.eu.quadros[id], m = J.mundo.historias[id].missoes[q.missao]; return m && !(q.etapa === null && q.trava) ? textoDoCapitulo(q, m) : null; };
   function cartaoDeMissao(id, comLugar) {
     const h = J.mundo.historias[id], q = J.eu.quadros[id], m = h.missoes[q.missao];
     if (!m) return el('div', { class: 'cartao' }, el('strong', {}, h.nome), el('p', { class: 'fraco' }, 'História concluída.'));
@@ -577,7 +580,7 @@ export function criarPaineis(J) {
     return el('div', { class: 'cartao missao' + (q.pronta ? ' pronto' : '') },
       el('div', { class: 'linha' }, el('strong', {}, m.nome), el('span', { class: 'fraco' }, `Capítulo ${q.missao + 1} de ${h.missoes.length}`)),
       el('p', { class: 'fraco' }, comLugar ? `${h.nome} · ${h.quem}, em ${lugarDoQuadro(id).nome}` : `${h.nome} · ${h.quem}`),
-      el('p', { class: 'pedido' }, `“${e ? e.texto : ativa ? 'Tudo feito? Venha contar.' : m.abertura}”`),
+      (comLugar || !falaDoCapitulo(id)) && el('p', { class: 'pedido' }, `“${textoDoCapitulo(q, m)}”`), // na conversa, a fala já está no topo
       el('ol', { class: 'etapas' }, etapas.map((s, n) => el('li', { class: !ativa ? '' : n < q.etapa ? 'feita' : n === q.etapa ? 'agora' : '' }, oQuePede(s) + (ativa && n === q.etapa && s.quantidade > 1 ? ` · ${num(q.feito)}/${num(s.quantidade)}` : '')))),
       e && e.quantidade > 1 ? medida(q.feito, e.quantidade) : null,
       ativa ? demora(q.minutos, 'para terminar esta etapa') : demora(m.minutos, 'somando as etapas'),
