@@ -157,16 +157,23 @@ export function criarPaineis(J) {
     s.hidden = false;
   }
   /** Primeiros passos de quem acabou de criar o personagem. O servidor marca cada um; no celular aparece só o próximo. */
-  let passosVistos = '';
-  function primeiros(l) {
-    const s = $('#primeiros'), k = JSON.stringify(l); if (k === passosVistos) return; passosVistos = k; s.hidden = !l; if (!l) { s.replaceChildren(); return; }
+  let passosVistos = '', primeirosExpandidoManual = false;
+  const emBossLuta = () => !!(ev.chefeAtivoId?.() || J.covilEmLuta?.());
+  function primeiros(l, emBoss = false) {
+    if (!emBoss) primeirosExpandidoManual = false;
+    const s = $('#primeiros'), recolhido = !!(l && emBoss && !primeirosExpandidoManual);
+    const k = JSON.stringify([l, emBoss, primeirosExpandidoManual]); if (k === passosVistos) return; passosVistos = k;
+    s.hidden = !l; s.classList.toggle('recolhido', recolhido); if (!l) { s.replaceChildren(); return; }
     const toque = J.semMouse.matches, b = (r, f) => el('button', { class: 'fino', onclick: ev => { soltar(ev); f(); } }, r);
     const passos = [['andar', toque ? 'Toque no chão para andar' : 'Ande: WASD, setas ou clique no chão'],
       ['coletar', toque ? 'Toque numa árvore, pedra ou erva para coletar' : 'Clique numa árvore, pedra ou erva para coletar', () => b('Ir ao Pinheiral', () => plano([{ acao: 'ir', alvo: 'pinheiral' }]))],
       ['rotina', 'Comece uma rotina: ela trabalha por você', () => b('Abrir Eco', () => { abaEco = 'rotina'; abrir('eco'); })],
       ['contrato', 'Aceite um contrato em Missões', () => b('Ver quadros', () => { abrir('contratos'); abaMissoes = 'quadros'; desenhar(true); })]];
     const agora = passos.find(([id]) => !l.includes(id))?.[0];
-    s.replaceChildren(el('div', { class: 'linha' }, el('strong', { id: 'pp-titulo' }, `Primeiros passos · ${l.length} de ${passos.length}`), el('button', { class: 'fino', title: 'Dispensar', ariaLabel: 'Dispensar os primeiros passos', onclick: () => J.enviar({ t: 'dispensar_passos' }) }, '✕')),
+    const acoes = el('span', { class: 'acoes junto' },
+      emBoss ? el('button', { class: 'fino', onclick: ev => { soltar(ev); primeirosExpandidoManual = !primeirosExpandidoManual; primeiros(l, emBoss); } }, recolhido ? 'Mostrar' : 'Recolher') : null,
+      el('button', { class: 'fino', title: 'Dispensar', ariaLabel: 'Dispensar os primeiros passos', onclick: () => J.enviar({ t: 'dispensar_passos' }) }, '✕'));
+    s.replaceChildren(el('div', { class: 'linha' }, el('strong', { id: 'pp-titulo' }, `Primeiros passos · ${l.length} de ${passos.length}`), acoes),
       el('ol', {}, passos.map(([id, texto, acao]) => el('li', { class: l.includes(id) ? 'feito' : id === agora ? 'agora' : '' }, texto, l.includes(id) ? el('span', { class: 'so-leitor' }, ' (feito)') : null, id === agora && acao ? el('div', {}, acao()) : null))));
   }
   /** O que comer agora: poção se houver veneno; senão, o que cura mais perto do que falta, como o personagem faz sozinho. */
@@ -424,7 +431,9 @@ export function criarPaineis(J) {
       }
     } else if (lugarSig) { lugarSig = ''; fl.replaceChildren(); }
     // Target Frame (#alvo): nunca duplica o chefe já exibido na Boss Bar
-    const alvoEl = $('#alvo'), a = J.alvoAtual?.(t), chefeId = ev.chefeAtivoId?.();
+    const alvoEl = $('#alvo'), a = J.alvoAtual?.(t), chefeId = ev.chefeAtivoId?.() || J.covilChefeId?.();
+    primeiros(J.eu.primeiros, emBossLuta());
+    alvoEl.classList.toggle('compacto', !!(chefeId && a && a.i !== chefeId));
     if (!a || a.i === chefeId || (a.k !== 'c' && a.k !== 'r')) {
       alvoEl.hidden = true; alvoSig = '';
     } else if (a.k === 'c') {
@@ -479,7 +488,7 @@ export function criarPaineis(J) {
   function comando(e) {
     const p = e.plano, ag = agenteNoComando(e), botao = $('#c-botao');
     $('#comando').classList.toggle('eco', ag); const pausado = p?.situacao === 'pausado';
-    primeiros(e.primeiros);
+    primeiros(e.primeiros, emBossLuta());
     $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga; // jogando à mão, não há o que mostrar
     botoes.eco.classList.toggle('ativo', ag || (!!p && !pausado && !e.assumido));
     const c = controle(e); $('#c-quem').textContent = c.quem; botao.hidden = !c.temBotao; botao.textContent = c.texto; botao.className = c.classe; botao.title = c.dica;

@@ -1149,6 +1149,12 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 	}
 	switch fr.Cab.Opcode {
 	case protocolo.OpHelloC:
+		c.stMu.Lock()
+		jaHello := c.helloFeito
+		c.stMu.Unlock()
+		if jaHello {
+			return nil
+		}
 		hc := fr.HelloC
 		if hc == nil || hc.ProtoVer != int(protocolo.VersaoProto) || hc.SchemaHash != protocolo.SchemaHash {
 			// Incompatibilidade de versão/schema: degrada limpo para vale-v1 JSON.
@@ -3454,7 +3460,7 @@ func ehFxUrgente(ef *jogo.EfeitoSnap, euID string) bool {
 	switch ef.K {
 	case "aviso", "abrigo", "brasa", "pedra_batch", "pedra", "pose":
 		return true
-	case "dano", "veneno":
+	case "dano", "veneno", "queda":
 		return euID != "" && ef.I == euID
 	}
 	return false
@@ -3462,7 +3468,7 @@ func ehFxUrgente(ef *jogo.EfeitoSnap, euID string) bool {
 
 func ehFxPrioritario(ef *jogo.EfeitoSnap, euID string, gid int64, q *jogo.QuadroSnap) bool {
 	switch ef.K {
-	case "aviso", "abrigo", "brasa", "pedra_batch", "pedra", "pose", "tiro", "nivel", "conquista", "ponto", "fala", "sussurro", "pensar", "veneno":
+	case "aviso", "abrigo", "brasa", "pedra_batch", "pedra", "pose", "tiro", "nivel", "conquista", "ponto", "fala", "sussurro", "pensar", "veneno", "morte", "queda":
 		return true
 	}
 	return !ehFxCosmeticoEstranho(ef, euID, gid, q)
@@ -3522,20 +3528,20 @@ func appendFXBinario(dst []protocolo.FX, ef *jogo.EfeitoSnap, cat *protocolo.Cat
 		})
 	case "cura":
 		return append(dst, protocolo.FX{
-			Tipo: protocolo.FxCura, X: clampU8(ef.X), Y: clampU8(ef.Y), V: clampU32Float(ef.V),
+			Tipo: protocolo.FxCura, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y), V: clampU32Float(ef.V),
 		})
 	case "item":
 		return append(dst, protocolo.FX{
-			Tipo: protocolo.FxItem, X: clampU8(ef.X), Y: clampU8(ef.Y), ItemIdx: cat.ItemIdx(ef.T), Q: clampU32Int(ef.Q),
+			Tipo: protocolo.FxItem, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y), ItemIdx: cat.ItemIdx(ef.T), Q: clampU32Int(ef.Q),
 		})
 	case "nivel":
 		pIdx, _ := cat.PericiaIdx(ef.P)
 		return append(dst, protocolo.FX{
-			Tipo: protocolo.FxNivel, X: clampU8(ef.X), Y: clampU8(ef.Y), PericiaIdx: pIdx, N: clampU8(ef.N),
+			Tipo: protocolo.FxNivel, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y), PericiaIdx: pIdx, N: clampU8(ef.N),
 		})
 	case "conquista":
 		return append(dst, protocolo.FX{
-			Tipo: protocolo.FxConquista, X: clampU8(ef.X), Y: clampU8(ef.Y),
+			Tipo: protocolo.FxConquista, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y),
 		})
 	case "fala":
 		return append(dst, protocolo.FX{
@@ -3583,6 +3589,14 @@ func appendFXBinario(dst []protocolo.FX, ef *jogo.EfeitoSnap, cat *protocolo.Cat
 			dst = append(dst, protocolo.FX{Tipo: protocolo.FxPedraBatch, Ms: ms, Pontos: pts})
 		}
 		return dst
+	case "morte":
+		return append(dst, protocolo.FX{
+			Tipo: protocolo.FxMorte, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y), CriaturaIdx: cat.CriaturaIdx(ef.T),
+		})
+	case "queda":
+		return append(dst, protocolo.FX{
+			Tipo: protocolo.FxQueda, I: widI, X: clampU8(ef.X), Y: clampU8(ef.Y),
+		})
 	}
 	return dst
 }

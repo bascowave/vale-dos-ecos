@@ -240,19 +240,30 @@ func TestVetoresOuro(t *testing.T) {
 					t.Fatalf("delta 1 inesperado: %+v", tf.Deltas[1])
 				}
 
-			case "tick_all_16_fx":
+			case "tick_all_18_fx":
 				tf := dec.Tick
-				if len(tf.FX) != 16 {
-					t.Fatalf("esperado 16 fx, obtido %d", len(tf.FX))
+				if len(tf.FX) != 18 {
+					t.Fatalf("esperado 18 fx, obtido %d", len(tf.FX))
 				}
-				for i := 0; i < 16; i++ {
+				for i := 0; i < 18; i++ {
 					if tf.FX[i].Tipo != uint8(i) {
 						t.Fatalf("fx[%d].Tipo = %d", i, tf.FX[i].Tipo)
 					}
 				}
+				if FormatWireID(tf.FX[FxCura].I) != "j5" || FormatWireID(tf.FX[FxItem].I) != "j5" || FormatWireID(tf.FX[FxNivel].I) != "j5" || FormatWireID(tf.FX[FxConquista].I) != "j5" {
+					t.Fatalf("wireId perdido em fx cura/item/nivel/conquista: %+v", tf.FX[FxCura:FxConquista+1])
+				}
 				pb := tf.FX[FxPedraBatch]
 				if pb.Ms != 900 || len(pb.Pontos) != 2 || pb.Pontos[0] != (Ponto{X: 1, Y: 2}) || pb.Pontos[1] != (Ponto{X: 3, Y: 4}) {
 					t.Fatalf("pedra_batch inesperado: %+v", pb)
+				}
+				mt := tf.FX[FxMorte]
+				if FormatWireID(mt.I) != "c0" || mt.X != 14 || mt.Y != 15 || mt.CriaturaIdx != 1 {
+					t.Fatalf("fx morte inesperado: %+v", mt)
+				}
+				qd := tf.FX[FxQueda]
+				if FormatWireID(qd.I) != "j5" || qd.X != 16 || qd.Y != 17 {
+					t.Fatalf("fx queda inesperado: %+v", qd)
 				}
 				re, err := CodificarTick(tf)
 				if err != nil {

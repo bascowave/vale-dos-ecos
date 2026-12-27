@@ -11,7 +11,7 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--tinta); color: var(--texto); font: 400 16px/1.35 Texto, system-ui, sans-serif; }
-#tela { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; outline: none; }
+#tela { position: fixed; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: none; outline: none; }
 h1, h2, .perfil-topo h3 { font-variant-ligatures: none; }
 h1, h2 { font-family: Titulo, system-ui, sans-serif; font-weight: 700; line-height: 1.05; }
 #c-quem { font-weight: 700; }
@@ -244,7 +244,7 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }
 #rede.ruim { background: #7d2038; border-color: var(--perigo); color: #fff; } #rede.centro { width: max-content; max-width: 90vw; top: 46%; padding: 12px 26px; font-size: 20px; } #rede:not(:empty, .centro) ~ #avisos { margin-top: 46px; }
 .certeza, .certeza:hover:not(:disabled) { background: #7d2038; border-color: var(--perigo); color: #fff; }
-#primeiros { display: grid; gap: 6px; } #primeiros strong { color: var(--humano); } #primeiros ol { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 15px; } #primeiros li { padding: 3px 8px; border-left: 3px solid var(--linha); color: var(--fraco); } #primeiros li.agora { color: var(--texto); border-color: var(--humano); background: var(--alto); } #primeiros li.feito { text-decoration: line-through; } #primeiros li div { margin: 4px 0 2px; }
+#primeiros { display: grid; gap: 6px; } #primeiros.recolhido { gap: 0; } #primeiros.recolhido ol { display: none; } #primeiros strong { color: var(--humano); } #primeiros ol { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 15px; } #primeiros li { padding: 3px 8px; border-left: 3px solid var(--linha); color: var(--fraco); } #primeiros li.agora { color: var(--texto); border-color: var(--humano); background: var(--alto); } #primeiros li.feito { text-decoration: line-through; } #primeiros li div { margin: 4px 0 2px; }
 .so-pequena { display: none; } .travada .ic { opacity: .45; } .ir-para { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; } .ir-para label { min-width: 0; max-width: 100%; } .ir-para select { min-width: 0; max-width: 100%; }
 .sem-letras :is(#menu, #f-comer) kbd { display: none; }
 .oferta.venda .acoes { grid-column: 2 / -1; }
@@ -412,9 +412,10 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #som-vol, #som-mus-vol { min-height: 44px; }
 }
 /* Em telas médias desktop, Target Frame desce abaixo da coluna esquerda para não colidir com a Boss Bar. */
-@media (min-width: 821px) and (max-width: 1360px) {
+@media (min-width: 821px) and (max-width: 1480px) {
   #lado-par { flex-direction: column; }
   #lado { max-height: calc(100dvh - 280px); }
+  #topo-centro { width: min(420px, calc(100vw - 588px)); }
 }
 /* Com espaço de sobra o painel desce ao lado da barra e do slot [Q] sem colisão. */
 @media (min-width: 1580px) { #painel:not(.largo) { bottom: 12px; max-height: calc(100dvh - 234px); } }
@@ -511,7 +512,14 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   .lg-linha1 { font-size: 11px; } .lg-linha2 { font-size: 10px; justify-content: center; }
   #topo-centro { position: static; grid-column: 1 / -1; width: 100%; translate: none; }
   #alvo { grid-column: 1 / -1; }
-  #hud-topo:has(:is(#evento, #covil):not([hidden])) #alvo { display: none; }
+  #alvo.compacto { width: 100%; min-width: 0; max-width: none; padding: 5px 8px; display: flex; align-items: center; gap: 8px; }
+  #alvo.compacto .alvo-cab { flex: 0 1 auto; min-width: 0; max-width: 48%; }
+  #alvo.compacto .alvo-cab strong { font-size: 12px; }
+  #alvo.compacto .alvo-nv, #alvo.compacto .alvo-chips { display: none; }
+  #alvo.compacto .barra { flex: 1; min-width: 80px; }
+  #primeiros.recolhido ol { display: none; }
+  #primeiros.recolhido .linha { gap: 4px; }
+  #primeiros.recolhido strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #menu :is([data-painel=perfil], [data-painel=mapa], [data-painel=pericias], [data-painel=grupo], [data-painel=mercado], [data-painel=eventos], [data-painel=conquistas]) { display: none; }
   #mais-pop { right: calc(10px + var(--dir)); bottom: calc(84px + var(--pe)); grid-template-columns: repeat(2, minmax(100px, 1fr)); }
   #avisos, body:has(#jogo:not([hidden]) :is(#evento, #covil):not([hidden])) #avisos { top: auto; bottom: calc(148px + var(--pe)); width: calc(100vw - 24px); }

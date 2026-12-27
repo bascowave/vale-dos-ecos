@@ -1,7 +1,7 @@
 {
   "name": "Vale Wire Protocol (VEP-v2)",
   "version": 2,
-  "schema_id": "vep-v2.0",
+  "schema_id": "vep-v2.1",
   "schema_hash_algo": "fnv1a-32",
   "subprotocols": ["vale-v2", "vale-v1"],
   "compression": {
@@ -135,10 +135,10 @@
         "1": "veneno: { i:wire_id, x:u8, y:u8, v:uvarint }",
         "2": "aviso: { i:wire_id, x:u8, y:u8, r:u8, ms:u16_le }",
         "3": "tiro: { de_x:u8, de_y:u8, x:u8, y:u8 }",
-        "4": "cura: { x:u8, y:u8, v:uvarint }",
-        "5": "item: { x:u8, y:u8, item_idx:u16_le, q:uvarint }",
-        "6": "nivel: { x:u8, y:u8, pericia_idx:u8, n:u8 }",
-        "7": "conquista: { x:u8, y:u8 }",
+        "4": "cura: { i:wire_id, x:u8, y:u8, v:uvarint }",
+        "5": "item: { i:wire_id, x:u8, y:u8, item_idx:u16_le, q:uvarint }",
+        "6": "nivel: { i:wire_id, x:u8, y:u8, pericia_idx:u8, n:u8 }",
+        "7": "conquista: { i:wire_id, x:u8, y:u8 }",
         "8": "fala: { i:wire_id, x:u8, y:u8, s:str }",
         "9": "sussurro: { x:u8, y:u8, s:str }",
         "10": "ponto: { x:u8, y:u8 }",
@@ -146,7 +146,9 @@
         "12": "pose: { i:wire_id, p:str, ms:u16_le }",
         "13": "abrigo: { i:wire_id, r:u8, ms:u16_le }",
         "14": "brasa: { x:u8, y:u8, ms:u16_le }",
-        "15": "pedra_batch: { ms:u16_le, n:u8, pontos[n]: (x:u8, y:u8) }"
+        "15": "pedra_batch: { ms:u16_le, n:u8, pontos[n]: (x:u8, y:u8) }",
+        "16": "morte: { i:wire_id, x:u8, y:u8, criatura_idx:u16_le }",
+        "17": "queda: { i:wire_id, x:u8, y:u8 }"
       }
     },
     "0x06": {

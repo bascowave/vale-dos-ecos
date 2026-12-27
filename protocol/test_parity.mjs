@@ -117,18 +117,32 @@ for (const tc of vectors.frames) {
     assert.equal(tf.deltas[0].vida, 95);
     assert.equal(tf.deltas[1].id, 'r10');
     assert.equal(tf.deltas[1].cargas, 0);
-  } else if (tc.name === 'tick_all_16_fx') {
+  } else if (tc.name === 'tick_all_18_fx') {
     const tf = dec.tick;
-    assert.equal(tf.fx.length, 16);
+    assert.equal(tf.fx.length, 18);
     assert.equal(tf.fx[0].k, 'dano');
     assert.equal(tf.fx[0].i, 'c0');
     assert.equal(tf.fx[0].de, 'j5');
+    assert.equal(tf.fx[4].k, 'cura');
+    assert.equal(tf.fx[4].i, 'j5');
+    assert.equal(tf.fx[5].k, 'item');
+    assert.equal(tf.fx[5].i, 'j5');
     assert.equal(tf.fx[5].t, 'pao');
+    assert.equal(tf.fx[6].k, 'nivel');
+    assert.equal(tf.fx[6].i, 'j5');
     assert.equal(tf.fx[6].p, 'Combate');
+    assert.equal(tf.fx[7].k, 'conquista');
+    assert.equal(tf.fx[7].i, 'j5');
     assert.equal(tf.fx[12].k, 'pose');
     assert.equal(tf.fx[12].p, 'prender');
     assert.equal(tf.fx[15].k, 'pedra_batch');
     assert.deepEqual(tf.fx[15].pontos, [[1, 2], [3, 4]]);
+    assert.equal(tf.fx[16].k, 'morte');
+    assert.equal(tf.fx[16].i, 'c0');
+    assert.equal(tf.fx[16].t, 'lobo');
+    assert.equal(tf.fx[16].criaturaIdx, 1);
+    assert.equal(tf.fx[17].k, 'queda');
+    assert.equal(tf.fx[17].i, 'j5');
     const exp = P.expandirFx([tf.fx[15]]);
     assert.deepEqual(exp, [{ k: 'pedra', x: 1, y: 2, ms: 900 }, { k: 'pedra', x: 3, y: 4, ms: 900 }]);
     assert.equal(bytesToHex(P.codificarTick(tf)), tc.hex);
@@ -177,7 +191,7 @@ for (const tc of vectors.frames) {
   assert.deepEqual(dec.jsonCold, obj);
 }
 {
-  const rawTick = hexToBytes(vectors.frames.find(f => f.name === 'tick_all_16_fx').hex);
+  const rawTick = hexToBytes(vectors.frames.find(f => f.name === 'tick_all_18_fx').hex);
   const compBody = deflateRawSync(rawTick.subarray(6));
   const frame = new Uint8Array(6 + compBody.length);
   frame.set(rawTick.subarray(0, 6), 0);
@@ -185,7 +199,7 @@ for (const tc of vectors.frames) {
   frame.set(compBody, 6);
   const dec = await P.decodificarFrame(frame, cat);
   assert.equal(dec.comp, true);
-  assert.equal(dec.tick.fx.length, 16);
+  assert.equal(dec.tick.fx.length, 18);
 }
 
 // 7. HelloC round-trip
@@ -241,6 +255,58 @@ for (const bad of [
   assert.equal(dec.tick.spawns[0].t, 'rebenta_forno');
   assert.equal(dec.tick.spawns[0].ev, true);
   assert.equal(dec.tick.spawns[0].desafio, true);
+}
+
+// 10. Preservacao semantica de WireID (i) e tipo (t) nos 18 FX (incl. i vazio "" -> 0)
+{
+  const fxIn = [
+    { tipo: P.FX_DANO, i: 'c0', de: 'j5', x: 1, y: 2, v: 9 },
+    { tipo: P.FX_VENENO, i: 'j5', x: 1, y: 2, v: 2 },
+    { tipo: P.FX_AVISO, i: 'e7', x: 3, y: 4, r: 1, ms: 500 },
+    { tipo: P.FX_TIRO, de: [1, 2], x: 3, y: 4 },
+    { tipo: P.FX_CURA, i: 'j5', x: 5, y: 6, v: 12 },
+    { tipo: P.FX_ITEM, i: 'j5', x: 5, y: 6, itemIdx: cat.itemIdx.espada_cobre, q: 1 },
+    { tipo: P.FX_NIVEL, i: 'j5', x: 5, y: 6, periciaIdx: cat.periciaIdx.pesca, n: 3 },
+    { tipo: P.FX_CONQUISTA, i: 'j5', x: 5, y: 6 },
+    { tipo: P.FX_FALA, i: 'j5', x: 5, y: 6, s: 'ola' },
+    { tipo: P.FX_SUSSURRO, x: 7, y: 8, s: 'psiu' },
+    { tipo: P.FX_PONTO, x: 9, y: 10 },
+    { tipo: P.FX_PENSAR, i: 'j5', s: 'hmm' },
+    { tipo: P.FX_POSE, i: 'e7', p: 'rugir', ms: 300 },
+    { tipo: P.FX_ABRIGO, i: 'e7', r: 2, ms: 2000 },
+    { tipo: P.FX_BRASA, x: 11, y: 12, ms: 1000 },
+    { tipo: P.FX_PEDRA_BATCH, ms: 800, pontos: [[2, 3]] },
+    { tipo: P.FX_MORTE, i: 'e7', x: 13, y: 14, criaturaIdx: cat.criaturaIdx.lobo_alfa },
+    { tipo: P.FX_QUEDA, i: 'j5', x: 15, y: 16 },
+  ];
+  const dec = P.decodificarFrameSync(P.codificarTick({ epoch: 2, seq: 9, fx: fxIn }), cat);
+  assert.equal(dec.tick.fx.length, 18);
+  assert.equal(dec.tick.fx[P.FX_DANO].i, 'c0');
+  assert.equal(dec.tick.fx[P.FX_DANO].de, 'j5');
+  assert.equal(dec.tick.fx[P.FX_CURA].i, 'j5');
+  assert.equal(dec.tick.fx[P.FX_ITEM].i, 'j5');
+  assert.equal(dec.tick.fx[P.FX_ITEM].t, 'espada_cobre');
+  assert.equal(dec.tick.fx[P.FX_NIVEL].i, 'j5');
+  assert.equal(dec.tick.fx[P.FX_NIVEL].p, 'Pesca');
+  assert.equal(dec.tick.fx[P.FX_CONQUISTA].i, 'j5');
+  assert.equal(dec.tick.fx[P.FX_MORTE].i, 'e7');
+  assert.equal(dec.tick.fx[P.FX_MORTE].t, 'lobo_alfa');
+  assert.equal(dec.tick.fx[P.FX_QUEDA].i, 'j5');
+
+  const semAtor = P.decodificarFrameSync(P.codificarTick({
+    epoch: 2, seq: 10,
+    fx: [
+      { tipo: P.FX_CURA, i: '', x: 1, y: 2, v: 3 },
+      { tipo: P.FX_ITEM, x: 1, y: 2, itemIdx: P.SEM_INDICE, q: 1 },
+      { tipo: P.FX_NIVEL, i: '', x: 1, y: 2, periciaIdx: 0, n: 2 },
+      { tipo: P.FX_CONQUISTA, x: 1, y: 2 },
+      { tipo: P.FX_MORTE, i: '', x: 1, y: 2, criaturaIdx: P.SEM_INDICE },
+      { tipo: P.FX_QUEDA, x: 1, y: 2 },
+    ],
+  }), cat);
+  for (const fx of semAtor.tick.fx) assert.equal(fx.i, '');
+  assert.equal(semAtor.tick.fx[1].t, '');
+  assert.equal(semAtor.tick.fx[4].t, '');
 }
 
 console.log(`VEP-v2 parity OK (${vectors.frames.length} golden vectors + deflate-raw + desafios + fuzz)`);
