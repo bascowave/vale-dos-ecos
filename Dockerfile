@@ -7,7 +7,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o vale-dos-ecos ./cmd/val
  && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o importar-postgres ./cmd/importar-postgres
 
 FROM alpine:3.21
-RUN apk add --no-cache wget && adduser -D -u 1000 vale
+RUN apk add --no-cache wget ca-certificates && adduser -D -u 1000 vale
 WORKDIR /app
 ENV HOST=0.0.0.0 PORT=3737 BANCO=/app/dados/vale.db
 COPY --from=build /app/vale-dos-ecos /app/importar-postgres ./
