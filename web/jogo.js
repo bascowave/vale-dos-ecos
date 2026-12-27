@@ -366,7 +366,7 @@ function quadro(t) {
   const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
     const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
-    if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
+    if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome === 'fogueira_goblin' && !calmo && Math.floor(t / 220) % 2 ? 'fogueira_goblin_alta' : nome, X(x), Y(y), Z, sombra) });
   }
   for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => { g.globalAlpha = eu && tapa(q, eu.px, eu.py) ? 0.5 : 1; desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)); g.globalAlpha = 1; } });
   if (!covil.dentro() && PORTEIRA.x + 4 > x0 && PORTEIRA.x < x1 && PORTEIRA.y > y0 - 1 && PORTEIRA.y - 2 < y1) pilha.push({ z: PORTEIRA.y + 0.05, f: () => desenharPorteira(g, X(PORTEIRA.x), Y(PORTEIRA.y), Z, porteiraAberta(J.ent.values()), J.eu?.quadros) });

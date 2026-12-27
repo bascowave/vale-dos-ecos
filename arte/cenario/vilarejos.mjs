@@ -1,8 +1,8 @@
-// Marcas que a história deixa nos vilarejos e nas regiões, 256×112. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota os lampiões dos Picos e, na última fila, a passarela do Brejo.
+// Marcas que a história deixa nos vilarejos e nas regiões, 256×144. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota os lampiões dos Picos a passarela do Brejo e, na última fila, as tendas dos goblins.
 import { criarFolha, azar } from './folha.mjs';
 
-const folha = criarFolha(256, 112, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33', a1: '#6fa7a0', a2: '#5b8f90', a3: '#4b7880' });
+const folha = criarFolha(256, 144, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33', a1: '#6fa7a0', a2: '#5b8f90', a3: '#4b7880' });
 const peca = (nome, regiao, col, f) => folha.peca(nome, regiao, [col * 16, 0, 16, 16], f);
 
 peca('lamparina', 'Ladeira', 0, ({ ret, p }) => {
@@ -172,5 +172,35 @@ tabua('passarela_partida', 1, d => { pranchas(d, [2, 3], ['a1', 'a2', 'a2', 'a3'
 tabua('passarela_afundada', 2, d => { pranchas(d, [0, 1, 3], ['a1', 'a2', 'a3', 'a3'], 1); d.ret(2, 7, 4, 1, 'a1'); });
 tabua('passarela_estacas', 3, ({ ret, p }) => { for (const [x, y, h] of [[3, 2, 5], [10, 7, 6]]) { ret(x - 1, y - 1, 5, h + 2, 'o'); ret(x, y, 1, h, 't'); ret(x + 1, y, 2, h, 'b'); ret(x, y, 3, 1, 'a'); ret(x - 2, y + h, 7, 1, 'a1'); p(x + 1, y + 2, 'j'); } });
 tabua('passarela_flores', 4, d => { pranchas(d, [0, 1, 2, 3]); d.linha(4, 11, 11, 6, ['f', 'F']); d.linha(5, 12, 11, 9, ['F']); for (const [x, y, c] of [[10, 4, 'w'], [12, 6, 'x'], [10, 7, 'w'], [12, 9, 'w'], [8, 5, 'x']]) { d.ret(x, y, 2, 2, c); d.p(x + 1, y + 1, 'y'); } d.ret(5, 10, 2, 2, 'r'); });
+
+// ---------- Acampamento Goblin: nada aqui é igual a nada ----------
+const goblin = (nome, col, f) => folha.peca(nome, 'Acampamento Goblin', [col * 16, 96, 16, 16], f);
+const fogo = ({ ret, p, linha }, alto) => {
+  linha(2, 14, 12, 11, ['t', 'B']); linha(3, 11, 13, 14, ['b', 'B']); for (const [x, y] of [[1, 13], [6, 14], [12, 13]]) ret(x, y, 3, 2, 'g');
+  for (let y = alto ? 1 : 3; y < 13; y++) { const l = Math.round((y - (alto ? 0 : 2)) * (alto ? 0.42 : 0.5)), dx = Math.round(Math.sin(y * 0.9 + (alto ? 2 : 0))); ret(7 - l + dx, y, l * 2 + 1, 1, y < 5 ? 'e0' : 'n'); if (l > 1) ret(8 - l + dx, y, l * 2 - 1, 1, 'j2'); if (l > 2) ret(9 - l, y, l * 2 - 3, 1, 'j1'); }
+};
+goblin('fogueira_goblin', 5, d => fogo(d, false)); goblin('fogueira_goblin_alta', 6, d => fogo(d, true));
+goblin('picareta', 7, ({ ret, linha, p }) => { linha(4, 13, 11, 4, ['t', 'b']); linha(5, 13, 12, 4, ['B']); linha(5, 2, 10, 3, ['L']); linha(10, 3, 14, 8, ['L']); linha(5, 3, 10, 4, ['g']); linha(9, 4, 13, 8, ['G']); ret(2, 13, 6, 2, 'b'); ret(3, 13, 4, 1, 't'); p(12, 11, 'r'); p(12, 12, 'R'); p(11, 10, 'r'); });
+goblin('tralha_goblin', 8, ({ ret, elipse, p }) => { ret(1, 9, 6, 5, 'z2'); ret(1, 9, 6, 1, 'z1'); ret(2, 8, 4, 1, 'z1'); elipse(10, 11, 4, 3, 'S'); elipse(9, 10, 2, 1.5, 's'); ret(8, 5, 2, 4, 'w'); ret(7, 4, 1, 2, 'w'); ret(10, 4, 1, 2, 'w'); p(3, 11, 'o'); });
+const tenda = (nome, col, f) => folha.peca(nome, 'Acampamento Goblin', [col * 32, 112, 32, 32], f);
+const boca = ({ ret, p }, cx, topo, base, l) => { for (let y = topo; y <= base; y++) { const k = Math.round((y - topo) / (base - topo) * l); ret(cx - k, y, k * 2 + 1, 1, 'br'); } };
+tenda('tenda_couro', 0, d => { const { p, linha } = d; // couros costurados, um de cada bicho
+  for (let y = 6; y < 30; y++) { const k = Math.round((y - 5) * 0.55); for (let x = 15 - k; x <= 17 + k; x++) { const m = azar(Math.floor((x + y * 0.4) / 7), y >> 3, 5); p(x, y, m > 0.7 ? 'w' : m > 0.4 ? 't' : m > 0.2 ? 'b' : 'B'); if (y % 8 === 0 && x % 2) p(x, y, 'o'); } }
+  boca(d, 18, 17, 29, 4); linha(14, 6, 11, 0, ['t', 'b']); linha(17, 6, 21, 1, ['b', 'B']); linha(16, 6, 16, 1, ['t']); });
+tenda('tenda_lona', 1, d => { const { p, ret, linha } = d; // a lona de alguma carroça, com remendo de outra
+  for (let x = 1; x < 31; x++) { const y0 = Math.round(9 + Math.abs(x - 11) * 0.42 + Math.sin(x) * 0.6); for (let y = y0; y < 29; y++) p(x, y, y - y0 < 2 ? 'w' : (x + (y >> 2)) % 7 === 0 ? 'S' : x > 21 ? 'S' : 's'); }
+  ret(3, 19, 6, 6, 'v'); ret(3, 19, 6, 1, 'X'); ret(23, 18, 5, 5, 'r'); ret(23, 18, 5, 1, 'c'); for (const [x, y] of [[2, 19], [9, 22], [22, 19], [28, 21]]) p(x, y, 'B');
+  boca(d, 15, 16, 28, 4); ret(11, 3, 1, 7, 't'); ret(12, 3, 1, 7, 'B'); linha(12, 3, 18, 5, ['e1', 'e2']); linha(12, 5, 17, 6, ['e2']); });
+tenda('tenda_barco', 2, d => { const { p, ret } = d; // meio barco virado, longe de qualquer água
+  for (let x = 1; x < 31; x++) { const y0 = Math.round(6 + ((x - 16) / 15) ** 2 * 12); for (let y = y0; y < 27; y++) p(x, y, y === y0 ? 'a' : (y - y0) % 5 === 4 ? 'B' : (y - y0) < 9 ? 't' : 'b'); }
+  ret(15, 4, 3, 5, 'B'); ret(15, 4, 1, 5, 'b'); ret(4, 17, 24, 2, 'U'); ret(4, 17, 24, 1, 'u'); boca(d, 11, 15, 28, 5); for (const x of [3, 21, 27]) { ret(x, 26, 3, 4, 'g'); ret(x, 26, 3, 1, 'L'); } });
+tenda('tenda_ossos', 3, d => { const { p, ret, linha } = d; // costelas de um bicho grande, com pele por cima
+  for (let x = 3; x < 29; x++) { const y0 = Math.round(8 + ((x - 16) / 13) ** 2 * 11); for (let y = y0; y < 29; y++) p(x, y, y - y0 < 2 ? 'q' : azar(x >> 2, y >> 2, 7) > 0.6 ? 'q2' : 'q3'); }
+  boca(d, 16, 14, 29, 6); for (const [x, y] of [[4, 17], [9, 10], [23, 10], [28, 17]]) { const s = x < 16 ? 1 : -1; for (let k = 0; k < 14 && y + k < 30; k++) { const q = x - s * Math.round(Math.sin(k / 13 * Math.PI) * 2); ret(q, y + k, 2, 1, 'w'); p(q + 1, y + k, 'S'); } linha(x, y, x + s * 3, y - 3, ['w']); }
+  ret(13, 3, 7, 5, 'w'); ret(14, 8, 5, 2, 's'); p(14, 5, 'o'); p(15, 5, 'o'); p(18, 5, 'o'); p(17, 5, 'o'); ret(16, 7, 1, 1, 'o'); });
+tenda('tenda_galhos', 4, d => { const { p, linha, tufo, ret } = d; // meia-água de galho e folha de pau-brasa
+  for (let x = 2; x < 30; x++) { const y0 = Math.round(22 - x * 0.55); for (let y = y0; y < Math.min(29, y0 + 13 + (x >> 2)); y++) p(x, y, azar(x >> 1, y >> 1, 3) > 0.7 ? 'e0' : azar(x >> 1, y >> 1, 3) > 0.35 ? 'e1' : 'e2'); }
+  for (const [x, y, r] of [[8, 19, 4], [16, 14, 5], [25, 9, 4]]) tufo(x, y, r, ['j2', 'e0', 'e1', 'e2']);
+  boca(d, 21, 18, 29, 5); ret(28, 6, 2, 24, 'b'); ret(28, 6, 1, 24, 't'); linha(29, 7, 31, 3, ['t']); linha(13, 29, 15, 20, ['t', 'B']); });
 
 export default folha;

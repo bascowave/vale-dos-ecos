@@ -10,6 +10,7 @@ const AR = {
   // A bruma vem do brejo e some para quem entregou o recado: o brejo continua lá, só que agora é brejo.
   pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
   grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
+  acampamento: { luz: [252, 226, 200], brilho: 0.35, ar: fagulhas },
   // O brejo é abafado e baixo. Para quem entregou o recado, a névoa abre e ficam só os vaga-lumes.
   brejo: { luz: [200, 216, 188], brilho: 0.6, ar: abafado, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [226, 234, 208], ar: vagalumes } : null) },
   // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.
@@ -117,3 +118,12 @@ function vagalumes(g, t, ox, oy, W, H, Z, forca) {
 }
 /** Ar do brejo: a bruma das bordas, mais fraca, e os vaga-lumes. */
 function abafado(g, t, ox, oy, W, H, Z, forca) { brumaNasBordas(g, t, ox, oy, W, H, Z, forca * 0.7); vagalumes(g, t, ox, oy, W, H, Z, forca); }
+/** Fagulhas de fogueira: poucas, que sobem ziguezagueando e apagam no caminho. */
+function fagulhas(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 2200), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 101), x = volta(ox + azar(i, 1, 101) * L + (Math.sin(s * (1.2 + c) + i) * 5 + s * 3) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 101) * A - s * (9 + c * 9) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * Math.sin(volta(s / (3 + c * 2) + c, 1) * Math.PI) * 0.9; g.fillStyle = c > 0.5 ? '#ffb03c' : '#e8794a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
+  }
+  g.globalAlpha = 1;
+}

@@ -11,6 +11,7 @@ export const PECAS = {
   lamparina: ['vilarejos', 0, 0], galeria: ['vilarejos', 1, 0], galeria_escorada: ['vilarejos', 2, 0], pao: ['vilarejos', 3, 0], nucleos: ['vilarejos', 4, 0, 'rasa'],
   muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0], raiz_brasa: ['vilarejos', 11, 0, 'rasa'], manta: ['vilarejos', 12, 0, 'rasa'],
   passarela: ['vilarejos', 0, 6, 'rasa'], passarela_partida: ['vilarejos', 1, 6, 'rasa'], passarela_afundada: ['vilarejos', 2, 6, 'rasa'], passarela_estacas: ['vilarejos', 3, 6, 'rasa'], passarela_flores: ['vilarejos', 4, 6, 'rasa'],
+  fogueira_goblin: ['vilarejos', 5, 6], fogueira_goblin_alta: ['vilarejos', 6, 6], picareta: ['vilarejos', 7, 6], tralha_goblin: ['vilarejos', 8, 6],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -25,6 +26,7 @@ export const GRANDES = {
   tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
   carroca: ['vilarejos', 64, 64, 32, 32], carroca_lona: ['vilarejos', 96, 64, 32, 32], mula: ['vilarejos', 128, 64, 32, 32],
   escora: ['vilarejos', 160, 64, 32, 32], escora_brotada: ['vilarejos', 192, 64, 32, 32], lampiao_apagado: ['vilarejos', 224, 64, 16, 32],
+  tenda_couro: ['vilarejos', 0, 112, 32, 32], tenda_lona: ['vilarejos', 32, 112, 32, 32], tenda_barco: ['vilarejos', 64, 112, 32, 32], tenda_ossos: ['vilarejos', 96, 112, 32, 32], tenda_galhos: ['vilarejos', 128, 112, 32, 32],
   cerca: ['vilarejos', 0, 64, 16, 16], cerca_aroeira: ['vilarejos', 16, 64, 16, 16],
   fachada_queimada: ['ruinas', 0, 0, 32, 48], fachada_caida: ['ruinas', 32, 0, 32, 48],
 };
@@ -42,7 +44,7 @@ export function quadroGrande(nome, t, x, y) {
   const n = (Math.floor(t / a.ms) + x * 5 + y * 11) % (QUADROS + a.pausa); return n < QUADROS ? n : -1;
 }
 /** Altura da chama, em casas acima da base, das peças que iluminam a noite: [x, y, raio]. */
-export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5], lamparina: [0.5, 0.3, 2.8], escora_brotada: [1, -0.2, 2.6] };
+export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5], lamparina: [0.5, 0.3, 2.8], escora_brotada: [1, -0.2, 2.6], fogueira_goblin: [0.5, 0.4, 5] };
 
 // Por região: em que chão, com que chance por casa e o quê. Repetir uma peça a deixa mais comum.
 // A placa fica de fora: no vale, placa é coisa que se lê, e esta não diz nada.
@@ -59,7 +61,7 @@ const REGIOES = {
   bosque: [{ chao: [T.mata], chance: 0.07, l: ['cogumelos', 'cogumelos', 'samambaia', 'samambaia', 'toco_machado'] }],
   grota: [{ chao: [T.mata], chance: 0.07, l: ['cogumelos', 'samambaia', 'samambaia'] }, { chao: [T.rocha], chance: 0.06, l: ['raiz_brasa', 'raiz_brasa', 'samambaia'] }],
   brejo: [{ chao: [T.agua], chance: 0.18, l: ['vitoria_regia'] }, { chao: [T.brejo], chance: 0.03, l: ['samambaia', 'cogumelos'] }],
-  acampamento: [{ chao: [T.terra], chance: 0.025, l: ['fogueira_apagada', 'caixote', 'saco_graos', 'barril'] }],
+  acampamento: [{ chao: [T.terra], chance: 0.03, l: ['tralha_goblin', 'tralha_goblin', 'fogueira_apagada', 'caixote', 'saco_graos', 'barril'] }],
   pedreira: [{ chao: [T.rocha], chance: 0.02, l: ['carrinho_mina', 'balde', 'caixote'] }],
   minas: [{ chao: [T.rocha], chance: 0.045, l: ['trilho_mina', 'trilho_mina', 'carrinho_mina', 'balde', 'caixote'] }],
   ruinas: [{ chao: [T.ruina], chance: 0.05, l: ['monte_cinza', 'monte_cinza', 'monte_cinza', 'viga_queimada', 'viga_queimada', 'vaso_quebrado', 'lapide'] }],
@@ -115,6 +117,12 @@ const PASSAGEM = [[24, 98], [26, 101], [29, 104], [32, 107]];
 const MANTA = [33, 27];
 // No Brejo Sussurrante: flores na beira da passarela, onde alguém parou para escutar.
 const FLORES = [83, 126];
+// No Acampamento Goblin: os lugares de fogueira. Só uma está acesa, e a cada noite do vale é outra: caminho repetido é coleira.
+const FOGUEIRAS = [[36, 126], [42, 122], [31, 125], [41, 129], [35, 134], [46, 121], [27, 126]];
+// A picareta da Ladeira, que veio parar aqui; no lugar dela ficou um pão.
+const PICARETA = [43, 127];
+/** Qual das fogueiras está acesa. Muda ao meio-dia do vale, quando ninguém vê, e nunca repete a da véspera. */
+const acesa = (agora, n = FOGUEIRAS.length) => { const dia = Math.floor(agora / 1_200_000 + 0.5); return (dia * 5 + Math.floor(dia / n)) % n; };
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -136,6 +144,8 @@ export function marcasDaHistoria(quadros, lado) {
   if (porteira >= 6) for (const p of LOBOS.slice(3)) por(p, 'branco_deitado'); // os que desceram
   const pouso = quadros?.pouso?.missao ?? 0;
   if (pouso >= 3) por(LATA, pouso >= 5 ? 'lata_flor' : 'lata');
+  const fogo = acesa(Date.now()); FOGUEIRAS.forEach((p, i) => por(p, i === fogo ? 'fogueira_goblin' : 'fogueira_apagada'));
+  if (ladeira >= 2) por(PICARETA, 'picareta');
   if (pouso >= 5) por(FLORES, 'passarela_flores');
   if ((quadros?.moinho?.missao ?? 0) >= 6) for (const p of PASSAGEM) por(p, 'lamparina');
   return m;

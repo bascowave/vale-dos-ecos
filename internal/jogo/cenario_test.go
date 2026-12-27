@@ -210,9 +210,12 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 			t.Errorf("%s: só %d casas com o chão próprio", l.Nome, n)
 		}
 	}
-	// No pátio do Pouso Seco tudo é terra batida: ali a trilha não se distingue pelo chão.
+	// No pátio do Pouso Seco e no acampamento tudo é terra batida: ali a trilha não se distingue pelo chão.
 	patio := func(x, y int) bool {
 		for _, l := range LUGARES {
+			if l.ID == "acampamento" && math.Hypot(float64(x-l.X), float64(y-l.Y)) < float64(l.Raio) {
+				return true
+			}
 			if COBERTURA[l.ID].Chao == T.Terra && COBERTURA[l.ID].Raio > 0 && math.Hypot(float64(x-l.X), float64(y-l.Y)) < 12 {
 				return true
 			}
@@ -223,9 +226,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 12 {
-		t.Fatalf("esperadas 12 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES|FOGUEIRAS|PICARETA) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 14 {
+		t.Fatalf("esperadas 14 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
@@ -280,7 +283,7 @@ func TestPecasDeLugarCerto(t *testing.T) {
 	for _, e := range m.Cenario {
 		postas[e] = true
 	}
-	for _, e := range slices.Concat(TROPA, ESCORAS, LAMPIOES) {
+	for _, e := range slices.Concat(TROPA, ESCORAS, LAMPIOES, TENDAS) {
 		if !postas[e] {
 			t.Errorf("%s não coube em %d,%d", e.Peca, e.X, e.Y)
 		}

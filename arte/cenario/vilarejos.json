@@ -215,5 +215,68 @@
   "l": 16,
   "a": 16,
   "regiao": "Brejo Sussurrante"
+ },
+ "fogueira_goblin": {
+  "x": 80,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Acampamento Goblin"
+ },
+ "fogueira_goblin_alta": {
+  "x": 96,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Acampamento Goblin"
+ },
+ "picareta": {
+  "x": 112,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Acampamento Goblin"
+ },
+ "tralha_goblin": {
+  "x": 128,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Acampamento Goblin"
+ },
+ "tenda_couro": {
+  "x": 0,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Acampamento Goblin"
+ },
+ "tenda_lona": {
+  "x": 32,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Acampamento Goblin"
+ },
+ "tenda_barco": {
+  "x": 64,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Acampamento Goblin"
+ },
+ "tenda_ossos": {
+  "x": 96,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Acampamento Goblin"
+ },
+ "tenda_galhos": {
+  "x": 128,
+  "y": 112,
+  "l": 32,
+  "a": 32,
+  "regiao": "Acampamento Goblin"
  }
 }
