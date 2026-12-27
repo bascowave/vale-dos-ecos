@@ -13,7 +13,7 @@ const INTEIRA = { ir: 1000, climax: 1400, voltar: 3900, fim: 4600 }, CURTA = { i
 const ESPERA = 2500, TREMOR = 450; // ESPERA: até quando a folha da chefe pode demorar a chegar antes de se desistir da cena
 const suave = f => { const q = Math.min(1, Math.max(0, f)); return q * q * (3 - 2 * q); };
 
-export function criarCena(J, { calmo }) {
+export function criarCena(J, { calmo, aoMudar }) {
   const caixa = document.querySelector('#cena'), titulo = caixa.querySelector('strong'), frase = caixa.querySelector('span');
   let pedida = null, atual = null;
 
@@ -22,6 +22,7 @@ export function criarCena(J, { calmo }) {
   function parar() {
     pedida = null; if (!atual) return;
     atual = null; document.body.classList.remove('em-cena'); caixa.classList.remove('climax');
+    aoMudar?.(false);
   }
   function comecar(t) {
     const { tipo, ate } = pedida; if (t > ate) { pedida = null; return; }
@@ -30,6 +31,7 @@ export function criarCena(J, { calmo }) {
     pedida = null; atual = { r, chefe, t0: t, tempo: vista ? CURTA : INTEIRA }; localStorage.setItem(chave, '1');
     titulo.textContent = r.nome; frase.textContent = r.frase; document.body.classList.add('em-cena');
     document.querySelector('#dito').textContent = `${r.nome}. ${r.frase}.`;
+    aoMudar?.(true);
   }
 
   /** Um passo por quadro. `eu` é o centro da câmera sobre o personagem; devolve o centro da cena, ou null se não há cena. */

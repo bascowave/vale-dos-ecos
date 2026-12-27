@@ -6,6 +6,7 @@ import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeite
 import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
+import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
 import { criarRede } from './rede.js';
@@ -26,12 +27,49 @@ let chao = null, chaoVisto = null, blocos = new Map(), casas = [], enfeites = ne
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const cena = criarCena(J, { calmo }), covil = criarCovil(J, { avisar, calmo, cena });
-let intro = null;
+const musica = criarMusica();
+J.musica = musica;
+let emCena = false;
+const sincronizarAtenuacao = () => musica.atenuar(!!J.eu?.caido || emCena);
+const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena });
+let intro = null, aguardandoIntro = false, vigiandoAudio = false;
+function sincronizarMusica() {
+  const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
+  musica.definirModo(modo);
+  if (typeof pintarSom === 'function') pintarSom();
+}
+const GESTOS = ['pointerdown', 'pointerup', 'click', 'keydown']; // no toque, o navegador só libera o som quando o dedo sai da tela
+function removerDestravadores() {
+  for (const g of GESTOS) removeEventListener(g, destravarSom);
+}
+function aoAcordarAudio() {
+  if (musica.getCtx()?.state === 'running') { vigiandoAudio = false; removerDestravadores(); sincronizarMusica(); }
+}
+function destravarSom() {
+  if (!musica.desbloquear()) return;
+  sincronizarMusica();
+  const c = musica.getCtx();
+  if (!c) return;
+  if (c.state === 'running') { vigiandoAudio = false; removerDestravadores(); }
+  else if (!vigiandoAudio && typeof c.addEventListener === 'function') {
+    vigiandoAudio = true;
+    const vigiar = () => { if (c.state === 'running') { c.removeEventListener('statechange', vigiar); aoAcordarAudio(); } };
+    c.addEventListener('statechange', vigiar);
+  }
+}
+for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
 const baixarIntroducao = () => import('./introducao.js');
 async function assistir() {
-  if (intro) return; try { const { criarIntroducao } = await baixarIntroducao(); intro ??= criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; } }); } catch (e) { console.warn('Sem introdução:', e.message); }
+  if (intro) { aguardandoIntro = false; return; }
+  try {
+    const { criarIntroducao } = await baixarIntroducao();
+    if (!intro) {
+      intro = criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; aguardandoIntro = false; sincronizarMusica(); } });
+    }
+    aguardandoIntro = false;
+    sincronizarMusica();
+  } catch (e) { aguardandoIntro = false; sincronizarMusica(); console.warn('Sem introdução:', e.message); }
 }
 
 function marcarRecurso(e, delta) {
@@ -139,9 +177,9 @@ function receber(m) {
     }
     case 'entrou':
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
-      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); break;
+      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
     case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
-    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
+    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; sincronizarAtenuacao(); if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
     case 'q':
       if (m.reset) limparEntidades();
       for (const id of m.s) {
@@ -614,13 +652,13 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { intro?.parar(); paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; faixa(); }
+function paraFora() { intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 $('#criar').addEventListener('click', () => {
   let criou = false; baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
-  abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); criou = true; entrou(); } }).addEventListener('close', () => { if (criou) assistir(); });
+  abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); criou = true; aguardandoIntro = true; entrou(); } }).addEventListener('close', () => { if (criou) assistir(); else { aguardandoIntro = false; sincronizarMusica(); } });
 });
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
@@ -628,6 +666,38 @@ ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }
 async function vivos() {
   if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
+// ---------- controle de música ----------
+const somBtn = $('#som-btn'), somPop = $('#som-pop'), somFaixa = $('#som-faixa'), somVol = $('#som-mus-vol'), somPct = $('#som-mus-pct'), somMudo = $('#som-mudo');
+let timerSom = null;
+function pintarSom() {
+  const s = musica.estado(), pct = Math.round(s.vol * 100), off = s.mudo || pct === 0;
+  somBtn.classList.toggle('mudo', off);
+  somBtn.setAttribute('aria-label', off ? 'Música desligada' : `Música ligada, ${pct}%`);
+  somFaixa.textContent = s.titulo;
+  somVol.value = String(pct); somPct.textContent = `${pct}%`;
+  somMudo.textContent = s.mudo ? 'Ativar' : 'Silenciar';
+}
+function fecharSom() {
+  if (!somPop.hidden) { somPop.hidden = true; somBtn.setAttribute('aria-expanded', 'false'); }
+  if (timerSom) { clearInterval(timerSom); timerSom = null; }
+}
+somBtn.addEventListener('click', e => {
+  e.stopPropagation(); destravarSom(); const abrir = somPop.hidden;
+  somPop.hidden = !abrir; somBtn.setAttribute('aria-expanded', String(abrir));
+  if (abrir) { pintarSom(); timerSom ??= setInterval(pintarSom, 1000); }
+  else if (timerSom) { clearInterval(timerSom); timerSom = null; }
+});
+somVol.addEventListener('input', () => {
+  const v = Number(somVol.value) / 100;
+  destravarSom();
+  if (v > 0 && musica.estado().mudo) musica.setMudo(false);
+  musica.setVolume(v); pintarSom();
+});
+somMudo.addEventListener('click', () => { destravarSom(); musica.setMudo(!musica.estado().mudo); pintarSom(); });
+document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
+addEventListener('keydown', e => { if (e.code === 'Escape' && !somPop.hidden) fecharSom(); });
+pintarSom();
 if (J.dentro) document.body.classList.remove('fora');
+sincronizarMusica();
 faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras(); conectar(); requestAnimationFrame(quadro);
 window.J = J; // facilita depurar pelo console
