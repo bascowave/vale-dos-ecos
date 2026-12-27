@@ -27,7 +27,7 @@ type tabelaImportar struct {
 
 // Na ordem das chaves estrangeiras: quem é citado vem antes de quem cita.
 var tabelasImportar = []tabelaImportar{
-	{"contas", "id, nome, senha, sal, argon, criado", true},
+	{"contas", "id, nome, senha, sal, argon, criado, apagar_em", true},
 	{"sessoes", "token, conta, expira", false},
 	{"chaves", "conta, chave, criado", false},
 	{"oauth_clientes", "id, nome, redirects, usado", false},

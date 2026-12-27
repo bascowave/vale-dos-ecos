@@ -972,7 +972,7 @@ func (m *Mundo) Controle(p *Jogador) string {
 // ===== entrada e saída ===================================================
 
 // Entrar põe o personagem no mundo, carregando do banco ou criando a ficha.
-// Devolve nil se a conta não existe ou se a ficha guardada não pôde ser lida:
+// Devolve nil se a conta não existe, se está desativada ou se a ficha guardada não pôde ser lida:
 // nesse caso ela fica intacta no banco, sem virar um personagem novo.
 func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	var apArg *Aparencia
@@ -981,6 +981,9 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	}
 	if ja, ok := m.Jogadores[conta]; ok {
 		return ja
+	}
+	if m.Banco.ExclusaoMarcada(conta) {
+		return nil
 	}
 	d, err := m.Banco.CarregarPersonagem(conta)
 	if err != nil {
@@ -1116,7 +1119,7 @@ func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
 // Perfil é o resumo público de um personagem pelo nome da conta.
 func (m *Mundo) Perfil(nome string) *Perfil {
 	conta, ok := m.Banco.ContaPorNome(nome)
-	if !ok {
+	if !ok || m.Banco.ExclusaoMarcada(conta) {
 		return nil
 	}
 	p := m.Jogadores[conta]

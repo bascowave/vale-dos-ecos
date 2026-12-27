@@ -483,6 +483,24 @@ func (r *Rede) EncerrarSessao(token string) {
 	}
 }
 
+// DesativarConta marca a exclusão, expulsa todas as abas da conta e tira o personagem do vale.
+// Devolve quando a conta será apagada.
+func (r *Rede) DesativarConta(conta, em int64) (int64, error) {
+	r.mundo.Travar()
+	defer r.mundo.Destravar()
+	em, err := r.banco.AgendarExclusao(conta, em)
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range r.snapshotConexoes() {
+		if c.p != nil && c.p.D.ID == conta {
+			r.expulsar(c)
+		}
+	}
+	r.mundo.Desativar(conta)
+	return em, nil
+}
+
 var msgSessaoInvalidaRaw = []byte(`{"t":"sessao_invalida"}`)
 var msgSessaoInvalidaCold = codificarCold(msgSessaoInvalidaRaw)
 

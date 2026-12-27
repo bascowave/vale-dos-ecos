@@ -339,7 +339,7 @@ export function criarPaineis(J) {
       el('h3', {}, 'História'), el('div', { class: 'numeros' }, num1(abates.reduce((s, q) => s + q[1], 0), 'criaturas vencidas'), num1(p.historia.missoes, 'missões'), num1(p.historia.contratos, 'contratos'), num1(p.historia.coletados, 'itens reunidos'), num1(p.historia.mortes, 'quedas')),
       abates.length ? el('p', {}, `Mais enfrentou: ${abates.slice(0, 3).map(([k, n]) => `${m.criaturas[k]?.nome ?? k} (${num(n)})`).join(', ')}.`) : null,
       el('p', { class: 'fraco' }, `No vale desde ${data(p.criado)}.${p.historia.desde - p.criado > 86_400_000 ? ` Os números da história contam a partir de ${data(p.historia.desde)}.` : ''}`),
-      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair()))] : []),
+      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), el('div', {}, el('button', { class: 'fino', onclick: () => J.excluirConta() }, 'Excluir minha conta'))] : []),
     ];
   }
 
