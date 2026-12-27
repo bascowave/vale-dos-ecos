@@ -17,13 +17,13 @@ const FOLHAS = {
   goblin: { ...PADRAO, arquivo: 'goblin.png', lado: 48, sola: 12, acima: 1, sombra: 6 },
   golem_gelo: { ...PADRAO, arquivo: 'golem_gelo.png', lado: 64, sola: 12, acima: 11, sombra: 12 },
   gosma: { ...PADRAO, arquivo: 'gosma.png', lado: 32, sola: 12, acima: 0, sombra: 7 },
-  guardiao: { ...PADRAO, arquivo: 'guardiao.png', lado: 128, sola: 24, acima: 24, sombra: 16 },
+  guardiao: { ...PADRAO, arquivo: 'guardiao.png', lado: 128, sola: 24, acima: 66, sombra: 22 },
   lobo: { ...PADRAO, arquivo: 'lobo.png', lado: 56, sola: 12, acima: 0, sombra: 10 },
   lobo_branco: { ...PADRAO, arquivo: 'lobo_branco.png', lado: 64, sola: 12, acima: 1, sombra: 11 },
-  lobo_alfa: { ...PADRAO, arquivo: 'lobo_alfa.png', lado: 80, sola: 12, acima: 5, sombra: 13 },
+  lobo_alfa: { ...PADRAO, arquivo: 'lobo_alfa.png', lado: 128, sola: 24, acima: 49, sombra: 38 },
   rato: { ...PADRAO, arquivo: 'rato.png', lado: 32, sola: 12, acima: 0, sombra: 8 },
   rondante: { ...PADRAO, arquivo: 'rondante.png', lado: 48, sola: 12, acima: 8, sombra: 7 },
-  soberano: { ...PADRAO, arquivo: 'soberano.png', lado: 128, sola: 24, acima: 20, sombra: 16 },
+  soberano: { ...PADRAO, arquivo: 'soberano.png', lado: 128, sola: 24, acima: 71, sombra: 24 },
   urso: { ...PADRAO, arquivo: 'urso.png', lado: 80, sola: 12, acima: 5, sombra: 12 },
 };
 const IMPACTO = 160, VOLTA = 420; // ms depois do golpe
@@ -38,11 +38,11 @@ export const folhasProntas = Promise.all(Object.values(FOLHAS).map(carregar));
 export function carregarFolhasDoCovil() {
   if (FOLHAS.escora_viva) return;
   Object.assign(FOLHAS, {
-    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 54, sombra: 24 },
-    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 24, sombra: 13 },
-    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 12, sombra: 12 },
-    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 64, sombra: 24 },
-    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 66, sombra: 24 },
+    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 72, sombra: 28 },
+    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 22, sombra: 16 },
+    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 20, sombra: 15 },
+    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 68, sombra: 28 },
+    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 70, sombra: 24 },
   });
   for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz', 'contadora_cinzas', 'lanterneira_gelo']) carregar(FOLHAS[k]);
 }
