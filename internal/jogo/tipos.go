@@ -157,6 +157,8 @@ type DadosPersonagem struct {
 	Folego          *Folego            `json:"folego,omitempty"`
 	Curva           int                `json:"curva,omitempty"` // curva em que a experiência está contada (veja curva.go)
 	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
+	Revanches       map[string]int     `json:"revanches,omitempty"`       // desafio id -> ciclo em que venceu a revanche
+	RevanchesAtivas map[string]bool    `json:"revanchesAtivas,omitempty"` // desafios marcados para enfrentar à mão
 }
 
 // Corpo é o que toda entidade do mundo tem em comum (o "corpo" do TS).

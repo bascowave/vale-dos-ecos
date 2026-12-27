@@ -163,7 +163,7 @@ const temperamento = c => (c.agressivo ? el('span', { class: 'perigo' }, 'Ataca 
 function golpes(c) {
   const l = [], g = (t, d) => l.push(el('li', {}, el('strong', {}, t), d));
   if (c.pancada) g('Golpe no chão', `Marca uma área de ${c.pancada.raio * 2 + 1} por ${c.pancada.raio * 2 + 1} casas ${c.pancada.onde === 'si' ? 'em volta de si' : 'em volta de quem ataca'} e bate ${seg(c.pancada.aviso)} depois, com ${num(c.pancada.forca, 1)} vezes a força normal. Saia do vermelho antes que ele encha.`);
-  if (c.veneno) g('Veneno', `Cada golpe tem ${num(c.veneno.chance * 100)}% de chance de envenenar: ${num(c.veneno.dano)} de dano por segundo, durante ${c.veneno.vezes} segundos. Poção de vida e elixir do sal cortam o efeito, e entrar na vila também.`);
+  if (c.veneno) g('Veneno', `Cada golpe tem ${num(c.veneno.chance * 100)}% de chance de envenenar: ${num(c.veneno.dano)} de dano por segundo, durante ${c.veneno.vezes} segundos. Só poção de vida, tônico de arnica e elixir do sal cortam o efeito: entrar na vila não adianta.`);
   if (c.alcance) g('Ataque à distância', `Acerta a até ${c.alcance} casas. Paredes, árvores e pedras barram o tiro, então use-as para chegar perto.`);
   if (c.bando) g('Bando', `Quando apanha, chama os iguais que estiverem a até ${c.bando} casas. Atraia um de cada vez para longe dos outros.`);
   if (c.invoca) g('Reforços', ['Chama ajuda ', plural(c.invoca.em.length, 'vez', 'vezes'), ' durante a luta: até ', String(c.invoca.quantos), ' por vez de ', link('bicho', c.invoca.tipo), ', se houver algum por perto.']);
@@ -176,7 +176,7 @@ function verBicho(id) {
   const c = D.criaturas[id], b = D.textos.bichos[id], demo = palco(c) > 0, tipo = c.chefe ? 'Chefe' : b.classe === 'fauna' ? 'Fauna' : 'Monstro';
   const legenda = c.pancada ? `Demonstração: a área enche em ${seg(c.pancada.aviso)}, o mesmo tempo do jogo.` : c.alcance ? 'Demonstração: o tiro atravessa o campo livre.' : c.veneno ? 'Demonstração: as bolhas verdes são o veneno agindo.' : null;
   return { titulo: c.nome, secao: 'bestiario', nos: [migalha('bestiario'), abertura(c.nome, b.texto),
-    el('figure', {}, cenaDoBicho(id, { zoom: 4, animar: true, luta: demo ? c : null }), legenda && el('figcaption', {}, legenda)),
+    el('figure', {}, cenaDoBicho(id, { zoom: c.chefe ? 2 : 4, animar: true, luta: demo ? c : null }), legenda && el('figcaption', {}, legenda)),
     el('div', { class: 'verbete' },
       el('div', { class: 'corpo' }, secao('Como luta', golpes(c), c.agressivo && !c.chefe && el('p', { class: 'fraco' }, `Deixa de atacar primeiro quem chega ao nível ${c.nivel + 4} de combate.`)),
         secao('O que deixa ao cair', el('ul', { class: 'lista' }, c.saque.map(s => linha('item', s.item, `${num(s.chance * 100)}% de chance, ${faixa(s.min, s.max)}`)), el('li', {}, 'Ouro', el('span', { class: 'fim' }, faixa(...c.ouro)))))),
@@ -233,7 +233,7 @@ function verLugar(id) {
 }
 
 // ---------- seções ----------
-const cartaoBicho = id => { const c = D.criaturas[id]; return el('a', { href: HREF.bicho(id) }, cenaDoBicho(id), el('div', { class: 'legenda' }, el('h3', {}, c.nome), el('span', { class: 'fraco' }, `nível ${c.nivel}`)), temperamento(c)); };
+const cartaoBicho = id => { const c = D.criaturas[id]; return el('a', { href: HREF.bicho(id) }, cenaDoBicho(id, c.chefe ? { zoom: 2 } : {}), el('div', { class: 'legenda' }, el('h3', {}, c.nome), el('span', { class: 'fraco' }, `nível ${c.nivel}`)), temperamento(c)); };
 const tabela = (cab, linhas) => el('div', { class: 'rolagem' }, el('table', {}, el('thead', {}, el('tr', {}, cab.map(c => el('th', { scope: 'col' }, c)))), el('tbody', {}, linhas.map(l => el('tr', {}, l.map(c => el('td', {}, c)))))));
 const celulaItem = id => el('span', { class: 'nome' }, img('item', id), link('item', id));
 const doTipo = (...t) => Object.keys(D.itens).filter(k => t.includes(D.itens[k].tipo));

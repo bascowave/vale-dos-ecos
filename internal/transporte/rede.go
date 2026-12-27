@@ -872,6 +872,10 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		if _, ok := textoMsg(m, "quadro", 1, 40); !ok {
 			return nil, nil, false
 		}
+	case "revanche":
+		if _, ok := textoMsg(m, "alvo", 1, 40); !ok {
+			return nil, nil, false
+		}
 	case "anunciar", "encomendar":
 		if _, ok := textoMsg(m, "item", 1, 40); !ok {
 			return nil, nil, false
@@ -1304,6 +1308,7 @@ type missaoMundoJSON struct {
 type historiaMundoJSON struct {
 	Nome    string            `json:"nome"`
 	Quem    string            `json:"quem"`
+	Depois  string            `json:"depois"`
 	Missoes []missaoMundoJSON `json:"missoes"`
 }
 
@@ -1335,7 +1340,7 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 				Minutos: jogo.MinutosDaMissao(mi),
 			})
 		}
-		historias[k] = historiaMundoJSON{Nome: h.Nome, Quem: h.Quem, Missoes: missoes}
+		historias[k] = historiaMundoJSON{Nome: h.Nome, Quem: h.Quem, Depois: h.Depois, Missoes: missoes}
 	}
 	limites := make(map[string]int, len(jogo.ITENS))
 	for _, k := range jogo.OrdemItens() {
@@ -1829,6 +1834,13 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 				w.Evento(p, "pedido", s)
 			}
 		}
+	case "revanche":
+		res := w.Desafios.AlternarRevanche(p, str("alvo"))
+		if erro(res) {
+			if s, ok := res.Valor.(string); ok && s != "" {
+				w.Evento(p, "pedido", s)
+			}
+		}
 	case "rota":
 		j := jogo.Planejar(w, p)
 		comTextos := func(rt jogo.Rota) rotaComTextos {
@@ -2024,6 +2036,7 @@ func (r *Rede) quadrosDe(p *jogo.Jogador) map[string]any {
 			"etapas": etapas, "premio": antigo,
 			"minutos": minutosEtapa, "confianca": q.Confianca, "missao": q.Missao, "etapa": etapa,
 			"feito": feitoEtapa, "pronta": w.Contratos.MissaoPronta(p, id), "trava": w.Contratos.Trava(p, id),
+			"revanches": w.Desafios.RevanchesDoQuadro(p, id),
 		}
 	}
 	return quadros

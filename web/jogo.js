@@ -56,33 +56,17 @@ const aoSomCovil = (tipo, x, y) => {
   else if (tipo === 'chefe') som.chefe(x, { dist: 0, canal: 'chefe:covil' });
 };
 const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena, aoSom: aoSomCovil });
-let intro = null, aguardandoIntro = false, vigiandoAudio = false;
+let intro = null, aguardandoIntro = false;
 function sincronizarMusica() {
   const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
   musica.definirModo(modo);
   if (typeof pintarSom === 'function') pintarSom();
 }
-const GESTOS = ['pointerdown', 'pointerup', 'click', 'keydown']; // no toque, o navegador só libera o som quando o dedo sai da tela
-function removerDestravadores() {
-  for (const g of GESTOS) removeEventListener(g, destravarSom);
-}
-const audioRodando = () => musica.getCtx()?.state === 'running' && som.getCtx()?.state === 'running';
-function aoAcordarAudio() {
-  if (audioRodando()) { vigiandoAudio = false; removerDestravadores(); sincronizarMusica(); }
-}
+const GESTOS = ['pointerdown', 'touchend', 'click', 'keydown']; // mantém listeners ativos p/ recuperar após bloqueio/ligação no mobile
+const audioRodando = a => a.getCtx()?.state === 'running';
 function destravarSom() {
-  const okM = musica.desbloquear(), okS = som.desbloquear();
-  if (!okM && !okS) return;
-  sincronizarMusica();
-  if (audioRodando()) { vigiandoAudio = false; removerDestravadores(); return; }
-  if (!vigiandoAudio) {
-    for (const c of [musica.getCtx(), som.getCtx()]) {
-      if (!c || c.state === 'running' || typeof c.addEventListener !== 'function') continue;
-      vigiandoAudio = true;
-      const vigiar = () => { if (c.state === 'running') { c.removeEventListener('statechange', vigiar); aoAcordarAudio(); } };
-      c.addEventListener('statechange', vigiar);
-    }
-  }
+  const parados = [musica, som].filter(a => !audioRodando(a));
+  if (parados.length && parados.map(a => a.desbloquear()).some(Boolean)) sincronizarMusica();
 }
 for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
@@ -283,8 +267,11 @@ function receber(m) {
   }
 }
 function avisar(texto, classe = '') {
-  const d = document.createElement('div'); d.textContent = texto; d.className = classe; const a = $('#avisos');
-  a.append(d); while (a.children.length > 3) a.firstChild.remove(); setTimeout(() => d.remove(), 2500 + texto.length * 45);
+  const s = String(texto ?? '');
+  const curto = s.length > 120 ? s.slice(0, 117).trimEnd() + '…' : s;
+  const d = document.createElement('div'); d.textContent = curto; d.className = classe; d.onclick = () => d.remove();
+  const a = $('#avisos'); a.append(d); while (a.children.length > 3) a.firstChild.remove();
+  setTimeout(() => d.remove(), Math.min(3600, Math.max(2200, 1900 + curto.length * 22)));
 }
 function efeito(f, t) {
   if (f.k === 'pedra_batch') {
@@ -366,6 +353,7 @@ function efeito(f, t) {
     if (f.i === J.id || naVista(f.x, f.y)) som.perigo('queda', { dist: f.i === J.id ? 0 : distDe(f.x, f.y), ganho: f.i === J.id ? 1 : 0.65, canal: 'queda:' + (f.i ?? 'eu') });
   } else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45, px: f.x, py: f.y });
   else if (f.k === 'sussurro') {
+    if (brejoCalado()) return;
     sussurros.push({ x: f.x, y: f.y, s: f.s, t });
     if (naVista(f.x, f.y)) som.marco('sussurro_vale', { dist: distDe(f.x, f.y) });
   } else if (f.k === 'ponto') {
@@ -774,8 +762,13 @@ addEventListener('keydown', e => {
 });
 /** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
 let pulados = new Set(), agiuEm = 0;
-/** Os inimigos com nome que são a etapa atual de alguma missão, com o lugar em que aparecem. */
-const meusDesafios = () => Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] }));
+// O sussurro sai para todos que estão perto; quem já entregou o recado não o ouve mais.
+const brejoCalado = () => J.eu?.quadros.pouso?.missao >= J.mundo.historias.pouso.missoes.length;
+/** Os inimigos com nome que são a etapa atual de alguma missão ou revanches marcadas, com o lugar em que aparecem. */
+const meusDesafios = () => [
+  ...Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] })),
+  ...Object.values(J.eu?.quadros ?? {}).flatMap(q => q.revanches ?? []).filter(r => r.ativa && !r.vencida).map(r => ({ id: r.id, ...J.mundo.desafios[r.id] })),
+];
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
   const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || (a.ev === 2 && meusDesafios().some(d => d.id === a.t)) || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;

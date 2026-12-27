@@ -14,14 +14,16 @@ import (
 const (
 	EVENTO_DESAFIO = "desafio:"
 
-	DESAFIO_RAIO      = 14      // casas até onde a luta vale
-	DESAFIO_CHEGADA   = 3       // casas do lugar em que ele aparece
-	DESAFIO_POR_EXTRA = 0.85    // vida somada por colega que entra
-	DESAFIO_PARADO    = 45_000  // sem levar golpe por este tempo, ele vai embora
-	DESAFIO_MINUTOS   = 15      // quanto de caça no nível dele a vitória soma ao prêmio do capítulo
-	DESAFIO_GOLPES    = 46.0    // golpes para vencer, com o equipamento mínimo
-	DESAFIO_FORCA     = 0.15    // fração da vida que um golpe comum tira, com o equipamento mínimo
-	DESAFIO_FURIA     = 100_000 // depois disso ele bate muito mais forte
+	DESAFIO_RAIO          = 14      // casas até onde a luta vale
+	DESAFIO_CHEGADA       = 3       // casas do lugar em que ele aparece
+	DESAFIO_POR_EXTRA     = 0.85    // vida somada por colega que entra
+	DESAFIO_PARADO        = 45_000  // sem levar golpe por este tempo, ele vai embora
+	DESAFIO_MINUTOS       = 15      // quanto de caça no nível dele a vitória soma ao prêmio do capítulo
+	DESAFIO_GOLPES        = 46.0    // golpes para vencer, com o equipamento mínimo
+	DESAFIO_FORCA         = 0.15    // fração da vida que um golpe comum tira, com o equipamento mínimo
+	DESAFIO_FURIA         = 100_000 // depois disso ele bate muito mais forte
+	REVANCHE_MINUTOS      = 4.0     // minutos de caça equivalentes em ouro e experiência na revanche diária
+	REVANCHE_EQUIP_CHANCE = 0.12    // chance de equipamento ou ferramenta da faixa na revanche
 )
 
 // Desafio é o miniboss de um capítulo: um bicho conhecido do vale, com nome, lugar e nível próprios.
@@ -119,6 +121,30 @@ func (d Desafio) Valor() ValorDaVitoria {
 	}
 }
 
+// ComidaRecomendada indica a comida ou poção da faixa deste desafio, sem antecipar itens nem enfraquecer o chefe.
+func (d Desafio) ComidaRecomendada() string {
+	temVeneno := CRIATURAS[d.Base].Veneno != nil
+	switch {
+	case d.Nivel >= 26:
+		if temVeneno {
+			return "Elixir do sal (corta veneno) ou Peixe-lua assado"
+		}
+		return "Peixe-lua assado ou Elixir do sal"
+	case d.Nivel >= 20:
+		if temVeneno {
+			return "Tônico de arnica (corta veneno) ou Tucunaré assado"
+		}
+		return "Tucunaré assado ou Tônico de arnica"
+	case d.Nivel >= 12:
+		if temVeneno {
+			return "Poção de vida (corta veneno) ou Dourado assado"
+		}
+		return "Dourado assado ou Poção de vida"
+	default:
+		return "Lambari assado ou melhor"
+	}
+}
+
 // Exigencia escreve o equipamento que a luta pede.
 func (d Desafio) Exigencia() string {
 	arma, armadura := d.EquipamentoMinimo()
@@ -204,11 +230,14 @@ func (ds *Desafios) Ponto(d Desafio) Ponto {
 	}
 	sort.SliceStable(cs, func(a, b int) bool { return cs[a].nota > cs[b].nota })
 	q, melhor := Ponto{X: l.X, Y: l.Y}, math.Inf(-1)
-	olhados := []Ponto{}
+	olhados, recusados := []Ponto{}, []Ponto{}
 	for _, c := range cs {
 		repetido := false
 		for _, o := range olhados {
 			repetido = repetido || cheb(o.X, o.Y, c.p.X, c.p.Y) < 5
+		}
+		for _, o := range recusados {
+			repetido = repetido || cheb(o.X, o.Y, c.p.X, c.p.Y) < 3
 		}
 		if repetido {
 			continue
@@ -216,17 +245,30 @@ func (ds *Desafios) Ponto(d Desafio) Ponto {
 		if len(olhados) == 10 {
 			break
 		}
-		olhados = append(olhados, c.p)
 		rota := m.Mapa.Caminho(m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, c.p.X, c.p.Y, 1)
-		if len(rota) == 0 {
+		if len(rota) == 0 || m.passaPorChefe(rota) {
+			recusados = append(recusados, c.p)
 			continue
 		}
+		olhados = append(olhados, c.p)
 		if nota := c.nota - float64(m.agressivasNaRota(rota)); nota > melhor {
 			q, melhor = c.p, nota
 		}
 	}
 	ds.pontos[d.ID] = q
 	return q
+}
+
+// passaPorChefe diz se um chefe enxergaria quem fizesse este caminho. Ele passeia até 4 casas de onde nasceu.
+func (m *Mundo) passaPorChefe(rota []int) bool {
+	for _, c := range m.chefes {
+		for _, k := range rota {
+			if cheb(k%m.Mapa.Lado, k/m.Mapa.Lado, c.OrigemX, c.OrigemY) <= VISAO_CRIATURA+4 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // agressivasNaRota conta quantas criaturas enxergariam quem fizesse este caminho.
@@ -256,11 +298,124 @@ func (ds *Desafios) NaEtapa(p *Jogador, id string) bool {
 	return false
 }
 
+func origemDoDesafio(id string) (quadro string, cap int, ok bool) {
+	for _, q := range QUADROS {
+		h, tem := Historias[q]
+		if !tem {
+			continue
+		}
+		for n, mi := range h.Missoes {
+			for _, e := range mi.Etapas {
+				if e.Tipo == TipoDesafio && e.Alvo == id {
+					return q, n, true
+				}
+			}
+		}
+	}
+	return "", 0, false
+}
+
+// CapituloVencido diz se o personagem já concluiu o capítulo de missão deste desafio.
+func (ds *Desafios) CapituloVencido(p *Jogador, id string) bool {
+	q, cap, ok := origemDoDesafio(id)
+	return ok && ds.mundo.Contratos.Quadro(p, q).Missao > cap
+}
+
+// RevancheVencidaHoje diz se a revanche deste desafio já foi vencida no ciclo atual.
+func (ds *Desafios) RevancheVencidaHoje(p *Jogador, id string) bool {
+	return p.D.Revanches != nil && p.D.Revanches[id] == ds.mundo.Contratos.Ciclo()
+}
+
+// RevancheDisponivel diz se o desafio pode ser enfrentado como revanche diária agora.
+func (ds *Desafios) RevancheDisponivel(p *Jogador, id string) bool {
+	return ds.CapituloVencido(p, id) && !ds.RevancheVencidaHoje(p, id)
+}
+
+// PodeEnfrentar diz se o desafio é a etapa atual da missão ou uma revanche disponível hoje.
+func (ds *Desafios) PodeEnfrentar(p *Jogador, id string) bool {
+	return ds.NaEtapa(p, id) || ds.RevancheDisponivel(p, id)
+}
+
+// EhRevanche diz se a luta ativa desta entidade conta como revanche para a pessoa.
+func (ds *Desafios) EhRevanche(eventoID string, p *Jogador) bool {
+	l := ds.lutas[eventoID]
+	return l != nil && l.gente[p.D.ID] && !ds.NaEtapa(p, l.d.ID)
+}
+
+// AlternarRevanche marca ou desmarca uma revanche liberada para aparecer no mapa ao jogar à mão.
+func (ds *Desafios) AlternarRevanche(p *Jogador, alvo string) Resultado {
+	id, ok := Resolver(DESAFIOS, alvo)
+	if !ok {
+		return Falha("Esse desafio não existe.")
+	}
+	d := DESAFIOS[id]
+	if !ds.CapituloVencido(p, id) {
+		return Falha("Conclua primeiro o capítulo dessa missão para liberar a revanche.")
+	}
+	if ds.RevancheVencidaHoje(p, id) {
+		if p.D.RevanchesAtivas != nil && p.D.RevanchesAtivas[id] {
+			delete(p.D.RevanchesAtivas, id)
+			MarcarEuSujo(p, EuQuadros)
+			ds.mundo.mudou(p)
+		}
+		return Falha(fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
+	}
+	if p.D.RevanchesAtivas == nil {
+		p.D.RevanchesAtivas = map[string]bool{}
+	}
+	var texto string
+	if p.D.RevanchesAtivas[id] {
+		delete(p.D.RevanchesAtivas, id)
+		texto = fmt.Sprintf("Revanche desmarcada: %s.", d.Nome)
+	} else {
+		p.D.RevanchesAtivas[id] = true
+		q := ds.Ponto(d)
+		texto = fmt.Sprintf("Revanche marcada no mapa: %s em %s (x %d, y %d).", d.Nome, nomeDo(d.Lugar), q.X, q.Y)
+	}
+	MarcarEuSujo(p, EuQuadros)
+	ds.mundo.mudou(p)
+	return Resultado{Ok: true, Valor: texto}
+}
+
+// RevanchesDoQuadro lista as revanches já liberadas para o quadro informado.
+func (ds *Desafios) RevanchesDoQuadro(p *Jogador, quadro string) []map[string]any {
+	h, ok := Historias[quadro]
+	if !ok {
+		return []map[string]any{}
+	}
+	limite := ds.mundo.Contratos.Quadro(p, quadro).Missao
+	out := []map[string]any{}
+	for n, mi := range h.Missoes {
+		if n >= limite {
+			break
+		}
+		for _, e := range mi.Etapas {
+			if e.Tipo != TipoDesafio {
+				continue
+			}
+			vencida := ds.RevancheVencidaHoje(p, e.Alvo)
+			out = append(out, map[string]any{
+				"id":      e.Alvo,
+				"vencida": vencida,
+				"ativa":   !vencida && p.D.RevanchesAtivas[e.Alvo],
+			})
+		}
+	}
+	return out
+}
+
 func (ds *Desafios) atuais(p *Jogador) []Desafio {
 	out := []Desafio{}
+	vistos := map[string]bool{}
 	for _, quadro := range QUADROS {
 		if e, _, ok := ds.mundo.Contratos.EtapaEmCurso(p, quadro); ok && e.Tipo == TipoDesafio {
 			out = append(out, DESAFIOS[e.Alvo])
+			vistos[e.Alvo] = true
+		}
+	}
+	for _, d := range ordemDesafios {
+		if !vistos[d.ID] && p.D.RevanchesAtivas[d.ID] && ds.RevancheDisponivel(p, d.ID) {
+			out = append(out, d)
 		}
 	}
 	return out
@@ -284,7 +439,10 @@ func (ds *Desafios) recusa(l *lutaDesafio, p *Jogador) string {
 	switch {
 	case l.gente[p.D.ID]:
 		return ""
-	case !ds.NaEtapa(p, l.d.ID):
+	case !ds.PodeEnfrentar(p, l.d.ID):
+		if ds.RevancheVencidaHoje(p, l.d.ID) {
+			return fmt.Sprintf("Você já venceu a revanche de %s hoje.", l.d.Nome)
+		}
 		return fmt.Sprintf("%s é a missão de outra pessoa.", l.d.Nome)
 	case l.fora[p.D.ID]:
 		return "Você já saiu desta luta. Espere ela terminar para tentar de novo."
@@ -311,7 +469,10 @@ func (ds *Desafios) entrar(l *lutaDesafio, p *Jogador) {
 // Comecar faz o miniboss aparecer para a pessoa, ou a põe na luta que o grupo já começou ali.
 func (ds *Desafios) Comecar(p *Jogador, d Desafio) Resultado {
 	m := ds.mundo
-	if !ds.NaEtapa(p, d.ID) {
+	if !ds.PodeEnfrentar(p, d.ID) {
+		if ds.RevancheVencidaHoje(p, d.ID) {
+			return Falha(fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
+		}
 		return Falha(fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
 	}
 	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
@@ -442,8 +603,12 @@ func (ds *Desafios) AoAbater(c *CriaturaViva) {
 	m.dizer(c, l.d.Queda)
 	ds.fechar(l)
 	for _, p := range venceram {
-		m.Evento(p, "chefe", fmt.Sprintf("Você venceu %s!", l.d.Nome))
-		m.Contratos.Registrar(p, TipoDesafio, l.d.ID)
+		if ds.NaEtapa(p, l.d.ID) {
+			m.Evento(p, "chefe", fmt.Sprintf("Você venceu %s!", l.d.Nome))
+			m.Contratos.Registrar(p, TipoDesafio, l.d.ID)
+		} else if ds.RevancheDisponivel(p, l.d.ID) {
+			ds.premiarRevanche(p, l.d, c.X, c.Y)
+		}
 		if e := p.D.Plano; ds.noPasso(p, l.d.ID) {
 			e.Avancou = true
 			m.proximoPasso(p)
@@ -451,10 +616,105 @@ func (ds *Desafios) AoAbater(c *CriaturaViva) {
 	}
 }
 
+func (ds *Desafios) sortearSaqueRevanche(d Desafio, fator float64) (string, int) {
+	m := ds.mundo
+	if fator <= 0 {
+		return "", 0
+	}
+	if m.sorte() < REVANCHE_EQUIP_CHANCE*fator {
+		minNv := maxInt(3, d.CombateMinimo()-7)
+		cands := []string{}
+		for _, k := range ordemItens {
+			it := ITENS[k]
+			if it.Tipo == "equipamento" && it.Nivel >= minNv && it.Nivel <= d.Nivel {
+				cands = append(cands, k)
+			}
+		}
+		if len(cands) > 0 {
+			return cands[int(m.sorte()*float64(len(cands)))], 1
+		}
+	}
+	if m.sorte() < 0.5 {
+		saques := CRIATURAS[d.Base].Saque
+		if len(saques) > 0 {
+			item := saques[int(m.sorte()*float64(len(saques)))].Item
+			q := 3 + int(m.sorte()*3) // 3..5
+			if ITENS[item].Preco >= 40 {
+				q = 1 + int(m.sorte()*2) // 1..2
+			}
+			return item, maxInt(1, m.parcial(float64(q), fator))
+		}
+	}
+	var item string
+	var q int
+	switch {
+	case d.Nivel >= 26:
+		if m.sorte() < 0.5 {
+			item, q = "peixe_lua_assado", 2+int(m.sorte()*3) // 2..4
+		} else {
+			item, q = "elixir", 2+int(m.sorte()*2) // 2..3
+		}
+	case d.Nivel >= 20:
+		if m.sorte() < 0.5 {
+			item, q = "tucunare_assado", 2+int(m.sorte()*3) // 2..4
+		} else {
+			item, q = "tonico", 2+int(m.sorte()*2) // 2..3
+		}
+	case d.Nivel >= 12:
+		if m.sorte() < 0.5 {
+			item, q = "dourado_assado", 2+int(m.sorte()*3) // 2..4
+		} else {
+			item, q = "pocao_vida", 2+int(m.sorte()*2) // 2..3
+		}
+	default:
+		item, q = "lambari_assado", 3+int(m.sorte()*3) // 3..5
+	}
+	return item, maxInt(1, m.parcial(float64(q), fator))
+}
+
+func (ds *Desafios) premiarRevanche(p *Jogador, d Desafio, x, y int) {
+	m := ds.mundo
+	if p.D.Revanches == nil {
+		p.D.Revanches = map[string]int{}
+	}
+	p.D.Revanches[d.ID] = m.Contratos.Ciclo()
+	delete(p.D.RevanchesAtivas, d.ID)
+	rende := m.rendimento(p)
+	horas := REVANCHE_MINUTOS / 60.0
+	nTeto := minInt(d.Nivel, NIVEL_MAXIMO-1)
+	xpBase := minInt(jsRound(horas*CACA_XP_POR_HORA*float64(d.Nivel)), XpDoNivel(nTeto+1)-XpDoNivel(nTeto))
+	ouroBase := horas * CACA_OURO_POR_HORA * float64(d.Nivel)
+	xp := m.parcial(float64(xpBase), rende.XP)
+	ouro := int64(m.parcial(ouroBase, rende.Saque))
+	partes := []string{}
+	if ouro > 0 {
+		m.GanharOuro(p, ouro, "desafios")
+		partes = append(partes, fmt.Sprintf("%d de ouro", ouro))
+	}
+	if xp > 0 {
+		m.GanharXp(p, PericiaCombate, xp)
+		partes = append(partes, fmt.Sprintf("%d xp de combate", xp))
+	}
+	if item, qtd := ds.sortearSaqueRevanche(d, rende.Saque); item != "" && qtd > 0 {
+		r := m.receberOuDeixar(p, item, qtd, x, y)
+		if r > 0 {
+			m.efeito(p.X, p.Y, map[string]any{"k": "item", "i": p.ID, "t": item, "q": r})
+		}
+		suf := ""
+		if r < qtd {
+			suf = " (ficou no chão)"
+		}
+		partes = append(partes, fmt.Sprintf("%d× %s%s", qtd, ITENS[item].Nome, suf))
+	}
+	m.Evento(p, "premio", fmt.Sprintf("Revanche contra %s: %s.", d.Nome, strings.Join(partes, ", ")))
+	MarcarEuSujo(p, EuQuadros)
+	m.mudou(p)
+}
+
 // AoCair tira da luta quem caiu.
 func (ds *Desafios) AoCair(p *Jogador) {
 	if l := ds.lutaDe(p); l != nil {
-		ds.sair(l, p, fmt.Sprintf("Você caiu e %s continua de pé. A próxima tentativa começa do zero: leve comida e confira o equipamento.", l.d.Nome))
+		ds.sair(l, p, fmt.Sprintf("Você caiu e %s continua de pé. A próxima tentativa começa do zero: leve %s e confira o equipamento.", l.d.Nome, l.d.ComidaRecomendada()))
 	}
 }
 
@@ -621,8 +881,12 @@ func (m *Mundo) passoDesafio(p *Jogador, e *EstadoPlano, falhar func(string)) {
 		p.Foco = &Foco{Tipo: "atacar", ID: l.c.ID}
 		return
 	}
-	if !ds.NaEtapa(p, d.ID) {
-		m.Evento(p, "aviso", fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+	if !ds.PodeEnfrentar(p, d.ID) {
+		if ds.RevancheVencidaHoje(p, d.ID) {
+			m.Evento(p, "aviso", fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
+		} else {
+			m.Evento(p, "aviso", fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+		}
 		m.proximoPasso(p)
 		return
 	}
@@ -661,7 +925,7 @@ func temComida(p *Jogador) bool {
 // ComoVencer é a linha que explica a luta ao agente.
 func (ds *Desafios) ComoVencer(p *Jogador, d Desafio) string {
 	q := ds.Ponto(d)
-	s := fmt.Sprintf(`%s (nível %d) espera em %s, x %d, y %d. Use o passo {"acao":"desafio","alvo":"%s"} com comida na mochila. Exige vestir %s. Cair ou se afastar perde a tentativa`, d.Nome, d.Nivel, nomeDo(d.Lugar), q.X, q.Y, d.ID, d.Exigencia())
+	s := fmt.Sprintf(`%s (nível %d) espera em %s, x %d, y %d. Use o passo {"acao":"desafio","alvo":"%s"} com comida na mochila (recomendado: %s). Exige vestir %s. Cair ou se afastar perde a tentativa`, d.Nome, d.Nivel, nomeDo(d.Lugar), q.X, q.Y, d.ID, d.ComidaRecomendada(), d.Exigencia())
 	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
 		s += ". Falta: " + strings.TrimSuffix(nao, ".")
 	}
@@ -673,7 +937,7 @@ func (ds *Desafios) CatalogoDesafios() map[string]any {
 	out := map[string]any{}
 	for _, d := range ordemDesafios {
 		q := ds.Ponto(d)
-		out[d.ID] = map[string]any{"base": d.Base, "ficha": CRIATURAS_DESAFIO[d.ID], "lugar": d.Lugar, "x": q.X, "y": q.Y, "exige": d.Exigencia()}
+		out[d.ID] = map[string]any{"base": d.Base, "ficha": CRIATURAS_DESAFIO[d.ID], "lugar": d.Lugar, "x": q.X, "y": q.Y, "exige": d.Exigencia(), "comida": d.ComidaRecomendada()}
 	}
 	return out
 }
