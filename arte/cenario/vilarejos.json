@@ -1,0 +1,37 @@
+{
+ "lamparina": {
+  "x": 0,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ladeira"
+ },
+ "galeria": {
+  "x": 16,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ladeira"
+ },
+ "galeria_escorada": {
+  "x": 32,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ladeira"
+ },
+ "pao": {
+  "x": 48,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ladeira"
+ },
+ "nucleos": {
+  "x": 64,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ladeira"
+ }
+}

@@ -324,7 +324,7 @@ function quadro(t) {
     const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
   }
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
-  const pilha = [], marcas = marcasDaHistoria(J.eu?.quadros, n);
+  const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
     const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
     if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
@@ -489,6 +489,7 @@ function desenharEntidade(e, x, y, t) {
 }
 
 // ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem. O ar da região entra na mesma conta.
+let marcasVistas = new Map();
 const lc = novaTela(1, 1), gl = lc.getContext('2d');
 function luz(t, X, Y, ar) {
   const fase = (Date.now() / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4, forca = ar?.forca ?? 0; if (noite < 0.03 && !forca) return;
@@ -497,7 +498,8 @@ function luz(t, X, Y, ar) {
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * acesa})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
-  for (const c of casas) { if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
+  for (const [k, p] of marcasVistas) { const l = LUZES[p]; if (l) foco(k % J.mundo.lado + l[0], Math.floor(k / J.mundo.lado) + l[1], l[2], 0.65); }
+  for (const c of casas) { if (c.obra === 'boca_mina') { foco(c.x + 1, c.y + c.a - 1.6, 3, 0.7); foco(c.x + 3, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }

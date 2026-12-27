@@ -48,6 +48,13 @@
   "a": 72,
   "regiao": "Abrigo da Neve"
  },
+ "boca_mina": {
+  "x": 480,
+  "y": 24,
+  "l": 64,
+  "a": 72,
+  "regiao": "Ladeira"
+ },
  "casa_aberta_fogo_0": {
   "x": 272,
   "y": 96,

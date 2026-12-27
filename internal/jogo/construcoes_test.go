@@ -54,7 +54,7 @@ func TestConstrucoesNoMapaENaFolha(t *testing.T) {
 			t.Errorf("%s: desenho de %d×%d numa casa de %d×%d", c.Obra, l.L, l.A, c.L*16, c.A*16)
 		}
 	}
-	for _, nome := range []string{"taverna", "ferraria", "capela", "moinho", "casa_pescador", "torre", "casa_aberta"} {
+	for _, nome := range []string{"taverna", "ferraria", "capela", "moinho", "casa_pescador", "torre", "casa_aberta", "boca_mina"} {
 		if vistas[nome] != 1 {
 			t.Errorf("%s: %d no mapa, esperada 1", nome, vistas[nome])
 		}

@@ -1,7 +1,7 @@
 // Construções com desenho próprio, no lugar da casa comum. A folha nasce em arte/construcoes; quem é o quê vem do servidor, no campo `obra` de cada casa.
 
 /** Lugar na folha: [x, y, largura, altura], em pixels. A base encosta na base da casa, e a sobra sobe. */
-export const OBRAS = { taverna: [0, 16, 80, 80], ferraria: [80, 16, 80, 80], capela: [160, 0, 64, 96], moinho: [224, 0, 64, 96], casa_pescador: [288, 32, 64, 64], torre: [352, 0, 64, 96], casa_aberta: [416, 24, 64, 72] };
+export const OBRAS = { taverna: [0, 16, 80, 80], ferraria: [80, 16, 80, 80], capela: [160, 0, 64, 96], moinho: [224, 0, 64, 96], casa_pescador: [288, 32, 64, 64], torre: [352, 0, 64, 96], casa_aberta: [416, 24, 64, 72], boca_mina: [480, 24, 64, 72] };
 /** O sino da capela: de onde sai na folha e onde fica na torre. Só aparece para quem ajudou a fundi-lo. */
 const SINO = { x: 256, y: 96, l: 16, dx: 28, dy: 25 };
 /** As pás do moinho têm quatro quadros de 64 × 64 nesta linha da folha. O do vale está parado, como conta a história. */
@@ -28,13 +28,14 @@ export function desenharCasa(g, k, x, y, Z, comSino = false, t = 0) {
   }
   if (k.obra === 'moinho') g.drawImage(folha, PAS.parado * 64, PAS.y, 64, 64, px, py, 64 * Z, 64 * Z);
 }
-const NATURAL = new Set([0, 1, 3, 7, 9, 13]); // relva, mata, areia, ruína, brejo e neve
-/** A casa está na neve? Basta um pedaço de um dos lados dela. */
-export const naNeve = (chao, lado, k) => { for (let y = k.y; y < k.y + k.a; y++) if (chao[y * lado + k.x - 1] === 13 || chao[y * lado + k.x + k.l] === 13) return true; return false; };
+const NATURAL = new Set([0, 1, 3, 5, 7, 9, 13]); // relva, mata, areia, rocha, ruína, brejo e neve
+/** A casa encosta no chão `tipo`? Basta um pedaço de um dos lados dela. */
+const encosta = (chao, lado, k, tipo) => { for (let y = k.y; y < k.y + k.a; y++) if (chao[y * lado + k.x - 1] === tipo || chao[y * lado + k.x + k.l] === tipo) return true; return false; };
+export const naNeve = (chao, lado, k) => encosta(chao, lado, k, 13);
 /** Cópia do chão só para pintar: sob as construções, que não tapam a casa toda, continua o chão dos lados. */
 export function chaoSobObras(chao, lado, casas) {
   const c = chao.slice();
-  for (const k of casas) if (OBRAS[k.obra] || naNeve(chao, lado, k)) for (let y = k.y; y < k.y + k.a; y++) {
+  for (const k of casas) if (OBRAS[k.obra] || naNeve(chao, lado, k) || encosta(chao, lado, k, 5)) for (let y = k.y; y < k.y + k.a; y++) {
     const [e, d] = [chao[y * lado + k.x - 1], chao[y * lado + k.x + k.l]].map(t => (NATURAL.has(t) ? t : null));
     for (let i = 0; i < k.l; i++) c[y * lado + k.x + i] = (i < k.l / 2 ? e ?? d : d ?? e) ?? 0;
   }

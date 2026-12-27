@@ -1,8 +1,8 @@
-// Construções da vila e dos vilarejos. Folha de 480×160: as sete construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela e o fogo da casa aberta.
+// Construções da vila e dos vilarejos. Folha de 544×160: as oito construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela e o fogo da casa aberta.
 // Cada uma ocupa o chão de uma casa que já existe: 5×4, 4×4 ou 4×3 casas de 16 pixels. O que passa disso sobe, sem ocupar chão.
 import { azar, criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(480, 160, {
+const folha = criarFolha(544, 160, {
   t1: '#c9573f', t2: '#96383c', t3: '#6b2836', // telha da taverna
   a1: '#76708a', a2: '#575169', a3: '#3d374d', // ardósia da ferraria
   e1: '#8f7be8', e2: '#6553b8', e3: '#453886', // telha da capela
@@ -17,7 +17,7 @@ const folha = criarFolha(480, 160, {
   c1: '#fff8ea', c2: '#e6dccf', c3: '#c4b7b4', // cal
 });
 let vez = 0;
-const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72]];
+const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72], [480, 64, 72]];
 const obra = (nome, regiao, desenhar) => { const [x, l, a] = onde[vez++]; folha.peca(nome, regiao, [x, 96 - a, l, a], f => desenhar(pinceis(f))); };
 
 function pinceis(f) {
@@ -288,6 +288,38 @@ obra('casa_aberta', 'Abrigo da Neve', ({ p, ret, txt, caixa, pedras, janela }) =
   for (const x of [0, 63]) ret(x, 19, 1, 18, 'o');
   // chaminé
   caixa(46, 3, 9, 14, 'p6'); pedras(46, 3, 9, 14, 27); ret(45, 2, 11, 3, 'i'); ret(45, 5, 11, 1, 'I'); ret(48, 2, 5, 1, 'br');
+});
+
+// ---------- boca de mina da Ladeira: rocha, escoras de várias madeiras, trilho e a sopa de quem desce ----------
+obra('boca_mina', 'Ladeira', ({ p, ret, linha, elipse, tufo, caixa, barril }) => {
+  // o morro
+  const pedra = ['p5', 'p6', 'p7', 'p8'];
+  for (const [x, y, r, ry] of [[32, 17, 15, 13], [16, 27, 13, 14], [48, 26, 14, 15], [30, 28, 16, 16], [9, 44, 9, 15], [55, 43, 9, 16], [8, 60, 8, 11], [56, 60, 8, 11]]) tufo(x, y, r, pedra, ry);
+  ret(1, 60, 62, 11, 'p8'); for (let x = 1; x < 63; x++) for (let y = 60; y < 71; y++) if (azar(x >> 2, y >> 1, 8) > 0.45) p(x, y, 'p7');
+  for (const [x, y, w] of [[12, 22, 6], [44, 16, 5], [50, 35, 6], [5, 40, 5], [26, 10, 7], [55, 52, 4], [4, 54, 5]]) { ret(x, y, w, 1, 'p8'); p(x + w, y + 1, 'p8'); ret(x + 1, y - 1, w - 2, 1, 'p5'); }
+  for (const [x, y] of [[20, 7], [41, 9], [6, 31], [57, 29]]) { ret(x, y, 5, 2, 'f'); ret(x + 1, y - 1, 3, 1, 'f'); ret(x + 1, y + 2, 2, 1, 'F'); } // mato que pega na pedra
+  for (const [x, y] of [[14, 32], [51, 22], [36, 14]]) { ret(x, y, 2, 2, 'c'); p(x + 1, y + 1, 'q'); p(x + 3, y + 2, 'c'); } // cobre à vista
+  // túnel, com as escoras sumindo no escuro
+  ret(17, 34, 30, 37, 'o'); ret(18, 35, 28, 36, 'br'); ret(22, 39, 20, 30, 'o'); ret(24, 41, 16, 26, 'br');
+  for (const [m, c] of [[21, 'm3'], [25, 'vG']]) { ret(m, m + 17, 2, 72 - m - 17, c); ret(62 - m, m + 17, 2, 72 - m - 17, c); ret(m, m + 17, 64 - m * 2, 2, c); }
+  // trilho
+  for (let y = 62; y < 71; y += 3) ret(24 - (y - 62) / 3, y, 16 + (y - 62) / 1.5, 2, 'vG'); linha(28, 60, 25, 70, ['l', 'G']); linha(35, 60, 38, 70, ['l', 'G']);
+  // carrinho com cobre
+  ret(25, 49, 14, 13, 'o'); ret(26, 53, 12, 7, 'g'); ret(26, 53, 12, 1, 'L'); ret(26, 53, 2, 7, 'l'); ret(36, 54, 2, 6, 'G'); ret(26, 57, 12, 1, 'G');
+  for (const [x, y, c] of [[27, 51, 'c'], [30, 50, 'p6'], [33, 51, 'c'], [35, 51, 'q'], [29, 51, 'q'], [32, 50, 'c']]) ret(x, y, 2, 2, c); for (const x of [27, 34]) { ret(x, 60, 3, 3, 'o'); p(x + 1, 61, 'L'); }
+  // escoras da frente: um poste de cada madeira, e uma emenda
+  ret(13, 34, 6, 37, 'o'); ret(14, 35, 1, 36, 'a'); ret(15, 35, 2, 36, 't'); ret(17, 35, 1, 36, 'b');
+  ret(45, 34, 6, 37, 'o'); ret(46, 35, 1, 36, 'm1'); ret(47, 35, 2, 36, 'm2'); ret(49, 35, 1, 36, 'm3'); ret(44, 52, 8, 5, 'o'); ret(45, 53, 6, 3, 'z2'); ret(45, 53, 6, 1, 'z1'); p(46, 54, 'o'); p(49, 54, 'o');
+  for (let k = 0; k < 44; k++) { const y = 29 + Math.round(k * 0.05); ret(10 + k, y, 1, 7, 'o'); p(10 + k, y + 1, 'a'); ret(10 + k, y + 2, 1, 2, 'vg'); ret(10 + k, y + 4, 1, 2, 'vG'); }
+  linha(18, 42, 24, 36, ['m1', 'm2']); linha(45, 43, 40, 37, ['t', 'b']);
+  for (const x of [12, 50]) { p(x, 32, 'L'); p(x, 34, 'G'); }
+  // picaretas cruzadas na viga
+  linha(27, 20, 37, 30, ['t', 'b']); linha(37, 20, 27, 30, ['t', 'b']); linha(32, 15, 40, 23, ['o', 'L', 'g', 'o']); linha(23, 23, 31, 15, ['o', 'L', 'g', 'o']);
+  // lamparinas de cobre
+  for (const x of [8, 53]) { ret(x + 1, 38, 1, 4, 'G'); caixa(x - 1, 42, 5, 7, 'c'); ret(x - 1, 44, 5, 4, 'j2'); ret(x, 44, 3, 3, 'f1'); ret(x + 2, 42, 2, 1, 'q'); ret(x - 1, 48, 5, 1, 'q'); }
+  // a sopa
+  ret(2, 58, 11, 1, 'o'); ret(1, 59, 13, 8, 'o'); ret(2, 60, 11, 6, 'G'); ret(3, 60, 2, 5, 'g'); ret(3, 59, 9, 1, 'n'); p(5, 59, 'f'); p(9, 59, 'y'); ret(3, 67, 9, 2, 'f3'); ret(5, 67, 5, 2, 'f2'); ret(2, 69, 11, 2, 'b'); linha(10, 55, 8, 59, ['a']);
+  barril(53, 60);
 });
 
 // ---------- o fogo dentro da casa aberta, desenhado por cima dela com o canto em (24, 49) ----------
