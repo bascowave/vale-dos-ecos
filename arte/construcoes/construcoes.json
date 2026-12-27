@@ -41,6 +41,41 @@
   "a": 96,
   "regiao": "Atalaia"
  },
+ "casa_aberta": {
+  "x": 416,
+  "y": 24,
+  "l": 64,
+  "a": 72,
+  "regiao": "Abrigo da Neve"
+ },
+ "casa_aberta_fogo_0": {
+  "x": 272,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
+ },
+ "casa_aberta_fogo_1": {
+  "x": 288,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
+ },
+ "casa_aberta_fogo_2": {
+  "x": 304,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
+ },
+ "casa_aberta_fogo_3": {
+  "x": 320,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
+ },
  "capela_sino": {
   "x": 256,
   "y": 96,

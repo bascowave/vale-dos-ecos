@@ -80,10 +80,10 @@ O agente se chama **Eco**. O mundo é **o vale**, em minúscula.
 
 ## Lugares
 
-- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora só as Ruínas de Cinza têm a sua.
+- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora têm a sua as Ruínas de Cinza e o Abrigo da Neve, onde o mundo é azul e só a porta aberta é quente.
 - **A mão e a repetição.** O que a vila fez é torto, remendado e quente, como a torre da Atalaia. O que a cidade antiga fez é reto, repetido e frio, como as fachadas das ruínas, todas iguais de propósito.
 - **O ar nunca esconde perigo.** Névoa, cinza e neve não podem tapar um inimigo nem um golpe anunciado.
-- **A história deixa marca.** O que muda com o progresso de cada pessoa é só desenho: o sino na capela e as pedras da Atalaia.
+- **A história deixa marca.** O que muda com o progresso de cada pessoa é só desenho: o sino na capela, as pedras da Atalaia, e as botas e os sinos do Abrigo.
 
 ## Componentes
 

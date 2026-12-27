@@ -64,8 +64,8 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 		confere("natureza", string(p[1]), i*16, 72)
 	}
 	ruinas := regexp.MustCompile(`(\w+): \['ruinas', (\d+), 3[,\]]`).FindAllStringSubmatch(string(js), -1)
-	if len(ruinas) != 5 {
-		t.Fatalf("esperadas 5 peças pequenas na folha das ruínas, há %d", len(ruinas))
+	if len(ruinas) != 7 {
+		t.Fatalf("esperadas 7 peças pequenas na folha das ruínas, há %d", len(ruinas))
 	}
 	for _, p := range ruinas {
 		col, _ := strconv.Atoi(p[2])
@@ -170,6 +170,39 @@ func TestRenquesDasRuinas(t *testing.T) {
 		for _, c := range m.Criaturas {
 			if c.X >= e.X && c.X < e.X+2 && c.Y <= e.Y && c.Y > e.Y-3 {
 				t.Errorf("%s nasce atrás de uma fachada, em %d,%d", c.Tipo, c.X, c.Y)
+			}
+		}
+	}
+}
+
+// A neve do Abrigo é só cor: não muda onde se anda, e as marcas da história ficam em chão livre, fora da trilha.
+func TestNeveDoAbrigo(t *testing.T) {
+	m := NewMapa()
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	neve := 0
+	for y := 10; y <= 30; y++ {
+		for x := 58; x <= 78; x++ {
+			if m.Chao[m.I(x, y)] == T.Neve {
+				neve++
+			}
+		}
+	}
+	if neve < 100 {
+		t.Errorf("só %d casas de neve em volta do Abrigo", neve)
+	}
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 2 {
+		t.Fatalf("esperadas as listas SINOS e BOTAS em cenario.js, há %d", len(bloco))
+	}
+	for _, b := range bloco {
+		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
+			x, _ := strconv.Atoi(string(p[1]))
+			y, _ := strconv.Atoi(string(p[2]))
+			if c := m.Chao[m.I(x, y)]; !m.Livre(x, y) || c == T.Terra || c == T.Praca {
+				t.Errorf("marca em %d,%d: casa ocupada ou no meio do caminho", x, y)
 			}
 		}
 	}

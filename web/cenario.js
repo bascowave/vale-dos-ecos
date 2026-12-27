@@ -7,7 +7,7 @@ const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 
 export const PECAS = {
   cerca_quebrada: ['cenario', 0, 0], feixe_trigo: ['cenario', 1, 0], pilha_lenha: ['cenario', 2, 0], cogumelos: ['cenario', 3, 0],
   carrinho_mina: ['cenario', 4, 0], trilho_mina: ['cenario', 5, 0, 'rasa'], ancora: ['cenario', 6, 0], arbusto_nevado: ['cenario', 7, 0],
-  monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3],
+  monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3], botas: ['ruinas', 5, 3], sino_trilha: ['ruinas', 6, 3],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -43,6 +43,7 @@ export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5] };
 const BEIRA_DE_CASA = { chao: [T.relva, T.mata], chance: 0.22, l: ['barril', 'caixote', 'saco_graos', 'balde', 'barril', 'caixote'], casa: true };
 const REGIOES = {
   vila: [BEIRA_DE_CASA], vilarejo: [BEIRA_DE_CASA, { chao: [T.relva, T.mata], chance: 0.05, l: ['abobora', 'feixe_trigo', 'moita_flores'] }],
+  abrigo: [{ chao: [T.neve], chance: 0.3, l: ['pilha_lenha', 'pilha_lenha', 'barril', 'caixote'], casa: true }, { chao: [T.neve], chance: 0.06, l: ['arbusto_nevado', 'arbusto_nevado', 'toco_machado'] }],
   prado: [{ chao: [T.relva], chance: 0.06, l: ['moita_flores', 'moita_flores', 'feixe_trigo', 'cerca_quebrada', 'abobora', 'colmeia'] }],
   lago: [{ chao: [T.relva], chance: 0.035, l: ['moita_flores', 'samambaia'] }, { chao: [T.agua], chance: 0.06, l: ['vitoria_regia'] }],
   pinheiral: [{ chao: [T.mata], chance: 0.05, l: ['pilha_lenha', 'toco_machado', 'samambaia', 'samambaia', 'fogueira_apagada'] }],
@@ -58,17 +59,18 @@ const REGIOES = {
 };
 
 /** Mapa de casa (y * lado + x) para o nome da peça. `azar(x, y, s)` devolve sempre o mesmo número de 0 a 1 para a mesma casa. */
-export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, chao, azar) {
+export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casas = [] }, chao, azar) {
   const postos = new Map(), em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? -1 : chao[y * lado + x]);
   const perto = (x, y, r, ok) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (ok(x + a, y + b)) return true; return false; };
   const ocupadas = new Set(estruturas.map(s => s.y * lado + s.x));
   // Nada embaixo das peças grandes nem escondido atrás delas.
   const cobertas = new Set(cenario.flatMap(({ p, x, y }) => { const [, , , l, a] = GRANDES[p] ?? [], colunas = l !== 32 ? [0] : ocupaDuas(l, a) ? [0, 1] : [-1, 0, 1]; return (a === 48 ? [0, 1, 2] : [0, 1]).flatMap(b => colunas.map(k => (y - b) * lado + x + k)); }));
+  for (const k of casas) if (k.obra === 'casa_aberta') for (let i = 0; i < k.l; i++) cobertas.add((k.y + k.a) * lado + k.x + i); // nada na frente da porta aberta
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
   const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
     const l = lugarEm(x, y), c = em(x, y); if (!l) continue;
-    const regra = (REGIOES[l.vilarejo ? 'vilarejo' : l.id] ?? []).find(r => r.chao.includes(c) && (!r.casa || perto(x, y, 1, (a, b) => em(a, b) === T.casa)));
+    const regra = (REGIOES[l.id] ?? (l.vilarejo ? REGIOES.vilarejo : [])).find(r => r.chao.includes(c) && (!r.casa || perto(x, y, 1, (a, b) => em(a, b) === T.casa)));
     if ([-1, 0, 1].some(k => em(x + k, y + 1) === T.casa)) continue; // o telhado cobriria a peça
     if (!regra || azar(x, y, 41) >= regra.chance || !serve(x, y, c) || perto(x, y, 1, (a, b) => postos.has(b * lado + a))) continue;
     const nome = regra.l[Math.floor(azar(x, y, 42) * regra.l.length)];
@@ -81,11 +83,17 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, ch
 
 // As pedras da guarda, ao sul da Atalaia, em três fileiras. Quantas há, e quais têm nome, depende de até onde cada pessoa foi na história do lugar.
 const PEDRAS = [104, 106, 108].flatMap(y => [120, 121, 122, 123].map(x => [x, y]));
+// No Abrigo: o par de botas que sobrou, do lado de fora da porta, e os sinos nas curvas da trilha de baixo. Quando os sinos chegam, alguém já calçou as botas.
+const BOTAS = [64, 19];
+const SINOS = [[67, 25], [72, 27], [73, 31], [74, 43]];
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
   PEDRAS.slice(0, feitos >= 3 ? 12 : 4).forEach(([x, y], i) => m.set(y * lado + x, feitos < 3 || i === 11 ? 'pedra_lisa' : i % 3 === 1 ? 'pedra_flores' : 'pedra_nome'));
   if (feitos >= 4) m.set(108 * lado + 125, (quadros.pouso?.missao ?? 0) >= 5 ? 'pedra_flores' : 'pedra_lisa'); // a que ficou à parte, sem nome até o recado ser entregue
+  const abrigo = quadros?.abrigo?.missao ?? 0;
+  if (abrigo === 1) m.set(BOTAS[1] * lado + BOTAS[0], 'botas');
+  if (abrigo >= 2) for (const [x, y] of SINOS) m.set(y * lado + x, 'sino_trilha');
   return m;
 }
 

@@ -47,5 +47,19 @@
   "l": 16,
   "a": 16,
   "regiao": "Atalaia"
+ },
+ "botas": {
+  "x": 80,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
+ },
+ "sino_trilha": {
+  "x": 96,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Abrigo da Neve"
  }
 }

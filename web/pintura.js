@@ -1034,7 +1034,8 @@ export function desenharFogueira(g, x, y, Z, t) {
 
 // ---------- casas ----------
 const TELHADOS = [['#cf5f49', '#a7443f', '#7d3138'], ['#4f8f93', '#3a6d78', '#2b5060'], ['#d39a45', '#ab7336', '#7d5029']];
-export function casa(l, a, cor) {
+/** `neve`: a casa fica com neve no telhado e pingentes no beiral. */
+export function casa(l, a, cor, neve = false) {
   const L = l * 16, A = a * 16 + 10, c = tela(L, A), g = c.getContext('2d'), [t1, t2, t3] = TELHADOS[cor];
   const parede = A - 22, r = (x, y, w, h, q) => { g.fillStyle = q; g.fillRect(x, y, w, h); };
   r(3, parede - 4, L - 6, 26, TINTA); r(4, parede - 4, L - 8, 25, '#efdcb4'); r(4, parede - 4, L - 8, 5, '#cbb084');
@@ -1049,6 +1050,13 @@ export function casa(l, a, cor) {
   }
   r(1, 2, L - 2, 2, t1); r(1, parede - 1, L - 2, 1, t3);
   r(L - 18, 0, 9, 11, TINTA); r(L - 17, 1, 7, 9, '#a49aa8'); r(L - 17, 1, 7, 2, '#c9c0c9');
+  if (neve) {
+    for (let x = 1; x < L - 1; x++) {
+      const fim = 7 + Math.round(azar(x >> 2, 3, cor) * 4 + Math.sin(x / 5 + cor) * 2); r(x, 2, 1, fim, '#f6fafc'); r(x, 1 + fim, 1, 2, '#cddbe6');
+      if (azar(x >> 2, 7, cor) > 0.45) { r(x, parede - 2, 1, 2, '#f6fafc'); if (x % 4 === 1) r(x, parede, 1, 2 + Math.round(azar(x, 8, cor) * 3), '#dfeaf2'); }
+    }
+    r(L - 18, 0, 9, 11, TINTA); r(L - 17, 1, 7, 9, '#a49aa8'); r(L - 17, 1, 7, 3, '#f6fafc'); r(L - 17, 4, 7, 1, '#cddbe6');
+  }
   return c;
 }
 

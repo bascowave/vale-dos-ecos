@@ -53,6 +53,12 @@ var RENQUES = [][]string{
 // porVilarejo é o que cada vilarejo ganha, se couber entre as casas.
 var porVilarejo = []string{"poco", "macieira", "ipe_rosa", "lampiao"}
 
+// NA_NEVE troca o que não vive no frio, nos vilarejos cobertos de neve. A troca é de uma casa por uma casa, então não muda o sorteio.
+var NA_NEVE = map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}
+
+// NEVADOS são os vilarejos cobertos de neve, com o raio dela em casas.
+var NEVADOS = map[string]float64{"abrigo": 10.5}
+
 // casasDe devolve as casas que a peça ocupa.
 func (e Enfeite) casasDe() []Ponto {
 	c := []Ponto{{X: e.X, Y: e.Y}}
@@ -133,6 +139,9 @@ func (m *Mapa) plantar(seed uint32) {
 	for i := range LUGARES {
 		if LUGARES[i].Vilarejo {
 			for _, peca := range porVilarejo {
+				if troca, ok := NA_NEVE[peca]; ok && NEVADOS[LUGARES[i].ID] > 0 {
+					peca = troca
+				}
 				por(&LUGARES[i], peca, 1)
 			}
 		}
@@ -224,6 +233,31 @@ func (m *Mapa) plantarRenques(seed uint32, cabe func(Enfeite) bool) {
 			}
 		}
 		postos++
+	}
+}
+
+// nevar cobre de neve o chão em volta dos vilarejos frios, com a borda irregular. Vem depois de tudo e só muda a cor
+// do chão: onde se anda, os recursos e as criaturas ficam como estavam.
+func (m *Mapa) nevar(seed uint32) {
+	ruido := criarRuido(seed ^ 0x4e7e)
+	for _, l := range LUGARES {
+		raio := NEVADOS[l.ID]
+		if raio == 0 {
+			continue
+		}
+		alcance := int(raio) + 3
+		for y := l.Y - alcance; y <= l.Y+alcance; y++ {
+			for x := l.X - alcance; x <= l.X+alcance; x++ {
+				if !m.Dentro(x, y) {
+					continue
+				}
+				k := m.I(x, y)
+				d := math.Hypot(float64(x-l.X), float64(y-l.Y)) + (ruido(float64(x)/2.5, float64(y)/2.5)-0.5)*5
+				if t := m.Chao[k]; d < raio && (t == T.Relva || t == T.Mata) {
+					m.Chao[k] = T.Neve
+				}
+			}
+		}
 	}
 }
 
