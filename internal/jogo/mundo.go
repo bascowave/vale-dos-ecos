@@ -4039,7 +4039,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 		e.UltimaQueda = &t
 		e.Mortes++
 		if e.Mortes >= 2 {
-			m.EncerrarPlano(p, "falhou", "Plano abandonado: caiu 2 vezes em menos de meia hora. Tente um alvo mais fraco, comida na mochila ou equipamento melhor.")
+			m.EncerrarPlano(p, "falhou", "Plano abandonado: caiu 2 vezes em menos de meia hora. Leve comida, melhore o equipamento ou mude o alvo.")
 		}
 	}
 	p.Mudou |= MudVida
@@ -4416,15 +4416,15 @@ func (m *Mundo) fugiuSemComida(p *Jogador) {
 	if e.FugasSemComida < maxFugasFome || e.Recolher != "" {
 		return
 	}
-	e.Recolher = fmt.Sprintf("a comida acabou e as últimas %d fugas foram sem nenhum avanço.", maxFugasFome)
+	e.Recolher = fmt.Sprintf("a comida acabou e %d fugas não renderam.", maxFugasFome)
 	noCofre := false
 	for k, n := range p.D.Cofre {
 		noCofre = noCofre || (n > 0 && ITENS[k].Cura > 0)
 	}
 	if noCofre {
-		e.Recolher += " Há comida no seu cofre: retire um pouco antes de recomeçar."
+		e.Recolher += " Retire mais do cofre."
 	} else {
-		e.Recolher += " Cozinhe ou compre comida antes de recomeçar."
+		e.Recolher += " Cozinhe ou compre mais."
 	}
 }
 

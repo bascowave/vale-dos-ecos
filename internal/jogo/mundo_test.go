@@ -133,6 +133,9 @@ func TestMortePerdeOuroRenasceEDesiste(t *testing.T) {
 	w.avancar(900, func() bool { return p.D.Plano == nil })
 	w.avancar(5)
 	matchRE(t, ultimo(p, "plano"), "caiu 2 vezes")
+	if n := len([]rune(ultimo(p, "plano"))); n > 120 { // a tela corta avisos mais longos
+		t.Fatalf("o aviso tem %d letras e sairia cortado", n)
+	}
 	if p.D.Ouro >= 860 {
 		t.Errorf("ouro depois de duas quedas: %d", p.D.Ouro)
 	}
