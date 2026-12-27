@@ -387,7 +387,7 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, (J.eu?.quadros?.vila?.missao ?? 0) >= 3, calmo ? 0 : t); g.globalAlpha = 1; } });
+  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, J.eu?.quadros, calmo ? 0 : t); g.globalAlpha = 1; } });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) pilha.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) pilha.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
@@ -397,7 +397,7 @@ function quadro(t) {
   const chega = intro?.quemChega(t); if (chega) pilha.push({ z: chega.z, f: () => chega.f(g, X, Y, Z, sombra) }); // na introdução, no lugar do personagem parado
   for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
-  const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16);
+  const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16, J.eu?.quadros);
   luz(t, X, Y, ar); ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
@@ -539,7 +539,7 @@ function luz(t, X, Y, ar) {
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
   for (const [k, p] of marcasVistas) { const l = LUZES[p]; if (l) foco(k % J.mundo.lado + l[0], Math.floor(k / J.mundo.lado) + l[1], l[2], 0.65); }
-  for (const c of casas) { if (c.obra === 'boca_mina') { foco(c.x + 1, c.y + c.a - 1.6, 3, 0.7); foco(c.x + 3, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'galpao') { foco(c.x + 3.4, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
+  for (const c of casas) { if (c.obra === 'boca_mina') { foco(c.x + 1, c.y + c.a - 1.6, 3, 0.7); foco(c.x + 3, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'estalagem') { for (const f of [0.8, 2, 4.1, 5.2]) foco(c.x + f, c.y + c.a - 0.8, 2.4, 0.6); continue; } if (c.obra === 'galpao') { foco(c.x + 3.4, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }

@@ -9,7 +9,7 @@ export const PECAS = {
   carrinho_mina: ['cenario', 4, 0], trilho_mina: ['cenario', 5, 0, 'rasa'], ancora: ['cenario', 6, 0], arbusto_nevado: ['cenario', 7, 0],
   monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3], botas: ['ruinas', 5, 3], sino_trilha: ['ruinas', 6, 3],
   lamparina: ['vilarejos', 0, 0], galeria: ['vilarejos', 1, 0], galeria_escorada: ['vilarejos', 2, 0], pao: ['vilarejos', 3, 0], nucleos: ['vilarejos', 4, 0, 'rasa'],
-  muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0],
+  muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -22,6 +22,7 @@ export const GRANDES = {
   barco: ['natureza', 128, 40, 32, 32], arco_ruina: ['natureza', 160, 40, 32, 32], cristais_estelita: ['natureza', 192, 40, 32, 32], monte_feno: ['natureza', 224, 40, 32, 32],
   juncos: ['cenario', 0, 16, 16, 32], coluna: ['cenario', 16, 16, 16, 32], coluna_quebrada: ['cenario', 32, 16, 16, 32], estandarte: ['cenario', 48, 16, 16, 32],
   tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
+  carroca: ['vilarejos', 64, 64, 32, 32], carroca_lona: ['vilarejos', 96, 64, 32, 32], mula: ['vilarejos', 128, 64, 32, 32],
   cerca: ['vilarejos', 0, 64, 16, 16], cerca_aroeira: ['vilarejos', 16, 64, 16, 16],
   fachada_queimada: ['ruinas', 0, 0, 32, 48], fachada_caida: ['ruinas', 32, 0, 32, 48],
 };
@@ -49,6 +50,7 @@ const REGIOES = {
   abrigo: [{ chao: [T.neve], chance: 0.3, l: ['pilha_lenha', 'pilha_lenha', 'barril', 'caixote'], casa: true }, { chao: [T.neve], chance: 0.06, l: ['arbusto_nevado', 'arbusto_nevado', 'toco_machado'] }],
   ladeira: [{ chao: [T.rocha], chance: 0.3, l: ['caixote', 'balde', 'carrinho_mina', 'barril'], casa: true }, { chao: [T.rocha], chance: 0.03, l: ['carrinho_mina', 'balde', 'caixote'] }],
   porteira: [{ chao: [T.relva, T.mata], chance: 0.35, l: ['pilha_lenha', 'pilha_lenha', 'toco_machado', 'barril'], casa: true }, { chao: [T.relva, T.mata], chance: 0.05, l: ['toco_machado', 'pilha_lenha', 'samambaia', 'moita_flores'] }],
+  pouso: [{ chao: [T.terra], chance: 0.3, l: ['saco_graos', 'saco_graos', 'barril', 'caixote', 'balde'], casa: true }, { chao: [T.terra], chance: 0.03, l: ['saco_graos', 'fogueira_apagada', 'balde', 'feixe_trigo'] }],
   prado: [{ chao: [T.relva], chance: 0.06, l: ['moita_flores', 'moita_flores', 'feixe_trigo', 'cerca_quebrada', 'abobora', 'colmeia'] }],
   lago: [{ chao: [T.relva], chance: 0.035, l: ['moita_flores', 'samambaia'] }, { chao: [T.agua], chance: 0.06, l: ['vitoria_regia'] }],
   pinheiral: [{ chao: [T.mata], chance: 0.05, l: ['pilha_lenha', 'toco_machado', 'samambaia', 'samambaia', 'fogueira_apagada'] }],
@@ -70,7 +72,7 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casa
   const ocupadas = new Set(estruturas.map(s => s.y * lado + s.x));
   // Nada embaixo das peças grandes nem escondido atrás delas.
   const cobertas = new Set(cenario.flatMap(({ p, x, y }) => { const [, , , l, a] = GRANDES[p] ?? [], colunas = l !== 32 ? [0] : ocupaDuas(l, a) ? [0, 1] : [-1, 0, 1]; return (a === 48 ? [0, 1, 2] : [0, 1]).flatMap(b => colunas.map(k => (y - b) * lado + x + k)); }));
-  for (const k of casas) if (k.obra === 'casa_aberta' || k.obra === 'boca_mina' || k.obra === 'galpao') for (let i = 0; i < k.l; i++) cobertas.add((k.y + k.a) * lado + k.x + i); // nada na frente da porta aberta
+  for (const k of casas) if (k.obra === 'casa_aberta' || k.obra === 'boca_mina' || k.obra === 'galpao' || k.obra === 'estalagem') for (let i = 0; i < k.l; i++) cobertas.add((k.y + k.a) * lado + k.x + i); // nada na frente da porta aberta
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
   const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
@@ -99,6 +101,8 @@ const NUCLEOS = [116, 50];
 // Na Porteira: as mudas de aroeira, fora de fila de propósito, e os lobos, do lado de lá e do lado de cá da cerca.
 const MUDAS = [[65, 60], [67, 58], [69, 61], [66, 56], [70, 57]];
 const LOBOS = [[58, 65], [58, 61], [66, 65], [55, 65], [68, 66]];
+// No Pouso Seco: a lata do recado, embaixo da janela do oeste. Depois de entregue, lavada e com flor dentro.
+const LATA = [100, 129];
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -117,6 +121,8 @@ export function marcasDaHistoria(quadros, lado) {
   if (porteira >= 2 && porteira < 5) por(LOBOS[0], 'lobo_sentado');
   if (porteira >= 5) { por(LOBOS[1], 'lobo_deitado'); por(LOBOS[2], 'branco_deitado'); }
   if (porteira >= 6) for (const p of LOBOS.slice(3)) por(p, 'branco_deitado'); // os que desceram
+  const pouso = quadros?.pouso?.missao ?? 0;
+  if (pouso >= 3) por(LATA, pouso >= 5 ? 'lata_flor' : 'lata');
   return m;
 }
 

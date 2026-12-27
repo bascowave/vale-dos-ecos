@@ -110,5 +110,40 @@
   "l": 32,
   "a": 16,
   "regiao": "Porteira"
+ },
+ "lata": {
+  "x": 144,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pouso Seco"
+ },
+ "lata_flor": {
+  "x": 160,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pouso Seco"
+ },
+ "carroca": {
+  "x": 64,
+  "y": 64,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pouso Seco"
+ },
+ "carroca_lona": {
+  "x": 96,
+  "y": 64,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pouso Seco"
+ },
+ "mula": {
+  "x": 128,
+  "y": 64,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pouso Seco"
  }
 }

@@ -7,18 +7,20 @@ const AR = {
   ruinas: { luz: [230, 213, 206], brilho: 0.4, ar: cinzas },
   ladeira: { luz: [244, 226, 194], brilho: 0.5, ar: poeira, raio: 9 },
   porteira: { luz: [240, 240, 206], brilho: 0.25, ar: folhas, raio: 10 },
+  // A bruma vem do brejo e some para quem entregou o recado: o brejo continua lá, só que agora é brejo.
+  pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
 /** O ar em (x, y), com a força de 0 a 1: cresce aos poucos, da borda do lugar até 30% para dentro. */
-export function arDe(lugares, x, y) {
+export function arDe(lugares, x, y, quadros) {
   let melhor = null, forca = 0;
   for (const l of lugares ?? []) {
     if (!AR[l.id]) continue;
     const f = Math.min(1, Math.max(0, (1.05 - Math.hypot(l.x - x, l.y - y) / (AR[l.id].raio ?? l.raio)) / 0.35)), suave = f * f * (3 - 2 * f);
     if (suave > forca) { forca = suave; melhor = AR[l.id]; }
   }
-  return melhor && { ...melhor, forca };
+  return melhor && { ...melhor, ...melhor.depois?.(quadros), forca };
 }
 
 const volta = (v, n) => ((v % n) + n) % n;
@@ -63,6 +65,17 @@ function folhas(g, t, ox, oy, W, H, Z, forca) {
     const x = volta(ox + azar(i, 1, 73) * L + (s * (5 + c * 4) + giro * 6) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 73) * A + s * (7 + c * 5) * Z, A) - 20 * Z;
     g.globalAlpha = forca * 0.9; g.fillStyle = ['#a9c45c', '#e3b04a', '#6fa866'][i % 3];
     const px = Math.round(x / Z) * Z, py = Math.round(y / Z) * Z; g.fillRect(px, py, (giro > 0 ? 2 : 1) * Z, (giro > 0 ? 1 : 2) * Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Bruma rala que vem do brejo, a oeste, e se desfaz antes da praça. Fraca de propósito: não pode esconder ninguém. */
+function bruma(g, t, ox, oy, W, H, Z, forca) {
+  const s = t / 1000, casa = 16 * Z, A = H + 40 * Z; g.fillStyle = '#e4ede4';
+  for (let i = 0; i < 22; i++) {
+    const c = azar(i, 3, 79), wx = 86 + volta(azar(i, 1, 79) * 26 + s * (0.12 + c * 0.16), 26), x = ox + wx * casa, y = volta(oy + azar(i, 2, 79) * A, A) - 20 * Z;
+    const some = Math.min(1, (wx - 86) / 4) * Math.min(1, Math.max(0, (112 - wx) / 14)); if (some <= 0) continue;
+    g.globalAlpha = forca * some * (0.1 + 0.05 * Math.sin(s * 0.4 + i));
+    for (const [dx, dy, l, a] of [[0, 0, 60, 3], [8, -3, 40, 3], [14, 3, 52, 2], [22, -5, 14, 2]]) g.fillRect(Math.round(x / Z + dx - 30) * Z, Math.round(y / Z + dy) * Z, Math.round(l * (0.7 + c * 0.6)) * Z, a * Z);
   }
   g.globalAlpha = 1;
 }
