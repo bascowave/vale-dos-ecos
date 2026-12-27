@@ -271,7 +271,7 @@ body:has(#jogo:not([hidden]) :is(#evento, #covil):not([hidden])) #avisos { top: 
 #menu .eco:hover:not(:disabled) { background: #2f6460; border-color: var(--eco); } #menu .eco[aria-pressed=true] { background: #3a7a70; border-color: var(--humano); } #menu .eco kbd { left: 5px; top: 3px; color: var(--eco); }
 #menu small { display: none; }
 #menu .eco.ativo { border-color: var(--eco); animation: onda 1.8s infinite; }
-#btn-mais { display: none; }
+#menu #btn-mais { display: none; }
 #mais-pop { position: fixed; right: calc(12px + var(--dir)); bottom: calc(74px + var(--pe)); z-index: 4; display: grid; grid-template-columns: repeat(2, minmax(112px, 1fr)); gap: 6px; padding: 8px; background: var(--fundo-solido); }
 #mais-pop button { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 4px 10px; background: var(--alto); border: 2px solid var(--linha); font-size: 14px; text-align: left; white-space: nowrap; }
 #mais-pop button .ic { width: 22px; height: 22px; }
@@ -471,6 +471,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #ag-lista { width: min(340px, calc(100vw - 24px)); max-height: calc(100dvh - 300px - var(--topo) - var(--pe)); }
   #acoes-toque { left: auto; right: calc(12px + var(--dir)); bottom: calc(80px + var(--pe)); align-items: flex-end; gap: 8px; }
   #jogo:has(#painel:not([hidden])) #acoes-toque { display: none; }
+  #jogo:has(#ensino:not([hidden])) #acoes-toque { display: none; }
   #f-comer { width: 48px; height: 48px; padding: 4px; border-radius: 6px; }
   #f-comer .ic { width: 28px; height: 28px; }
   #f-comer kbd { display: none; }
@@ -488,7 +489,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #menu .eco .ic { width: 32px; height: 32px; }
   #menu kbd { display: none; }
   #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.05; letter-spacing: -.02em; }
-  #btn-mais { display: grid; }
+  #menu #btn-mais { display: grid; }
   #area { top: max(24dvh, calc(218px + var(--topo))); } #jogo:has(#painel:not([hidden])) #missao { display: none; }
   #ensino { bottom: calc(84px + var(--pe)); } #jogo:has(#ensino:not([hidden])) #conversa.min { display: none; }
   #area strong { font-size: 32px; } #area span { font-size: 16px; } #missao { padding: 6px 8px; font-size: 13px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #primeiros:not([hidden])) { display: none; }
@@ -581,7 +582,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #menu .ic { width: 24px; height: 24px; } #menu .eco .ic { width: 28px; height: 28px; }
   #menu kbd { display: none; } #menu small { display: block; color: var(--texto); font-size: 10.5px; line-height: 1.05; letter-spacing: -.02em; }
   #menu :is([data-painel=perfil], [data-painel=mapa], [data-painel=pericias], [data-painel=eventos], [data-painel=conquistas]) { display: none; }
-  #btn-mais { display: grid; }
+  #menu #btn-mais { display: grid; }
   #mais-pop { bottom: calc(62px + var(--pe)); right: auto; left: 50%; translate: -50% 0; }
   #acoes-toque { left: auto; right: calc(8px + var(--dir)); bottom: calc(6px + var(--pe)); gap: 7px; }
   #jogo:has(#painel:not([hidden])) #acoes-toque { display: none; }

@@ -185,7 +185,7 @@ export function criarPaineis(J) {
     const v = k ? `${k}|${n}|${al ? 1 : 0}` : '';
     b.hidden = !k; b.classList.toggle('chama', !!k && (e.vida < e.vidaMax / 2 || e.veneno));
     if (v === comidaVista) return; comidaVista = v; if (!k) return;
-    b.replaceChildren(img(k), el('kbd', { ariaHidden: 'true' }, 'Q'), el('span', { class: 'qtd', ariaHidden: 'true' }, `×${n}`), al ? el('span', { class: 'alerta-ven', ariaHidden: 'true' }, '!') : null);
+    b.replaceChildren(img(k), el('kbd', { ariaHidden: 'true' }, 'Q'), el('span', { class: 'qtd', ariaHidden: 'true' }, `×${n}`), ...(al ? [el('span', { class: 'alerta-ven', ariaHidden: 'true' }, '!')] : []));
     b.title = `Comer ${nome(k)} (Q): cura ${J.mundo.itens[k].cura}. Você tem ${n}`;
     b.setAttribute('aria-label', `Comer ${nome(k)}, cura ${J.mundo.itens[k].cura}, ${n} na mochila`);
   }
@@ -455,7 +455,7 @@ export function criarPaineis(J) {
         alvoEl.replaceChildren(
           el('div', { class: 'alvo-cab' }, el('strong', {}, r.nome), el('span', { class: 'alvo-nv ' + (nv(r.pericia) >= r.nivel ? 'ok' : 'duro') }, `${J.mundo.pericias[r.pericia]} ${r.nivel}`)),
           el('div', { class: 'alvo-rec' }, img(r.item), el('span', {}, a.g ? (prog ? `Coletando (${pct}%)` : 'Disponível') : 'Esgotado')),
-          prog ? el('div', { class: 'barra xp' }, el('i', { style: `width:${pct}%` })) : null);
+          ...(prog ? [el('div', { class: 'barra xp' }, el('i', { style: `width:${pct}%` }))] : []));
       }
     }
     // Botão contextual mobile Agir
