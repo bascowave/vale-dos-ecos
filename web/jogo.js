@@ -6,6 +6,7 @@ import { arDe } from './atmosfera.js';
 import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, desenharSulco, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa, temSulco } from './cenario.js';
 import { PORTEIRA, desenharPorteira, porteiraAberta } from './porteira.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './construcoes.js';
+import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
 import { criarMusica } from './musica.js';
@@ -31,10 +32,30 @@ let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const musica = criarMusica();
+const som = criarAudio();
 J.musica = musica;
-let emCena = false;
+J.som = som;
+setTimeout(() => som.preaquecer(), 60);
+let emCena = false, equipadoAntes = null, ultimoTiroEm = -1e9, ultimoTiroXY = '', ultimoOficioEm = -1e9, quedaTocadaEm = -1e9;
+const naVista = (wx, wy) => {
+  if (document.hidden || intro || aguardandoIntro || !J.id || document.body.classList.contains('fora')) return false;
+  const eu = J.ent.get(J.id), cx = cam.pronta ? cam.x / 16 : eu?.px ?? wx, cy = cam.pronta ? cam.y / 16 : eu?.py ?? wy;
+  const rx = W ? W / (32 * Z) + 2 : 16, ry = H ? H / (32 * Z) + 2 : 12;
+  return Math.abs(wx - cx) <= rx && Math.abs(wy - cy) <= ry;
+};
+const distDe = (wx, wy) => {
+  const eu = J.ent.get(J.id), cx = eu?.px ?? cam.x / 16, cy = eu?.py ?? cam.y / 16;
+  return Math.hypot(wx - cx, wy - cy);
+};
+const ganhoAcao = meu => (!meu ? 0.72 : (paineis.agenteJoga() && (!$('#painel').hidden || emCena) ? 0.45 : 1));
 const sincronizarAtenuacao = () => musica.atenuar(!!J.eu?.caido || emCena);
-const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena });
+const aoSomCovil = (tipo, x, y) => {
+  if (tipo === 'estouro' && naVista(x, y)) som.perigo('estouro', { dist: distDe(x, y), canal: 'estouro:covil' });
+  else if (tipo === 'vitoria') som.marco('evento_vitoria', { dist: 0 });
+  else if (tipo === 'derrota') som.marco('evento_derrota', { dist: 0 });
+  else if (tipo === 'chefe') som.chefe(x, { dist: 0, canal: 'chefe:covil' });
+};
+const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena, aoSom: aoSomCovil });
 let intro = null, aguardandoIntro = false;
 function sincronizarMusica() {
   const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
@@ -42,10 +63,10 @@ function sincronizarMusica() {
   if (typeof pintarSom === 'function') pintarSom();
 }
 const GESTOS = ['pointerdown', 'touchend', 'click', 'keydown']; // mantém listeners ativos p/ recuperar após bloqueio/ligação no mobile
+const audioRodando = a => a.getCtx()?.state === 'running';
 function destravarSom() {
-  const c = musica.getCtx();
-  if (c && c.state === 'running') return;
-  if (musica.desbloquear()) sincronizarMusica();
+  const parados = [musica, som].filter(a => !audioRodando(a));
+  if (parados.length && parados.map(a => a.desbloquear()).some(Boolean)) sincronizarMusica();
 }
 for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
@@ -112,10 +133,9 @@ function podarTransientes(t = performance.now()) {
 }
 function onVisibilidade(oculto) {
   podarTransientes(performance.now());
-  if (!oculto) {
-    paineis.aoVoltarFoco(true);
-    if (!J.id) vivos();
-  }
+  if (oculto) { som.pararTudo(); return; }
+  paineis.aoVoltarFoco(true);
+  if (!J.id) vivos();
 }
 
 const rede = criarRede({
@@ -169,7 +189,16 @@ function receber(m) {
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
     case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
-    case 'eu': J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; sincronizarAtenuacao(); if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
+    case 'eu': {
+      const eq = m.equipado ?? {};
+      if (equipadoAntes) {
+        if (eq.arma !== equipadoAntes.arma) som.cortar('arma:' + J.id);
+        if (eq.armadura !== equipadoAntes.armadura) som.cortar('escudo:' + J.id);
+        if (['machado', 'picareta', 'vara', 'foice'].some(k => eq[k] !== equipadoAntes[k])) som.cortar('coleta:' + J.id);
+      }
+      equipadoAntes = { ...eq };
+      J.eu = m; m.recebido = t; paineis.atualizar(); $('#queda').hidden = !m.caido; sincronizarAtenuacao(); if (!m.caido) $('#q-causa').textContent = $('#q-dica').textContent = ''; else $('#q-causa').textContent ||= 'Voltando para a vila…'; break;
+    }
     case 'q':
       if (m.reset) limparEntidades();
       for (const id of m.s) {
@@ -199,9 +228,26 @@ function receber(m) {
       for (const f of m.f) efeito(f, t);
       if (m.cam) alvoCam = { x: m.cam[0], y: m.cam[1] };
       break;
-    case 'evento': paineis.diario(m); if (m.tipo === 'conquista') { avisar(m.texto, 'bom'); paineis.conquistas.pedir(); } if (m.tipo === 'morte') { const comida = Object.keys(J.eu?.mochila ?? {}).some(k => J.mundo.itens[k].cura); $('#q-causa').textContent = m.texto; $('#q-dica').textContent = comida ? 'Tente um alvo mais fraco ou um equipamento melhor.' : 'Leve comida na mochila: seu personagem come sozinho quando a vida baixa.'; }
+    case 'evento': paineis.diario(m);
+      if (m.tipo === 'conquista') { avisar(m.texto, 'bom'); paineis.conquistas.pedir(); }
+      if (m.tipo === 'morte') { if (t - quedaTocadaEm > 400) som.perigo('queda', { dist: 0, canal: 'queda:' + J.id }); const comida = Object.keys(J.eu?.mochila ?? {}).some(k => J.mundo.itens[k].cura); $('#q-causa').textContent = m.texto; $('#q-dica').textContent = comida ? 'Tente um alvo mais fraco ou um equipamento melhor.' : 'Leve comida na mochila: seu personagem come sozinho quando a vida baixa.'; }
+      if (m.tipo === 'oficio') { if (/consertad/i.test(m.texto)) som.oficio('conserto', { dist: 0, canal: 'oficio:' + J.id }); else if (t - ultimoOficioEm > 400) som.oficio('bancada', { dist: 0, canal: 'oficio:' + J.id }); }
       if (m.tipo === 'plano_concluido' && performance.now() - reciboEm < 1000) break; // o recibo já disse que terminou
-      if (m.tipo === 'venda') { reciboEm = performance.now(); avisar(m.texto, m.texto.startsWith('Nada') ? '' : 'bom'); paineis.vendeu(); } else if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido', 'primeiros', 'premio'].includes(m.tipo)) avisar(m.texto, 'bom'); else if (['plano_falhou', 'aviso', 'luta'].includes(m.tipo)) avisar(m.texto, 'ruim'); else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite', 'ocorrencia', 'folego'].includes(m.tipo)) avisar(m.texto); break; // evento_fim tem cartão próprio
+      if (m.tipo === 'venda') { reciboEm = performance.now(); if (!m.texto.startsWith('Nada')) som.marco('moedas_venda', { dist: 0 }); avisar(m.texto, m.texto.startsWith('Nada') ? '' : 'bom'); paineis.vendeu(); }
+      else if (['nivel', 'patente', 'contrato', 'contrato_pronto', 'missao', 'chefe', 'plano_concluido', 'primeiros', 'premio'].includes(m.tipo)) {
+        if (m.tipo === 'patente') som.marco('subir_patente', { dist: 0 });
+        else if (m.tipo === 'chefe') som.marco('evento_vitoria', { dist: 0 });
+        else if (['contrato', 'contrato_pronto', 'missao', 'primeiros', 'premio'].includes(m.tipo)) som.marco('missao_pronta', { dist: 0 });
+        avisar(m.texto, 'bom');
+      } else if (['plano_falhou', 'aviso', 'luta'].includes(m.tipo)) {
+        if (m.tipo === 'aviso' && /quebrou|para quebrar/i.test(m.texto)) som.perigo('quebra', { dist: 0, canal: 'quebra:eu' });
+        else if (m.tipo === 'luta' && /enfureceu/i.test(m.texto)) som.marco('furia', { dist: 0 });
+        avisar(m.texto, 'ruim');
+      } else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite', 'ocorrencia', 'folego'].includes(m.tipo)) {
+        if (m.tipo === 'mercado') som.marco('moedas_venda', { dist: 0 });
+        avisar(m.texto);
+      }
+      break; // evento_fim tem cartão próprio
     case 'chat': paineis.chat(m); break;
     case 'grupo': J.grupo = m; doGrupo = new Set(m.membros.map(q => q.i)); paineis.grupoMudou(); break;
     case 'perfil': paineis.perfilChegou(m); break;
@@ -213,7 +259,10 @@ function receber(m) {
     case 'chefes': paineis.agenda.chegou(m); break;
     case 'covil': covil.chegou(m); break;
     case 'eventos': paineis.ev.pessoal(m); break;
-    case 'resultado': paineis.ev.resultado(m); break;
+    case 'resultado':
+      if (m.estado === 'concluida') som.marco('evento_vitoria', { dist: 0 });
+      else if (m.estado === 'fracassada') som.marco('evento_derrota', { dist: 0 });
+      paineis.ev.resultado(m); break;
     case 'erro': avisar(m.texto, 'ruim'); break;
   }
 }
@@ -226,7 +275,10 @@ function avisar(texto, classe = '') {
 }
 function efeito(f, t) {
   if (f.k === 'pedra_batch') {
-    if (!document.hidden) covil.efeito(f.pedras ? f : { ...f, pedras: f.pontos ?? [] }, t);
+    if (!document.hidden) {
+      covil.efeito(f.pedras ? f : { ...f, pedras: f.pontos ?? [] }, t);
+      if (covil.dentro()) som.perigo('aviso', { dist: 0, canal: 'aoe:covil' });
+    }
     return;
   }
   if (document.hidden) {
@@ -234,19 +286,85 @@ function efeito(f, t) {
     return;
   }
   const cor = { dano: f.i === J.id ? '#ff8f78' : '#fff6e0', cura: '#a5e887', nivel: HUMANO };
-  if (f.k === 'dano') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); if (f.de) relogioGolpe.set(f.de, t); const a = J.ent.get(f.i); if (a) a.ferido = t; }
-  else if (f.k === 'veneno') { flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: '#b6e36a', t }); const a = J.ent.get(f.i); if (a) a.ferido = t; }
-  else if (f.k === 'aviso') { perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms }); relogioAviso.set(f.i, { t, dura: f.ms }); }
-  else if (f.k === 'tiro') { tiros.push({ x: f.x, y: f.y, de: f.de, t }); }
-  else if (f.k === 'cura') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
-  else if (f.k === 'item') flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
-  else if (f.k === 'nivel') flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
-  else if (f.k === 'conquista') flutuantes.push({ x: f.x, y: f.y, s: 'Conquista épica', cor: cor.nivel, t, grande: 1 });
-  else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45, px: f.x, py: f.y });
-  else if (f.k === 'sussurro') brejoCalado() || sussurros.push({ x: f.x, y: f.y, s: f.s, t });
-  else if (f.k === 'ponto') apanhou.set(f.x + ',' + f.y, t);
-  else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
-  else covil.efeito(f, t);
+  if (f.k === 'dano') {
+    flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: cor.dano, t }); if (f.de) relogioGolpe.set(f.de, t);
+    const a = J.ent.get(f.i), de = f.de ? J.ent.get(f.de) : null; if (a) a.ferido = t;
+    const ax = a?.px ?? f.x, ay = a?.py ?? f.y, meu = de?.i === J.id, euAlvo = f.i === J.id;
+    if (meu || euAlvo || naVista(ax, ay)) {
+      const d = meu || euAlvo ? 0 : distDe(ax, ay), gn = ganhoAcao(meu || euAlvo), veioDeTiro = t - ultimoTiroEm < 65 && ultimoTiroXY === `${f.x},${f.y}`;
+      if (de?.k === 'j') som.espada(meu ? J.eu?.equipado?.arma : de.q?.[0], { dist: d, ganho: gn, canal: 'arma:' + de.i });
+      else if (de?.k === 'c' && !veioDeTiro) som.mobAtaque(de.t, { dist: d, ganho: gn, canal: 'mob:' + de.i });
+      if (a?.k === 'c') som.mobFerido(a.t, { dist: d, ganho: gn * 0.85, canal: 'ferido:' + a.i });
+      else if (euAlvo || a?.k === 'j') som.escudo(euAlvo ? J.eu?.equipado?.armadura : a?.q?.[1], { dist: d, ganho: euAlvo ? 1 : 0.72, canal: 'escudo:' + (a?.i ?? f.i) });
+    }
+  } else if (f.k === 'veneno') {
+    flutuantes.push({ x: f.x, y: f.y, s: String(f.v), cor: '#b6e36a', t }); const a = J.ent.get(f.i); if (a) a.ferido = t;
+    if (f.i === J.id || naVista(f.x, f.y)) som.perigo('veneno', { dist: f.i === J.id ? 0 : distDe(f.x, f.y), canal: 'veneno:' + f.i });
+  } else if (f.k === 'aviso') {
+    perigos.push({ x: f.x, y: f.y, r: f.r, t, ate: t + f.ms, estourou: false }); relogioAviso.set(f.i, { t, dura: f.ms });
+    if (naVista(f.x, f.y)) som.perigo('aviso', { dist: distDe(f.x, f.y), canal: 'aviso:' + (f.i ?? 'chao') });
+  } else if (f.k === 'tiro') {
+    tiros.push({ x: f.x, y: f.y, de: f.de, t }); ultimoTiroEm = t; ultimoTiroXY = `${f.x},${f.y}`;
+    if (naVista(f.x, f.y) || (f.de && naVista(f.de[0], f.de[1]))) som.perigo('tiro', { dist: distDe(f.x, f.y), canal: 'tiro:' + (f.de ? f.de[0] + ',' + f.de[1] : 'x') });
+  } else if (f.k === 'cura') {
+    flutuantes.push({ x: f.x, y: f.y, s: '+' + f.v, cor: cor.cura, t });
+    const a = J.ent.get(f.i), meu = f.i === J.id;
+    if (meu || naVista(f.x, f.y)) {
+      if (a?.k === 'c') som.mobAtaque(a.t, { dist: distDe(f.x, f.y), canal: 'mob:' + a.i });
+      else {
+        const recent = meu && J.ultimoConsumo && t - J.ultimoConsumo.em < 2000 ? J.ultimoConsumo.item : '';
+        const item = recent || Object.entries(J.mundo?.itens ?? {}).find(([, it]) => it.tipo === 'comida' && it.cura === f.v)?.[0] || '';
+        som.consumir(item, { dist: meu ? 0 : distDe(f.x, f.y), canal: 'consumo:' + (f.i ?? 'eu') });
+      }
+    }
+  } else if (f.k === 'item') {
+    flutuantes.push({ x: f.x, y: f.y, s: '+' + f.q, item: f.t, cor: '#fff6e0', t });
+    const meu = f.i === J.id;
+    if (meu || naVista(f.x, f.y)) {
+      const ator = J.ent.get(f.i), d = meu ? 0 : distDe(f.x, f.y), gn = ganhoAcao(meu);
+      const rec = J.mundo?.receitas?.[f.t];
+      const pertoEst = rec && (ator?.z === 'oficio' || (J.mundo?.estruturas ?? []).some(s => /fogueira|forja|bancada/.test(s.tipo) && Math.max(Math.abs(s.x - f.x), Math.abs(s.y - f.y)) <= 2));
+      if (pertoEst) { ultimoOficioEm = t; som.oficio(rec.estacao, { dist: d, ganho: gn, canal: 'oficio:' + (f.i ?? 'eu') }); }
+      else {
+        let recTipo = null;
+        for (const e of J.ent.values()) if (e.k === 'r' && Math.max(Math.abs(e.x - f.x), Math.abs(e.y - f.y)) <= 2 && J.mundo?.recursos?.[e.t]?.item === f.t) { recTipo = e.t; break; }
+        if (!recTipo && ['corte', 'mineracao', 'pesca', 'coleta'].includes(ator?.z)) {
+          recTipo = Object.entries(J.mundo?.recursos ?? {}).find(([, r]) => r.item === f.t)?.[0] ?? null;
+        }
+        if (recTipo && J.mundo?.recursos?.[recTipo]) som.coleta(J.mundo.recursos[recTipo].pericia, recTipo, { dist: d, ganho: gn, canal: 'coleta:' + (f.i ?? 'eu') });
+        else if (meu) som.marco('saque_item', { dist: 0 });
+      }
+    }
+  } else if (f.k === 'nivel') {
+    flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
+    if (f.i === J.id) som.marco('subir_nivel', { dist: 0 });
+  } else if (f.k === 'conquista') {
+    flutuantes.push({ x: f.x, y: f.y, s: 'Conquista épica', cor: cor.nivel, t, grande: 1 });
+    if (f.i === J.id) som.marco('conquista_epica', { dist: 0 });
+  } else if (f.k === 'morte') {
+    if (naVista(f.x, f.y)) {
+      const d = distDe(f.x, f.y);
+      if (f.t === 'covil_casulo' || f.t === 'covil_raiz') som.perigo('quebra', { dist: d, canal: 'ferido:' + (f.i ?? f.t) });
+      else if (f.t && J.mundo?.criaturas?.[f.t]?.chefe) som.chefe(f.t, { dist: d, rate: 0.88, canal: 'chefe:' + f.t });
+      else som.mobFerido(f.t, { dist: d, rate: 0.88, ganho: 0.95, canal: 'ferido:' + (f.i ?? f.t) });
+    }
+  } else if (f.k === 'queda') {
+    if (f.i === J.id) quedaTocadaEm = t;
+    if (f.i === J.id || naVista(f.x, f.y)) som.perigo('queda', { dist: f.i === J.id ? 0 : distDe(f.x, f.y), ganho: f.i === J.id ? 1 : 0.65, canal: 'queda:' + (f.i ?? 'eu') });
+  } else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45, px: f.x, py: f.y });
+  else if (f.k === 'sussurro') {
+    if (brejoCalado()) return;
+    sussurros.push({ x: f.x, y: f.y, s: f.s, t });
+    if (naVista(f.x, f.y)) som.marco('sussurro_vale', { dist: distDe(f.x, f.y) });
+  } else if (f.k === 'ponto') {
+    apanhou.set(f.x + ',' + f.y, t);
+    if (naVista(f.x, f.y)) som.escudo('ponto_evento', { dist: distDe(f.x, f.y), canal: 'ponto:' + f.x + ',' + f.y });
+  } else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
+  else {
+    covil.efeito(f, t);
+    if (f.k === 'abrigo') som.chefe('escora_viva', { dist: 0, canal: 'chefe:covil' });
+    else if ((f.k === 'brasa' || f.k === 'pedra') && naVista(f.x, f.y)) som.perigo('aviso', { dist: distDe(f.x, f.y), canal: 'aoe:covil' });
+  }
   if (flutuantes.length > 80) flutuantes.shift();
 }
 
@@ -375,6 +493,7 @@ function quadro(t) {
   perigos = perigos.filter(p => t < p.ate + 160);
   for (const p of perigos) {
     const l = (p.r * 2 + 1) * 16 * Z, x = X(p.x - p.r), y = Y(p.y - p.r), f = Math.min(1, (t - p.t) / (p.ate - p.t)), estouro = t > p.ate;
+    if (estouro && !p.estourou) { p.estourou = true; if (naVista(p.x, p.y)) som.perigo('estouro', { dist: distDe(p.x, p.y), canal: 'estouro:' + p.x + ',' + p.y }); }
     g.fillStyle = estouro ? '#fff0c8b0' : '#e0402c48'; g.fillRect(x, y, l, l); if (!estouro) { const k = l * f; g.fillStyle = '#e0402c70'; g.fillRect(x + (l - k) / 2, y + (l - k) / 2, k, k); }
     g.strokeStyle = '#ff7a5c'; g.lineWidth = Z; g.strokeRect(x + Z / 2, y + Z / 2, l - Z, l - Z);
   }
@@ -666,7 +785,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { som.pararTudo(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
@@ -680,16 +799,18 @@ ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }
 async function vivos() {
   if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
-// ---------- controle de música ----------
-const somBtn = $('#som-btn'), somPop = $('#som-pop'), somFaixa = $('#som-faixa'), somVol = $('#som-mus-vol'), somPct = $('#som-mus-pct'), somMudo = $('#som-mudo');
-let timerSom = null;
+// ---------- controle de som (efeitos e música) ----------
+const somBtn = $('#som-btn'), somPop = $('#som-pop'), somFaixa = $('#som-faixa'), somSfxVol = $('#som-vol'), somSfxPct = $('#som-pct'), somVol = $('#som-mus-vol'), somPct = $('#som-mus-pct'), somMudo = $('#som-mudo');
+let timerSom = null, ultimoCliqueSom = -1e9;
 function pintarSom() {
-  const s = musica.estado(), pct = Math.round(s.vol * 100), off = s.mudo || pct === 0;
+  const s = musica.estado(), e = som.estado(), pctM = Math.round(s.vol * 100), pctS = Math.round(e.vol * 100);
+  const off = (s.mudo || pctM === 0) && (e.mudo || pctS === 0);
   somBtn.classList.toggle('mudo', off);
-  somBtn.setAttribute('aria-label', off ? 'Música desligada' : `Música ligada, ${pct}%`);
+  somBtn.setAttribute('aria-label', off ? 'Som desligado' : `Som ligado. Efeitos ${pctS}%, música ${pctM}%`);
   somFaixa.textContent = s.titulo;
-  somVol.value = String(pct); somPct.textContent = `${pct}%`;
-  somMudo.textContent = s.mudo ? 'Ativar' : 'Silenciar';
+  somSfxVol.value = String(pctS); somSfxPct.textContent = `${pctS}%`;
+  somVol.value = String(pctM); somPct.textContent = `${pctM}%`;
+  somMudo.textContent = s.mudo && e.mudo ? 'Ativar' : 'Silenciar';
 }
 function fecharSom() {
   if (!somPop.hidden) { somPop.hidden = true; somBtn.setAttribute('aria-expanded', 'false'); }
@@ -698,8 +819,15 @@ function fecharSom() {
 somBtn.addEventListener('click', e => {
   e.stopPropagation(); destravarSom(); const abrir = somPop.hidden;
   somPop.hidden = !abrir; somBtn.setAttribute('aria-expanded', String(abrir));
-  if (abrir) { pintarSom(); timerSom ??= setInterval(pintarSom, 1000); }
+  if (abrir) { som.ui('clique'); pintarSom(); timerSom ??= setInterval(pintarSom, 1000); }
   else if (timerSom) { clearInterval(timerSom); timerSom = null; }
+});
+somSfxVol.addEventListener('input', () => {
+  const v = Number(somSfxVol.value) / 100;
+  destravarSom();
+  if (v > 0 && som.estado().mudo) som.setMudo(false);
+  som.setVolume(v); pintarSom();
+  const agora = performance.now(); if (v > 0 && agora - ultimoCliqueSom >= 90) { ultimoCliqueSom = agora; som.ui('clique'); }
 });
 somVol.addEventListener('input', () => {
   const v = Number(somVol.value) / 100;
@@ -707,7 +835,13 @@ somVol.addEventListener('input', () => {
   if (v > 0 && musica.estado().mudo) musica.setMudo(false);
   musica.setVolume(v); pintarSom();
 });
-somMudo.addEventListener('click', () => { destravarSom(); musica.setMudo(!musica.estado().mudo); pintarSom(); });
+somMudo.addEventListener('click', () => {
+  destravarSom();
+  const novoMudo = !(musica.estado().mudo && som.estado().mudo);
+  musica.setMudo(novoMudo); som.setMudo(novoMudo);
+  if (novoMudo) som.pararTudo();
+  pintarSom();
+});
 document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && !somPop.hidden) fecharSom(); });
 pintarSom();

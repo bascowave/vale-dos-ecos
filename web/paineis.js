@@ -132,7 +132,7 @@ export function criarPaineis(J) {
   }
   function comer() {
     const e = J.eu; if (!e || !J.mundo) return; const k = comida();
-    if (!k) J.avisar('Sem comida na mochila. O cofre, a fogueira e Iara, na vila, resolvem isso.', 'ruim'); else if (e.vida >= e.vidaMax && !e.veneno) J.avisar('Sua vida já está cheia.'); else J.enviar({ t: 'comer', item: k });
+    if (!k) J.avisar('Sem comida na mochila. O cofre, a fogueira e Iara, na vila, resolvem isso.', 'ruim'); else if (e.vida >= e.vidaMax && !e.veneno) J.avisar('Sua vida já está cheia.'); else { J.ultimoConsumo = { item: k, em: performance.now() }; J.enviar({ t: 'comer', item: k }); }
   }
   $('#f-comer').addEventListener('click', ev => { soltar(ev); comer(); });
   let comidaVista = '';
@@ -227,9 +227,10 @@ export function criarPaineis(J) {
   function ligarEventos() { if (botoes.eventos) return; const m = ['eventos', 'Eventos', 'v']; MENU.splice(MENU.findIndex(q => q[0] === 'mapa'), 0, m); botaoDoMenu(m, botoes.mapa); document.body.classList.add('com-eventos'); ligarLetras(comLetras); }
 
   function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
-  function abrir(id, aba, npc = null) { if (!id) return; if (pequena.matches && conversaAberta) { conversaAberta = rapida = false; pintarConversa(); } aberto = id; falando = npc; for (const f of Object.values(filtros)) f.q = ''; $('#painel').classList.toggle('do-eco', id === 'eco'); if (id === 'perfil') pedirPerfil(); if (id === 'eventos') ev.aoAbrir(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'conquistas') cq.abriu(); if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(true);
+  function abrir(id, aba, npc = null) { if (!id) return; if ($('#painel').hidden || aberto !== id) J.som?.ui('abrir'); if (pequena.matches && conversaAberta) { conversaAberta = rapida = false; pintarConversa(); } aberto = id; falando = npc; for (const f of Object.values(filtros)) f.q = ''; $('#painel').classList.toggle('do-eco', id === 'eco'); if (id === 'perfil') pedirPerfil(); if (id === 'eventos') ev.aoAbrir(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'conquistas') cq.abriu(); if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(true);
     if (!$('#painel').contains(document.activeElement)) abridor = document.activeElement; if (porTeclado) $('#painel-titulo').focus({ preventScroll: true }); }
   function fechar() {
+    if (!$('#painel').hidden) J.som?.ui('clique');
     const dentro = $('#painel').contains(document.activeElement); aberto = falando = null; if (dentro) document.activeElement.blur(); $('#painel').hidden = true; marcar();
     if (dentro && porTeclado && abridor !== document.body && abridor?.isConnected) abridor.focus(); abridor = null;
   }
@@ -299,7 +300,7 @@ export function criarPaineis(J) {
     const devolver = lembrarFoco(); corpo.replaceChildren(...partes.filter(p => !rodape.includes(p))); pe.replaceChildren(...rodape); pe.hidden = !rodape.length; filtrar(); corpo.scrollTop = rolo; devolver();
     if (mostrarSel) { mostrarSel = false; corpo.querySelector('.vaga.sel')?.scrollIntoView({ block: 'nearest' }); }
   }
-  const abas = (l, atual, f) => el('div', { class: 'abas' }, l.map(([id, r]) => el('button', { ariaPressed: String(id === atual), onclick: () => f(id) }, r)));
+  const abas = (l, atual, f) => el('div', { class: 'abas' }, l.map(([id, r]) => el('button', { ariaPressed: String(id === atual), onclick: () => { if (id !== atual) J.som?.ui('clique'); f(id); } }, r)));
 
   const cq = criarConquistas(J, { el, abas, selecao: (...a) => selecao(...a), verPerfil, abrir, redesenhar: () => desenhar(true), aberto: () => aberto });
   const PAINEIS = {
@@ -458,7 +459,7 @@ export function criarPaineis(J) {
       const retirar = () => { const q = Math.min(cabem, sel.q ?? 1); if (q) plano([{ acao: 'retirar', item: k, quantidade: q }]); };
       const b = (r, f, c = '') => el('button', { class: 'fino ' + c, onclick: f }, r);
       return el('div', { class: 'cartao detalhe' }, el('div', { class: 'acoes' }, img(k), el('strong', {}, `${nome(k)}${n > 1 ? ` × ${n}` : ''}`), naWiki(k, 'Ver na wiki')), info.length > 0 && el('p', { class: 'fraco' }, info),
-        el('div', { class: 'acoes' }, onde === 'mochila' ? [i.cura && b('Comer', () => J.enviar({ t: 'comer', item: k }), 'forte'), i.slot && el('button', { class: 'fino forte', disabled: !podeVestir, title: podeVestir ? '' : `Precisa de ${per} ${i.nivel}`, onclick: () => J.enviar({ t: 'equipar', item: k }) }, 'Equipar'), b('Guardar', () => plano([{ acao: 'depositar', item: k }])), ...falando ? [] : [...vender(k, n), b('Largar 1', () => J.enviar({ t: 'largar', item: k, quantidade: 1 })), n > 1 && b('Largar tudo', () => J.enviar({ t: 'largar', item: k }))]] : onde === 'cofre' ? cabem ? [cabem > 1 && el('input', { type: 'number', min: 1, max: cabem, value: Math.min(cabem, sel.q ?? 1), ariaLabel: 'Quantidade para retirar', oninput: ev => { sel.q = inteiro(ev.target.value, cabem); }, onchange: ev => { ev.target.value = sel.q = inteiro(ev.target.value, cabem); }, onkeydown: ev => { if (ev.key === 'Enter') { sel.q = inteiro(ev.target.value, cabem); retirar(); } } }), b('Retirar', retirar, 'forte'), cabem > 1 && b(`Retirar ${cabem}`, () => plano([{ acao: 'retirar', item: k, quantidade: cabem }]))] : el('p', { class: 'fraco' }, 'Mochila cheia: abra espaço para retirar.') : null));
+        el('div', { class: 'acoes' }, onde === 'mochila' ? [i.cura && b('Comer', () => { J.ultimoConsumo = { item: k, em: performance.now() }; J.enviar({ t: 'comer', item: k }); }, 'forte'), i.slot && el('button', { class: 'fino forte', disabled: !podeVestir, title: podeVestir ? '' : `Precisa de ${per} ${i.nivel}`, onclick: () => { const c = i.slot === 'arma' ? 'arma:' : i.slot === 'armadura' ? 'escudo:' : 'coleta:'; J.som?.cortar(c + J.id); J.som?.ui('clique'); J.enviar({ t: 'equipar', item: k }); } }, 'Equipar'), b('Guardar', () => plano([{ acao: 'depositar', item: k }])), ...falando ? [] : [...vender(k, n), b('Largar 1', () => J.enviar({ t: 'largar', item: k, quantidade: 1 })), n > 1 && b('Largar tudo', () => J.enviar({ t: 'largar', item: k }))]] : onde === 'cofre' ? cabem ? [cabem > 1 && el('input', { type: 'number', min: 1, max: cabem, value: Math.min(cabem, sel.q ?? 1), ariaLabel: 'Quantidade para retirar', oninput: ev => { sel.q = inteiro(ev.target.value, cabem); }, onchange: ev => { ev.target.value = sel.q = inteiro(ev.target.value, cabem); }, onkeydown: ev => { if (ev.key === 'Enter') { sel.q = inteiro(ev.target.value, cabem); retirar(); } } }), b('Retirar', retirar, 'forte'), cabem > 1 && b(`Retirar ${cabem}`, () => plano([{ acao: 'retirar', item: k, quantidade: cabem }]))] : el('p', { class: 'fraco' }, 'Mochila cheia: abra espaço para retirar.') : null));
     };
     const eq = Object.values(e.equipado), cofre = Object.entries(e.cofre);
     const livres = Math.max(0, e.espacos - total), porTipo = l => Object.entries(l).sort(([a], [b]) => ORDEM.indexOf(m.itens[a].tipo) - ORDEM.indexOf(m.itens[b].tipo) || nome(a).localeCompare(nome(b)));
