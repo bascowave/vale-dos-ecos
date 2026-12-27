@@ -55,6 +55,13 @@
   "a": 72,
   "regiao": "Ladeira"
  },
+ "galpao": {
+  "x": 544,
+  "y": 32,
+  "l": 64,
+  "a": 64,
+  "regiao": "Porteira"
+ },
  "casa_aberta_fogo_0": {
   "x": 272,
   "y": 96,

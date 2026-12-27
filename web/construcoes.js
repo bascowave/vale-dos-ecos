@@ -1,7 +1,7 @@
 // Construções com desenho próprio, no lugar da casa comum. A folha nasce em arte/construcoes; quem é o quê vem do servidor, no campo `obra` de cada casa.
 
 /** Lugar na folha: [x, y, largura, altura], em pixels. A base encosta na base da casa, e a sobra sobe. */
-export const OBRAS = { taverna: [0, 16, 80, 80], ferraria: [80, 16, 80, 80], capela: [160, 0, 64, 96], moinho: [224, 0, 64, 96], casa_pescador: [288, 32, 64, 64], torre: [352, 0, 64, 96], casa_aberta: [416, 24, 64, 72], boca_mina: [480, 24, 64, 72] };
+export const OBRAS = { taverna: [0, 16, 80, 80], ferraria: [80, 16, 80, 80], capela: [160, 0, 64, 96], moinho: [224, 0, 64, 96], casa_pescador: [288, 32, 64, 64], torre: [352, 0, 64, 96], casa_aberta: [416, 24, 64, 72], boca_mina: [480, 24, 64, 72], galpao: [544, 32, 64, 64] };
 /** O sino da capela: de onde sai na folha e onde fica na torre. Só aparece para quem ajudou a fundi-lo. */
 const SINO = { x: 256, y: 96, l: 16, dx: 28, dy: 25 };
 /** As pás do moinho têm quatro quadros de 64 × 64 nesta linha da folha. O do vale está parado, como conta a história. */

@@ -85,6 +85,7 @@ var OBRAS_VILAREJO = map[string]struct {
 	"atalaia": {1, "torre"},
 	"abrigo":  {0, "casa_aberta"},
 	"ladeira": {0, "boca_mina"},
+	"porteira": {2, "galpao"},
 }
 
 // REGIOES são as regiões que dão forma ao terreno. Os vilarejos entram depois, nos vãos entre elas.
