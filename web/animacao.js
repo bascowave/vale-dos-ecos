@@ -26,7 +26,8 @@ const FOLHAS = {
   soberano: { ...PADRAO, arquivo: 'soberano.png', lado: 128, sola: 24, acima: 71, sombra: 24 },
   urso: { ...PADRAO, arquivo: 'urso.png', lado: 80, sola: 12, acima: 5, sombra: 12 },
 };
-const IMPACTO = 160, VOLTA = 420; // ms depois do golpe
+const IMPACTO_GRANDE = 380, VOLTA_GRANDE = 620, FIM_GRANDE = 880;
+const IMPACTO_PEQUENO = 90, VOLTA_PEQUENO = 220, FIM_PEQUENO = 450;
 
 /** Resolve quando todas as folhas carregaram ou falharam. */
 const carregar = f => {
@@ -49,29 +50,52 @@ export function carregarFolhasDoCovil() {
 /** Os inimigos das missões usam o corpo de uma criatura do vale. */
 export function vestirComo(tipo, base) { if (FOLHAS[base]) FOLHAS[tipo] = FOLHAS[base]; }
 export const animacao = tipo => (Object.hasOwn(FOLHAS, tipo) && FOLHAS[tipo].img ? FOLHAS[tipo] : null);
+/** Atraso em ms até o quadro de impacto: 380 para grandes/chefes, 90 para menores, 45 sem folha. */
+export const atrasoContato = tipo => {
+  const f = animacao(tipo);
+  return !f ? 45 : f.lado >= 96 ? IMPACTO_GRANDE : IMPACTO_PEQUENO;
+};
 
 /**
  * Qual quadro mostrar. `golpe` e `ferido`: ms desde o último golpe dado e levado. `aviso`: quanto do golpe anunciado já passou, em ms, e quanto dura.
  * `fase` desencontra a respiração de quem está lado a lado.
  */
 export function quadroDe(f, t, { anda = false, golpe = Infinity, ferido = Infinity, aviso = null, fase = 0, calmo = false } = {}) {
-  const [recolhe, ergue, segura, desce, impacto, volta] = f.bater;
+  const [recolhe, ergue, segura, desce, impacto, volta] = f.bater, grande = f.lado >= 96;
   if (aviso && aviso.passou < aviso.dura) {
-    const falta = aviso.dura - aviso.passou, p = aviso.passou / aviso.dura;
-    return falta < 90 ? desce : p < 0.25 ? recolhe : p < 0.4 ? ergue : segura;
+    const p = aviso.passou / aviso.dura;
+    if (p < 0.20) return recolhe;
+    if (p < 0.38) return ergue;
+    if (p < 0.86) return !calmo && Math.floor((aviso.passou - aviso.dura * 0.38) / 220) % 2 === 1 ? ergue : segura;
+    return desce;
   }
-  const depois = Math.min(golpe, aviso ? aviso.passou - aviso.dura : Infinity);
-  if (depois < 45) return desce;
-  if (depois < IMPACTO) return impacto;
-  if (depois < VOLTA) return volta;
+  if (aviso && aviso.passou >= aviso.dura) {
+    const posAviso = aviso.passou - aviso.dura;
+    if (posAviso < 180) return impacto;
+    if (posAviso < 440) return volta;
+  }
+  if (grande) {
+    if (golpe < 90) return recolhe;
+    if (golpe < 185) return ergue;
+    if (golpe < 285) return segura;
+    if (golpe < IMPACTO_GRANDE) return desce;
+    if (golpe < VOLTA_GRANDE) return impacto;
+    if (golpe < FIM_GRANDE) return volta;
+  } else {
+    if (golpe < 30) return ergue;
+    if (golpe < 60) return segura;
+    if (golpe < IMPACTO_PEQUENO) return desce;
+    if (golpe < VOLTA_PEQUENO) return impacto;
+    if (golpe < FIM_PEQUENO) return volta;
+  }
   if (f.dano !== undefined && ferido < 200) return f.dano;
-  if (anda) return f.andar[Math.floor(t / 130) % f.andar.length];
-  return calmo ? f.parado[0] : f.parado[Math.floor(t / 260 + fase) % f.parado.length];
+  if (anda) return f.andar[Math.floor(t / (grande ? 175 : 105)) % f.andar.length];
+  return calmo ? f.parado[0] : f.parado[Math.floor(t / (grande ? 280 : 260) + fase) % f.parado.length];
 }
 
 /** Desenha um quadro com a sola no pé da casa em (x, y), na escala Z. */
-export function desenharQuadro(g, f, n, x, y, Z, vira) {
-  const l = f.lado * Z, px = x + (8 - f.lado / 2) * Z, py = y + (16 - f.lado + f.sola) * Z;
+export function desenharQuadro(g, f, n, x, y, Z, vira, deslize = 0) {
+  const l = f.lado * Z, px = x + (8 - f.lado / 2) * Z, py = y + (16 - f.lado + f.sola + Math.round(deslize)) * Z;
   g.save(); if (vira) { g.translate(px + l, py); g.scale(-1, 1); } else g.translate(px, py);
   g.drawImage(f.img, n * f.lado, 0, f.lado, f.lado, 0, 0, l, l); g.restore();
 }

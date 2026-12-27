@@ -1,6 +1,6 @@
-// SFX v4 ("Meio Termo"): Stereo Offline-Baked Foley, ataque 0ms, IR 0.22s, polifonia 1:1 (MAX_FAM=3, MAX_VOZES=12).
+// SFX v4 ("Meio Termo"): Stereo Offline-Baked Foley, ataque 0ms, IR 0.22s, polifonia 1:1 (MAX_FAM=3, MAX_FAM_PERIGO=4, MAX_VOZES=14).
 export const SR_SFX=24000;
-const CHAVE='vale.som',MAX_VOZES=12,MAX_FAM=3,D0=3,D1=14,TWO=Math.PI*2;
+const CHAVE='vale.som',MAX_VOZES=14,MAX_FAM=3,MAX_FAM_PERIGO=4,TETO=.215,JOELHO=.155,D0=3,D1=14,TWO=Math.PI*2;
 const RR_R=[.968,1.014,.988,1.035],RR_G=[.96,1.03,.98,1.04];
 const S='sine',TR='triangle',SW='sawtooth',LP='lowpass',BP='bandpass',HP='highpass';
 const clamp01=v=>Math.max(0,Math.min(1,Number.isFinite(v)?v:0));
@@ -11,7 +11,7 @@ function lerP(){try{const r=typeof localStorage!='undefined'&&localStorage.getIt
 function salP(p){try{if(typeof localStorage!='undefined'){const c=JSON.parse(localStorage.getItem(CHAVE)||'{}')||{};localStorage.setItem(CHAVE,JSON.stringify({...c,mudo:p.mudo,vol:p.vol}));}}catch{}}
 
 // ---------- Buffers globais 24 kHz ----------
-let baseRuido=null,baseIR=null;const shCurvas=new Map();
+let baseRuido=null,baseIR=null,baseTeto=null;const shCurvas=new Map();
 function obterRuido(){
   if(baseRuido)return baseRuido;
   const n=Math.round(SR_SFX*1.2),d=new Float32Array(n),r=lcg(0x51a7c3d1);
@@ -34,6 +34,12 @@ function obterCurva(k){
   const n=256,a=new Float32Array(n),nm=Math.tanh(k);
   for(let i=0;i<n;i++)a[i]=Math.tanh((i*2/(n-1)-1)*k)/nm;
   shCurvas.set(key,a);return a;
+}
+function obterTeto(){
+  if(baseTeto)return baseTeto;
+  const n=2049,a=new Float32Array(n),r=TETO-JOELHO;
+  for(let i=0;i<n;i++){const x=i*2/(n-1)-1,ax=Math.abs(x);a[i]=ax<=JOELHO?x:Math.sign(x)*Math.min(TETO,JOELHO+r*Math.tanh((ax-JOELHO)/r));}
+  return baseTeto=a;
 }
 
 // ---------- Rig Offline Web Audio (Convolver + WaveShaper + StereoPanner + Biquad + FM) ----------
@@ -103,7 +109,7 @@ function criarRig(off,drive=2.2,wet=.36){
   return{T,N,FM,M};
 }
 
-// ---------- 32 receitas v4: impacto imediato em t=0 + corpo estéreo ágil ----------
+// ---------- 33 receitas v4: impacto imediato em t=0 + corpo estéreo ágil ----------
 const FX={
   ui_clique:[.09,.66,1.6,.34,({T,N})=>{
     T(0,.06,540,360,.62,{w:TR,ak:.0015,p:-.45,r:.42});
@@ -321,6 +327,13 @@ const FX={
       M(dt,[[f*.32,.18,.18,pn]],.42,{q:12,r:.52});
     });
   }],
+  chefe_ferido:[.24,.76,2.2,.38,({T,N,FM,M})=>{
+    T(0,.11,148,46,.88,{ak:.0015,hd:.012,s:1,r:.24});
+    N(0,.022,.62,4600,{ft:HP,q:1.2,ak:.0012,p:.25,r:.3,o:.09});
+    N(0,.075,.44,1500,{ft:BP,h1:520,q:2.2,ak:.0015,p:-.35,p1:.35,r:.32,o:.21});
+    FM(.002,.18,520,485,1340,360,20,.4,{h:6800,hd:.015,p:-.2,r:.42,s:1});
+    M(.004,[[380,.18,.34,-.52],[690,.16,.28,.52],[1180,.13,.2,-.24]],.52,{q:14,r:.44});
+  }],
   comida_solida:[.42,.78,1.9,.36,({T,N})=>{
     [[0,1980,-.38,1],[.125,1650,.38,.92]].forEach(([dt,f,pn,sc])=>{
       N(dt,.08,.68*sc,f,{ft:BP,h1:f*.46,q:2.2,ak:.0015,p:pn,r:.34,o:dt*2});
@@ -382,6 +395,7 @@ const SONS=[
 ['mob_viscoso','Mob: Viscoso','mob',0,3,'Squelch 0ms + 3 bolhas','gosma:Gosma|aranha:Aranha:1.26:.95|caranguejo:Caranguejo:.85:1.02|covil_casulo:Casulo:.92:.95|ferido:Ferido:1.22:.7'],
 ['mob_osso','Mob: Osso','mob',0,3,'Estalo 0ms + 3 ossos + lâmina','goblin:Goblin:1.05:.96|esqueleto:Esqueleto:.92|arqueiro:Arqueiro:1.16:.94|espantalho:Espantalho:.8:1.04|ferido:Ferido:1.22:.7'],
 ['mob_colosso','Mob: Colosso','mob',0,3,'Pisão 0ms + arrasto rocha/gelo','golem:Golem:.82:1.06|golem_gelo:Golem gelo:1.08|rondante:Rondante:1.2:.94|covil_raiz:Raiz:.9|ferido:Ferido:1.22:.7'],
+['chefe_ferido','Chefe ferido','mob',0,3,'Impacto seco 0ms + ressonância curta','ferido:Hit chefe'],
 ['ui_clique','Clique UI','ui',0,4,'Trava seca 0ms','clique:Clique'],
 ['sino_marco','Sino de marco','marco',0,4,'Sino/harpa p/ 8 fanfarras','ui_abrir:Abrir painel|saque_item:Saque item|moedas_venda:Moedas/venda|missao_pronta:Missão/contrato|subir_nivel:Subir nível|subir_patente:Nova patente|conquista_epica:Conquista épica|evento_vitoria:Vitória'],
 ['col_minerio_raro','Minério raro','coleta',1,5,'Fratura 0ms + 4 sinos cristal','prata_lua:Prata-lua|estelita:Estelita:1.12:1.04'],
@@ -441,20 +455,26 @@ async function renderizarSom(id){
 
 export function criarAudio(opcoes={}){
   const injetado=!!opcoes.ctx,destFixo=opcoes.destino||null;
-  let ctx=opcoes.ctx||null,master,limiter,rr=0,lruCap=24;
+  let ctx=opcoes.ctx||null,master,limiter,saida,rr=0,lruCap=SONS.length;
   const prefs=injetado?{mudo:false,vol:.75}:lerP(),ultimo=new Map(),ativas=[],cache=new Map(),pend=new Map(),hist=[];
 
   function ligar(c){
     ctx=c;master=c.createGain();master.gain.value=cVol(prefs.vol,prefs.mudo);
-    if(destFixo)master.connect(destFixo);
-    else{limiter=c.createDynamicsCompressor();limiter.threshold.value=-1.8;limiter.knee.value=1;limiter.ratio.value=16;limiter.attack.value=.001;limiter.release.value=.06;master.connect(limiter);limiter.connect(c.destination);}
+    const dest=destFixo||c.destination;
+    if(opcoes.semLimiter){limiter=saida=null;master.connect(dest);return;}
+    limiter=c.createDynamicsCompressor();
+    limiter.threshold.value=-8;limiter.knee.value=12;limiter.ratio.value=6;limiter.attack.value=.003;limiter.release.value=.14;
+    const pre=c.createGain();pre.gain.value=.25;
+    const sh=c.createWaveShaper();sh.curve=obterTeto();sh.oversample='4x';
+    saida=c.createGain();saida.gain.value=4;
+    master.connect(limiter);limiter.connect(pre);pre.connect(sh);sh.connect(saida);saida.connect(dest);
   }
   if(ctx)ligar(ctx);
   function desbloquear(){
     if(!ctx){const AC=typeof window!='undefined'&&(window.AudioContext||window.webkitAudioContext);if(!AC)return false;try{ligar(new AC({latencyHint:'interactive'}));}catch{try{ligar(new AC());}catch{return false;}}}
     if(ctx.state!='running'&&typeof ctx.resume=='function')try{ctx.resume().catch(()=>{});}catch{}return true;
   }
-  const conectarAnalisador=a=>{const n=limiter||master;if(!n||!a)return false;try{n.connect(a);return true;}catch{return false;}};
+  const conectarAnalisador=a=>{const n=saida||limiter||master;if(!n||!a)return false;try{n.connect(a);return true;}catch{return false;}};
   const aplicar=()=>{if(!master||!ctx)return;const a=cVol(prefs.vol,prefs.mudo);try{master.gain.cancelScheduledValues(ctx.currentTime);master.gain.setTargetAtTime(a,ctx.currentTime,.015);}catch{master.gain.value=a;}};
   const setMudo=m=>{prefs.mudo=!!m;if(!injetado)salP(prefs);aplicar();};
   const setVolume=v=>{prefs.vol=clamp01(Number(v));if(!injetado)salP(prefs);aplicar();};
@@ -522,16 +542,21 @@ export function criarAudio(opcoes={}){
     return n;
   };
   const pararTudo=()=>{if(!ctx)return 0;let n=0;while(ativas.length)n+=cortarRapido(ativas[ativas.length-1]);return n;};
-  // Ducking suave nas vozes anteriores da família + corte imediato no mesmo canal + teto MAX_FAM=3 / MAX_VOZES=12.
-  const prepararPolifonia=(fam,enc,canal)=>{
-    const now=ctx.currentTime,daFam=[];
-    if(canal&&!enc)for(let i=ativas.length-1;i>=0;i--)if(ativas[i].c===canal)cortarRapido(ativas[i]);
+  // Ducking suave nas vozes anteriores da família + corte imediato no mesmo canal + prioridade + teto MAX_FAM=3 (perigo=4) / MAX_VOZES=14.
+  const escolherVit=(lista,prio)=>{let vit=null;for(const v of lista)if(v.p<=prio&&(!vit||v.p<vit.p))vit=v;return vit;};
+  const prepararPolifonia=(fam,enc,canal,prio=1)=>{
+    const now=ctx.currentTime,limFam=fam=='perigo'?MAX_FAM_PERIGO:MAX_FAM;
+    if(canal&&!enc)for(let i=ativas.length-1;i>=0;i--)if(ativas[i].c===canal)(canal.startsWith('coleta:')?roubar:cortarRapido)(ativas[i]);
+    if(!enc){
+      let daFam=ativas.filter(v=>v.f==fam);
+      while(daFam.length>=limFam){const vit=escolherVit(daFam,prio);if(!vit)return false;roubar(vit);daFam=daFam.filter(v=>v!==vit);}
+    }
+    while(ativas.length>=MAX_VOZES){const vit=escolherVit(ativas,prio);if(!vit)return false;roubar(vit);}
     for(const v of ativas)if(v.f==fam){
-      daFam.push(v);v.gn*=.55;
+      v.gn*=.55;
       try{v.g.gain.cancelScheduledValues(now);v.g.gain.setTargetAtTime(Math.max(.0001,v.gn),now,.008);}catch{}
     }
-    if(!enc)while(daFam.length>=MAX_FAM)roubar(daFam.shift());
-    while(ativas.length>=MAX_VOZES)roubar(ativas[0]);
+    return true;
   };
   const pode=(id,o)=>{
     const prev=!!o.preview;
@@ -545,14 +570,14 @@ export function criarAudio(opcoes={}){
   };
   function disparar(id,b,o){
     const fam=MS[id].familia,prev=!!o.preview,att=prev?1:aten(o.dist);if(att<=.01)return false;
-    const canal=o.canal?String(o.canal):'';
-    prepararPolifonia(fam,!!o.enc,canal);
+    const canal=o.canal?String(o.canal):'',prio=(fam=='perigo'||fam=='marco')?3:(o.prioridade??1);
+    if(!prepararPolifonia(fam,!!o.enc,canal,prio))return false;
     const ix=o.exato||o.enc?0:(rr++&3);
     const s=ctx.createBufferSource(),g=ctx.createGain();
     const rt=Math.max(.38,Math.min(2.4,(o.rate??1)*(o.exato||o.enc?1:RR_R[ix])));
     const gn=Math.min(1,Math.max(.02,(o.ganho??1)*att*(o.exato||o.enc?1:RR_G[ix])));
     s.buffer=b;if(rt!=1)s.playbackRate.value=rt;g.gain.value=gn;s.connect(g);g.connect(master);
-    const v={s,g,id,f:fam,c:canal,gn,m:0};ativas.push(v);
+    const v={s,g,id,f:fam,c:canal,gn,p:prio,m:0};ativas.push(v);
     s.onended=()=>soltar(v);
     const t0=ctx.currentTime+(o.atraso??0),maxD=o.maxDur?Math.min(b.duration/rt,o.maxDur):b.duration/rt;
     s.start(t0);s.stop(t0+maxD+.02);
@@ -578,10 +603,21 @@ export function criarAudio(opcoes={}){
   const coleta=(p,r='',o={})=>p=='mineracao'&&/lua|estel/.test(r)?byP(/estel/.test(r)?'estelita':'prata_lua',['col_minerio_raro',1,1],o):byP(r,{corte:['col_corte',1,1],mineracao:['col_minerio',1,1],pesca:['col_pesca',1,1]}[p]||['col_erva',1,1],o);
   const oficio=(e,o={})=>tocarBuffer(e=='fogueira'?'oficio_fogo':e=='forja'||e=='conserto'?'oficio_forja':'oficio_bancada',{...o,rate:e=='conserto'?1.1:o.rate??1});
   const consumir=(i='',o={})=>tocarBuffer(/pocao|tonico|elixir/.test(i)?'bebida_cura':'comida_solida',{...o,rate:/elixir/.test(i)?1.12:/tonico/.test(i)?1.04:/pocao/.test(i)?.95:/pao/.test(i)?1.04:1});
-  const resM=c=>{const k=String(c||'').toLowerCase();return CHF[k]?[...CHF[k],1]:MOB[k]?[...MOB[k],1]:DB[k]?[...MOB[DB[k]],.86]:['mob_fera',1];};
+  const CHF_HIT={escora_viva:.92,guardiao:1,contadora_cinzas:1.1,soberano:1.06,lanterneira_gelo:1.18};
+  const resM=c=>{const k=String(c||'').toLowerCase();return CHF[k]?[...CHF[k],1]:MOB[k]?[...MOB[k],1]:DB[k]?[...MOB[DB[k]],.86]:['mob_fera',1,1];};
   const mobAtaque=(c,o={})=>{const[id,r,g]=resM(c);return tocarBuffer(id,{...o,rate:r*g*(o.rate??1)});};
-  const mobFerido=(c,o={})=>{const[id,r,g]=resM(c);return tocarBuffer(id,{...o,rate:r*g*1.22*(o.rate??1),ganho:(o.ganho??1)*.7});};
-  const chefe=(id,o={})=>{const m=CHF[id]||['chefe_guardiao',1];return tocarBuffer(m[0],{...o,rate:m[1]*(o.rate??1)});};
+  const mobFerido=(c,o={})=>{
+    const k=String(c||'').toLowerCase();
+    if(CHF[k])return tocarBuffer('chefe_ferido',{...o,rate:(CHF_HIT[k]??CHF[k][1])*(o.rate??1),ganho:(o.ganho??1)*.72});
+    const[id,r,g]=resM(k);
+    return tocarBuffer(id,{...o,rate:r*g*1.22*(o.rate??1),ganho:(o.ganho??1)*.7});
+  };
+  const chefe=(id,o={})=>{
+    const k=String(id||'').toLowerCase();
+    if(CHF[k])return tocarBuffer(CHF[k][0],{...o,rate:CHF[k][1]*(o.rate??.88)});
+    const[s,r,g]=resM(k);
+    return tocarBuffer(s,{...o,rate:r*g*(o.rate??.82),ganho:o.ganho??1});
+  };
   const perigo=(t,o={})=>tocarBuffer({tiro:'tiro_flecha',veneno:'veneno',aviso:'aviso_aoe',estouro:'estouro_aoe',queda:'queda_morte',morte:'queda_morte',quebra:'equip_quebra'}[t]||t,o);
   const ui=(t,o={})=>t=='abrir'?marco('ui_abrir',o):tocarBuffer('ui_clique',o);
   const tocar=(t,o={})=>{const k=String(t||'');return MS[k]?tocarBuffer(k,o):MARCOS[k]||/^(derrota|furia|sussurro)$/.test(k)?marco(k,o):CHF[k]?chefe(k,o):k.startsWith('espada_')?espada(k,o):k.startsWith('cota_')||k=='gibao_couro'||k=='manto_seda'?escudo(k,o):perigo(k,o);};

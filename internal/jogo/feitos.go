@@ -1551,7 +1551,7 @@ func (f *Feitos) anunciar(p *Jogador, l []*Conquista) {
 	if f.mundo.Jogadores[p.D.ID] == p {
 		for _, q := range o {
 			if q.Raridade != nil && *q.Raridade == RaridadeEpica {
-				f.mundo.Efeitos = append(f.mundo.Efeitos, Efeito{X: p.X, Y: p.Y, F: map[string]any{"k": "conquista", "i": p.ID}})
+				f.mundo.Efeitos = append(f.mundo.Efeitos, Efeito{X: p.X, Y: p.Y, SalaID: p.SalaID, F: map[string]any{"k": "conquista", "i": p.ID}})
 				break
 			}
 		}

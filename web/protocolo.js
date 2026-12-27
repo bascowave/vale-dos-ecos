@@ -4,7 +4,7 @@
 // (nunca Map/Set/TypedArray expostos na saída, preservando JSON.stringify em paineis.js).
 
 export const VERSAO_PROTO = 2;
-export const SCHEMA_ID = 'vep-v2.0';
+export const SCHEMA_ID = 'vep-v2.1';
 export const SUBPROTOCOLO_V2 = 'vale-v2';
 export const SUBPROTOCOLO_V1 = 'vale-v1';
 export const LIMIAR_COMPRESSAO = 1024;
@@ -96,6 +96,8 @@ export const FX_POSE = 12;
 export const FX_ABRIGO = 13;
 export const FX_BRASA = 14;
 export const FX_PEDRA_BATCH = 15;
+export const FX_MORTE = 16;
+export const FX_QUEDA = 17;
 
 export const RESYNC_SEQ_GAP = 1;
 export const RESYNC_UNKNOWN_ENT = 2;
@@ -599,13 +601,13 @@ export function codificarTick(f) {
         case FX_TIRO:
           s.u8(x.de ? x.de[0] : x.deX); s.u8(x.de ? x.de[1] : x.deY); s.u8(x.x); s.u8(x.y); break;
         case FX_CURA:
-          s.u8(x.x); s.u8(x.y); s.uvarint(x.v); break;
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); s.uvarint(x.v); break;
         case FX_ITEM:
-          s.u8(x.x); s.u8(x.y); s.u16(x.itemIdx); s.uvarint(x.q); break;
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); s.u16(x.itemIdx); s.uvarint(x.q); break;
         case FX_NIVEL:
-          s.u8(x.x); s.u8(x.y); s.u8(x.periciaIdx); s.u8(x.n); break;
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); s.u8(x.periciaIdx); s.u8(x.n); break;
         case FX_CONQUISTA:
-          s.u8(x.x); s.u8(x.y); break;
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); break;
         case FX_FALA:
           s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); s.str(x.s, MAX_STRING); break;
         case FX_SUSSURRO:
@@ -626,6 +628,10 @@ export function codificarTick(f) {
           for (const pt of pts) { s.u8(pt[0]); s.u8(pt[1]); }
           break;
         }
+        case FX_MORTE:
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); s.u16(x.criaturaIdx); break;
+        case FX_QUEDA:
+          s.uvarint(wid(x.i)); s.u8(x.x); s.u8(x.y); break;
         default:
           throw new RangeError(`fx tipo invalido: ${x.tipo}`);
       }
@@ -1008,22 +1014,28 @@ function decodificarTickPayload(cab, payload, cat) {
               out[i] = { tipo, k: 'tiro', de: [deX, deY], x, y };
               break;
             }
-            case FX_CURA:
-              out[i] = { tipo, k: 'cura', x: sl.u8(), y: sl.u8(), v: sl.uvarint32() };
+            case FX_CURA: {
+              const id = formatWireId(sl.uvarint32());
+              out[i] = { tipo, k: 'cura', i: id, x: sl.u8(), y: sl.u8(), v: sl.uvarint32() };
               break;
+            }
             case FX_ITEM: {
+              const id = formatWireId(sl.uvarint32());
               const x = sl.u8(), y = sl.u8(), itemIdx = sl.u16(), q = sl.uvarint32();
-              out[i] = { tipo, k: 'item', x, y, itemIdx, t: cat ? cat.itemNome(itemIdx) : '', q };
+              out[i] = { tipo, k: 'item', i: id, x, y, itemIdx, t: cat ? cat.itemNome(itemIdx) : '', q };
               break;
             }
             case FX_NIVEL: {
+              const id = formatWireId(sl.uvarint32());
               const x = sl.u8(), y = sl.u8(), periciaIdx = sl.u8(), nv = sl.u8();
-              out[i] = { tipo, k: 'nivel', x, y, periciaIdx, p: cat ? cat.periciaNome(periciaIdx) : '', n: nv };
+              out[i] = { tipo, k: 'nivel', i: id, x, y, periciaIdx, p: cat ? cat.periciaNome(periciaIdx) : '', n: nv };
               break;
             }
-            case FX_CONQUISTA:
-              out[i] = { tipo, k: 'conquista', x: sl.u8(), y: sl.u8() };
+            case FX_CONQUISTA: {
+              const id = formatWireId(sl.uvarint32());
+              out[i] = { tipo, k: 'conquista', i: id, x: sl.u8(), y: sl.u8() };
               break;
+            }
             case FX_FALA: {
               const id = formatWireId(sl.uvarint32());
               out[i] = { tipo, k: 'fala', i: id, x: sl.u8(), y: sl.u8(), s: sl.str(MAX_STRING) };
@@ -1060,6 +1072,17 @@ function decodificarTickPayload(cab, payload, cat) {
               const pontos = new Array(cnt);
               for (let j = 0; j < cnt; j++) pontos[j] = [sl.u8(), sl.u8()];
               out[i] = { tipo, k: 'pedra_batch', ms, pontos };
+              break;
+            }
+            case FX_MORTE: {
+              const id = formatWireId(sl.uvarint32());
+              const x = sl.u8(), y = sl.u8(), criaturaIdx = sl.u16();
+              out[i] = { tipo, k: 'morte', i: id, x, y, criaturaIdx, t: cat ? cat.criaturaNome(criaturaIdx) : '' };
+              break;
+            }
+            case FX_QUEDA: {
+              const id = formatWireId(sl.uvarint32());
+              out[i] = { tipo, k: 'queda', i: id, x: sl.u8(), y: sl.u8() };
               break;
             }
             default:

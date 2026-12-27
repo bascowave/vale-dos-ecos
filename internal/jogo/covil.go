@@ -1116,6 +1116,7 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 				delete(cv.presos, p)
 			}
 		}
+		m.efeito(c.X, c.Y, map[string]any{"k": "morte", "i": c.ID, "t": c.Tipo})
 		m.Remover(c)
 	case CASULO:
 		for i, q := range cv.casulos {
@@ -1129,9 +1130,11 @@ func (cv *Covil) AoAbater(c *CriaturaViva) {
 				delete(cv.guardados, p)
 			}
 		}
+		m.efeito(c.X, c.Y, map[string]any{"k": "morte", "i": c.ID, "t": c.Tipo})
 		m.Remover(c)
 	case cv.porta.modelo.Chefe:
 		c.Vida = 0
+		m.efeito(c.X, c.Y, map[string]any{"k": "morte", "i": c.ID, "t": c.Tipo})
 		m.dizer(c, cv.ficha().Falas.Queda)
 		cv.encerrar(CovilVitoria)
 		c.Mudou |= MudVida

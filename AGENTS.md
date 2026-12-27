@@ -86,7 +86,7 @@ deploy/                 stack pronta de produção VPS
 
 Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md).
 
-1. **SSOT obrigatório:** `protocol/vep-v2.json` é a fonte única de verdade (`schema_id: "vep-v2.0"`, `schema_hash_algo: "fnv1a-32"`, subprotocolos `["vale-v2", "vale-v1"]`). Qualquer mudança no formato binário precisa atualizar simultaneamente `protocol/vep-v2.json`, `internal/protocolo/protocolo.go`, `web/protocolo.js` e `protocol/vectors.json`.
+1. **SSOT obrigatório:** `protocol/vep-v2.json` é a fonte única de verdade (`schema_id: "vep-v2.1"`, `schema_hash_algo: "fnv1a-32"`, subprotocolos `["vale-v2", "vale-v1"]`). Qualquer mudança no formato binário precisa atualizar simultaneamente `protocol/vep-v2.json`, `internal/protocolo/protocolo.go`, `web/protocolo.js` e `protocol/vectors.json`.
 2. **Paridade Go ↔ JS:** Toda alteração no codec precisa passar em `go test ./internal/protocolo/...` e `node protocol/test_parity.mjs` (10 vetores de ouro + `deflate-raw` + desafios + fuzz).
 3. **Zero bundler e zero BigInt no frontend:** `web/protocolo.js` e `web/rede.js` são ES Modules puros sem dependências externas e **sem `BigInt`** (aritmética unsigned 32-bit com `>>> 0` e `Math.imul`).
 4. **IDs canônicos na fronteira JS:** `web/rede.js` sempre reconstrói IDs de string canônicos (`j<n>`, `c<n>`, `r<n>`, `e<n>`, `s<n>`) antes de entregar ao resto do cliente.

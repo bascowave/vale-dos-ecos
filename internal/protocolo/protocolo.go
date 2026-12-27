@@ -25,7 +25,7 @@ import (
 
 const (
 	VersaoProto      uint8  = 2
-	SchemaID                = "vep-v2.0"
+	SchemaID                = "vep-v2.1"
 	SubprotocoloV2          = "vale-v2"
 	SubprotocoloV1          = "vale-v1"
 	LimiarCompressao        = 1024
@@ -126,7 +126,7 @@ const (
 	EuFlagAgenteVivo uint8 = 0x20
 )
 
-// Tipos de efeito em SecFX (todos os 16 tipos do jogo).
+// Tipos de efeito em SecFX (todos os 18 tipos do jogo).
 const (
 	FxDano       uint8 = 0
 	FxVeneno     uint8 = 1
@@ -144,6 +144,8 @@ const (
 	FxAbrigo     uint8 = 13
 	FxBrasa      uint8 = 14
 	FxPedraBatch uint8 = 15
+	FxMorte      uint8 = 16
+	FxQueda      uint8 = 17
 )
 
 // Motivos de OP_RESYNC.
@@ -555,22 +557,23 @@ type Ponto struct {
 }
 
 type FX struct {
-	Tipo       uint8
-	I          uint32
-	De         uint32
-	X          uint8
-	Y          uint8
-	DeX        uint8
-	DeY        uint8
-	R          uint8
-	V          uint32
-	Q          uint32
-	ItemIdx    uint16
-	PericiaIdx uint8
-	N          uint8
-	Ms         uint16
-	S          string
-	Pontos     []Ponto
+	Tipo        uint8
+	I           uint32
+	De          uint32
+	X           uint8
+	Y           uint8
+	DeX         uint8
+	DeY         uint8
+	R           uint8
+	V           uint32
+	Q           uint32
+	ItemIdx     uint16
+	CriaturaIdx uint16
+	PericiaIdx  uint8
+	N           uint8
+	Ms          uint16
+	S           string
+	Pontos      []Ponto
 }
 
 type Cam struct {
@@ -1122,15 +1125,19 @@ func CodificarTick(f *TickFrame) ([]byte, error) {
 			case FxTiro:
 				sec = append(sec, x.DeX, x.DeY, x.X, x.Y)
 			case FxCura:
+				sec = appendUvarint(sec, uint64(x.I))
 				sec = append(sec, x.X, x.Y)
 				sec = appendUvarint(sec, uint64(x.V))
 			case FxItem:
+				sec = appendUvarint(sec, uint64(x.I))
 				sec = append(sec, x.X, x.Y)
 				sec = appendU16(sec, x.ItemIdx)
 				sec = appendUvarint(sec, uint64(x.Q))
 			case FxNivel:
+				sec = appendUvarint(sec, uint64(x.I))
 				sec = append(sec, x.X, x.Y, x.PericiaIdx, x.N)
 			case FxConquista:
+				sec = appendUvarint(sec, uint64(x.I))
 				sec = append(sec, x.X, x.Y)
 			case FxFala:
 				sec = appendUvarint(sec, uint64(x.I))
@@ -1166,6 +1173,13 @@ func CodificarTick(f *TickFrame) ([]byte, error) {
 				for _, pt := range x.Pontos {
 					sec = append(sec, pt.X, pt.Y)
 				}
+			case FxMorte:
+				sec = appendUvarint(sec, uint64(x.I))
+				sec = append(sec, x.X, x.Y)
+				sec = appendU16(sec, x.CriaturaIdx)
+			case FxQueda:
+				sec = appendUvarint(sec, uint64(x.I))
+				sec = append(sec, x.X, x.Y)
 			default:
 				return nil, fmt.Errorf("protocolo: fx tipo invalido %d", x.Tipo)
 			}
@@ -1779,6 +1793,9 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 						return nil, err
 					}
 				case FxCura:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
 					if fx.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
@@ -1789,6 +1806,9 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 						return nil, err
 					}
 				case FxItem:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
 					if fx.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
@@ -1802,6 +1822,9 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 						return nil, err
 					}
 				case FxNivel:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
 					if fx.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
@@ -1815,6 +1838,9 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 						return nil, err
 					}
 				case FxConquista:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
 					if fx.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
@@ -1906,6 +1932,29 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 						}
 					}
 					fx.Pontos = pts
+				case FxMorte:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
+					if fx.X, err = sl.u8(); err != nil {
+						return nil, err
+					}
+					if fx.Y, err = sl.u8(); err != nil {
+						return nil, err
+					}
+					if fx.CriaturaIdx, err = sl.u16(); err != nil {
+						return nil, err
+					}
+				case FxQueda:
+					if fx.I, err = sl.uvarint32(); err != nil {
+						return nil, err
+					}
+					if fx.X, err = sl.u8(); err != nil {
+						return nil, err
+					}
+					if fx.Y, err = sl.u8(); err != nil {
+						return nil, err
+					}
 				default:
 					return nil, fmt.Errorf("protocolo: fx tipo desconhecido %d", tipo)
 				}

@@ -426,7 +426,7 @@ if(ctx.state!='running'&&typeof ctx.resume=='function')try{ctx.resume().catch(()
 return true;
 }
 const conectarAnalisador=a=>{if(!limiter||!a)return false;try{limiter.connect(a);return true;}catch{return false;}};
-function aplicarGain(){if(!bgmG||!ctx)return;const a=curvaVol(prefs.volMusica,prefs.mudoMusica||!visivel)*duck;try{bgmG.gain.cancelScheduledValues(ctx.currentTime);bgmG.gain.setTargetAtTime(a,ctx.currentTime,.06);}catch{bgmG.gain.value=a;}}
+function aplicarGain(){if(!bgmG||!ctx)return;const now=ctx.currentTime,a=curvaVol(prefs.volMusica,prefs.mudoMusica||!visivel)*duck;try{if(typeof bgmG.gain.cancelAndHoldAtTime=='function')bgmG.gain.cancelAndHoldAtTime(now);else{bgmG.gain.cancelScheduledValues(now);bgmG.gain.setValueAtTime(bgmG.gain.value,now);}bgmG.gain.setTargetAtTime(a,now,.06);}catch{bgmG.gain.value=a;}}
 async function renderizarBlocoOffline(faixa,compIni,nComp,comPre,caudaFim,loop){
 const sr=escolherSROff(ctx),bt=faixa.comp=='6/8'?.25:60/faixa.bpm;
 const pre=comPre?Math.min(2.6,Math.max(1.5,faixa.durComp)):0;
@@ -455,7 +455,7 @@ try{p.gain.gain.cancelScheduledValues(now);p.gain.gain.setValueAtTime(Math.max(.
 setTimeout(()=>{limparPista(p);if(pistaB===p)pistaB=null;},Math.round(fade*1000+200));
 }
 function bombear(){
-if(!tocando||!ctx||ctx.state!='running'||!pistaA||injetado)return;
+if(!tocando||!ctx||ctx.state!='running'||!pistaA||injetado||prefs.mudoMusica||prefs.volMusica<=0)return;
 const p=pistaA,f=faixaDe(p.id),now=ctx.currentTime;
 if(p.agendouFim&&modo=='jogo'&&autoRevezar&&ORDEM_JOGO.includes(f.id)&&now>=p.fimFaixaCtx-CRUZAR){
 trocarPara(ORDEM_JOGO[(ORDEM_JOGO.indexOf(f.id)+1)%ORDEM_JOGO.length],CRUZAR,0);return;
@@ -472,7 +472,7 @@ const ger=p.ger,compAt=p.posComp;p.renderizando=true;
 renderizarBlocoOffline(f,compAt,nComp,comPre,cauda,loop).then(({buf,dur})=>{
 p.renderizando=false;if(!tocando||pistaA!==p||p.ger!==ger||!ctx)return;
 const tNow=ctx.currentTime;
-if(p.nextCtxT<tNow){const d=tNow+.04-p.nextCtxT;p.nextCtxT+=d;p.inicioCtx+=d;}
+if(p.nextCtxT<tNow){const d=tNow+.04-p.nextCtxT;p.nextCtxT+=d;p.inicioCtx+=d;if(p.fimFaixaCtx)p.fimFaixaCtx+=d;}
 const tPlay=p.nextCtxT,src=ctx.createBufferSource(),cg=ctx.createGain();
 src.buffer=buf;src.connect(cg);cg.connect(p.gain);
 if(!p.primeiro){cg.gain.setValueAtTime(.0001,tPlay);cg.gain.linearRampToValueAtTime(1,tPlay+XFADE);}else cg.gain.setValueAtTime(1,tPlay);
@@ -505,8 +505,8 @@ const retomar=()=>{if(!desbloquear())return false;if(!pistaA)return trocarPara(f
 const buscar=seg=>{const f=faixaDe(faixaId);return ctx?trocarPara(f.id,.4,Math.max(0,Math.min(f.dur-.1,Number(seg)||0))):false;};
 const setAutoRevezar=b=>{autoRevezar=!!b;};
 const atenuar=a=>{duck=a?.42:1;aplicarGain();};
-const setVolume=v=>{prefs.volMusica=clamp01(Number(v));if(!injetado)salvarPrefs(prefs);aplicarGain();};
-const setMudo=m=>{prefs.mudoMusica=!!m;if(!injetado)salvarPrefs(prefs);aplicarGain();};
+const setVolume=v=>{prefs.volMusica=clamp01(Number(v));if(!injetado)salvarPrefs(prefs);aplicarGain();if(!prefs.mudoMusica&&prefs.volMusica>0)bombear();};
+const setMudo=m=>{prefs.mudoMusica=!!m;if(!injetado)salvarPrefs(prefs);aplicarGain();if(!prefs.mudoMusica&&prefs.volMusica>0)bombear();};
 const listarFaixas=()=>FAIXAS.map(({id,titulo,bpm,comp,total,dur,refraoSeg,secoes})=>({id,titulo,bpm,comp,totalCompassos:total,duracao:dur,refraoSeg,secoes}));
 function estado(){
 const f=faixaDe(faixaId),tempo=pistaA&&ctx?Math.max(0,((ctx.currentTime-pistaA.inicioCtx)%f.dur+f.dur)%f.dur):0;

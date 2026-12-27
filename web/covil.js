@@ -91,14 +91,14 @@ export function criarCovil(J, { avisar, calmo, cena, aoSom }) {
     if (e.v <= 0) { e.caiu ??= t; return t - e.caiu < 700 ? 22 : 23; }
     e.caiu = undefined;
     const p = poses.get(e.i); if (!p) return comum; if (t > p.ate) { poses.delete(e.i); return comum; }
-    const par = calmo ? 0 : Math.floor(t / 260) % 2;
+    const par = calmo ? 0 : Math.floor(t / 420) % 2;
     if (e.t === LANTERNEIRA) return p.p === 'apagar' ? (v?.apagao ? 17 + par : comum) : p.p === 'aberta' ? 19 + par : 21; // ou a vara cravada no gelo
     if (e.t === CONTADORA) {
       if (p.p === 'fechar') return v?.fechada ? 17 + par : comum;
       return p.p === 'aberta' ? 19 + par : 21; // ou a chave erguida
     }
     if (p.p === 'prender') return t - p.t < 250 ? 20 : 21;
-    return t - p.t < 220 || p.ate - t < 180 ? 17 : calmo ? 18 : 18 + Math.floor(t / 240) % 2; // escorar, ou o peito aberto pelos casulos
+    return t - p.t < 220 || p.ate - t < 180 ? 17 : calmo ? 18 : 18 + Math.floor(t / 360) % 2; // escorar, ou o peito aberto pelos casulos
   }
   /** Raiz e casulo ficam na frente de quem prendem. */
   const frente = e => (e.t === RAIZ || e.t === CASULO ? 0.3 : 0);
@@ -248,5 +248,7 @@ export function criarCovil(J, { avisar, calmo, cena, aoSom }) {
   const nivelDe = c => v?.dentro && [sala.chefe, CASULO, RAIZ].some(k => c === J.mundo.criaturas[k]) ? dificuldade()?.chefe ?? c.nivel : c.nivel;
 
   return { ligar, nivelDe, chegou, efeito, quadro, frente, guardado, prepararQuadro, podar, aoVoltarFoco, noChao, noAr,
+    chefeAtivoId: () => (v && !caixa?.hidden && v.estado === 'luta' ? v.chefe : null),
+    emLuta: () => !!(v && v.dentro && v.estado === 'luta'),
     dentro: () => !!v?.dentro, escurecer, nome: () => sala?.nome ?? '', ligado: () => !!sala, sair: () => { cena.parar(); v = null; abrigo = null; chao = []; sobras = []; poses.clear(); pecas.clear(); casulos.clear(); casulosQuadro = -1; pararTemporizador(); cartao(); } };
 }

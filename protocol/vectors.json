@@ -1,10 +1,11 @@
 {
-  "schema_id": "vep-v2.0",
+  "schema_id": "vep-v2.1",
   "version": 2,
   "fnv32a_vectors": [
     { "input": "", "hex": "811c9dc5" },
     { "input": "a", "hex": "e40c292c" },
-    { "input": "foobar", "hex": "bf9cf968" }
+    { "input": "foobar", "hex": "bf9cf968" },
+    { "input": "vep-v2.1", "hex": "3f04284e" }
   ],
   "wire_id_vectors": [
     { "id": "", "u32": 0 },
@@ -59,10 +60,10 @@
       "hex": "320301000100010302021d040d0229835151145f02aabb5310007f03deadbe"
     },
     {
-      "name": "tick_all_16_fx",
+      "name": "tick_all_18_fx",
       "opcode": 3,
       "roundtrip": true,
-      "hex": "120301000200055d100002290a0b0f01290a0b03023c1415024c040305060a0b040a0b19050a0b010002060a0b0007070a0b08290a0b026f69090c0d0273680a1e1f0b290269720c3c077072656e646572f4010d3c02a00f0e2829b0040f84030201020304"
+      "hex": "120301000200056b120002290a0b0f01290a0b03023c1415024c040305060a0b04290a0b1905290a0b01000206290a0b000707290a0b08290a0b026f69090c0d0273680a1e1f0b290269720c3c077072656e646572f4010d3c02a00f0e2829b0040f8403020102030410020e0f010011291011"
     },
     {
       "name": "tick_eu_hot_grupo_progresso",

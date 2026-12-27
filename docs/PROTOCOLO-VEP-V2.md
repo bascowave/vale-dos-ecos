@@ -1,6 +1,6 @@
 # Protocolo VEP-v2 (Vale Wire Protocol v2)
 
-Especificação técnica e guia de desenvolvimento do protocolo de rede **VEP-v2** (`schema_id: "vep-v2.0"`, subprotocolo WebSocket `vale-v2`), com fallback transparente para o protocolo legado JSON (`vale-v1`).
+Especificação técnica e guia de desenvolvimento do protocolo de rede **VEP-v2** (`schema_id: "vep-v2.1"`, subprotocolo WebSocket `vale-v2`), com fallback transparente para o protocolo legado JSON (`vale-v1`).
 
 - **SSOT (Single Source of Truth):** [`protocol/vep-v2.json`](../protocol/vep-v2.json)
 - **Codec Go (stdlib pura):** [`internal/protocolo/protocolo.go`](../internal/protocolo/protocolo.go)
@@ -128,7 +128,7 @@ b[4] = a[8] & 0x0F          // corCalca (6)   | bits 4..7 = 0
 
 ### 4.4 `Catalogo`, `SchemaHash` e `MundoHash`
 
-- **`SchemaHash`:** `FNV-1a 32-bit` de `"vep-v2.0"` (calculado em Go e em JS sem `BigInt`). Qualquer divergência no `OP_HELLO_S` força downgrade seguro para `vale-v1`.
+- **`SchemaHash`:** `FNV-1a 32-bit` de `"vep-v2.1"` (calculado em Go e em JS sem `BigInt`). Qualquer divergência no `OP_HELLO_S` força downgrade seguro para `vale-v1`.
 - **`Catalogo`:** tabelas de interning deduplicadas e ordenadas deterministicamente por code point ASCII/UTF-8 crescente:
   1. `Itens` (`jogo.ITENS`)
   2. `Criaturas` (`jogo.CRIATURAS` + `jogo.CRIATURAS_DESAFIO` + `jogo.CRIATURAS_EVENTO` se `EVENTOS=1` + `jogo.CRIATURAS_COVIL` se `COVIL=1`)
@@ -148,13 +148,13 @@ Cada seção tem cabeçalho `[sec_id:u8][byte_len:uvarint][body]`. Seções com 
 | `0x02` | `SEC_PLAYER_META` | `count:uvarint`, itens `{wire_id:uvarint, look_ver:u16_le, nome:str(<=64), aparencia:5B, arma:u16_le, armadura:u16_le, patente:u8(0xFF=null), nivel_combate:u8, vida_max:uvarint, controle:u8}` |
 | `0x03` | `SEC_SPAWNS` | `count:uvarint`, itens `[kind:u8]`:<br>• `1 (j)`: `{wire_id, look_ver:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, acao:u8}`<br>• `2 (c)`: `{wire_id, tipo_idx:u16_le, x:u8, y:u8, dur10:u8, vida:uvarint, vida_max:uvarint, flags:u8 (bit0=ev, bit1=desafio)}`<br>• `3 (r)`: `{wire_id, tipo_idx:u16_le, x:u8, y:u8, cargas:u8}` |
 | `0x04` | `SEC_DELTAS` | `count:uvarint`, itens `{wire_id:uvarint, mask:u8, campos...}`:<br>• bit 0 (`0x01`): `pos` (`x:u8, y:u8, dur10:u8`)<br>• bit 1 (`0x02`): `vida:uvarint`<br>• bit 2 (`0x04`): `vida_max:uvarint, nivel_combate:u8`<br>• bit 3 (`0x08`): `acao:u8, controle:u8`<br>• bit 4 (`0x10`): `cargas:u8`<br>• bit 5 (`0x20`): `look_ver:u16_le`<br>• bit 7 (`0x80`): `has_ext` (`[ext_len:uvarint][tlv_bytes]`, pulado se desconhecido) |
-| `0x05` | `SEC_FX` | `count:uvarint`, itens `[tipo:u8][corpo]` (16 tipos — tabela na seção 5.1) |
+| `0x05` | `SEC_FX` | `count:uvarint`, itens `[tipo:u8][corpo]` (18 tipos — tabela na seção 5.1) |
 | `0x06` | `SEC_CAM` | `x:u8, y:u8` (enviado apenas a espectadores quando a câmera muda ou em keyframe) |
 | `0x07` | `SEC_EU_HOT` | `dirty_mask:u16_le` + campos presentes (tabela na seção 5.2) |
 | `0x08` | `SEC_GRUPO_VITALS` | `count:uvarint`, membros `{wire_id:uvarint, ctrl:u8, flags:u8 (bit0=has_stats), se has_stats: [vida:uvarint, vida_max:uvarint, lv:u8, x:u8, y:u8]}` |
 | `0x09` | `SEC_PROGRESSO_TICK` | `ativo:u8` (`0=inativo/null`, `1..11=rodando + atividade[ativo-1]`, `128=pausado`). Se `ativo != 0`: `[voltas:uvarint(0=null), volta:uvarint, passos_concluidos:uvarint, passos_total:uvarint, ativo_seg:uvarint, falta_passo:str, falta_plano:str, passo_feito:uvarint, passo_qtd:uvarint, prev_seg:uvarint, prev_piso:u8(0=false,1=true,0xFF=null)]` |
 
-### 5.1 Todos os 16 Tipos de `SEC_FX`
+### 5.1 Todos os 18 Tipos de `SEC_FX`
 
 | ID | Tipo (`k`) | Campos binários | Notas |
 |---:|---|---|---|
@@ -162,10 +162,10 @@ Cada seção tem cabeçalho `[sec_id:u8][byte_len:uvarint][body]`. Seções com 
 | `1` | `veneno` | `i:wire_id, x:u8, y:u8, v:uvarint` | Urgente se `i == eu` |
 | `2` | `aviso` | `i:wire_id, x:u8, y:u8, r:u8, ms:u16_le` | Telegrafia de golpe; sempre urgente |
 | `3` | `tiro` | `de_x:u8, de_y:u8, x:u8, y:u8` | Projétil de arqueiro |
-| `4` | `cura` | `x:u8, y:u8, v:uvarint` | Flutuante cosmético |
-| `5` | `item` | `x:u8, y:u8, item_idx:u16_le, q:uvarint` | Flutuante de coleta/saque |
-| `6` | `nivel` | `x:u8, y:u8, pericia_idx:u8, n:u8` | Subida de nível (resolve nome via catálogo) |
-| `7` | `conquista` | `x:u8, y:u8` | Desbloqueio de conquista |
+| `4` | `cura` | `i:wire_id, x:u8, y:u8, v:uvarint` | Flutuante cosmético (`0` = sem ator) |
+| `5` | `item` | `i:wire_id, x:u8, y:u8, item_idx:u16_le, q:uvarint` | Flutuante de coleta/saque (`0` = sem ator) |
+| `6` | `nivel` | `i:wire_id, x:u8, y:u8, pericia_idx:u8, n:u8` | Subida de nível (resolve nome via catálogo) |
+| `7` | `conquista` | `i:wire_id, x:u8, y:u8` | Desbloqueio de conquista |
 | `8` | `fala` | `i:wire_id, x:u8, y:u8, s:str` | Balão de fala no mapa |
 | `9` | `sussurro` | `x:u8, y:u8, s:str` | Sussurro ambiental |
 | `10` | `ponto` | `x:u8, y:u8` | Marcação de ponto |
@@ -174,6 +174,8 @@ Cada seção tem cabeçalho `[sec_id:u8][byte_len:uvarint][body]`. Seções com 
 | `13` | `abrigo` | `i:wire_id, r:u8, ms:u16_le` | Área de abrigo (Covil); urgente |
 | `14` | `brasa` | `x:u8, y:u8, ms:u16_le` | Brasa no chão; urgente |
 | `15` | `pedra_batch` | `ms:u16_le, n:u8, pontos[n]: (x:u8, y:u8)` | Queda múltipla de pedras no Covil; urgente; `expandirFx` / `web/rede.js` entrega `pedras` prontas para o cliente |
+| `16` | `morte` | `i:wire_id, x:u8, y:u8, criatura_idx:u16_le` | Morte de criatura (resolve `t` via catálogo); prioritário |
+| `17` | `queda` | `i:wire_id, x:u8, y:u8` | Queda de jogador; urgente se `i == eu`; prioritário |
 
 ### 5.2 Campos de `SEC_EU_HOT` vs `eu_cold`
 
@@ -221,7 +223,7 @@ O estado pessoal `eu` é dividido entre dados de alta frequência (binários) e 
      - **5 Hz** (`flushCada = 4` ticks, casando 1:1 com `PASSO = 200 ms`) quando `online > 250` e aba visível;
      - **1 Hz** (`flushCada = 20` ticks) quando a aba está oculta (`OP_VISIBILITY hidden=1`).
    - Entre ticks sem flush, FX, `euHotMask` e `pendChats` são acumulados em `conexao` (zero perda de eventos transitórios).
-   - **Flush imediato (`FlagUrgent = 1`):** dispara no próprio tick de 50 ms em keyframes, `pendChats >= 64`, ou FX urgentes enquanto a aba estiver visível (`aviso`, `abrigo`, `brasa`, `pedra_batch`, `pedra`, `pose`, e `dano`/`veneno` no próprio personagem).
+   - **Flush imediato (`FlagUrgent = 1`):** dispara no próprio tick de 50 ms em keyframes, `pendChats >= 64`, ou FX urgentes enquanto a aba estiver visível (`aviso`, `abrigo`, `brasa`, `pedra_batch`, `pedra`, `pose`, e `dano`/`veneno`/`queda` no próprio personagem).
 4. **Orçamento de FX em multidões:**
    - Quando há mais de `limiteMultidao = 20` entidades no viewport (`len(sc.perto) > 20`), FX cosméticos de estranhos (`dano`, `cura`, `item` que não envolvem o próprio jogador, seu grupo nem chefes/eventos) são limitados a **`capFxEstranhos = 8`** por flush.
    - `pendFX` tem capacidade máxima de `256` por conexão, substituindo itens não prioritários se encher em aba oculta.
