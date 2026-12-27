@@ -92,6 +92,17 @@ func (l *Limitador) Excedeu(chave string, limite int) bool {
 	return t.n > limite
 }
 
+// Bloqueado diz se chave já atingiu o limite na janela atual, sem contar nova tentativa.
+func (l *Limitador) Bloqueado(chave string, limite int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.contas[chave]
+	if t == nil || l.agora()-t.em >= l.janela {
+		return false
+	}
+	return t.n >= limite
+}
+
 // Esquecer limpa o contador de uma chave.
 func (l *Limitador) Esquecer(chave string) {
 	l.mu.Lock()

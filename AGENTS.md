@@ -138,6 +138,7 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
    - Lote JSON-RPC 2.0 limitado a no máximo `10` chamadas (`mcpMaxLote = 10`).
    - Respostas `>= 1024 B` comprimidas com gzip via `sync.Pool` (`mcpGzipMin = 1024`).
    - Limite de taxa de `240` chamadas/minuto por conta; limpeza periódica de baldes/cursores (TTL `5 min`).
+   - Pré-validação de formato/tamanho do Bearer (`eco_`/`vat_`) antes do banco e limite por IP de `60` falhas `401` a cada 10 min (`429 Retry-After: 600`).
    - `aguardar` espera fora de `m.mu`.
 6. **Chat global e batching VEP-v2:** Chat global tem balde suave (`chatGlobalMax = 3.0`, recarga `1 msg/s`; chat de grupo sem limite). Em `vale-v2`, falas são coalescidas por ciclo de flush num único `OP_JSON_COLD` `{"t":"chats","lista":[...]}` (até `64` pendentes por conexão).
 

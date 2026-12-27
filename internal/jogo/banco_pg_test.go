@@ -88,6 +88,18 @@ func TestEhErroUnique(t *testing.T) {
 	if ehErroUnique(nil) || ehErroUnique(errors.New("erro qualquer")) {
 		t.Fatal("falso positivo em ehErroUnique")
 	}
+	if !ehErroFK(&pgconn.PgError{Code: "23503"}) {
+		t.Fatal("deveria reconhecer SQLSTATE 23503 em ehErroFK")
+	}
+	if ehErroFK(&pgconn.PgError{Code: "23505"}) {
+		t.Fatal("não deveria tratar UNIQUE 23505 como FK")
+	}
+	if !ehErroFK(errors.New("constraint failed: FOREIGN KEY constraint failed (787)")) {
+		t.Fatal("deveria reconhecer erro FK do SQLite")
+	}
+	if ehErroFK(nil) || ehErroFK(errors.New("erro qualquer")) {
+		t.Fatal("falso positivo em ehErroFK")
+	}
 }
 
 func dsnPostgresTeste(t *testing.T) string {
@@ -724,8 +736,14 @@ func TestPostgresOAuth(t *testing.T) {
 	if !ok || row.Usado != 0 || row.Conta != conta || row.Cliente != "vc_pg" {
 		t.Fatalf("TokenOAuth: %+v %v", row, ok)
 	}
-	if err := b.GastarTokenOAuth("vrt_pg"); err != nil {
-		t.Fatal(err)
+	if gastou, err := b.GastarTokenOAuth("vat_pg"); err != nil || gastou {
+		t.Fatalf("GastarTokenOAuth não deveria gastar access token: gastou=%v err=%v", gastou, err)
+	}
+	if gastou, err := b.GastarTokenOAuth("vrt_pg"); err != nil || !gastou {
+		t.Fatalf("GastarTokenOAuth primeira chamada: gastou=%v err=%v", gastou, err)
+	}
+	if gastou, err := b.GastarTokenOAuth("vrt_pg"); err != nil || gastou {
+		t.Fatalf("GastarTokenOAuth segunda chamada deveria devolver false: gastou=%v err=%v", gastou, err)
 	}
 	if row2, ok := b.TokenOAuth("vrt_pg", "renovacao"); !ok || row2.Usado != 1 {
 		t.Fatalf("GastarTokenOAuth: %+v %v", row2, ok)
@@ -743,9 +761,61 @@ func TestPostgresOAuth(t *testing.T) {
 	if _, ok := b.TokenOAuth("vrt_pg", "renovacao"); ok {
 		t.Fatal("tokens deveriam ter sido apagados em cascata")
 	}
+	if err := b.GuardarTokenOAuth("vat_pg_orfao", "acesso", authID, "vale:ler", now+60_000); !errors.Is(err, ErrAutorizacaoInvalida) {
+		t.Fatalf("GuardarTokenOAuth em autorização apagada deveria devolver ErrAutorizacaoInvalida, veio %v", err)
+	}
 	b.LimparOAuth(now + 200*msPorDia)
 	if _, ok := b.ClienteOAuth("vc_pg"); ok {
 		t.Fatal("cliente inativo há >90 dias deveria ter sido limpo")
+	}
+}
+
+func TestPostgresOAuthGastarConcorrente(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	conta, ok, err := b.CriarConta("AnaOAuthConc", "senha-forte-oauth")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: ok=%v err=%v", ok, err)
+	}
+	now := time.Now().UnixMilli()
+	if !b.CriarClienteOAuth("vc_pg_conc", "AppPGConc", []string{"http://127.0.0.1/cb"}, now) {
+		t.Fatal("CriarClienteOAuth falhou")
+	}
+	authID, err := b.CriarAutorizacao(conta, "vc_pg_conc", "vale:ler", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.GuardarTokenOAuth("vrt_pg_conc", "renovacao", authID, "vale:ler", now+120_000); err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 16
+	largada := make(chan struct{})
+	var wg sync.WaitGroup
+	var vencedores atomic.Int32
+	errCh := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-largada
+			gastou, err := b.GastarTokenOAuth("vrt_pg_conc")
+			if err != nil {
+				errCh <- err
+				return
+			}
+			if gastou {
+				vencedores.Add(1)
+			}
+		}()
+	}
+	close(largada)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("GastarTokenOAuth concorrente PG retornou erro: %v", err)
+	}
+	if got := vencedores.Load(); got != 1 {
+		t.Fatalf("PostgreSQL: esperava exatamente 1 vencedor ao gastar refresh token, veio %d", got)
 	}
 }
 

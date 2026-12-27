@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -257,5 +258,347 @@ func TestOAuthFluxoCompletoEscoposEReplay(t *testing.T) {
 		map[string]string{"Authorization": "Bearer " + tok4["access_token"].(string)})
 	if resp.StatusCode != 401 {
 		t.Fatalf("token após desconectar deveria dar 401: %d", resp.StatusCode)
+	}
+}
+
+func TestOAuthRefreshConcorrenteRevogaAutorizacao(t *testing.T) {
+	banco, err := jogo.Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+	srv := NewServidor(mundo, banco, jogo.NewMoradores(mundo, banco, 0), Config{
+		Host:         "0.0.0.0",
+		Porta:        0,
+		CodigoFonte:  "https://example.com/vale",
+		LimiteContas: 50,
+		URLPublica:   "https://vale.exemplo.com",
+		OAuthHosts:   []string{"cliente.exemplo.com"},
+	})
+	h := httptest.NewServer(http.HandlerFunc(srv.handler))
+	defer func() {
+		h.Close()
+		srv.Parar()
+		_ = banco.Fechar()
+	}()
+
+	cli := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	doJSON := func(rota string, corpo any, hdr map[string]string) (*http.Response, map[string]any) {
+		b, _ := json.Marshal(corpo)
+		req, _ := http.NewRequest("POST", h.URL+rota, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		for k, v := range hdr {
+			req.Header.Set(k, v)
+		}
+		resp, err := cli.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return resp, out
+	}
+	doForm := func(rota string, form url.Values) (*http.Response, map[string]any) {
+		req, _ := http.NewRequest("POST", h.URL+rota, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp, err := cli.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return resp, out
+	}
+
+	redirect := "https://cliente.exemplo.com/cb"
+	_, reg := doJSON("/oauth/registrar", map[string]any{
+		"client_name": "AppRace", "redirect_uris": []string{redirect},
+	}, nil)
+	clientID := reg["client_id"].(string)
+
+	_, contaResp := doJSON("/api/registrar", map[string]any{
+		"nome": "RaceAna", "senha": "frase boa concorrencia",
+	}, nil)
+	sessHdr := map[string]string{"Authorization": "Bearer " + contaResp["token"].(string)}
+
+	verifier := strings.Repeat("r", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	q := url.Values{
+		"client_id":             {clientID},
+		"redirect_uri":          {redirect},
+		"response_type":         {"code"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+		"scope":                 {"vale:ler"},
+		"resource":              {"https://vale.exemplo.com/mcp"},
+	}
+	rAuth, err := cli.Get(h.URL + "/oauth/autorizar?" + q.Encode())
+	if err != nil || rAuth.StatusCode != 302 {
+		t.Fatalf("autorizar: %v %d", err, rAuth.StatusCode)
+	}
+	rAuth.Body.Close()
+	loc, _ := url.Parse(rAuth.Header.Get("Location"))
+	_, cons := doJSON("/api/oauth/consentir", map[string]any{"pedido": loc.Query().Get("pedido"), "sim": true}, sessHdr)
+	retU, _ := url.Parse(cons["ir"].(string))
+
+	resp, tok := doForm("/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"redirect_uri":  {redirect},
+		"code":          {retU.Query().Get("code")},
+		"code_verifier": {verifier},
+		"resource":      {"https://vale.exemplo.com/mcp"},
+	})
+	if resp.StatusCode != 200 {
+		t.Fatalf("trocar code: %d %v", resp.StatusCode, tok)
+	}
+	rt := tok["refresh_token"].(string)
+
+	// 12 goroutines tentam renovar exatamente o mesmo refresh_token simultaneamente.
+	const n = 12
+	type resItem struct {
+		status int
+		corpo  map[string]any
+	}
+	resultados := make([]resItem, n)
+	largada := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-largada
+			r, body := doForm("/oauth/token", url.Values{
+				"grant_type":    {"refresh_token"},
+				"client_id":     {clientID},
+				"refresh_token": {rt},
+			})
+			resultados[i] = resItem{status: r.StatusCode, corpo: body}
+		}()
+	}
+	close(largada)
+	wg.Wait()
+
+	ok200 := 0
+	err400 := 0
+	var novoAT, novoRT string
+	for _, item := range resultados {
+		switch item.status {
+		case http.StatusOK:
+			ok200++
+			novoAT, _ = item.corpo["access_token"].(string)
+			novoRT, _ = item.corpo["refresh_token"].(string)
+		case http.StatusBadRequest:
+			err400++
+			if item.corpo["error"] != "invalid_grant" {
+				t.Fatalf("esperava invalid_grant em 400, veio %v", item.corpo)
+			}
+		default:
+			t.Fatalf("status inesperado no refresh concorrente: %d %v", item.status, item.corpo)
+		}
+	}
+	if ok200 > 1 || ok200+err400 != n {
+		t.Fatalf("esperava no máximo 1 sucesso e demais 400 invalid_grant; veio ok200=%d err400=%d", ok200, err400)
+	}
+	// Como houve replay concorrente, a autorização inteira deve ter sido revogada.
+	_, lista := doJSON("/api/oauth/conectados", map[string]any{}, sessHdr)
+	apps, _ := lista["aplicativos"].([]any)
+	if len(apps) != 0 {
+		t.Fatalf("autorização deveria ter sido revogada após replay concorrente: %v", apps)
+	}
+	if novoAT != "" {
+		respMCP, _ := doJSON("/mcp", map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"},
+			map[string]string{"Authorization": "Bearer " + novoAT})
+		if respMCP.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("access_token emitido antes do replay concorrente deveria estar revogado (401), veio %d", respMCP.StatusCode)
+		}
+	}
+	if novoRT != "" {
+		respRT, _ := doForm("/oauth/token", url.Values{
+			"grant_type": {"refresh_token"}, "client_id": {clientID}, "refresh_token": {novoRT},
+		})
+		if respRT.StatusCode != http.StatusBadRequest {
+			t.Fatalf("refresh_token emitido antes do replay concorrente deveria falhar (400), veio %d", respRT.StatusCode)
+		}
+	}
+}
+
+func TestOAuthLimitesTokenERevogar(t *testing.T) {
+	banco, err := jogo.Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+	srv := NewServidor(mundo, banco, jogo.NewMoradores(mundo, banco, 0), Config{
+		Host:         "0.0.0.0",
+		Porta:        0,
+		CodigoFonte:  "https://example.com/vale",
+		Proxy:        true,
+		LimiteContas: 50,
+		URLPublica:   "https://vale.exemplo.com",
+	})
+	h := httptest.NewServer(http.HandlerFunc(srv.handler))
+	defer func() {
+		h.Close()
+		srv.Parar()
+		_ = banco.Fechar()
+	}()
+
+	postFormIP := func(rota, ip string, form url.Values) (*http.Response, map[string]any) {
+		req, _ := http.NewRequest("POST", h.URL+rota, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("X-Forwarded-For", ip)
+		resp, err := h.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		var out map[string]any
+		_ = json.Unmarshal(raw, &out)
+		return resp, out
+	}
+
+	// /oauth/token permite até limiteOAuthToken (120) por IP e barra a 121ª com 429.
+	formTok := url.Values{"grant_type": {"refresh_token"}, "client_id": {"vc_desconhecido"}, "refresh_token": {"vrt_x"}}
+	for i := 0; i < limiteOAuthToken; i++ {
+		resp, _ := postFormIP("/oauth/token", "198.51.100.10", formTok)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			t.Fatalf("/oauth/token travou cedo demais na tentativa %d", i+1)
+		}
+	}
+	resp, corpo := postFormIP("/oauth/token", "198.51.100.10", formTok)
+	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "600" || corpo["error"] != "temporarily_unavailable" {
+		t.Fatalf("esperava 429 com Retry-After=600 em /oauth/token: status=%d retry=%q corpo=%v", resp.StatusCode, resp.Header.Get("Retry-After"), corpo)
+	}
+	// Outro IP continua liberado em /oauth/token.
+	respOutro, _ := postFormIP("/oauth/token", "198.51.100.11", formTok)
+	if respOutro.StatusCode == http.StatusTooManyRequests {
+		t.Fatalf("outro IP não deveria receber 429 em /oauth/token: %d", respOutro.StatusCode)
+	}
+
+	// /oauth/revogar tem balde próprio: permite até limiteOAuthRevogar (60) no mesmo IP e barra a 61ª com 429.
+	formRev := url.Values{"client_id": {"vc_desconhecido"}, "token": {"vrt_x"}}
+	for i := 0; i < limiteOAuthRevogar; i++ {
+		resp, _ := postFormIP("/oauth/revogar", "198.51.100.10", formRev)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/oauth/revogar tentativa %d deveria dar 200, veio %d", i+1, resp.StatusCode)
+		}
+	}
+	respRev, corpoRev := postFormIP("/oauth/revogar", "198.51.100.10", formRev)
+	if respRev.StatusCode != http.StatusTooManyRequests || respRev.Header.Get("Retry-After") != "600" || corpoRev["error"] != "temporarily_unavailable" {
+		t.Fatalf("esperava 429 com Retry-After=600 em /oauth/revogar: status=%d retry=%q corpo=%v", respRev.StatusCode, respRev.Header.Get("Retry-After"), corpoRev)
+	}
+	respRevOutro, _ := postFormIP("/oauth/revogar", "198.51.100.12", formRev)
+	if respRevOutro.StatusCode != http.StatusOK {
+		t.Fatalf("outro IP deveria continuar com 200 em /oauth/revogar, veio %d", respRevOutro.StatusCode)
+	}
+}
+
+func TestMCPLimite401ERejeicaoRapida(t *testing.T) {
+	banco, err := jogo.Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+	srv := NewServidor(mundo, banco, jogo.NewMoradores(mundo, banco, 0), Config{
+		Host:         "0.0.0.0",
+		Porta:        0,
+		CodigoFonte:  "https://example.com/vale",
+		Proxy:        true,
+		LimiteContas: 50,
+		URLPublica:   "https://vale.exemplo.com",
+	})
+	h := httptest.NewServer(http.HandlerFunc(srv.handler))
+	defer func() {
+		h.Close()
+		srv.Parar()
+		_ = banco.Fechar()
+	}()
+
+	// Cria conta e chave de agente válida.
+	conta, ok, err := banco.CriarConta("AgenteAuth", "frase boa agente auth")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: ok=%v err=%v", ok, err)
+	}
+	chaveValida, err := banco.GerarChave(conta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reChaveMCP.MatchString(chaveValida) {
+		t.Fatalf("chave gerada %q deveria casar com reChaveMCP", chaveValida)
+	}
+	tokValido := jogo.NovoToken("vat_", 32)
+	if !reTokenAcessoOAuth.MatchString(tokValido) {
+		t.Fatalf("token gerado %q deveria casar com reTokenAcessoOAuth", tokValido)
+	}
+	for _, ruim := range []string{"", "curta", "eco_curta", "vrt_" + strings.Repeat("a", 43), "eco_" + strings.Repeat("a", 80), "eco_" + strings.Repeat(" ", 32)} {
+		if reChaveMCP.MatchString(ruim) || reTokenAcessoOAuth.MatchString(ruim) {
+			t.Fatalf("token malformado %q não deveria passar na pré-validação", ruim)
+		}
+	}
+
+	postMCP := func(ip, bearer string) *http.Response {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "ping"})
+		req, _ := http.NewRequest("POST", h.URL+"/mcp", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", ip)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		resp, err := h.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp
+	}
+
+	// Chamadas autenticadas acima do limite de falhas (60) nunca disparam o limitador de 401.
+	for i := 0; i < limiteMCPAuthFalhas+10; i++ {
+		resp := postMCP("203.0.113.5", chaveValida)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("chamada MCP válida #%d falhou: %d", i+1, resp.StatusCode)
+		}
+	}
+
+	// 60 falhas 401 do mesmo IP (misturando ausente, malformado e chave eco_ inexistente) retornam 401; 61ª retorna 429.
+	chaveFake := "eco_" + strings.Repeat("a", 32)
+	for i := 0; i < limiteMCPAuthFalhas; i++ {
+		tok := ""
+		switch i % 3 {
+		case 1:
+			tok = "lixo-fora-do-padrao"
+		case 2:
+			tok = chaveFake
+		}
+		resp := postMCP("203.0.113.99", tok)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("falha MCP #%d deveria retornar 401, veio %d", i+1, resp.StatusCode)
+		}
+		if !strings.Contains(resp.Header.Get("WWW-Authenticate"), "resource_metadata") {
+			t.Fatalf("401 sem WWW-Authenticate esperado: %q", resp.Header.Get("WWW-Authenticate"))
+		}
+	}
+	resp429 := postMCP("203.0.113.99", chaveFake)
+	if resp429.StatusCode != http.StatusTooManyRequests || resp429.Header.Get("Retry-After") != "600" {
+		t.Fatalf("esperava 429 com Retry-After=600 após %d falhas 401 no /mcp: status=%d retry=%q",
+			limiteMCPAuthFalhas, resp429.StatusCode, resp429.Header.Get("Retry-After"))
+	}
+	// Outro IP continua funcionando normalmente no /mcp (inclusive descoberta sem Bearer e chave válida).
+	if r := postMCP("203.0.113.100", ""); r.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("outro IP em descoberta deveria dar 401, veio %d", r.StatusCode)
+	}
+	if r := postMCP("203.0.113.100", chaveValida); r.StatusCode != http.StatusOK {
+		t.Fatalf("outro IP com chave válida deveria dar 200, veio %d", r.StatusCode)
 	}
 }
