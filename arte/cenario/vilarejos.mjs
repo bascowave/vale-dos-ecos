@@ -1,8 +1,8 @@
-// Marcas que a história deixa nos vilarejos, 256×80. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca e as presas.
+// Marcas que a história deixa nos vilarejos, 256×96. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas e a tropa do Pouso Seco.
 import { criarFolha, azar } from './folha.mjs';
 
-const folha = criarFolha(256, 80, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c' });
+const folha = criarFolha(256, 96, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c' });
 const peca = (nome, regiao, col, f) => folha.peca(nome, regiao, [col * 16, 0, 16, 16], f);
 
 peca('lamparina', 'Ladeira', 0, ({ ret, p }) => {
@@ -99,5 +99,29 @@ folha.peca('presas', 'Porteira', [32, 64, 32, 16], ({ p, ret }) => {
   for (let x = 1; x < 31; x++) p(x, 1 + Math.round(Math.sin(x / 31 * Math.PI) * 3), 'S');
   for (const x of [5, 10, 15, 20, 25]) { const y = 2 + Math.round(Math.sin(x / 31 * Math.PI) * 3); ret(x, y, 2, 2, 'w'); p(x, y + 2, 's'); p(x + 1, y + 2, 'w'); p(x + 1, y + 3, 's'); }
 });
+// ---------- Pouso Seco: a lata do recado e a tropa ----------
+const lata = ({ ret, p }) => {
+  ret(3, 10, 10, 2, 't'); ret(3, 10, 10, 1, 'a'); ret(4, 12, 2, 3, 'b'); ret(10, 12, 2, 3, 'B'); // banquinho
+  ret(5, 5, 6, 5, 'g'); ret(5, 5, 2, 5, 'L'); ret(9, 5, 2, 5, 'G'); ret(5, 7, 6, 1, 'l');
+};
+peca('lata', 'Pouso Seco', 9, d => { lata(d); d.ret(5, 4, 6, 1, 'l'); d.ret(7, 6, 3, 2, 's'); d.ret(6, 3, 4, 1, 'w'); d.p(10, 2, 'w'); });
+peca('lata_flor', 'Pouso Seco', 10, d => { lata(d); for (const [x, y, h] of [[6, 2, 3], [8, 1, 4], [10, 2, 3]]) d.ret(x, y, 1, h, 'f'); for (const [x, y, c] of [[5, 1, 'X'], [7, 0, 'x'], [10, 1, 'X']]) { d.ret(x, y, 2, 2, c); d.p(x + 1, y + 1, 'y'); } d.p(5, 4, 'f'); d.p(11, 4, 'F'); });
+
+const larga = (nome, x0, desenhar) => folha.peca(nome, 'Pouso Seco', [x0, 64, 32, 32], desenhar);
+const roda = ({ elipse, p }, cx, cy) => { elipse(cx, cy, 5, 5, 'o'); elipse(cx, cy, 4, 4, 'b'); elipse(cx, cy, 2.8, 2.8, 'o'); for (let k = -3; k <= 3; k++) { p(cx + k, cy, 't'); p(cx, cy + k, 't'); } elipse(cx, cy, 1, 1, 'G'); };
+const leito = d => { const { ret, linha } = d; ret(3, 18, 24, 6, 'o'); ret(4, 18, 22, 5, 't'); ret(4, 18, 22, 1, 'a'); ret(4, 21, 22, 1, 'B'); for (const x of [9, 15, 21]) ret(x, 18, 1, 5, 'B'); linha(27, 22, 31, 26, ['b']); roda(d, 9, 25); roda(d, 22, 25); };
+larga('carroca', 64, d => { const { ret, elipse } = d; // aberta, com sacos e um barril
+  elipse(9, 15, 4, 4, 's'); elipse(8, 14, 2, 2, 'w'); elipse(16, 14, 4, 5, 'S'); elipse(15, 13, 2, 3, 's'); ret(20, 9, 6, 9, 't'); ret(20, 9, 1, 9, 'a'); ret(24, 9, 2, 9, 'B'); ret(20, 11, 6, 1, 'G'); ret(20, 15, 6, 1, 'G'); leito(d); });
+larga('carroca_lona', 96, d => { const { p } = d; // coberta, com um remendo na lona
+  for (let x = 3; x < 28; x++) { const topo = Math.round(4 + ((x - 15) / 12.5) ** 4 * 5); for (let y = topo; y < 18; y++) p(x, y, x % 6 === 3 ? 'S' : y - topo < 3 ? 'w' : x > 21 || y > 15 ? 'S' : 's'); }
+  d.ret(17, 9, 5, 5, 'u'); d.ret(17, 9, 5, 1, 'U'); for (const [x, y] of [[16, 9], [22, 12], [18, 14]]) p(x, y, 'B');
+  d.elipse(27, 12, 1.5, 4, 'br'); leito(d); });
+larga('mula', 128, d => { const { p, ret, elipse, linha } = d;
+  for (const [x, c] of [[8, 'B'], [11, 'b'], [20, 'B'], [23, 'b']]) { ret(x, 20, 2, 9, c); ret(x, 28, 2, 2, 'o'); }
+  elipse(16, 17, 9, 5, 'b'); elipse(15, 15, 8, 2.5, 't'); elipse(17, 20, 6, 1.6, 'B'); linha(25, 15, 27, 23, ['B']); ret(26, 22, 2, 3, 'o');
+  linha(9, 16, 5, 9, ['t', 't', 'b', 'b', 'b']); elipse(5, 9, 3, 3, 't'); ret(1, 10, 4, 4, 't'); ret(0, 12, 3, 3, 's'); p(0, 13, 'o'); p(4, 9, 'o'); // pescoço, cabeça baixa e focinho claro
+  for (const x of [5, 8]) { ret(x, 2, 2, 5, 'b'); p(x, 3, 'q'); } linha(9, 7, 12, 13, ['B', 'B']);
+  ret(12, 11, 9, 7, 'r'); ret(12, 11, 9, 1, 'c'); ret(12, 17, 9, 1, 'R'); ret(14, 12, 1, 5, 'y'); ret(18, 12, 1, 5, 'y'); // manta
+  ret(10, 9, 4, 5, 's'); ret(10, 13, 4, 1, 'S'); ret(19, 9, 4, 5, 's'); ret(19, 13, 4, 1, 'S'); });
 
 export default folha;

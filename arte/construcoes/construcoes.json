@@ -62,6 +62,20 @@
   "a": 64,
   "regiao": "Porteira"
  },
+ "estalagem": {
+  "x": 608,
+  "y": 24,
+  "l": 96,
+  "a": 72,
+  "regiao": "Pouso Seco"
+ },
+ "estalagem_seda": {
+  "x": 336,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Pouso Seco"
+ },
  "casa_aberta_fogo_0": {
   "x": 272,
   "y": 96,

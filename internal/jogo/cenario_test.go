@@ -3,6 +3,7 @@ package jogo
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"regexp"
 	"strconv"
@@ -72,8 +73,8 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 		confere("ruinas", p[1], col*16, 48)
 	}
 	vilarejos := regexp.MustCompile(`(\w+): \['vilarejos', (\d+), 0[,\]]`).FindAllStringSubmatch(string(js), -1)
-	if len(vilarejos) != 9 {
-		t.Fatalf("esperadas 9 peças na folha dos vilarejos, há %d", len(vilarejos))
+	if len(vilarejos) != 11 {
+		t.Fatalf("esperadas 11 peças na folha dos vilarejos, há %d", len(vilarejos))
 	}
 	for _, p := range vilarejos {
 		col, _ := strconv.Atoi(p[2])
@@ -207,19 +208,28 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 			t.Errorf("%s: só %d casas com o chão próprio", l.Nome, n)
 		}
 	}
+	// No pátio do Pouso Seco tudo é terra batida: ali a trilha não se distingue pelo chão.
+	patio := func(x, y int) bool {
+		for _, l := range LUGARES {
+			if COBERTURA[l.ID].Chao == T.Terra && COBERTURA[l.ID].Raio > 0 && math.Hypot(float64(x-l.X), float64(y-l.Y)) < 12 {
+				return true
+			}
+		}
+		return false
+	}
 	recurso := map[int]bool{}
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 8 {
-		t.Fatalf("esperadas 8 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 9 {
+		t.Fatalf("esperadas 9 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
 			x, _ := strconv.Atoi(string(p[1]))
 			y, _ := strconv.Atoi(string(p[2]))
-			if c := m.Chao[m.I(x, y)]; !m.Livre(x, y) || recurso[m.I(x, y)] || c == T.Terra || c == T.Praca {
+			if c := m.Chao[m.I(x, y)]; !m.Livre(x, y) || recurso[m.I(x, y)] || c == T.Terra && !patio(x, y) || c == T.Praca {
 				t.Errorf("marca em %d,%d: casa ocupada ou no meio do caminho", x, y)
 			}
 		}
@@ -254,6 +264,40 @@ func TestCercaDaPorteira(t *testing.T) {
 	onde := regexp.MustCompile(`PORTEIRA = \{ x: (\d+), y: (\d+) \}`).FindSubmatch(js)
 	if onde == nil || string(onde[1]) != strconv.Itoa(p.X) || string(onde[2]) != strconv.Itoa(p.Y) {
 		t.Errorf("web/porteira.js e o servidor discordam do lugar da porteira: %s", onde)
+	}
+}
+
+// A estalagem ocupa seis casas de largura, e a tropa inteira coube no pátio, com o mesmo tamanho dos dois lados.
+func TestPatioDoPousoSeco(t *testing.T) {
+	m := NewMapa()
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	postas := map[Enfeite]bool{}
+	for _, e := range m.Cenario {
+		postas[e] = true
+	}
+	for _, e := range TROPA {
+		if !postas[e] {
+			t.Errorf("%s não coube em %d,%d", e.Peca, e.X, e.Y)
+		}
+		if !LARGAS[e.Peca] || !regexp.MustCompile(`\b`+e.Peca+`: \['vilarejos', \d+, \d+, 32, 32\]`).Match(js) {
+			t.Errorf("%s: o cliente e o servidor discordam da largura", e.Peca)
+		}
+	}
+	for _, c := range m.Casas {
+		if c.Obra != "estalagem" {
+			continue
+		}
+		if c.L != 6 {
+			t.Errorf("estalagem com %d casas de largura", c.L)
+		}
+		for _, r := range m.Recursos {
+			if r.X >= c.X && r.X < c.X+c.L && r.Y >= c.Y && r.Y < c.Y+c.A {
+				t.Errorf("recurso dentro da estalagem, em %d,%d", r.X, r.Y)
+			}
+		}
 	}
 }
 

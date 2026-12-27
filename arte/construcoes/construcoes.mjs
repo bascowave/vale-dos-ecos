@@ -1,8 +1,8 @@
-// Construções da vila e dos vilarejos. Folha de 608×160: as nove construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela e o fogo da casa aberta.
+// Construções da vila e dos vilarejos. Folha de 704×160: as dez construções em cima, alinhadas pela base; embaixo, os quadros das pás do moinho, o sino da capela, o fogo da casa aberta e a seda da estalagem.
 // Cada uma ocupa o chão de uma casa que já existe: 5×4, 4×4 ou 4×3 casas de 16 pixels. O que passa disso sobe, sem ocupar chão.
 import { azar, criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(608, 160, {
+const folha = criarFolha(704, 160, {
   t1: '#c9573f', t2: '#96383c', t3: '#6b2836', // telha da taverna
   a1: '#76708a', a2: '#575169', a3: '#3d374d', // ardósia da ferraria
   e1: '#8f7be8', e2: '#6553b8', e3: '#453886', // telha da capela
@@ -17,7 +17,7 @@ const folha = criarFolha(608, 160, {
   c1: '#fff8ea', c2: '#e6dccf', c3: '#c4b7b4', // cal
 });
 let vez = 0;
-const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72], [480, 64, 72], [544, 64, 64]];
+const onde = [[0, 80, 80], [80, 80, 80], [160, 64, 96], [224, 64, 96], [288, 64, 64], [352, 64, 96], [416, 64, 72], [480, 64, 72], [544, 64, 64], [608, 96, 72]];
 const obra = (nome, regiao, desenhar) => { const [x, l, a] = onde[vez++]; folha.peca(nome, regiao, [x, 96 - a, l, a], f => desenhar(pinceis(f))); };
 
 function pinceis(f) {
@@ -343,6 +343,53 @@ obra('galpao', 'Porteira', ({ p, ret, linha, elipse, caixa }) => {
   for (const [x, y, w] of [[3, 7, 9], [20, 13, 6], [48, 10, 8], [36, 19, 7]]) { ret(x, y, w, 2, 'f'); ret(x + 1, y + 2, w - 3, 1, 'F'); }
   caixa(27, 11, 9, 6, 'z2'); ret(27, 11, 9, 1, 'z1'); p(28, 13, 'o'); p(34, 13, 'o');
 });
+
+// ---------- estalagem do Pouso Seco: três partes, de três épocas, sob um telhado que foi emendando ----------
+obra('estalagem', 'Pouso Seco', ({ p, ret, txt, linha, caixa, pedras, janela, porta, barril }) => {
+  ret(2, 36, 92, 35, 'o'); ret(3, 36, 90, 34, 're'); ret(3, 36, 90, 4, 'rs');
+  for (const [x, y, w] of [[24, 60, 5], [60, 48, 4], [86, 58, 4]]) { ret(x, y, w, 1, 'rs'); ret(x + 1, y + 1, w, 1, 'rs'); }
+  for (let x = 63; x < 93; x++) ret(x, 40, 1, 24, (x - 63) % 6 === 5 ? 'm3' : azar((x - 63) / 6 | 0, 7) > 0.5 ? 'm1' : 'm2'); // a parte de tábuas
+  pedras(3, 64, 90, 6, 31); ret(3, 63, 90, 1, 'vG');
+  for (const x of [3, 27, 61, 91]) { ret(x, 38, 2, 32, 'vg'); ret(x + 1, 38, 1, 32, 'vG'); }
+  // janelas: a do oeste é a primeira
+  janela(7, 45, 12, 12); janela(69, 46, 8, 9); janela(81, 46, 8, 9);
+  // porta larga, para passar gente com carga
+  ret(35, 41, 20, 2, 'vg'); caixa(36, 44, 18, 26, 'po'); for (let x = 39; x < 54; x += 4) ret(x, 44, 1, 26, 'pO'); ret(44, 43, 2, 27, 'o'); ret(36, 49, 18, 1, 'G'); ret(36, 63, 18, 1, 'G'); p(42, 57, 'y'); p(47, 57, 'y');
+  // telhado: palha, telha e tábua
+  for (let x = 0; x < 96; x++) {
+    const parte = x < 28 ? 0 : x < 62 ? 1 : 2, y0 = [12, 7, 11][parte] + Math.round(azar(x >> 3, parte) * 0.8), fim = 36 + (parte ? 0 : Math.round(azar(x >> 1, 6) * 2));
+    for (let y = y0; y <= fim; y++) {
+      const k = y - y0, fila = Math.floor(k / 5), dx = (x + fila % 2 * 4) % 8;
+      p(x, y, parte === 0 ? (k < 2 ? 'p1' : (k + Math.round(azar(x, 0) * 2)) % 7 === 6 ? 'p3' : azar(x, k / 7 | 0, 2) > 0.65 ? 'p1' : 'p2')
+        : parte === 1 ? (k < 2 ? 't1' : k % 5 === 4 || dx === 0 ? 't3' : azar(x + fila % 2 * 4 >> 3, fila, 4) > 0.6 ? 't1' : 't2')
+          : (k < 1 ? 'a' : k % 6 === 5 || (x + Math.floor(k / 6) * 5) % 11 === 0 ? 'm3' : azar((x + Math.floor(k / 6) * 5) / 11 | 0, k / 6 | 0, 3) > 0.5 ? 'm1' : 'm2'));
+    }
+    p(x, y0 - 1, 'o'); p(x, fim + 1, 'o');
+  }
+  for (const [x, y] of [[0, 12], [95, 11]]) ret(x, y, 1, 26, 'o'); for (const x of [27, 62]) ret(x, 7, 1, 29, 'o');
+  caixa(68, 16, 8, 6, 'z2'); ret(68, 16, 8, 1, 'z1'); p(69, 18, 'o'); p(74, 18, 'o');
+  // água-furtada, com alguém ainda acordado
+  for (let k = 0; k <= 9; k++) { ret(44 - k, 12 + k, 2 + k * 2, 1, 're'); ret(43 - k, 12 + k, 2, 1, 't1'); ret(45 + k, 12 + k, 2, 1, 't2'); p(42 - k, 12 + k, 'o'); p(47 + k, 12 + k, 'o'); }
+  ret(36, 22, 18, 9, 're'); ret(35, 22, 1, 10, 'o'); ret(54, 22, 1, 10, 'o'); janela(41, 20, 8, 9);
+  caixa(18, 2, 9, 15, 'p6'); pedras(18, 2, 9, 15, 33); ret(17, 1, 11, 2, 'p5');
+  // placa: uma lua, para quem procura cama
+  ret(56, 42, 9, 1, 'vG'); p(57, 43, 'G'); p(63, 43, 'G'); caixa(55, 45, 11, 11, 'Z'); txt(57, 46, `
+    ..hhh..
+    .hh...y
+    hh.....
+    hh..y..
+    hh.....
+    .hh...h
+    ..hhhh.`);
+  // cocho e barril
+  barril(21, 60); ret(66, 61, 22, 9, 'o'); ret(67, 62, 20, 2, 'u'); ret(67, 62, 20, 1, 'U'); ret(67, 64, 20, 4, 't'); ret(67, 66, 20, 1, 'b'); for (const x of [69, 83]) ret(x, 64, 2, 6, 'B');
+});
+
+// ---------- a seda na janela do oeste, desenhada por cima da estalagem com o canto em (5, 43) ----------
+folha.peca('estalagem_seda', 'Pouso Seco', [336, 96, 16, 16], ({ p, ret }) => {
+  ret(0, 0, 16, 16, 'o'); for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) p(x, y, (x + (y > 8 ? 1 : 0)) % 4 === 0 ? 's' : azar(x, y >> 2, 3) > 0.75 ? 'S' : 'w');
+  ret(1, 1, 14, 1, 'S'); for (const [x, y] of [[1, 2], [14, 2], [1, 14], [14, 14], [7, 2]]) p(x, y, 'G'); ret(1, 8, 14, 1, 's');
+}, false);
 
 // ---------- o fogo dentro da casa aberta, desenhado por cima dela com o canto em (24, 49) ----------
 for (let n = 0; n < 4; n++) folha.peca(`casa_aberta_fogo_${n}`, 'Abrigo da Neve', [272 + n * 16, 96, 16, 16], ({ p, ret }) => {

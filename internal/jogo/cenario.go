@@ -18,6 +18,7 @@ var LARGAS = map[string]bool{
 	"pedregulho": true, "tronco_caido": true, "poco": true, "barraca": true,
 	"barco": true, "arco_ruina": true, "cristais_estelita": true, "monte_feno": true,
 	"fachada_queimada": true, "fachada_caida": true,
+	"carroca": true, "carroca_lona": true, "mula": true,
 }
 
 type plantio struct {
@@ -64,6 +65,7 @@ var COBERTURA = map[string]struct {
 	"abrigo":  {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
 	"ladeira": {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
 	"porteira": {Troca: map[string]string{"macieira": "pinheiro_alto", "ipe_rosa": "pinheiro_alto"}},
+	"pouso": {T.Terra, 8, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
 }
 
 // casasDe devolve as casas que a peça ocupa.
@@ -176,6 +178,7 @@ func (m *Mapa) plantar(seed uint32) {
 		}
 	}
 	m.cercar()
+	m.hospedar(cabe)
 	m.plantarRenques(seed, cabe)
 }
 
@@ -190,6 +193,36 @@ func (m *Mapa) cercar() {
 		}
 		m.Cenario = append(m.Cenario, Enfeite{Peca: "cerca", X: x, Y: PORTEIRA.Y})
 		m.Bloqueado[m.I(x, PORTEIRA.Y)] = 1
+	}
+}
+
+// TROPA é o que os tropeiros deixam no pátio do Pouso Seco.
+var TROPA = []Enfeite{{"carroca_lona", 113, 130}, {"carroca", 98, 131}, {"carroca_lona", 108, 137}, {"mula", 101, 130}}
+
+// hospedar estica a estalagem do Pouso Seco duas casas para o oeste, por cima da pedra que já fechava ali, e põe a
+// tropa no pátio. Vem depois do sorteio das outras peças, para não mudar o lugar de nenhuma.
+func (m *Mapa) hospedar(cabe func(Enfeite) bool) {
+	for i := range m.Casas {
+		c := &m.Casas[i]
+		if c.Obra != "estalagem" {
+			continue
+		}
+		c.X, c.L = c.X-2, c.L+2
+		for y := c.Y; y < c.Y+c.A; y++ {
+			for x := c.X; x < c.X+c.L; x++ {
+				m.Chao[m.I(x, y)] = T.Casa
+				m.Bloqueado[m.I(x, y)] = 1
+			}
+		}
+	}
+	for _, e := range TROPA {
+		if !cabe(e) {
+			continue
+		}
+		m.Cenario = append(m.Cenario, e)
+		for _, c := range e.casasDe() {
+			m.Bloqueado[m.I(c.X, c.Y)] = 1
+		}
 	}
 }
 
