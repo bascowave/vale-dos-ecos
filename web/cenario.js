@@ -7,11 +7,12 @@ const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 
 export const PECAS = {
   cerca_quebrada: ['cenario', 0, 0], feixe_trigo: ['cenario', 1, 0], pilha_lenha: ['cenario', 2, 0], cogumelos: ['cenario', 3, 0],
   carrinho_mina: ['cenario', 4, 0], trilho_mina: ['cenario', 5, 0, 'rasa'], ancora: ['cenario', 6, 0], arbusto_nevado: ['cenario', 7, 0],
+  monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
 
-/** Peças grandes: [folha, x, y, largura, altura], em pixels. As de 32 × 32 ocupam duas casas; as outras, uma. */
+/** Peças grandes: [folha, x, y, largura, altura], em pixels. As de 32 de largura ocupam duas casas, menos as árvores, de 40 de altura, que ocupam uma. */
 export const GRANDES = {
   macieira: ['natureza', 0, 0, 32, 40], betula: ['natureza', 32, 0, 32, 40], salgueiro: ['natureza', 64, 0, 32, 40], carvalho_anciao: ['natureza', 96, 0, 32, 40],
   arvore_seca: ['natureza', 128, 0, 32, 40], ipe_rosa: ['natureza', 160, 0, 32, 40], pinheiro_alto: ['natureza', 192, 0, 32, 40], coqueiro: ['natureza', 224, 0, 32, 40],
@@ -19,7 +20,11 @@ export const GRANDES = {
   barco: ['natureza', 128, 40, 32, 32], arco_ruina: ['natureza', 160, 40, 32, 32], cristais_estelita: ['natureza', 192, 40, 32, 32], monte_feno: ['natureza', 224, 40, 32, 32],
   juncos: ['cenario', 0, 16, 16, 32], coluna: ['cenario', 16, 16, 16, 32], coluna_quebrada: ['cenario', 32, 16, 16, 32], estandarte: ['cenario', 48, 16, 16, 32],
   tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
+  fachada_queimada: ['ruinas', 0, 0, 32, 48], fachada_caida: ['ruinas', 32, 0, 32, 48],
 };
+const ocupaDuas = (l, a) => l === 32 && a !== 40;
+/** A fachada `q` tapa quem está em (x, y)? */
+export const tapa = (q, x, y) => q.p.startsWith('fachada') && x > q.x - 0.8 && x < q.x + 1.8 && y < q.y && y > q.y - 3;
 /** Peças que se mexem: seis quadros por linha na folha `animado`. `ms` é o tempo de cada quadro; `pausa`, quantos quadros fica parada entre um ciclo e outro. */
 export const ANIMADAS = {
   tocha: { y: 0, ms: 110, pausa: 0 }, estandarte: { y: 32, ms: 190, pausa: 0 }, juncos: { y: 64, ms: 280, pausa: 0 }, cristais_estelita: { y: 96, ms: 110, pausa: 26 },
@@ -47,9 +52,9 @@ const REGIOES = {
   acampamento: [{ chao: [T.terra], chance: 0.025, l: ['fogueira_apagada', 'caixote', 'saco_graos', 'barril'] }],
   pedreira: [{ chao: [T.rocha], chance: 0.02, l: ['carrinho_mina', 'balde', 'caixote'] }],
   minas: [{ chao: [T.rocha], chance: 0.045, l: ['trilho_mina', 'trilho_mina', 'carrinho_mina', 'balde', 'caixote'] }],
-  ruinas: [{ chao: [T.ruina], chance: 0.05, l: ['vaso_quebrado', 'vaso_quebrado', 'lapide'] }],
+  ruinas: [{ chao: [T.ruina], chance: 0.05, l: ['monte_cinza', 'monte_cinza', 'monte_cinza', 'viga_queimada', 'viga_queimada', 'vaso_quebrado', 'lapide'] }],
   costa: [{ chao: [T.areia], chance: 0.05, l: ['estrela_mar', 'estrela_mar', 'ancora', 'caixote', 'barril'] }],
-  picos: [{ chao: [T.neve], chance: 0.05, l: ['arbusto_nevado', 'arbusto_nevado', 'arbusto_nevado', 'boneco_neve'] }],
+  picos: [{ chao: [T.neve], chance: 0.05, l: ['arbusto_nevado'] }],
 };
 
 /** Mapa de casa (y * lado + x) para o nome da peça. `azar(x, y, s)` devolve sempre o mesmo número de 0 a 1 para a mesma casa. */
@@ -58,7 +63,7 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, ch
   const perto = (x, y, r, ok) => { for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (ok(x + a, y + b)) return true; return false; };
   const ocupadas = new Set(estruturas.map(s => s.y * lado + s.x));
   // Nada embaixo das peças grandes nem escondido atrás delas.
-  const cobertas = new Set(cenario.flatMap(({ p, x, y }) => { const [, , , l, a] = GRANDES[p] ?? [], colunas = l !== 32 ? [0] : a === 32 ? [0, 1] : [-1, 0, 1]; return [0, 1].flatMap(b => colunas.map(k => (y - b) * lado + x + k)); }));
+  const cobertas = new Set(cenario.flatMap(({ p, x, y }) => { const [, , , l, a] = GRANDES[p] ?? [], colunas = l !== 32 ? [0] : ocupaDuas(l, a) ? [0, 1] : [-1, 0, 1]; return (a === 48 ? [0, 1, 2] : [0, 1]).flatMap(b => colunas.map(k => (y - b) * lado + x + k)); }));
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
   const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
@@ -74,6 +79,16 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [] }, ch
   return postos;
 }
 
+// As pedras da guarda, ao sul da Atalaia, em três fileiras. Quantas há, e quais têm nome, depende de até onde cada pessoa foi na história do lugar.
+const PEDRAS = [104, 106, 108].flatMap(y => [120, 121, 122, 123].map(x => [x, y]));
+/** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
+export function marcasDaHistoria(quadros, lado) {
+  const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
+  PEDRAS.slice(0, feitos >= 3 ? 12 : 4).forEach(([x, y], i) => m.set(y * lado + x, feitos < 3 || i === 11 ? 'pedra_lisa' : i % 3 === 1 ? 'pedra_flores' : 'pedra_nome'));
+  if (feitos >= 4) m.set(108 * lado + 125, 'pedra_lisa'); // a que ficou à parte, sem nome
+  return m;
+}
+
 const FOLHAS = {};
 /** Carrega as folhas no navegador. Enquanto não chegam, ou se falharem, o vale aparece sem enfeites. */
 export function carregarFolhas() {
@@ -87,7 +102,7 @@ export function desenharEnfeite(g, nome, x, y, Z, sombra) {
 /** Desenha uma peça grande com o pé na casa em (x, y), no `quadro` dado; com -1, ou sem a folha animada, parada. As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
 export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
   const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) return;
-  const larga = l === 32 && a === 32; sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
+  const larga = ocupaDuas(l, a); sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
   const viva = quadro >= 0 && FOLHAS.animado;
   g.drawImage(viva || img, viva ? quadro * l : sx, viva ? ANIMADAS[nome].y : sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
 }

@@ -1,0 +1,51 @@
+{
+ "fachada_queimada": {
+  "x": 0,
+  "y": 0,
+  "l": 32,
+  "a": 48,
+  "regiao": "Ruínas de Cinza"
+ },
+ "fachada_caida": {
+  "x": 32,
+  "y": 0,
+  "l": 32,
+  "a": 48,
+  "regiao": "Ruínas de Cinza"
+ },
+ "monte_cinza": {
+  "x": 0,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ruínas de Cinza"
+ },
+ "viga_queimada": {
+  "x": 16,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Ruínas de Cinza"
+ },
+ "pedra_lisa": {
+  "x": 32,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Atalaia"
+ },
+ "pedra_nome": {
+  "x": 48,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Atalaia"
+ },
+ "pedra_flores": {
+  "x": 64,
+  "y": 48,
+  "l": 16,
+  "a": 16,
+  "regiao": "Atalaia"
+ }
+}

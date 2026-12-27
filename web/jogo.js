@@ -2,7 +2,8 @@
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
-import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, quadroGrande, rasa } from './cenario.js';
+import { arDe } from './atmosfera.js';
+import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, marcasDaHistoria, quadroGrande, rasa, tapa } from './cenario.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
@@ -360,12 +361,12 @@ function quadro(t) {
     const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
   }
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
-  const pilha = [];
+  const pilha = [], marcas = marcasDaHistoria(J.eu?.quadros, n);
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
-    const nome = enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
+    const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
     if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome, X(x), Y(y), Z, sombra) });
   }
-  for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)) });
+  for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => { g.globalAlpha = eu && tapa(q, eu.px, eu.py) ? 0.5 : 1; desenharGrande(g, q.p, X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)); g.globalAlpha = 1; } });
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
   // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
@@ -383,7 +384,7 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z); g.globalAlpha = 1; } });
+  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, (J.eu?.quadros?.vila?.missao ?? 0) >= 3); g.globalAlpha = 1; } });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) pilha.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) pilha.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
@@ -393,7 +394,8 @@ function quadro(t) {
   const chega = intro?.quemChega(t); if (chega) pilha.push({ z: chega.z, f: () => chega.f(g, X, Y, Z, sombra) }); // na introdução, no lugar do personagem parado
   for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
-  luz(t, X, Y); intro?.noAr(g, t, X, Y, Z);
+  const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16);
+  luz(t, X, Y, ar); ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
   tiros = tiros.filter(p => t - p.t < 220);
@@ -521,16 +523,16 @@ function desenharEntidade(e, x, y, t) {
   g.restore();
 }
 
-// ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem
+// ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem. O ar da região entra na mesma conta.
 const lc = novaTela(1, 1), gl = lc.getContext('2d');
-function luz(t, X, Y) {
-  const fase = (Date.now() / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4; if (noite < 0.03) return;
+function luz(t, X, Y, ar) {
+  const fase = (Date.now() / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4, forca = ar?.forca ?? 0; if (noite < 0.03 && !forca) return;
   const k = 6, w = Math.ceil(W / k), h = Math.ceil(H / k); if (lc.width !== w || lc.height !== h) { lc.width = w; lc.height = h; }
-  const m = (a, b) => Math.round(a + (b - a) * noite); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(255, 136)},${m(255, 130)},${m(255, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
-  const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * noite})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
+  const m = (i, b) => Math.round((255 + (b - 255) * noite) * (1 + ((ar?.luz[i] ?? 255) / 255 - 1) * forca)), acesa = Math.max(noite, (ar?.brilho ?? 0) * forca); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(0, 136)},${m(1, 130)},${m(2, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
+  const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * acesa})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
-  for (const c of casas) { foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
+  for (const c of casas) { if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }

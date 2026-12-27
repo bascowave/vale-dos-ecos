@@ -1039,8 +1039,8 @@ function ruido(x, y, s) {
 const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 const CHAO = [ // [sombra, base, luz]
   ['#7fab55', '#8dba5c', '#a2ca68'], ['#4f8354', '#5b915a', '#6da262'], ['#b98a56', '#cb9c62', '#dbb074'], ['#dcc283', '#ead397', '#f5e3b1'],
-  ['#3f86a3', '#4a97b0', '#5ba9bd'], ['#8b8390', '#9a929d', '#aba3ab'], ['#6f6579', '#81778a', '#968c9c'], ['#80768a', '#918798', '#a298a6'],
-  ['#5c5167', '#6d6178', '#837690'], ['#5d7355', '#6b8159', '#7c9263'], ['#bfa788', '#cfb897', '#dcc8a8'], ['#8dba5c', '#8dba5c', '#8dba5c'], ['#8d5c39', '#a26d43', '#b58052'],
+  ['#3f86a3', '#4a97b0', '#5ba9bd'], ['#8b8390', '#9a929d', '#aba3ab'], ['#6f6579', '#81778a', '#968c9c'], ['#6f6461', '#82756f', '#958880'],
+  ['#4d4148', '#5f5157', '#77686a'], ['#5d7355', '#6b8159', '#7c9263'], ['#bfa788', '#cfb897', '#dcc8a8'], ['#8dba5c', '#8dba5c', '#8dba5c'], ['#8d5c39', '#a26d43', '#b58052'],
   ['#cddbe6', '#e2ecf3', '#f6fafc'],
 ].map(l => l.map(rgb));
 const T = { agua: 4, penhasco: 6, muro: 8, praca: 10, tabua: 12, casa: 11 };
@@ -1071,7 +1071,7 @@ a....
 .a.a.
 ..a..
 ...aa`, { a: '#857c8a' })] },
-  7: { chance: 0.24, l: [seixo('#ada3b0', '#776d82', '#675d73'), tufo('#7d8d62', '#66764f')] },
+  7: { chance: 0.24, l: [seixo('#a3958c', '#665a58', '#574b4c'), seixo('#6f6461', '#5b4f4f', '#4a3f43'), tufo('#8f8468', '#6c6252')] },
   13: { chance: 0.16, l: [seixo('#ffffff', '#b9cbd8', '#a3b7c6'), tufo('#c3d3de', '#a9bdcb')] },
   9: { chance: 0.36, l: [tufo('#8aa36a', '#566b4c'), tufo('#4f6448', '#43563f'), sprite(`
 ..b..
