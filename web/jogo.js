@@ -11,6 +11,7 @@ import { criarCovil } from './covil.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
+import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 
@@ -359,8 +360,13 @@ function quadro(t) {
   const x0 = Math.floor(-ox / 16 / Z), y0 = Math.floor(-oy / 16 / Z), x1 = x0 + W / 16 / Z + 2, y1 = y0 + H / 16 / Z + 2, n = J.mundo.lado;
   g.fillStyle = '#d8f3f0b0';
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
-    if (chao[y * n + x] !== 4) continue; const f = (t / 2600 + azar(x, y, 21) * 5) % 5; if (f > 1) continue;
-    const l = Math.round(2 + Math.sin(f * Math.PI) * 5); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
+    if (chao[y * n + x] !== 4) continue; const parada = noLago(J.mundo.lugares, x, y), f = (t / (parada ? 7000 : 2600) + azar(x, y, 21) * (parada ? 9 : 5)) % (parada ? 9 : 5); if (f > 1) continue;
+    const l = Math.round(2 + Math.sin(f * Math.PI) * (parada ? 8 : 5)); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
+  }
+  if (!covil.dentro()) { // o espelho do lago, por baixo das vitórias-régias
+    const agua = (x, y) => x >= 0 && y >= 0 && x < n && y < n && chao[y * n + x] === 4, perto = [];
+    for (const e of J.ent.values()) if (e.k === 'j' && e.a && noLago(J.mundo.lugares, e.px, e.py)) perto.push([e.i, { x: e.px, y: e.py, a: e.a, eq: { arma: e.q[0], armadura: e.q[1] }, vira: e.dir < 0, pose: poseDe(t, { anda: t < e.ate, golpe: t - (relogioGolpe.get(e.i) ?? -1e9), acao: e.z, morto: e.v <= 0, fase: Number(e.i.slice(1)) || 0, calmo }) }]);
+    lembrar(t, perto); desenharReflexos(g, t, atrasoDe(J.eu?.quadros), agua, X, Y, Z);
   }
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
   const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);

@@ -12,6 +12,8 @@ const AR = {
   grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
   acampamento: { luz: [252, 226, 200], brilho: 0.35, ar: fagulhas },
   minas: { luz: [190, 184, 204], brilho: 0.8, ar: poeira },
+  // O lago é claro e parado: nada flutua. O que se mexe nele é o reflexo, em reflexo.js.
+  lago: { luz: [240, 250, 252], ar: () => {} },
   // O brejo é abafado e baixo. Para quem entregou o recado, a névoa abre e ficam só os vaga-lumes.
   brejo: { luz: [200, 216, 188], brilho: 0.6, ar: abafado, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [226, 234, 208], ar: vagalumes } : null) },
   // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.
