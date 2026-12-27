@@ -3,7 +3,7 @@ import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, de
 import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { arDe } from './atmosfera.js';
-import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa } from './cenario.js';
+import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, desenharSulco, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa, temSulco } from './cenario.js';
 import { PORTEIRA, desenharPorteira, porteiraAberta } from './porteira.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './construcoes.js';
 import { criarCena } from './cena.js';
@@ -368,6 +368,8 @@ function quadro(t) {
     for (const e of J.ent.values()) if (e.k === 'j' && e.a && noLago(J.mundo.lugares, e.px, e.py)) perto.push([e.i, { x: e.px, y: e.py, a: e.a, eq: { arma: e.q[0], armadura: e.q[1] }, vira: e.dir < 0, pose: poseDe(t, { anda: t < e.ate, golpe: t - (relogioGolpe.get(e.i) ?? -1e9), acao: e.z, morto: e.v <= 0, fase: Number(e.i.slice(1)) || 0, calmo }) }]);
     lembrar(t, perto); desenharReflexos(g, t, atrasoDe(J.eu?.quadros), agua, X, Y, Z);
   }
+  const prado = covil.dentro() ? null : J.mundo.lugares?.find(l => l.id === 'prado');
+  if (prado) for (let y = Math.max(0, y0, prado.y - prado.raio); y < Math.min(n, y1, prado.y + prado.raio); y++) for (let x = Math.max(0, x0, prado.x - prado.raio); x < Math.min(n, x1, prado.x + prado.raio); x++) if (chao[y * n + x] === 0 && temSulco(prado, x, y, azar)) desenharSulco(g, X(x), Y(y), Z);
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
   const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {

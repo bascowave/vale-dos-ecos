@@ -13,6 +13,7 @@ export const PECAS = {
   passarela: ['vilarejos', 0, 6, 'rasa'], passarela_partida: ['vilarejos', 1, 6, 'rasa'], passarela_afundada: ['vilarejos', 2, 6, 'rasa'], passarela_estacas: ['vilarejos', 3, 6, 'rasa'], passarela_flores: ['vilarejos', 4, 6, 'rasa'],
   fogueira_goblin: ['vilarejos', 5, 6], fogueira_goblin_alta: ['vilarejos', 6, 6], picareta: ['vilarejos', 7, 6], tralha_goblin: ['vilarejos', 8, 6],
   blocos: ['vilarejos', 9, 6], golem_parado: ['vilarejos', 10, 6],
+  arado: ['vilarejos', 11, 6], trigo: ['vilarejos', 12, 6],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -135,6 +136,15 @@ const PICARETA = [43, 127];
 const acesa = (agora, n = FOGUEIRAS.length) => { const dia = Math.floor(agora / 1_200_000 + 0.5); return (dia * 5 + Math.floor(dia / n)) % n; };
 // Nas Minas Altas: os golens que pararam quando alguém disse que podiam.
 const GOLENS = [[108, 23], [107, 30], [119, 35]];
+// No Prado das Ervas: o arado que ficou no fim de uma fileira; e o trigo novo do Moinho, plantado à mão e fora de fila.
+const ARADO = [104, 104];
+const TRIGO = [[96, 107], [97, 107], [98, 106], [99, 106], [100, 107], [96, 109], [97, 109], [98, 109], [99, 108], [100, 109], [101, 109]];
+/** As lavouras antigas do Prado: talhões iguais, em linha reta, que ainda se veem sob a relva. Uns pedaços já sumiram. */
+export const temSulco = (prado, x, y, azar) => Math.hypot(x - prado.x, y - prado.y) < prado.raio && (x + 6) % 10 < 8 && y % 7 < 5 && azar(x, y, 113) > 0.16;
+/** Dois sulcos por casa, sempre à mesma distância: cor de sombra em cima e um fio de luz embaixo. */
+export function desenharSulco(g, x, y, Z) {
+  for (const k of [3, 11]) { g.fillStyle = '#3f6b3a48'; g.fillRect(x, y + k * Z, 16 * Z, 2 * Z); g.fillStyle = '#e4eda440'; g.fillRect(x, y + (k + 2) * Z, 16 * Z, Z); }
+}
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -160,6 +170,8 @@ export function marcasDaHistoria(quadros, lado) {
   if (ladeira >= 3) for (const p of GOLENS) por(p, 'golem_parado');
   if (ladeira >= 2) por(PICARETA, 'picareta');
   if (pouso >= 5) por(FLORES, 'passarela_flores');
+  por(ARADO, 'arado');
+  if ((quadros?.moinho?.missao ?? 0) >= 4) for (const p of TRIGO) por(p, 'trigo');
   if ((quadros?.moinho?.missao ?? 0) >= 6) for (const p of PASSAGEM) por(p, 'lamparina');
   return m;
 }

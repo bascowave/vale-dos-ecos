@@ -226,9 +226,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES|FOGUEIRAS|PICARETA|GOLENS) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 15 {
-		t.Fatalf("esperadas 15 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES|FOGUEIRAS|PICARETA|GOLENS|ARADO|TRIGO) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 17 {
+		t.Fatalf("esperadas 17 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
