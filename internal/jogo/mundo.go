@@ -58,6 +58,7 @@ const (
 	voltaDoHumano   = 60_000 // queda de rede ou página recarregada: o Eco espera isto antes de retomar o controle
 	vigia           = 9      // casas em volta da toca de uma criatura agressiva onde ela pode alcançar alguém
 	maxRecuos       = 3      // recuos da guarda até o plano ser dado como inviável
+	maxFugasFome    = 3      // fugas seguidas sem comida e sem avanço até o plano parar
 	semAlvoMax      = 5 * 60_000
 )
 
@@ -4328,7 +4329,9 @@ func (m *Mundo) instintos(p *Jogador) bool {
 			}
 		}
 		if len(comidas) > 0 {
-			m.Comer(p, comidas[0])
+			if r := m.Comer(p, comidas[0]); r.Ok && lutaPorPlano(p) && !temComida(p) {
+				m.Evento(p, "aviso", "A comida da mochila acabou. O plano segue enquanto as lutas renderem.")
+			}
 		}
 	}
 	if i.Esquivar && len(m.avisos) > 0 && m.esquivar(p) {
@@ -4355,6 +4358,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 		p.Rota = nil
 		m.largar(p)
 		m.Evento(p, "fuga", "Vida baixa: recuando para a vila.")
+		m.fugiuSemComida(p)
 	}
 	if p.Fuga {
 		if m.Mapa.Seguro(p.X, p.Y) {
@@ -4381,6 +4385,38 @@ func (m *Mundo) instintos(p *Jogador) bool {
 		}
 	}
 	return false
+}
+
+// lutaPorPlano diz se o passo atual do plano é dos que se cumprem no campo, onde a comida decide.
+func lutaPorPlano(p *Jogador) bool {
+	e := p.D.Plano
+	if e == nil || e.Situacao != "rodando" || e.Indice >= len(e.Plano.Passos) {
+		return false
+	}
+	acao := e.Plano.Passos[e.Indice].Acao
+	return acao == "cacar" || acao == "coletar"
+}
+
+// fugiuSemComida encerra o plano que só vai e volta: sem comida, várias fugas seguidas sem nenhum avanço.
+func (m *Mundo) fugiuSemComida(p *Jogador) {
+	if !lutaPorPlano(p) || temComida(p) {
+		return
+	}
+	e := p.D.Plano
+	e.FugasSemComida++
+	if e.FugasSemComida < maxFugasFome || e.Recolher != "" {
+		return
+	}
+	e.Recolher = fmt.Sprintf("a comida acabou e as últimas %d fugas foram sem nenhum avanço.", maxFugasFome)
+	noCofre := false
+	for k, n := range p.D.Cofre {
+		noCofre = noCofre || (n > 0 && ITENS[k].Cura > 0)
+	}
+	if noCofre {
+		e.Recolher += " Há comida no seu cofre: retire um pouco antes de recomeçar."
+	} else {
+		e.Recolher += " Cozinhe ou compre comida antes de recomeçar."
+	}
 }
 
 // esquivar: sai de um golpe anunciado, depois de um tempo de reação. Devolve true se usou a vez.
@@ -4446,6 +4482,7 @@ func (m *Mundo) esquivar(p *Jogador) bool {
 func (m *Mundo) contarFeito(e *EstadoPlano) {
 	e.Avancou = true
 	e.Feito++
+	e.FugasSemComida = 0
 	if e.Feito == 1 {
 		v := e.AtivoPasso
 		e.PrimeiroEm = &v
@@ -4475,6 +4512,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.Ocorrencia = ""
 	e.Indice++
 	e.Feito = 0
+	e.FugasSemComida = 0
 	e.Prazo = nil
 	p.Guardando = false
 	p.EsperaAte = 0
@@ -4541,7 +4579,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 	}
 	if e.Recolher != "" {
 		if m.Mapa.Seguro(p.X, p.Y) || m.aproximar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, 3) != "indo" {
-			m.EncerrarPlano(p, "falhou", "Plano encerrado pela guarda, em segurança: "+e.Recolher)
+			quem := ""
+			if e.Plano.Guarda != nil {
+				quem = " pela guarda"
+			}
+			m.EncerrarPlano(p, "falhou", "Plano encerrado"+quem+", em segurança: "+e.Recolher)
 		}
 		return
 	}
