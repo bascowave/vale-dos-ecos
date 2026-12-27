@@ -12,6 +12,7 @@ export const PECAS = {
   muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0], raiz_brasa: ['vilarejos', 11, 0, 'rasa'], manta: ['vilarejos', 12, 0, 'rasa'],
   passarela: ['vilarejos', 0, 6, 'rasa'], passarela_partida: ['vilarejos', 1, 6, 'rasa'], passarela_afundada: ['vilarejos', 2, 6, 'rasa'], passarela_estacas: ['vilarejos', 3, 6, 'rasa'], passarela_flores: ['vilarejos', 4, 6, 'rasa'],
   fogueira_goblin: ['vilarejos', 5, 6], fogueira_goblin_alta: ['vilarejos', 6, 6], picareta: ['vilarejos', 7, 6], tralha_goblin: ['vilarejos', 8, 6],
+  blocos: ['vilarejos', 9, 6], golem_parado: ['vilarejos', 10, 6],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -27,6 +28,8 @@ export const GRANDES = {
   carroca: ['vilarejos', 64, 64, 32, 32], carroca_lona: ['vilarejos', 96, 64, 32, 32], mula: ['vilarejos', 128, 64, 32, 32],
   escora: ['vilarejos', 160, 64, 32, 32], escora_brotada: ['vilarejos', 192, 64, 32, 32], lampiao_apagado: ['vilarejos', 224, 64, 16, 32],
   tenda_couro: ['vilarejos', 0, 112, 32, 32], tenda_lona: ['vilarejos', 32, 112, 32, 32], tenda_barco: ['vilarejos', 64, 112, 32, 32], tenda_ossos: ['vilarejos', 96, 112, 32, 32], tenda_galhos: ['vilarejos', 128, 112, 32, 32],
+  galeria_reta: ['vilarejos', 160, 112, 32, 32], galeria_torta: ['vilarejos', 192, 112, 32, 32], galeria_remendada: ['vilarejos', 224, 112, 32, 32],
+  galeria_torta_acesa: ['vilarejos', 0, 144, 32, 32], galeria_remendada_acesa: ['vilarejos', 32, 144, 32, 32],
   cerca: ['vilarejos', 0, 64, 16, 16], cerca_aroeira: ['vilarejos', 16, 64, 16, 16],
   fachada_queimada: ['ruinas', 0, 0, 32, 48], fachada_caida: ['ruinas', 32, 0, 32, 48],
 };
@@ -44,7 +47,7 @@ export function quadroGrande(nome, t, x, y) {
   const n = (Math.floor(t / a.ms) + x * 5 + y * 11) % (QUADROS + a.pausa); return n < QUADROS ? n : -1;
 }
 /** Altura da chama, em casas acima da base, das peças que iluminam a noite: [x, y, raio]. */
-export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5], lamparina: [0.5, 0.3, 2.8], escora_brotada: [1, -0.2, 2.6], fogueira_goblin: [0.5, 0.4, 5] };
+export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5], lamparina: [0.5, 0.3, 2.8], escora_brotada: [1, -0.2, 2.6], fogueira_goblin: [0.5, 0.4, 5], galeria_torta_acesa: [0.4, 0.4, 3.4], galeria_remendada_acesa: [1.6, 0.4, 3.4] };
 
 // Por região: em que chão, com que chance por casa e o quê. Repetir uma peça a deixa mais comum.
 // A placa fica de fora: no vale, placa é coisa que se lê, e esta não diz nada.
@@ -72,6 +75,12 @@ const REGIOES = {
 /** A passarela do brejo, que ia para o lado do Pouso Seco: inteira só em terra firme, porque na água ninguém anda. Uma letra por casa. */
 const PASSARELA = [{ x: 79, y: 126, t: 'iiiiipaea e  a iii' }, { x: 76, y: 134, t: 'e aaiii' }];
 const TABUAS = { i: 'passarela', p: 'passarela_partida', a: 'passarela_afundada', e: 'passarela_estacas' };
+/** As bocas de galeria das Minas Altas, desenhadas no pé dos paredões: (x, y) é a casa de baixo, à esquerda. As dos golens são iguais e
+ * de três em três casas; as dos goblins, não. O servidor não sabe delas: já era pedra. */
+export const GALERIAS = [
+  { p: 'galeria_reta', x: 107, y: 19 }, { p: 'galeria_reta', x: 110, y: 19 }, { p: 'galeria_reta', x: 115, y: 32 }, { p: 'galeria_reta', x: 118, y: 32 },
+  { p: 'galeria_torta', x: 125, y: 24 }, { p: 'galeria_remendada', x: 129, y: 19 }, { p: 'galeria_remendada', x: 99, y: 28 }, { p: 'galeria_torta', x: 112, y: 37 },
+];
 /** Mapa de casa (y * lado + x) para o nome da peça. `azar(x, y, s)` devolve sempre o mesmo número de 0 a 1 para a mesma casa. */
 export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casas = [] }, chao, azar) {
   const postos = new Map(), em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? -1 : chao[y * lado + x]);
@@ -82,6 +91,7 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casa
   for (const k of casas) if (k.obra === 'casa_aberta' || k.obra === 'boca_mina' || k.obra === 'galpao' || k.obra === 'estalagem') for (let i = 0; i < k.l; i++) cobertas.add((k.y + k.a) * lado + k.x + i); // nada na frente da porta aberta
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
   const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
+  for (const { p, x, y } of GALERIAS) for (const [a, nome] of p === 'galeria_reta' ? [[-1, 'blocos'], [2, 'blocos']] : [[2, 'tralha_goblin']]) if (serve(x + a, y + 1, T.rocha)) postos.set((y + 1) * lado + x + a, nome);
   for (const { x, y, t } of PASSARELA) [...t].forEach((c, i) => { if (TABUAS[c]) postos.set(y * lado + x + i, TABUAS[c]); });
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
     const l = lugarEm(x, y), c = em(x, y); if (!l) continue;
@@ -123,6 +133,8 @@ const FOGUEIRAS = [[36, 126], [42, 122], [31, 125], [41, 129], [35, 134], [46, 1
 const PICARETA = [43, 127];
 /** Qual das fogueiras está acesa. Muda ao meio-dia do vale, quando ninguém vê, e nunca repete a da véspera. */
 const acesa = (agora, n = FOGUEIRAS.length) => { const dia = Math.floor(agora / 1_200_000 + 0.5); return (dia * 5 + Math.floor(dia / n)) % n; };
+// Nas Minas Altas: os golens que pararam quando alguém disse que podiam.
+const GOLENS = [[108, 23], [107, 30], [119, 35]];
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -145,14 +157,16 @@ export function marcasDaHistoria(quadros, lado) {
   const pouso = quadros?.pouso?.missao ?? 0;
   if (pouso >= 3) por(LATA, pouso >= 5 ? 'lata_flor' : 'lata');
   const fogo = acesa(Date.now()); FOGUEIRAS.forEach((p, i) => por(p, i === fogo ? 'fogueira_goblin' : 'fogueira_apagada'));
+  if (ladeira >= 3) for (const p of GOLENS) por(p, 'golem_parado');
   if (ladeira >= 2) por(PICARETA, 'picareta');
   if (pouso >= 5) por(FLORES, 'passarela_flores');
   if ((quadros?.moinho?.missao ?? 0) >= 6) for (const p of PASSAGEM) por(p, 'lamparina');
   return m;
 }
 
-/** A cerca da Porteira ganha mourões de aroeira para quem os trouxe. */
-export const pecaDaHistoria = (peca, quadros) => (peca === 'cerca' && (quadros?.porteira?.missao ?? 0) >= 4 ? 'cerca_aroeira' : peca);
+/** A cerca da Porteira ganha mourões de aroeira para quem os trouxe, e as galerias dos goblins têm luz para quem esqueceu metade do aço lá. */
+export const pecaDaHistoria = (peca, quadros) => (peca === 'cerca' && (quadros?.porteira?.missao ?? 0) >= 4 ? 'cerca_aroeira'
+  : (peca === 'galeria_torta' || peca === 'galeria_remendada') && (quadros?.ladeira?.missao ?? 0) >= 4 ? `${peca}_acesa` : peca);
 
 const FOLHAS = {};
 /** Carrega as folhas no navegador. Enquanto não chegam, ou se falharem, o vale aparece sem enfeites. */

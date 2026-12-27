@@ -3,7 +3,7 @@ import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, de
 import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { arDe } from './atmosfera.js';
-import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa } from './cenario.js';
+import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa } from './cenario.js';
 import { PORTEIRA, desenharPorteira, porteiraAberta } from './porteira.js';
 import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './construcoes.js';
 import { criarCena } from './cena.js';
@@ -368,6 +368,7 @@ function quadro(t) {
     const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
     if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome === 'fogueira_goblin' && !calmo && Math.floor(t / 220) % 2 ? 'fogueira_goblin_alta' : nome, X(x), Y(y), Z, sombra) });
   }
+  if (!covil.dentro()) for (const q of GALERIAS) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, () => {}) });
   for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => { g.globalAlpha = eu && tapa(q, eu.px, eu.py) ? 0.5 : 1; desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)); g.globalAlpha = 1; } });
   if (!covil.dentro() && PORTEIRA.x + 4 > x0 && PORTEIRA.x < x1 && PORTEIRA.y > y0 - 1 && PORTEIRA.y - 2 < y1) pilha.push({ z: PORTEIRA.y + 0.05, f: () => desenharPorteira(g, X(PORTEIRA.x), Y(PORTEIRA.y), Z, porteiraAberta(J.ent.values()), J.eu?.quadros) });
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
@@ -538,6 +539,7 @@ function luz(t, X, Y, ar) {
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * acesa})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
+  if (!covil.dentro()) for (const q of GALERIAS) { const l = LUZES[pecaDaHistoria(q.p, J.eu?.quadros)]; if (l) foco(q.x + l[0], q.y + l[1], l[2], 0.65); }
   for (const [k, p] of marcasVistas) { const l = LUZES[p]; if (l) foco(k % J.mundo.lado + l[0], Math.floor(k / J.mundo.lado) + l[1], l[2], 0.65); }
   for (const c of casas) { if (c.obra === 'boca_mina') { foco(c.x + 1, c.y + c.a - 1.6, 3, 0.7); foco(c.x + 3, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'estalagem') { for (const f of [0.8, 2, 4.1, 5.2]) foco(c.x + f, c.y + c.a - 0.8, 2.4, 0.6); continue; } if (c.obra === 'galpao') { foco(c.x + 3.4, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
