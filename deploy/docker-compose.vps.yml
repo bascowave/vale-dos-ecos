@@ -69,6 +69,7 @@ services:
       # Ligado, como em produção. FOLEGO=0 no .env desliga e converte a experiência das fichas na partida.
       FOLEGO: "${FOLEGO:-1}"
       SENHA_SCRYPT: "${SENHA_SCRYPT:-manter}"
+      HIBP_ATIVO: "${HIBP_ATIVO:-1}"
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
       MODERADORES: "${MODERADORES:-}"

@@ -43,8 +43,10 @@ type Config struct {
 	Proxy        bool     // PROXY=1: confia em X-Forwarded-For
 	LimiteContas int      // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
 	URLPublica   string   // URL_PUBLICA: endereço https público (liga OAuth)
-	OAuthHosts   []string // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
-	HTTPNaRede   bool     // HTTP_NA_REDE=1: só para rede de teste
+	OAuthHosts      []string               // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
+	HTTPNaRede      bool                   // HTTP_NA_REDE=1: só para rede de teste
+	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
+	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
 }
 
 const (
@@ -70,6 +72,7 @@ type Servidor struct {
 	rede       *Rede
 	mcp        *Mcp
 	oauth      *OAuth
+	hibp       VerificadorSenhaVazada
 	cookies    *Cookies
 	urlPublica string
 	versao     string
@@ -135,10 +138,17 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	} else if local && cfg.Porta > 0 {
 		urlPub = fmt.Sprintf("http://localhost:%d", cfg.Porta)
 	}
+	var hibp VerificadorSenhaVazada
+	if cfg.VerificadorHIBP != nil {
+		hibp = cfg.VerificadorHIBP
+	} else if cfg.HIBPAtivo {
+		hibp = NewClienteHIBP()
+	}
 	s := &Servidor{
 		mundo:      m,
 		banco:      banco,
 		moradores:  moradores,
+		hibp:       hibp,
 		parar:      make(chan struct{}),
 		cfg:        cfg,
 		cookies:    NewCookies(cfg.Porta, cfg.HTTPNaRede),
@@ -871,6 +881,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 400, ruim)
 				return
 			}
+			if vazada := s.verificarSenhaVazada(req.Context(), senha); vazada != "" {
+				erroJSON(w, 400, vazada)
+				return
+			}
 			var ap *jogo.Aparencia
 			if v, tem := j["aparencia"]; tem {
 				a, valido := aparenciaDoJSON(v)
@@ -1114,6 +1128,10 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 400, "A nova senha precisa ser diferente da atual.")
 		return
 	}
+	if vazada := s.verificarSenhaVazada(req.Context(), novaSenha); vazada != "" {
+		erroJSON(w, 400, vazada)
+		return
+	}
 	idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
 	if errors.Is(aerr, jogo.ErrOcupado) {
 		erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
@@ -1152,6 +1170,13 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		return
 	}
 	responderJSON(w, 200, map[string]any{"ok": true, "token": novoToken})
+}
+
+func (s *Servidor) verificarSenhaVazada(ctx context.Context, senha string) string {
+	if s.hibp != nil && s.hibp.Vazada(ctx, senha) {
+		return msgSenhaVazada
+	}
+	return ""
 }
 
 // aparenciaDoJSON valida o esquemaAparencia (mesma regra de rede.go).
