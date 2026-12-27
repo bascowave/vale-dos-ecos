@@ -594,6 +594,10 @@ func TestMCPLimite401ERejeicaoRapida(t *testing.T) {
 		t.Fatalf("esperava 429 com Retry-After=600 após %d falhas 401 no /mcp: status=%d retry=%q",
 			limiteMCPAuthFalhas, resp429.StatusCode, resp429.Header.Get("Retry-After"))
 	}
+	// No mesmo IP já barrado, quem tem chave válida continua jogando.
+	if r := postMCP("203.0.113.99", chaveValida); r.StatusCode != http.StatusOK {
+		t.Fatalf("chave válida em IP barrado deveria dar 200, veio %d", r.StatusCode)
+	}
 	// Outro IP continua funcionando normalmente no /mcp (inclusive descoberta sem Bearer e chave válida).
 	if r := postMCP("203.0.113.100", ""); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("outro IP em descoberta deveria dar 401, veio %d", r.StatusCode)

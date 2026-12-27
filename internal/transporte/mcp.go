@@ -157,10 +157,6 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		negar(http.StatusMethodNotAllowed, "Use POST.", nil)
 		return
 	}
-	if m.srv.bloqueado(req, "mcp_auth", limiteMCPAuthFalhas) {
-		negar(http.StatusTooManyRequests, "Muitas tentativas de autenticação. Espere alguns minutos.", map[string]string{"retry-after": "600"})
-		return
-	}
 	auth := req.Header.Get("Authorization")
 	var chave string
 	if len(auth) > 7 && strings.EqualFold(auth[:7], "bearer ") {
@@ -182,6 +178,7 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	if !ok {
+		// Só quem falhou conta e é barrado: vários agentes podem sair pelo mesmo IP (conectores hospedados).
 		if m.srv.excedeu(req, "mcp_auth", limiteMCPAuthFalhas) {
 			negar(http.StatusTooManyRequests, "Muitas tentativas de autenticação. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 			return

@@ -597,10 +597,6 @@ func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
 	return s.porIP.Excedeu(que+"|"+IPDe(req, s.cfg.Proxy), limite)
 }
 
-func (s *Servidor) bloqueado(req *http.Request, que string, limite int) bool {
-	return s.porIP.Bloqueado(que+"|"+IPDe(req, s.cfg.Proxy), limite)
-}
-
 func (s *Servidor) travado(nome, lugar string) bool {
 	s.conhMu.Lock()
 	conhecido := s.conhecidos[lugar]
