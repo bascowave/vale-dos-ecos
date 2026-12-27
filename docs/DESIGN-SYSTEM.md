@@ -55,6 +55,13 @@ A wiki tem variáveis próprias em `web/wiki.css`: lá `humano` se chama `--ouro
 - O pulso em `eco`, de 1,8s, só aparece enquanto o agente joga.
 - Com "reduzir movimento" ligado, tudo isso para.
 
+## Entrada
+
+- O formulário fica à esquerda e o vale, vivo, à direita. Em tela estreita, a cena fica em cima e o formulário embaixo.
+- A câmera passeia pela vila, por quem está jogando e pelas chefes. A pessoa escolhe a parada ou para o passeio. Com "reduzir movimento", ela já começa parada.
+- Quem aparece com nome joga de verdade. Quem passeia ou luta só na vitrine não tem nome.
+- No registro, cada escolha aparece no personagem que já está na praça. Ao concluir, ondas em `humano` e `eco` saem dos pés dele.
+
 ## Foco
 
 Contorno sólido de 3px em `eco`, afastado 1px (2px na wiki). Ele passa de 7:1 nas três superfícies. Nunca o remova sem pôr outro no lugar.

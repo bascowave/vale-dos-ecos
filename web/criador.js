@@ -1,6 +1,6 @@
-// Criador de personagem: serve para criar a conta e, dentro do jogo, para mudar o visual.
+// Criador de personagem. No registro ele fica na coluna da entrada e quem aparece é o personagem na praça (vitrine.js); dentro do jogo, é uma janela para mudar o visual.
 import { CAMPOS, OPCOES, sortear } from './aparencia.js';
-import { el } from './paineis.js';
+import { el } from './dom.js';
 import { cuidarDaSenha } from './sessao.js';
 import { busto, pintarRetrato } from './personagem.js';
 
@@ -14,22 +14,10 @@ const ROSTO = new Set(['cabelo', 'barba']);
 // O que já foi escolhido sobrevive a um Esc ou a um recarregar. A senha nunca é guardada.
 const RASCUNHO = 'vale.rascunho';
 const lerRascunho = () => { try { const r = JSON.parse(sessionStorage.getItem(RASCUNHO)); return r?.a?.length === CAMPOS.length && r.a.every((v, i) => OPCOES[CAMPOS[i]][v] !== undefined) ? r : null; } catch { return null; } };
-/**
- * Abre o criador. Com `criar`, pede nome e senha e chama `criar({ nome, senha, aparencia })`; sem ele, chama `salvar(aparencia)`.
- * As duas podem falhar: a mensagem do erro aparece no próprio formulário.
- */
-export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', senha = '' }) {
-  const rascunho = criar ? lerRascunho() : null; nome ||= rascunho?.nome ?? '';
-  let feito = false, a = aparencia ? [...aparencia] : rascunho?.a ?? sortear(), aba = 0, quadro = 0;
-  const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const palco = el('canvas', { class: 'retrato', role: 'img', ariaLabel: 'Prévia do personagem' }), opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
-  const erro = el('p', { class: 'erro', role: 'alert' }), veste = equipado ?? { arma: 'espada_treino' };
-  const cNome = el('input', { name: 'username', autocomplete: 'username', required: true, minLength: 3, maxLength: 16, spellcheck: false, value: nome }); cNome.setAttribute('aria-describedby', 'dica-nome');
-  const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha, id: 'nova-senha' }); cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo');
-  const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar'), caps = el('span', { class: 'fraco', id: 'caps-novo', role: 'status' });
-  const pronto = el('button', { class: 'forte' }, criar ? 'Entrar no vale' : 'Salvar visual');
-
-  const escolher = (i, v) => { a[i] = v; const foco = document.activeElement?.dataset?.op; pintar(); opcoes.querySelector(`[data-op="${foco}"]`)?.focus(); };
+/** As abas com todas as opções de visual. `aoMudar(a)` é chamado a cada escolha. */
+function montarAjustes(inicial, { equipado, aoMudar = () => {} } = {}) {
+  let a = [...inicial], aba = 0; const opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
+  const escolher = (i, v) => { a[i] = v; const foco = document.activeElement?.dataset?.op; pintar(); aoMudar(a); opcoes.querySelector(`[data-op="${foco}"]`)?.focus(); };
   function campo(chave, rotulo) {
     const i = CAMPOS.indexOf(chave), cores = Array.isArray(OPCOES[chave][0]), atual = OPCOES[chave][a[i]];
     const botoes = OPCOES[chave].map((o, v) => {
@@ -44,22 +32,67 @@ export function abrirCriador({ aparencia, equipado, criar, salvar, nome = '', se
     abas.replaceChildren(...GRUPOS.map(([r], n) => el('button', { type: 'button', ariaPressed: String(n === aba), onclick: () => { aba = n; pintar(); abas.children[n].focus(); } }, r)));
     opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. A roupa inteira aparece quando você estiver sem armadura.') : '');
   }
+  pintar();
+  return { no: el('div', { class: 'ajustes' }, abas, opcoes), valor: () => [...a], sortear: () => { a = sortear(); pintar(); aoMudar(a); }, focar: () => abas.firstChild.focus({ preventScroll: true }) };
+}
+
+/** Muda o visual de quem já joga: chama `salvar(aparencia)`. Se falhar, a mensagem do erro aparece no próprio formulário. */
+export function abrirCriador({ aparencia, equipado, salvar }) {
+  let quadro = 0; const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches, veste = equipado ?? { arma: 'espada_treino' };
+  const palco = el('canvas', { class: 'retrato', role: 'img', ariaLabel: 'Prévia do personagem' }), erro = el('p', { class: 'erro', role: 'alert' }), pronto = el('button', { class: 'forte' }, 'Salvar visual'), ajustes = montarAjustes(aparencia, { equipado });
   const form = el('form', { onsubmit: async ev => {
-    ev.preventDefault(); erro.textContent = ''; pronto.disabled = true; if (criar) pronto.textContent = 'Criando…';
-    try { await (criar ? criar({ nome: cNome.value.trim(), senha: cSenha.value, aparencia: a }) : salvar(a)); feito = true; d.close(); } catch (x) { erro.textContent = x.message; }
-    pronto.disabled = false; if (criar) pronto.textContent = 'Entrar no vale';
+    ev.preventDefault(); erro.textContent = ''; pronto.disabled = true;
+    try { await salvar(ajustes.valor()); d.close(); } catch (x) { erro.textContent = x.message; }
+    pronto.disabled = false;
   } },
-    el('header', {}, el('h2', {}, criar ? 'Crie seu personagem' : 'Mudar visual'), el('button', { type: 'button', class: 'fino', ariaLabel: 'Fechar', onclick: () => d.close() }, '✕')),
-    el('div', { class: 'previa' }, palco, el('button', { type: 'button', onclick: () => { a = sortear(); pintar(); } }, 'Sortear visual')),
-    el('div', { class: 'ajustes' }, abas, opcoes),
-    el('footer', {}, criar && el('div', { class: 'conta' }, el('label', {}, 'Nome do personagem', cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')), el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem. Guarde-a: ainda não dá para recuperar.'), caps)), erro,
-      el('div', { class: 'acoes' }, pronto, el('span', { class: 'fraco' }, criar ? 'Dá para mudar o visual depois, no seu perfil.' : ''))));
-  if (criar) cuidarDaSenha(cSenha, olho, caps);
-  const d = el('dialog', { id: 'criador', ariaLabel: criar ? 'Crie seu personagem' : 'Mudar visual' }, form);
-  const guardar = () => { if (!criar) return; if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a })); };
-  addEventListener('pagehide', guardar);
-  d.addEventListener('close', () => { guardar(); removeEventListener('pagehide', guardar); cancelAnimationFrame(quadro); d.remove(); });
-  const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, a, veste, t, !calmo && t % 6000 > 3500); };
-  pintar(); document.body.append(d); d.showModal(); animar(0); (criar && !nome ? cNome : abas.firstChild).focus({ preventScroll: true });
+    el('header', {}, el('h2', {}, 'Mudar visual'), el('button', { type: 'button', class: 'fino', ariaLabel: 'Fechar', onclick: () => d.close() }, '✕')),
+    el('div', { class: 'previa' }, palco, el('button', { type: 'button', onclick: ajustes.sortear }, 'Sortear visual')),
+    ajustes.no,
+    el('footer', {}, erro, el('div', { class: 'acoes' }, pronto)));
+  const d = el('dialog', { id: 'criador', ariaLabel: 'Mudar visual' }, form);
+  d.addEventListener('close', () => { cancelAnimationFrame(quadro); d.remove(); });
+  const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, ajustes.valor(), veste, t, !calmo && t % 6000 > 3500); };
+  document.body.append(d); d.showModal(); animar(0); ajustes.focar();
   return d;
+}
+
+/**
+ * Registro, na coluna da entrada, em dois passos: o visual e a conta. `aoMudar(aparencia, nome)` mostra o personagem na praça.
+ * `criar({ nome, senha, aparencia })` pode falhar: a mensagem aparece no formulário. Quando dá certo, chama `aoConcluir(nome)`.
+ */
+export function abrirRegistro({ nome = '', senha = '', criar, aoMudar, aoConcluir, aoVoltar }) {
+  const rascunho = lerRascunho(), portal = document.querySelector('#portal'); nome ||= rascunho?.nome ?? '';
+  let passo = 0, feito = false, enviando = false;
+  const cNome = el('input', { id: 'novo-nome', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true, minLength: 3, maxLength: 16, pattern: '\\p{L}[\\p{L}\\p{N}_]{2,15}', title: 'De 3 a 16 letras, números ou _, começando por letra', spellcheck: false, value: nome, oninput: () => mudou() }); cNome.setAttribute('aria-describedby', 'dica-nome');
+  const cSenha = el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha, id: 'nova-senha' }); cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo');
+  const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar'), caps = el('span', { class: 'fraco', id: 'caps-novo', role: 'status' }), erro = el('p', { class: 'erro', role: 'alert' });
+  const ajustes = montarAjustes(rascunho?.a ?? sortear(), { aoMudar: () => mudou() }), mudou = () => aoMudar(ajustes.valor(), cNome.value.trim());
+  const titulo = el('h2', { id: 'registro-titulo', tabIndex: -1 }), passos = el('ol', { class: 'progresso-conta' }, ['Visual', 'Nome e senha'].map(s => el('li', {}, s)));
+  const visual = el('fieldset', { ariaLabel: 'Visual' }, el('button', { type: 'button', class: 'sortear', onclick: ajustes.sortear }, 'Sortear visual'), ajustes.no);
+  const conta = el('fieldset', { ariaLabel: 'Nome e senha' },
+    el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-nome' }, 'Nome do personagem'), cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')),
+    el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem. Guarde-a: ainda não dá para recuperar.'), caps));
+  const voltar = el('button', { type: 'button', onclick: () => (passo ? ir(0) : fechar()) }, 'Voltar'), pronto = el('button', { class: 'forte' });
+
+  function ir(n, focar = true) {
+    passo = n; erro.textContent = ''; visual.hidden = visual.disabled = n !== 0; conta.hidden = conta.disabled = n !== 1; // o passo escondido não conta na validação
+    titulo.textContent = n ? 'Nome e senha' : 'Monte seu personagem'; pronto.textContent = n ? 'Entrar no vale' : 'Continuar';
+    [...passos.children].forEach((li, i) => { li.classList.toggle('feito', i < n); if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+    portal.scrollTop = 0; if (focar) (n ? cNome : titulo).focus({ preventScroll: true });
+  }
+  const secao = el('section', { id: 'registro', ariaLabelledby: 'registro-titulo' }, el('form', { onsubmit: async ev => {
+    ev.preventDefault(); if (!passo) { ir(1); return; } if (enviando) return;
+    enviando = true; erro.textContent = ''; pronto.textContent = 'Criando…'; voltar.disabled = true; const quem = cNome.value.trim();
+    try { await criar({ nome: quem, senha: cSenha.value, aparencia: ajustes.valor() }); feito = true; }
+    catch (x) { erro.textContent = x.message; pronto.textContent = 'Entrar no vale'; (x.status === 409 ? cNome : cSenha).focus(); }
+    enviando = false; voltar.disabled = false; if (feito) { cSenha.value = ''; aoConcluir(quem); }
+  } }, passos, titulo, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
+  cuidarDaSenha(cSenha, olho, caps);
+  const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };
+  const tecla = e => { if (e.key === 'Escape' && !feito && !enviando) voltar.click(); };
+  function tirar() { guardar(); removeEventListener('pagehide', guardar); secao.removeEventListener('keydown', tecla); secao.remove(); document.body.classList.remove('registrando'); }
+  function fechar() { tirar(); aoVoltar(); }
+  addEventListener('pagehide', guardar); secao.addEventListener('keydown', tecla);
+  portal.append(secao); document.body.classList.add('registrando'); ir(0); mudou();
+  return { tirar };
 }

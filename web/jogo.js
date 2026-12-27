@@ -1,7 +1,7 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
-import { abrirCriador } from './criador.js';
+import { abrirCriador, abrirRegistro } from './criador.js';
 import { arDe } from './atmosfera.js';
 import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, desenharSulco, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, tapa, temSulco } from './cenario.js';
 import { PORTEIRA, desenharPorteira, porteiraAberta } from './porteira.js';
@@ -12,9 +12,11 @@ import { criarCovil } from './covil.js';
 import { abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
-import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
+import { sortear } from './aparencia.js';
+import { ACIMA, busto, desenharPessoa, poseDe } from './personagem.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
+import { criarVitrine } from './vitrine.js';
 import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 
 const $ = s => document.querySelector(s);
@@ -58,6 +60,8 @@ const aoSomCovil = (tipo, x, y) => {
 };
 const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena, aoSom: aoSomCovil });
 let intro = null, aguardandoIntro = false;
+const vitrine = criarVitrine(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], alvo: () => alvoCam, lugarDe, medir });
+const naEntrada = () => !J.id && !intro && document.body.classList.contains('fora');
 function sincronizarMusica() {
   const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
   musica.definirModo(modo);
@@ -187,6 +191,7 @@ function receber(m) {
       break;
     }
     case 'entrou':
+      vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
     case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
@@ -407,7 +412,7 @@ let largura = 0;
 function medir() {
   const r = devicePixelRatio || 1, teclado = semMouse.matches && innerWidth === largura && document.activeElement?.matches('input:not([type=checkbox])'); largura = innerWidth; W = cv.width = Math.round(innerWidth * r); H = cv.height = Math.round(innerHeight * r);
   // O servidor só mostra 25×17 casas ao redor: o zoom garante que as bordas nunca apareçam vazias.
-  if (!teclado) Z = Math.max(2, Math.ceil(Math.max(W / (46 * 16), H / (30 * 16))), Math.round(Math.min(W / (24 * 16), H / (15 * 16)))); // com o teclado do celular aberto, o zoom fica como estava
+  if (!teclado) Z = Math.max(2, Math.ceil(Math.max(W / (46 * 16), H / (30 * 16))), Math.round(Math.min(W / (24 * 16), H / (15 * 16)))) + vitrine.zoom(); // com o teclado do celular aberto, o zoom fica como estava
   g.imageSmoothingEnabled = false;
 }
 addEventListener('resize', medir); medir();
@@ -443,6 +448,12 @@ function abrirEspaco() {
   if (r.width > innerWidth * 0.7) livre.y = (Math.max(r.top - 48, r.top / 2) - my) * k; else livre.x = (($('#lado').getBoundingClientRect().right + r.left) / 2 - mx) * k;
 }
 
+/** Na entrada, a cena fica no meio do que o formulário deixa livre: à direita dele ou, em tela estreita, acima. */
+function vagaDaEntrada() {
+  const r = $('#portal').getBoundingClientRect(), k = W / innerWidth;
+  return r.top > 40 ? { x: 0, y: (Math.min(r.top, innerHeight) / 2 - innerHeight / 2) * k } : { x: innerWidth > 460 ? Math.max(0, r.right) / 2 * k : 0, y: 0 };
+}
+
 let caido = 0, podadoEm = 0;
 function quadro(t) {
   requestAnimationFrame(quadro);
@@ -450,11 +461,12 @@ function quadro(t) {
   for (const e of J.ent.values()) if (e.t0) { const f = Math.min(1, (t - e.t0) / e.dur); e.px = e.ax + (e.x - e.ax) * f; e.py = e.ay + (e.y - e.ay) * f; if (f === 1) e.t0 = 0; }
   const eu = J.ent.get(J.id), foco = eu ? { x: eu.px, y: eu.py } : alvoCam;
   const naCena = intro?.camera() ?? cena.camera(t, eu ? { x: eu.px * 16 + 8, y: eu.py * 16 + 4 } : null);
-  if (naCena) { cam.x = naCena.x; cam.y = naCena.y; livre = { x: 0, y: 0 }; } else if (foco) {
+  const entrada = naEntrada(), naVitrine = entrada && !naCena ? vitrine.camera(t) : null;
+  if (naCena) { cam.x = naCena.x; cam.y = naCena.y; livre = { x: 0, y: 0 }; } else if (naVitrine) { cam.x = naVitrine.x; cam.y = naVitrine.y; cam.pronta = true; } else if (foco) {
     const fx = foco.x * 16 + 8, fy = foco.y * 16 + 4;
     if (!cam.pronta || Math.hypot(fx - cam.x, fy - cam.y) > 400) { cam.x = fx; cam.y = fy; cam.pronta = true; } else { const s = eu ? 0.16 : 0.05; cam.x += (fx - cam.x) * s; cam.y += (fy - cam.y) * s; }
   }
-  const f = calmo || !eu ? 1 : 0.18; if (!eu && !naCena) livre = { x: innerWidth > 820 ? 0.16 * W : 0, y: 0 }; // na entrada, a cena fica à direita do formulário
+  const f = calmo || !eu ? 1 : 0.18; if (!eu && !naCena) livre = vagaDaEntrada();
   desvio.x += (livre.x - desvio.x) * f; desvio.y += (livre.y - desvio.y) * f; arrastar(t);
   const [ox, oy] = origem(), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
   const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
@@ -500,7 +512,7 @@ function quadro(t) {
   }
 
   covil.prepararQuadro(J.ent, t);
-  covil.noChao(g, t, X, Y, Z); intro?.noChao(g, X, Y, Z);
+  covil.noChao(g, t, X, Y, Z); intro?.noChao(g, X, Y, Z); if (entrada) vitrine.noChao(g, t, X, Y, Z);
   for (const d of meusDesafios()) { const l = 7 * 16 * Z; g.save(); g.setLineDash([4 * Z, 4 * Z]); g.lineWidth = Z; g.strokeStyle = '#ff7a5caa'; g.strokeRect(X(d.x - 3), Y(d.y - 3), l, l); g.restore(); } // onde o desafio da missão aparece
   for (const o of paineis.ev.minhas()) { // até onde vale a luta de que se participa
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
@@ -511,14 +523,16 @@ function quadro(t) {
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) pilha.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
   for (const s of montes()) pilha.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
-  const naTela = e => e.px >= x0 - 2 && e.px <= x1 + 2 && e.py >= y0 - 2 && e.py <= y1 + 3;
+  const naTela = e => !(entrada && vitrine.esconde(e)) && e.px >= x0 - 2 && e.px <= x1 + 2 && e.py >= y0 - 2 && e.py <= y1 + 3;
   const sala = covil.dentro() ? 1000 : 0; if (sala) pilha.push({ z: 999, f: () => covil.escurecer(g, X, Y) }); // na masmorra: o cenário, o escuro e só então quem está nela
   const chega = intro?.quemChega(t); if (chega) pilha.push({ z: chega.z, f: () => chega.f(g, X, Y, Z, sombra) }); // na introdução, no lugar do personagem parado
   for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  const atores = entrada ? vitrine.atores(t) : []; for (const a of atores) pilha.push({ z: a.z, f: () => a.f(g, X, Y, Z, sombra) });
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
   const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16, J.eu?.quadros);
   luz(t, X, Y, ar); ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
+  for (const a of atores) if (a.eco) ondas(X(a.x), Y(a.y), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
   tiros = tiros.filter(p => t - p.t < 220);
   for (const p of tiros) { const f = (t - p.t) / 220, ax = X(p.de[0]) + 8 * Z, ay = Y(p.de[1]) + 6 * Z, bx = X(p.x) + 8 * Z, by = Y(p.y) + 6 * Z, a = Math.atan2(by - ay, bx - ax), x = ax + (bx - ax) * f, y = ay + (by - ay) * f; g.strokeStyle = '#2a1b33'; g.lineWidth = 2.4 * Z; for (let k = 0; k < 2; k++) { g.beginPath(); g.moveTo(x - Math.cos(a) * 5 * Z, y - Math.sin(a) * 5 * Z); g.lineTo(x + Math.cos(a) * 3 * Z, y + Math.sin(a) * 3 * Z); g.stroke(); g.strokeStyle = '#ffe2a8'; g.lineWidth = Z; } }
@@ -566,6 +580,7 @@ function quadro(t) {
     if (f.item) { g.drawImage(icone(f.item), x - 13 * Z, y - 9 * Z, 12 * Z, 12 * Z); contorno(f.s, x, y, f.cor, 13, 'left'); } else contorno(f.s, x, y, f.cor, f.grande ? 18 : 14);
     g.globalAlpha = 1;
   }
+  if (entrada) { vitrine.noAr(g, t, X, Y, Z, (s, x, y, cor) => contorno(s, x, y, cor, 13)); vitrine.cortina(g, W, H); }
   if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: covil.nome() } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); }
   if (t - podadoEm > 5000) { podadoEm = t; for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
@@ -787,19 +802,37 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { som.pararTudo(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
 J.excluirConta = () => abrirExclusao({ nome: J.nome, aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); } });
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
+let registro = null;
 $('#criar').addEventListener('click', () => {
-  let criou = false; baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
-  abrirCriador({ nome: $('#nome').value.trim(), senha: $('#senha').value, criar: async m => { await pedir('/api/registrar', { ...m, cookie: true }); criou = true; aguardandoIntro = true; entrou(); } }).addEventListener('close', () => { if (criou) assistir(); else { aguardandoIntro = false; sincronizarMusica(); } });
+  baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
+  let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
+  registro = abrirRegistro({
+    nome, senha, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
+    aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
+    aoVoltar: () => { registro = null; vitrine.provar(null); $('#criar').focus({ preventScroll: true }); },
+    aoConcluir: chegar,
+  });
 });
+/** A conta existe: a coluna sai, a praça comemora e só então se entra no jogo, com a introdução. */
+async function chegar(nome) {
+  aguardandoIntro = true; guardarDentro(true); document.activeElement?.blur(); document.body.classList.add('partindo', 'chegando');
+  $('#chegada strong').textContent = nome; $('#dito').textContent = `${nome} chegou ao vale.`; som.marco('conquista_epica');
+  await vitrine.festejar(); registro?.tirar(); registro = null; entrou(); assistir();
+}
+for (let k = 0; k < 3; k++) $('#criar .turma').append(busto(sortear()));
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
-ligarAcesso(async quem => { const { voltou } = await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); if (voltou) avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom'); });
+ligarAcesso(async quem => {
+  const { voltou } = await pedir('/api/entrar', { ...quem, cookie: true });
+  document.body.classList.add('partindo'); if (!calmo) await new Promise(r => { setTimeout(r, 420); }); entrou(); // a coluna sai antes de a cena mudar
+  if (voltou) avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom');
+});
 async function vivos() {
   if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
