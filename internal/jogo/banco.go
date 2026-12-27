@@ -370,6 +370,9 @@ var esquema = []string{
 		origem TEXT NOT NULL, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, premio TEXT NOT NULL, resta TEXT NOT NULL,
 		criado INTEGER NOT NULL, pago_em INTEGER, entregue_em INTEGER, PRIMARY KEY (origem, conta)) WITHOUT ROWID`,
 	`CREATE INDEX IF NOT EXISTS recompensas_pendentes ON recompensas (conta) WHERE entregue_em IS NULL`,
+	`CREATE TABLE IF NOT EXISTS relatos (
+		id INTEGER PRIMARY KEY, autor INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, jogador INTEGER REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL, gravidade TEXT NOT NULL, texto TEXT NOT NULL, contexto TEXT NOT NULL, criado INTEGER NOT NULL, resolvido INTEGER)`,
 }
 
 var indicesOfertas = []string{

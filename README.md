@@ -308,6 +308,7 @@ bun protocol/test_parity.mjs
 | `FOLEGO` | | `1` liga as horas cheias por dia: 6 h rendendo tudo, 4 h pela metade e depois um décimo, com bônus de descanso, as 2 vitórias cheias por dia em chefes e eventos, e os níveis 50% mais caros a partir do 10. Ao ligar ou desligar, a experiência das fichas é convertida na partida, sem mudar o nível de ninguém. Desligado, tudo rende sempre por inteiro, e os prêmios e os níveis são os de sempre. Antes de voltar para uma versão sem isso, reinicie com ele desligado. Veja [docs/PROPOSTA-FOLEGO.md](docs/PROPOSTA-FOLEGO.md) |
 | `MORADORES` | 10 | personagens do servidor (0 a 10) |
 | `CONQUISTAS` | 0 | `contar` conta em silêncio; `1` põe conquistas e ranking no ar ([guia](docs/CONQUISTAS.md)) |
+| `MODERADORES` | | contas com cargo de moderador, separadas por vírgula (`Basco`). Veem o vale inteiro em `/moderacao` e, pelo MCP, na ferramenta `moderar`: alertas, jogadores, chat do vale e relatos. A conta precisa existir quando o servidor parte |
 | `LIMITE_AUSENCIA_H` | 12 | horas que um plano roda sem ninguém por perto |
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `HTTP_NA_REDE` | | `1` aceita entrar por http fora desta máquina. Só para rede de teste: a senha viaja aberta |

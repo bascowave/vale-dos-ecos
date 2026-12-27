@@ -221,6 +221,9 @@ func montarPublicos() map[string]string {
 		"/autorizar":               "autorizar.html",
 		"/excluir-conta":           "excluir.html",
 		"/excluir.js":              "excluir.js",
+		"/moderacao":               "moderacao.html",
+		"/moderacao.js":            "moderacao.js",
+		"/moderacao.css":           "moderacao.css",
 		"/estilo.css":              "estilo.css",
 		"/jogo.js":                 "jogo.js",
 		"/audio.js":                "audio.js",
@@ -804,6 +807,15 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
 		return
 	}
+	if rota == "/api/moderacao" {
+		_, conta, ok := s.sessao(req)
+		if !ok {
+			erroJSON(w, 401, "Entre de novo.")
+			return
+		}
+		s.verModeracao(w, req, conta)
+		return
+	}
 	if req.Method != http.MethodPost {
 		erroJSON(w, 405, "Método não permitido.")
 		return
@@ -962,6 +974,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		return
 	}
 	switch {
+	case strings.HasPrefix(rota, "/api/moderacao/"):
+		s.mudarModeracao(w, req, rota, conta)
 	case rota == "/api/sessao":
 		if origem != "propria" || len(req.Header.Values("Authorization")) == 0 {
 			erroJSON(w, 400, "Nada para trocar.")

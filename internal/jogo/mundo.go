@@ -218,6 +218,7 @@ type Mundo struct {
 	chefes          []*CriaturaViva
 	avisos          map[*CriaturaViva]bool
 	AoFalar         []func(Fala)
+	Moderacao       *Moderacao // nil: servidor sem moderadores
 	blocos          [GradeCelulas][]Entidade
 	porTipo         map[string][]*NoRecurso
 	demanda         map[string]Demanda
@@ -2631,6 +2632,9 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	m.largar(p)
 	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
 	m.tocarLook(p)
+	if como == "falhou" {
+		m.Moderacao.planoFalhou(p, texto)
+	}
 	m.Evento(p, "plano_"+como, texto)
 	volta := p.D.Interrompido
 	if volta == nil {
@@ -3046,6 +3050,7 @@ func (m *Mundo) Tick(agora int64) {
 	if m.Feitos != nil {
 		m.Feitos.Fechar()
 	}
+	m.isolar("moderacao", m.Moderacao.Tick)
 	if agora >= m.sussurroEm {
 		m.sussurrar()
 	}
@@ -3067,6 +3072,7 @@ func (m *Mundo) isolar(id string, f func()) {
 			}
 			m.calados[id] = m.Agora + 60_000
 			fmt.Fprintf(os.Stderr, "Erro no passo de %s: %v\n", id, r)
+			m.Moderacao.RegistrarErro(id, fmt.Sprint(r))
 		}
 	}()
 	f()

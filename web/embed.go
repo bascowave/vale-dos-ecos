@@ -7,5 +7,5 @@ import "embed"
 
 // FS contém index.html, wiki.html, autorizar.html, excluir.html, o CSS/JS do jogo, arte e fontes woff2.
 //
-//go:embed index.html wiki.html autorizar.html excluir.html estilo.css wiki.css jogo.js audio.js musica.js pintura.js animacao.js aparencia.js personagem.js corpo.js criador.js paineis.js conquistas.js eventos.js agenda.js covil.js cena.js introducao.js vitrine.js cenario.js atmosfera.js itens.js construcoes.js porteira.js reflexo.js mapa_arte.js dom.js protocolo.js rede.js wiki.js autorizar.js excluir.js sessao.js icone.svg app.webmanifest arte fontes
+//go:embed index.html wiki.html autorizar.html excluir.html moderacao.html estilo.css wiki.css jogo.js audio.js musica.js pintura.js animacao.js aparencia.js personagem.js corpo.js criador.js paineis.js conquistas.js eventos.js agenda.js covil.js cena.js introducao.js vitrine.js cenario.js atmosfera.js itens.js construcoes.js porteira.js reflexo.js mapa_arte.js dom.js protocolo.js rede.js wiki.js autorizar.js excluir.js moderacao.js moderacao.css sessao.js icone.svg app.webmanifest arte fontes
 var FS embed.FS

@@ -152,7 +152,7 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 		"oauth_clientes", "oauth_autorizacoes", "oauth_tokens",
 		"personagens", "ranking_resumo",
 		"ofertas", "negocios", "mundo",
-		"conquistas", "economia", "ocorrencias", "participacoes", "recompensas",
+		"conquistas", "economia", "ocorrencias", "participacoes", "recompensas", "relatos",
 	}
 	for _, tab := range tabelas {
 		var existe int

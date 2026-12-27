@@ -8,6 +8,7 @@
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
+// MODERADORES (contas que enxergam o vale inteiro, separadas por vírgula),
 // CODIGO_FONTE (endereço para /codigo, exigido pela AGPL).
 package main
 
@@ -124,6 +125,13 @@ func main() {
 		Conquistas: faseConq,
 		Folego:     folego,
 	})
+	if nomes := strings.TrimSpace(os.Getenv("MODERADORES")); nomes != "" {
+		moderacao, faltam := jogo.NewModeracao(mundo, strings.Split(nomes, ","))
+		mundo.Moderacao = moderacao
+		for _, n := range faltam {
+			fmt.Fprintf(os.Stderr, "MODERADORES: não existe conta com o nome %q; ninguém ganhou esse cargo.\n", n)
+		}
+	}
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 
 	cfg := transporte.Config{
