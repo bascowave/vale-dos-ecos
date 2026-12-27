@@ -218,8 +218,11 @@ function receber(m) {
   }
 }
 function avisar(texto, classe = '') {
-  const d = document.createElement('div'); d.textContent = texto; d.className = classe; const a = $('#avisos');
-  a.append(d); while (a.children.length > 3) a.firstChild.remove(); setTimeout(() => d.remove(), 2500 + texto.length * 45);
+  const s = String(texto ?? '');
+  const curto = s.length > 120 ? s.slice(0, 117).trimEnd() + '…' : s;
+  const d = document.createElement('div'); d.textContent = curto; d.className = classe; d.onclick = () => d.remove();
+  const a = $('#avisos'); a.append(d); while (a.children.length > 3) a.firstChild.remove();
+  setTimeout(() => d.remove(), Math.min(3600, Math.max(2200, 1900 + curto.length * 22)));
 }
 function efeito(f, t) {
   if (f.k === 'pedra_batch') {
