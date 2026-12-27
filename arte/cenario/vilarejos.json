@@ -327,5 +327,19 @@
   "l": 32,
   "a": 32,
   "regiao": "Minas Altas"
+ },
+ "arado": {
+  "x": 176,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
+ },
+ "trigo": {
+  "x": 192,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Prado das Ervas"
  }
 }

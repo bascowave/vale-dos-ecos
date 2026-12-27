@@ -12,6 +12,7 @@ const AR = {
   grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
   acampamento: { luz: [252, 226, 200], brilho: 0.35, ar: fagulhas },
   minas: { luz: [190, 184, 204], brilho: 0.8, ar: poeira },
+  prado: { luz: [255, 246, 222], ar: polen },
   // O lago é claro e parado: nada flutua. O que se mexe nele é o reflexo, em reflexo.js.
   lago: { luz: [240, 250, 252], ar: () => {} },
   // O brejo é abafado e baixo. Para quem entregou o recado, a névoa abre e ficam só os vaga-lumes.
@@ -127,6 +128,15 @@ function fagulhas(g, t, ox, oy, W, H, Z, forca) {
   for (let i = 0; i < quantos; i++) {
     const c = azar(i, 3, 101), x = volta(ox + azar(i, 1, 101) * L + (Math.sin(s * (1.2 + c) + i) * 5 + s * 3) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 101) * A - s * (9 + c * 9) * Z, A) - 20 * Z;
     g.globalAlpha = forca * Math.sin(volta(s / (3 + c * 2) + c, 1) * Math.PI) * 0.9; g.fillStyle = c > 0.5 ? '#ffb03c' : '#e8794a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Pólen no sol: poucos grãos claros, que o vento leva todos para o mesmo lado, em ondas. */
+function polen(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 1500), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 107), x = volta(ox + azar(i, 1, 107) * L + (s * (6 + c * 5) + Math.sin(s * 0.7) * 6) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 107) * A + Math.sin(s * (0.8 + c) + i) * 5 * Z, A) - 20 * Z;
+    g.globalAlpha = forca * (0.45 + 0.4 * Math.sin(s * (0.9 + c) + i)); g.fillStyle = i % 3 ? '#fff6c8' : '#ffd84a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
   }
   g.globalAlpha = 1;
 }

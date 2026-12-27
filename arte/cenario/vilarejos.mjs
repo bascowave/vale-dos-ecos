@@ -224,4 +224,12 @@ const acesa = (d, x) => { d.ret(15, 13, 2, 18, 'G'); d.ret(15, 13, 1, 18, 'L'); 
 galeriaGrande('galeria_torta', 192, 112, torta); galeriaGrande('galeria_remendada', 224, 112, remendada);
 galeriaGrande('galeria_torta_acesa', 0, 144, d => { torta(d); acesa(d, 11); }); galeriaGrande('galeria_remendada_acesa', 32, 144, d => { remendada(d); acesa(d, 19); });
 
+// ---------- Prado das Ervas ----------
+folha.peca('arado', 'Prado das Ervas', [176, 96, 16, 16], ({ linha, ret, p }) => { // de ferro enferrujado, com o cabo ainda de pé
+  linha(1, 3, 6, 10, ['t', 'B']); linha(3, 2, 8, 9, ['b', 'B']); linha(4, 9, 14, 7, ['t']); linha(4, 10, 14, 8, ['B']);
+  ret(6, 10, 5, 2, 'G'); ret(6, 10, 4, 1, 'L'); ret(8, 12, 4, 2, 'g'); p(10, 13, 'G'); p(7, 11, 'e1'); p(9, 12, 'e1'); p(8, 10, 'e1'); ret(12, 9, 3, 3, 'g'); p(13, 10, 'o'); p(5, 13, 'f'); p(4, 14, 'f'); p(13, 13, 'f'); });
+folha.peca('trigo', 'Prado das Ervas', [192, 96, 16, 16], ({ ret, p }) => { // espigas altas e cheias, sem verde: não se confunde com a erva-do-sol, que se colhe
+  for (const [x, y] of [[1, 4], [4, 2], [7, 3], [10, 1], [13, 4]]) { ret(x, y + 5, 2, 10 - y, 'j3'); ret(x, y + 5, 1, 10 - y, 'j2'); ret(x, y, 2, 6, 'j2'); p(x, y, 'j1'); p(x, y + 2, 'j1'); p(x, y + 4, 'j1'); p(x + 1, y + 1, 'j3'); p(x + 1, y + 3, 'j3'); p(x + 1, y + 5, 'j3'); }
+  for (const x of [3, 6, 9, 12]) ret(x, 10, 1, 5, 't'); });
+
 export default folha;
