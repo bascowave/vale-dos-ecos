@@ -89,6 +89,23 @@ func TestPerigoVeneno(t *testing.T) {
 	if d.p.Veneno != nil {
 		t.Fatal("veneno deveria acabar na morte")
 	}
+
+	// Na zona segura, o veneno continua batendo até acabar o tempo (só poção corta).
+	d.avancar(10, func() bool { return d.p.RenasceEm == 0 })
+	d.p.X, d.p.Y = 80, 80
+	d.p.D.X, d.p.D.Y = 80, 80
+	if !d.mundo.Mapa.Seguro(d.p.X, d.p.Y) {
+		t.Fatal("esperava (80,80) seguro")
+	}
+	d.p.D.Vida = 50
+	d.p.Veneno = &VenenoAtivo{Dano: 3, Restam: 4, Em: d.mundo.Agora + 1000, De: "aranha"}
+	d.avancar(5, func() bool { return d.p.Veneno == nil })
+	if d.p.Veneno != nil {
+		t.Fatal("veneno deveria acabar após os 4s")
+	}
+	if int(50-d.p.D.Vida) != 12 {
+		t.Fatalf("dano esperado na vila=12, veio %v", 50-d.p.D.Vida)
+	}
 }
 
 func TestPerigoArqueiroAtacaDeLonge(t *testing.T) {

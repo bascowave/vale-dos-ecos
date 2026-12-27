@@ -89,8 +89,11 @@ func (m *Mundo) gastaFolego(p *Jogador, f *Folego) bool {
 		return true
 	case AtividadeLutando:
 		c, ok := m.Entidades[p.Foco.ID].(*CriaturaViva)
-		if !ok || c.Evento != "" {
+		if !ok {
 			return false
+		}
+		if c.Evento != "" {
+			return m.Desafios != nil && m.Desafios.EhRevanche(c.Evento, p)
 		}
 		return !CRIATURAS[c.Tipo].Chefe || f.Vitorias >= VITORIAS_CHEIAS
 	}

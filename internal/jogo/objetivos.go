@@ -530,7 +530,7 @@ func MontarRota(m *Mundo, p *Jogador, objetivos []Objetivo) Rota {
 					}
 					por(Passo{Acao: "desafio", Alvo: ptrStr(e.alvo)})
 					aqui = m.Desafios.Ponto(d)
-					addAviso(fmt.Sprintf("%s é uma luta difícil: leve comida. Cair ou se afastar perde a tentativa e encerra a rotina.", d.Nome))
+					addAviso(fmt.Sprintf("%s é uma luta difícil: leve %s. Cair ou se afastar perde a tentativa e encerra a rotina.", d.Nome, d.ComidaRecomendada()))
 					f.etapas = f.etapas[1:]
 					continue
 				}

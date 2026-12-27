@@ -511,10 +511,11 @@ export function criarPaineis(J) {
     return [abas([['andamento', 'Em andamento'], ['quadros', 'Quadros']], abaMissoes, id => { abaMissoes = id; corpo.scrollTop = 0; desenhar(true); }), ...(abaMissoes === 'quadros' ? listaDeQuadros() : andamento())];
   }
   function andamento() {
-    const e = J.eu, ids = Object.keys(e.quadros).filter(id => e.quadros[id].etapa !== null), cs = aceitos(), novas = Object.keys(e.quadros).filter(id => podeComecar(id)), dicas = e.dicas.filter(d => !d.startsWith('Missão esperando')); // essa a lista abaixo já diz
+    const e = J.eu, ids = Object.keys(e.quadros).filter(id => e.quadros[id].etapa !== null), revs = Object.entries(e.quadros).flatMap(([id, q]) => (q.revanches ?? []).filter(r => r.ativa && !r.vencida).map(r => ({ ...r, quadro: id }))), cs = aceitos(), novas = Object.keys(e.quadros).filter(id => podeComecar(id)), dicas = e.dicas.filter(d => !d.startsWith('Missão esperando')); // essa a lista abaixo já diz
     return [
       el('h3', {}, 'Missões'),
       ids.length ? ids.map(id => cartaoDeMissao(id, true)) : vazio('ui_contratos', 'Nenhuma missão em andamento.', 'Ver quadros', verQuadros),
+      revs.length ? [el('h3', {}, 'Revanches marcadas'), ...revs.map(r => cartaoDeRevanche(r, true))] : null,
       novas.length ? el('p', { class: 'fraco' }, 'Esperando você em ', novas.flatMap((id, n) => [n ? ', ' : '', el('button', { class: 'nome', onclick: () => verQuadro(id) }, lugarDoQuadro(id).nome)]), '.') : null,
       el('h3', {}, `Contratos (${cs.length} de ${J.mundo.maxAceitos})`),
       cs.length ? cs.map(c => cartaoDeContrato(c, true)) : vazio('moeda', 'Nenhum contrato aceito. Nas caças, só contam os abates feitos depois de aceitar.', ids.length > 0 && 'Ver quadros', verQuadros),
@@ -547,19 +548,20 @@ export function criarPaineis(J) {
     return [
       el('p', { class: 'fraco' }, `Cada quadro tem uma história e até três contratos por dia. As ofertas trocam em ${tempoAte(J.eu.renova)}.`),
       el('div', { class: 'lista-mercado' }, J.mundo.lugares.filter(l => l.id === 'vila' || l.vilarejo).map(l => {
-        const prontos = prontosEm(l.id), n = ofertasDe(l.id).length, q = J.eu.quadros[l.id];
-        const partes = [q.etapa !== null ? 'missão em andamento' : podeComecar(l.id) ? 'missão nova' : '', n ? `${n} ${n === 1 ? 'contrato' : 'contratos'}` : ''].filter(Boolean);
+        const prontos = prontosEm(l.id), n = ofertasDe(l.id).length, q = J.eu.quadros[l.id], revs = (q.revanches ?? []).filter(r => !r.vencida).length;
+        const partes = [q.etapa !== null ? 'missão em andamento' : podeComecar(l.id) ? 'missão nova' : '', revs ? `${revs} ${revs === 1 ? 'revanche' : 'revanches'}` : '', n ? `${n} ${n === 1 ? 'contrato' : 'contratos'}` : ''].filter(Boolean);
         return el('button', { class: 'oferta' + (prontos ? ' pronto' : ''), onclick: () => verQuadro(l.id) }, rostoDe(l.id), el('span', {}, el('strong', {}, l.nome), el('span', { class: 'fraco' }, partes.join(' · ') || 'nada novo hoje')), el('span', { class: prontos ? 'destaque' : 'fraco' }, prontos ? `${prontos} ${prontos === 1 ? 'pronto' : 'prontos'}` : `nível ${l.nivel}`));
       })),
     ];
   }
   const rostoDe = id => rostoDoNpc(encarregado(id));
   function umQuadro(l) {
-    const v = encarregado(l.id), cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
+    const v = encarregado(l.id), cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), revs = J.eu.quadros[l.id].revanches ?? [], g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
     return [
       !falando && el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar')),
       el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${falaDoCapitulo(l.id) ?? saudacaoDoFim(l.id) ?? v.saudacao}”`))),
       cartaoDeMissao(l.id, false),
+      revs.length ? [el('h3', {}, 'Revanches de hoje'), ...revs.map(r => cartaoDeRevanche({ ...r, quadro: l.id }, false))] : null,
       el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `Confiança: ${grau.nome}`), el('span', {}, prox ? `${pontos}/${prox.pontos}` : num(pontos))), medida(prox ? pontos - grau.pontos : 1, prox ? prox.pontos - grau.pontos : 1), el('p', { class: 'fraco' }, [grau.bonus ? `Contratos daqui pagam ${Math.round(grau.bonus * 100)}% a mais.` : '', prox ? `Em “${prox.nome}”, ${Math.round(prox.bonus * 100)}% a mais.` : ''].filter(Boolean).join(' '))),
       cs.length ? [el('h3', {}, 'Aceitos aqui'), ...cs.map(c => cartaoDeContrato(c, false))] : null,
       el('h3', {}, 'Contratos de hoje'),
@@ -587,7 +589,7 @@ export function criarPaineis(J) {
       el('p', { class: 'fraco' }, `Prêmio: ${premio}.`),
       !ativa && q.trava ? el('p', { class: 'destaque' }, q.trava) : null, chefe ? el('p', { class: 'destaque' }, 'Vá em grupo: sozinho não dá.') : null,
       e?.tipo === 'dizer' ? el('p', { class: 'destaque' }, 'Chegue a até 3 casas e escreva no chat do vale. Só ele ouve. Ele não ataca antes de você falar, mas, se a frase estiver errada, a luta começa.') : null,
-      desafio && !q.pronta ? el('p', { class: e === desafio ? 'destaque' : 'fraco' }, `${J.mundo.criaturas[desafio.alvo].nome} só aparece para quem está nesta etapa. Vista ${J.mundo.desafios[desafio.alvo].exige}, e leve comida: quem cai ou se afasta recomeça a luta.`) : null,
+      desafio && !q.pronta ? el('p', { class: e === desafio ? 'destaque' : 'fraco' }, `${J.mundo.criaturas[desafio.alvo].nome} só aparece para quem está nesta etapa. Vista ${J.mundo.desafios[desafio.alvo].exige}, e leve ${J.mundo.desafios[desafio.alvo].comida}: quem cai ou se afasta recomeça a luta.`) : null,
       el('div', { class: 'acoes' },
         !ativa ? (q.trava || pertoDe(encarregado(id)) ? el('button', { class: 'fino forte', disabled: !!q.trava, onclick: () => J.enviar({ t: 'missao', quadro: id }) }, 'Aceitar missão')
           : el('button', { class: 'fino forte', title: 'Missão se aceita conversando com quem pede', onclick: () => J.falarCom(encarregado(id)) }, `Ir falar com ${encarregado(id).nome}`))
@@ -595,6 +597,16 @@ export function criarPaineis(J) {
           : !chefe && e.tipo !== 'dizer' && el('button', { class: 'fino', onclick: () => plano(e.tipo === 'visitar' || e.tipo === 'escutar' ? [{ acao: 'ir', alvo: e.alvo }] : e.tipo === 'desafio' ? [{ acao: 'desafio', alvo: e.alvo }] : [...cumprir({ ...e, feito: q.feito }), ...(e.tipo === 'entregar' ? [entregarEm(id)] : [])]) }, 'Mandar o Eco')));
   }
   const gerarChave = async () => { try { J.chaveNova = (await J.api('/api/chave')).chave; J.temChave = true; desenhar(true); } catch (x) { J.avisar(x.message, 'ruim'); } };
+  function cartaoDeRevanche(r, comLugar) {
+    const d = J.mundo.desafios[r.id], c = J.mundo.criaturas[r.id];
+    return el('div', { class: 'cartao' },
+      el('div', { class: 'linha' }, el('strong', {}, `${c.nome}, nível ${c.nivel}`), el('span', { class: 'fraco' }, r.vencida ? 'vencida hoje' : r.ativa ? 'no mapa' : '1× por dia')),
+      comLugar ? el('p', { class: 'fraco' }, `${lugarDoQuadro(d.lugar).nome} · ${lugarDoQuadro(r.quadro).nome}`) : el('p', { class: 'fraco' }, lugarDoQuadro(d.lugar).nome),
+      el('p', { class: 'fraco' }, r.vencida ? `Volta em ${tempoAte(J.eu.renova)}.` : `Leve ${d.comida}. Sorteio de itens do nível dele (gasta Fôlego).`),
+      !r.vencida && el('div', { class: 'acoes' },
+        el('button', { class: 'fino' + (r.ativa ? '' : ' forte'), onclick: () => J.enviar({ t: 'revanche', alvo: r.id }) }, r.ativa ? 'Desmarcar' : 'Marcar no mapa'),
+        el('button', { class: 'fino', onclick: () => plano([{ acao: 'desafio', alvo: r.id }]) }, 'Mandar o Eco')));
+  }
   function cartaoDeContrato(c, comLugar) {
     const m = J.mundo, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id }), cheio = aceitos().length >= m.maxAceitos;
     return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, oQuePede(c)), el('span', { class: c.aceito ? '' : 'fraco' }, c.aceito ? `${num(c.feito)}/${num(c.quantidade)}` : m.tamanhos[c.tamanho])),

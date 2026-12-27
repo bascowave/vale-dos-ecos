@@ -643,10 +643,13 @@ addEventListener('keydown', e => {
 });
 /** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
 let pulados = new Set(), agiuEm = 0;
-/** Os inimigos com nome que são a etapa atual de alguma missão, com o lugar em que aparecem. */
 // O sussurro sai para todos que estão perto; quem já entregou o recado não o ouve mais.
 const brejoCalado = () => J.eu?.quadros.pouso?.missao >= J.mundo.historias.pouso.missoes.length;
-const meusDesafios = () => Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] }));
+/** Os inimigos com nome que são a etapa atual de alguma missão ou revanches marcadas, com o lugar em que aparecem. */
+const meusDesafios = () => [
+  ...Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] })),
+  ...Object.values(J.eu?.quadros ?? {}).flatMap(q => q.revanches ?? []).filter(r => r.ativa && !r.vencida).map(r => ({ id: r.id, ...J.mundo.desafios[r.id] })),
+];
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
   const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || (a.ev === 2 && meusDesafios().some(d => d.id === a.t)) || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;

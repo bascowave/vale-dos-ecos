@@ -319,3 +319,171 @@ func TestDesafiosLongeDosChefes(t *testing.T) {
 		}
 	}
 }
+
+func TestDesafiosComidaRecomendadaERevancheJogadorReal(t *testing.T) {
+	// 1. Comida recomendada por faixa/veneno e presença no catálogo.
+	if got := DESAFIOS["gosma_mae"].ComidaRecomendada(); !strings.Contains(got, "Lambari") {
+		t.Fatalf("gosma_mae comida=%q", got)
+	}
+	if got := DESAFIOS["rebenta_forno"].ComidaRecomendada(); !strings.Contains(got, "Dourado") {
+		t.Fatalf("rebenta_forno comida=%q", got)
+	}
+	if got := DESAFIOS["fiandeira"].ComidaRecomendada(); !strings.Contains(got, "Poção de vida") {
+		t.Fatalf("fiandeira comida=%q", got)
+	}
+	if got := DESAFIOS["surdo"].ComidaRecomendada(); !strings.Contains(got, "Tucunaré") {
+		t.Fatalf("surdo comida=%q", got)
+	}
+	if got := DESAFIOS["mensageiro"].ComidaRecomendada(); !strings.Contains(got, "Tônico de arnica") {
+		t.Fatalf("mensageiro comida=%q", got)
+	}
+	if got := DESAFIOS["vigia_da_neve"].ComidaRecomendada(); !strings.Contains(got, "Peixe-lua") {
+		t.Fatalf("vigia_da_neve comida=%q", got)
+	}
+
+	// 2. Simulação com jogador humano real + Fôlego ligado.
+	b, err := Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Fechar() })
+	m := NewMundo(b, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(42), Folego: true})
+	id, ok, err := b.CriarConta("Real", "senha-de-teste")
+	if err != nil || !ok {
+		t.Fatalf("criar conta: ok=%v err=%v", ok, err)
+	}
+	p := m.Entrar(id)
+	p.Conexoes = 1
+	d := DESAFIOS["rebenta_forno"]
+	arma, armadura := d.EquipamentoMinimo()
+	for k := range p.D.XP {
+		p.D.XP[k] = XpDoNivel(d.CombateMinimo())
+	}
+	p.D.Equipado = map[Slot]string{SlotArma: arma, SlotArmadura: armadura}
+	p.D.Mochila = map[string]int{"dourado_assado": 25}
+	p.D.Vida = float64(m.VidaMaxima(p))
+
+	// Antes de vencer o capítulo, revanche é recusada.
+	if r := m.Desafios.AlternarRevanche(p, d.ID); r.Ok {
+		t.Fatal("não deveria liberar revanche antes de concluir o capítulo")
+	}
+
+	// Conclui capítulo 2 da vila (índice 1 -> Missao = 2).
+	q := m.Contratos.Quadro(p, "vila")
+	q.Missao = 2
+	q.Etapa = nil
+	cat := m.Desafios.CatalogoDesafios()[d.ID].(map[string]any)
+	if cat["comida"] != d.ComidaRecomendada() {
+		t.Fatalf("catálogo sem comida recomendada: %+v", cat)
+	}
+	matchRE(t, VerQuadros(m, p), `revanche disponível hoje: Rebenta-Forno`)
+
+	// Marca a revanche no mapa e vai andando até o boss à mão.
+	if r := m.Desafios.AlternarRevanche(p, d.ID); !r.Ok {
+		t.Fatalf("marcar revanche: %s", r.Erro)
+	}
+	pt := m.Desafios.Ponto(d)
+	m.IrPara(p, pt.X, pt.Y+1)
+	avancar := func(segundos float64, parar func() bool) {
+		for fim := m.Agora + int64(segundos*1000); m.Agora < fim; {
+			m.Tick(m.Agora + TICK)
+			m.Efeitos = nil
+			if parar != nil && parar() {
+				break
+			}
+		}
+	}
+	avancar(120, func() bool { return len(m.CriaturasEvento) == 1 })
+	if len(m.CriaturasEvento) != 1 {
+		t.Fatalf("boss deveria surgir ao chegar andando em (%d,%d); jogador em (%d,%d)", pt.X, pt.Y+1, p.X, p.Y)
+	}
+
+	ouroAntes, xpAntes := p.D.Ouro, p.D.XP[PericiaCombate]
+	boss := m.CriaturasEvento[0]
+	m.Mirar(p, boss.ID)
+	reclicarEm := int64(0)
+	for fim := m.Agora + 180_000; m.Agora < fim && len(m.CriaturasEvento) > 0; {
+		m.Tick(m.Agora + TICK)
+		m.Efeitos = nil
+		if p.RenasceEm != 0 {
+			t.Fatal("jogador humano com dourado deveria vencer a revanche")
+		}
+		if len(m.CriaturasEvento) == 0 {
+			break
+		}
+		boss = m.CriaturasEvento[0]
+		if p.D.Vida <= float64(m.VidaMaxima(p))*0.65 && m.Agora >= p.ComerEm && p.D.Mochila["dourado_assado"] > 0 {
+			m.Comer(p, "dourado_assado")
+		}
+		if boss.Aviso != nil {
+			a := boss.Aviso
+			if cheb(p.X, p.Y, a.X, a.Y) <= a.Raio && m.Agora >= a.Desde+600 && len(p.Rota) == 0 {
+				for _, dxy := range [8][2]int{{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}} {
+					nx, ny := p.X+dxy[0], p.Y+dxy[1]
+					if cheb(nx, ny, a.X, a.Y) > a.Raio && m.Mapa.Livre(nx, ny) {
+						m.IrPara(p, nx, ny)
+						reclicarEm = m.Agora + 500
+						break
+					}
+				}
+			}
+		} else if (p.Foco == nil || p.Foco.ID != boss.ID) && m.Agora >= reclicarEm {
+			m.Mirar(p, boss.ID)
+		}
+	}
+	if !m.Desafios.RevancheVencidaHoje(p, d.ID) {
+		t.Fatal("revanche deveria constar como vencida hoje")
+	}
+	if p.D.Ouro <= ouroAntes || p.D.XP[PericiaCombate] <= xpAntes {
+		t.Fatalf("faltou recompensa de revanche: ouro %d->%d xp %d->%d", ouroAntes, p.D.Ouro, xpAntes, p.D.XP[PericiaCombate])
+	}
+	if p.D.Folego == nil || p.D.Folego.Gasto <= 0 {
+		t.Fatalf("revanche deveria gastar fôlego: %+v", p.D.Folego)
+	}
+	matchRE(t, ultimo(p, "premio"), "Revanche contra Rebenta-Forno")
+
+	// Segunda tentativa no mesmo dia deve ser recusada tanto à mão quanto por rotina.
+	if r := m.Desafios.AlternarRevanche(p, d.ID); r.Ok {
+		t.Fatal("não deveria deixar marcar revanche já vencida hoje")
+	}
+	if r := m.Desafios.Comecar(p, d); r.Ok {
+		t.Fatal("não deveria iniciar segunda revanche no mesmo dia")
+	}
+	matchRE(t, VerQuadros(m, p), `revanche de Rebenta-Forno: vencida hoje`)
+
+	// No dia seguinte, libera automaticamente e o Eco vence pela rotina.
+	m.Agora += DIA
+	p.D.Vida = float64(m.VidaMaxima(p))
+	p.D.Mochila["dourado_assado"] = 25
+	if r := m.IniciarPlano(p, plano([]Passo{{Acao: "desafio", Alvo: ptrStr(d.ID)}}), "agente"); !r.Ok {
+		t.Fatalf("rotina revanche dia seguinte: %s", r.Erro)
+	}
+	avancar(240, func() bool { return p.D.Plano == nil })
+	matchRE(t, ultimo(p, "plano"), "concluído")
+	if !m.Desafios.RevancheVencidaHoje(p, d.ID) {
+		t.Fatal("revanche do dia seguinte deveria ficar marcada como vencida")
+	}
+
+	// 3. Distribuição real de 200 sorteios por faixa: ~12% equipamento, nenhum item acima do nível do boss.
+	for _, idBoss := range []string{"gosma_mae", "rebenta_forno", "primeiro_turno", "vigia_da_neve"} {
+		db := DESAFIOS[idBoss]
+		equip := 0
+		for i := 0; i < 200; i++ {
+			item, qtd := m.Desafios.sortearSaqueRevanche(db, 1)
+			if item == "" || qtd <= 0 {
+				t.Fatalf("%s sorteio vazio: %q x%d", idBoss, item, qtd)
+			}
+			it := ITENS[item]
+			if it.Tipo == "equipamento" {
+				equip++
+				if it.Nivel > db.Nivel {
+					t.Fatalf("%s sorteou equipamento acima do nível: %s (nv %d > %d)", idBoss, item, it.Nivel, db.Nivel)
+				}
+			}
+		}
+		if equip < 10 || equip > 45 {
+			t.Fatalf("%s taxa de equipamento fora do esperado (~24/200): %d/200", idBoss, equip)
+		}
+		t.Logf("drop %-15s nv=%2d -> equipamento=%2d/200 (%.1f%%)", idBoss, db.Nivel, equip, float64(equip)/2)
+	}
+}
