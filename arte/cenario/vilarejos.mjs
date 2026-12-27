@@ -1,8 +1,8 @@
 // Marcas que a história deixa nos vilarejos, 256×96. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas e a tropa do Pouso Seco.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco e as escoras da Grota.
 import { criarFolha, azar } from './folha.mjs';
 
-const folha = criarFolha(256, 96, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c' });
+const folha = criarFolha(256, 96, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33' });
 const peca = (nome, regiao, col, f) => folha.peca(nome, regiao, [col * 16, 0, 16, 16], f);
 
 peca('lamparina', 'Ladeira', 0, ({ ret, p }) => {
@@ -123,5 +123,25 @@ larga('mula', 128, d => { const { p, ret, elipse, linha } = d;
   for (const x of [5, 8]) { ret(x, 2, 2, 5, 'b'); p(x, 3, 'q'); } linha(9, 7, 12, 13, ['B', 'B']);
   ret(12, 11, 9, 7, 'r'); ret(12, 11, 9, 1, 'c'); ret(12, 17, 9, 1, 'R'); ret(14, 12, 1, 5, 'y'); ret(18, 12, 1, 5, 'y'); // manta
   ret(10, 9, 4, 5, 's'); ret(10, 13, 4, 1, 'S'); ret(19, 9, 4, 5, 's'); ret(19, 13, 4, 1, 'S'); });
+
+// ---------- Grota da Bruma: pórticos de pau-brasa que os tropeiros ergueram, cada um torto de um jeito ----------
+peca('raiz_brasa', 'Grota da Bruma', 11, ({ linha, p }) => {
+  linha(1, 12, 6, 9, ['e2', 'e3']); linha(6, 9, 10, 10, ['e1', 'e3']); linha(10, 10, 14, 6, ['e2']); linha(6, 9, 8, 4, ['e2']); linha(9, 10, 11, 14, ['e3']); p(8, 4, 'e0'); p(14, 6, 'e0');
+});
+/** Dois esteios e uma viga, amarrados com corda. `cai` é quanto a viga desceu do lado direito. */
+const portico = ({ p, ret, linha }, cai) => {
+  for (const [x, dx] of [[4, 1], [24, -1]]) for (let y = 7; y < 31; y++) { const k = x + Math.round(dx * (31 - y) / 12); for (let i = 0; i < 4; i++) p(k + i, y, ['e1', 'e1', 'e2', 'e3'][i]); if (y % 6 === 1) p(k + 1, y, 'e2'); }
+  for (let x = 1; x < 31; x++) { const y = 5 + Math.round(cai * x / 30); p(x, y, 'e0'); p(x, y + 1, 'e1'); p(x, y + 2, 'e1'); p(x, y + 3, 'e2'); p(x, y + 4, 'e3'); if (x % 7 === 3) p(x, y + 2, 'e2'); }
+  linha(9, 18, 14, 11, ['e2', 'e3']); // mão-francesa, só de um lado
+  for (const [x, y] of [[5, 5], [23, 5 + cai]]) { ret(x, y, 1, 5, 'S'); ret(x + 2, y, 1, 5, 's'); }
+  ret(2, 29, 7, 2, 'p7'); ret(3, 28, 4, 1, 'p6'); ret(22, 29, 8, 2, 'p7'); ret(24, 28, 4, 1, 'p6');
+};
+larga('escora', 160, d => { portico(d, 2); d.ret(12, 1, 8, 5, 'p6'); d.ret(12, 1, 7, 2, 'p5'); d.ret(18, 3, 2, 3, 'p7'); }); // ainda segura uma pedra
+larga('escora_brotada', 192, d => {
+  portico(d, 1); const { linha, p, ret } = d;
+  linha(4, 28, 0, 30, ['e2']); linha(8, 29, 13, 30, ['e2']); linha(24, 29, 18, 30, ['e2']); linha(28, 28, 31, 30, ['e3']);
+  for (const [x, y] of [[8, 4], [16, 4], [26, 5]]) { linha(x, y, x + 1, y - 3, ['e2']); ret(x - 2, y - 3, 3, 2, 'f'); ret(x + 1, y - 4, 3, 2, 'j'); p(x, y - 3, 'j'); }
+  for (const [x, y] of [[6, 13], [6, 19], [7, 25], [25, 12], [26, 18], [25, 24], [13, 8], [20, 8]]) { p(x, y, 'j2'); p(x, y + 1, 'e0'); } // brasa por dentro
+});
 
 export default folha;
