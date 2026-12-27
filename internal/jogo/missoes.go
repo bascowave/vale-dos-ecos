@@ -238,7 +238,7 @@ var Historias = map[string]Historia{
 				Abertura: "Esses lobos já tiveram casa, sabia? Uns subiram atrás do dono. Os daqui não quiseram.",
 				Etapas: []Etapa{
 					{Tipo: TipoVisitar, Alvo: "bosque", Quantidade: 1, Texto: "Vá olhar de perto. Conte quantos são antes de levantar a espada."},
-					{Tipo: TipoCacar, Alvo: "lobo", Quantidade: 75, Texto: "São muitos descendo até a porteira, e toda noite vêm mais. Do bosque para dentro, deixe: lá é deles."},
+					{Tipo: TipoCacar, Alvo: "lobo", Quantidade: 75, Texto: "São muitos descendo até a porteira, e toda noite vêm mais. Se precisar, vá buscar no bosque, mas não passe da conta."},
 					{Tipo: TipoEntregar, Alvo: "presa", Quantidade: 30, Texto: "Penduro na entrada. Lobo entende recado."},
 					{Tipo: TipoDesafio, Alvo: "orelha_rasgada", Quantidade: 1, Texto: "Esse não entendeu o recado. É o da orelha rasgada. Olhe nos olhos dele e não caia.", Nova: true},
 				},
