@@ -3,9 +3,11 @@ package jogo
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 )
@@ -73,8 +75,8 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 		confere("ruinas", p[1], col*16, 48)
 	}
 	vilarejos := regexp.MustCompile(`(\w+): \['vilarejos', (\d+), 0[,\]]`).FindAllStringSubmatch(string(js), -1)
-	if len(vilarejos) != 12 {
-		t.Fatalf("esperadas 12 peças na folha dos vilarejos, há %d", len(vilarejos))
+	if len(vilarejos) != 13 {
+		t.Fatalf("esperadas 13 peças na folha dos vilarejos, há %d", len(vilarejos))
 	}
 	for _, p := range vilarejos {
 		col, _ := strconv.Atoi(p[2])
@@ -221,9 +223,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 10 {
-		t.Fatalf("esperadas 10 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 11 {
+		t.Fatalf("esperadas 11 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
@@ -267,8 +269,8 @@ func TestCercaDaPorteira(t *testing.T) {
 	}
 }
 
-// A estalagem ocupa seis casas de largura, e a tropa do pátio e as escoras da grota couberam todas, com o mesmo tamanho dos dois lados.
-func TestPatioEEscoras(t *testing.T) {
+// A estalagem ocupa seis casas de largura, e a tropa do pátio, as escoras da grota e os lampiões dos picos couberam todos, com o mesmo tamanho dos dois lados.
+func TestPecasDeLugarCerto(t *testing.T) {
 	m := NewMapa()
 	js, err := os.ReadFile("../../web/cenario.js")
 	if err != nil {
@@ -278,11 +280,15 @@ func TestPatioEEscoras(t *testing.T) {
 	for _, e := range m.Cenario {
 		postas[e] = true
 	}
-	for _, e := range append(append([]Enfeite{}, TROPA...), ESCORAS...) {
+	for _, e := range slices.Concat(TROPA, ESCORAS, LAMPIOES) {
 		if !postas[e] {
 			t.Errorf("%s não coube em %d,%d", e.Peca, e.X, e.Y)
 		}
-		if !LARGAS[e.Peca] || !regexp.MustCompile(`\b`+e.Peca+`: \['vilarejos', \d+, \d+, 32, 32\]`).Match(js) {
+		largura := 16
+		if LARGAS[e.Peca] {
+			largura = 32
+		}
+		if !regexp.MustCompile(fmt.Sprintf(`\b%s: \['vilarejos', \d+, \d+, %d, 32\]`, e.Peca, largura)).Match(js) {
 			t.Errorf("%s: o cliente e o servidor discordam da largura", e.Peca)
 		}
 	}

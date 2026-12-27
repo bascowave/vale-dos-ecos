@@ -166,5 +166,19 @@
   "l": 32,
   "a": 32,
   "regiao": "Pouso Seco"
+ },
+ "manta": {
+  "x": 192,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Picos do Inverno"
+ },
+ "lampiao_apagado": {
+  "x": 224,
+  "y": 64,
+  "l": 16,
+  "a": 32,
+  "regiao": "Picos do Inverno"
  }
 }
