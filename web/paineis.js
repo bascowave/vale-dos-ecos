@@ -750,9 +750,20 @@ export function criarPaineis(J) {
   const chat = m => { linha('#chat', m.grupo ? el('b', { class: 'gr' }, '[Grupo] ') : '', el('b', { class: m.agente ? 'ag' : '', title: m.agente ? 'Escrito por um agente de IA' : '' }, m.de + (m.agente ? ' (IA)' : '')), ': ' + m.texto); if (m.de !== J.nome && $('#chat').hidden && performance.now() - entrouEm > 1500) { naoLidas++; pintarConversa(); } };
   const diario = m => linha('#diario', el('time', {}, hora(m.em)), m.texto);
   function boasVindas(a) {
-    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp); for (const t of a.avisos ?? []) diario({ em: Date.now(), texto: t }); if (a.avisos?.length) J.avisar(a.avisos.at(-1)); if (!itens.length && !xp.length && !a.ouro && !a.mortes) return;
+    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp);
+    for (const t of a.avisos ?? []) diario({ em: Date.now(), texto: t });
+    if (!itens.length && !xp.length && !a.ouro && !a.mortes) { if (a.avisos?.length) J.avisar(a.avisos.at(-1)); return; }
+    const dur = min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h';
     let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
-    const t = `Enquanto você esteve fora (${min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h'}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t }); J.avisar(t, 'bom');
+    const t = `Enquanto você esteve fora (${dur}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t });
+    const r = [];
+    if (itens.length === 1) r.push(`${num(itens[0][1])}× ${nome(itens[0][0])}`);
+    else if (itens.length > 1) r.push(`${num(itens.reduce((s, [, n]) => s + n, 0))} itens`);
+    if (xp.length === 1) r.push(`+${num(xp[0][1])} XP (${J.mundo.pericias[xp[0][0]]})`);
+    else if (xp.length > 1) r.push(`+${num(xp.reduce((s, [, n]) => s + n, 0))} XP`);
+    if (a.ouro > 0) r.push(`+${num(a.ouro)} ouro`); else if (a.ouro < 0) r.push(`-${num(-a.ouro)} ouro`);
+    if (a.mortes) r.push(`${a.mortes} ${a.mortes === 1 ? 'queda' : 'quedas'}`);
+    J.avisar(r.length ? `Eco (${dur}): ${r.join(' · ')}.` : `Eco trabalhou por ${dur}.`, 'bom');
   }
   let focoEm = 0;
   function aoVoltarFoco(forcar = false) {
