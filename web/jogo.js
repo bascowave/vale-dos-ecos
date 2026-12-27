@@ -12,7 +12,7 @@ import { criarCovil } from './covil.js';
 import { abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
-import { renderizarMapaBase, renderizarMinimapa } from './mapa_arte.js';
+import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
 import { sortear } from './aparencia.js';
 import { ACIMA, busto, desenharPessoa, poseDe } from './personagem.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
@@ -28,7 +28,7 @@ export const J = {
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
-J.garantirMapaBase = () => (J.mapaBase ??= chao && J.mundo ? renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos }) : null);
+J.garantirMapaBase = () => (J.mapaBase ??= J.minimapa ? decorarMapaBase(J.minimapa) : chao && J.mundo ? renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos }) : null);
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
 const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
@@ -379,7 +379,7 @@ function efeito(f, t) {
 // ---------- mapa ----------
 function fazerMinimapa() {
   J.mapaBase = null;
-  J.minimapa = renderizarMinimapa(chao, J.mundo.lado, J.mundo.casas, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos });
+  J.minimapa = renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos, moldura: false, rosa: false });
 }
 function lugarDe(x, y) {
   let m = null, d = 1.15; for (const l of J.mundo?.lugares ?? []) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m;
@@ -680,16 +680,26 @@ function luz(t, X, Y, ar) {
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }
 function desenharMini(eu) {
-  if (!J.minimapa) return; const c = eu ?? { px: 80, py: 80 }, r = 22; gm.imageSmoothingEnabled = false; gm.fillStyle = '#4a97b0'; gm.fillRect(0, 0, 160, 160);
-  const s = 160 / (r * 2), P = (x, y, cor, l = 3) => { gm.fillStyle = cor; gm.fillRect(Math.round((x - c.px + r) * s - l / 2), Math.round((y - c.py + r) * s - l / 2), l, l); };
-  gm.drawImage(J.minimapa, (r - c.px) * s, (r - c.py) * s, J.mundo.lado * s, J.mundo.lado * s);
-  for (const q of J.mundo.estruturas) P(q.x, q.y, '#2a1b33', 4);
-  for (const e of J.ent.values()) if (e.k === 'c') e.ev ? P(e.px, e.py, '#ffd27a', 4) : P(e.px, e.py, '#d9405a'); else if (e.k === 'j' && e !== eu) P(e.px, e.py, e.c === 'a' ? ECO : '#fff6e0', 4);
-  for (const o of J.ocorrencias) if (o.estado !== 'agendada') { const m = paineis.ev.modelo(o), l = r - 2, meu = paineis.ev.inscrito(o), x = meu ? Math.max(c.px - l, Math.min(c.px + l, m.x)) : m.x, y = meu ? Math.max(c.py - l, Math.min(c.py + l, m.y)) : m.y; P(x, y, '#2a1b33', 10); P(x, y, '#ff9a76', 7); } // o evento em que se está inscrito fica na borda, para indicar o rumo
-  for (const s of montes()) P(s.x, s.y, HUMANO, 4);
-  if (eu) for (const d of meusDesafios()) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, d.x)), y = Math.max(c.py - l, Math.min(c.py + l, d.y)); P(x, y, '#2a1b33', 10); P(x, y, '#ff7a5c', 7); } // o desafio da missão fica na borda, para indicar o rumo
-  if (eu) for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { const l = r - 2, x = Math.max(c.px - l, Math.min(c.px + l, m.x)), y = Math.max(c.py - l, Math.min(c.py + l, m.y)); P(x, y, '#2a1b33', 8); P(x, y, '#9cc9ff', 5); } // companheiros longe ficam na borda
-  if (eu) { P(eu.px, eu.py, '#2a1b33', 8); P(eu.px, eu.py, HUMANO, 5); }
+  if (!J.minimapa || !J.mundo) return;
+  desenharMinimapaHud(gm, J.minimapa, {
+    lado: J.mundo.lado,
+    criaturas: J.mundo.criaturas,
+    lugares: J.mundo.lugares,
+    estruturas: J.mundo.estruturas,
+    masmorras: J.mundo.covil?.masmorras ?? [],
+    ent: J.ent,
+    eu,
+    destino: covil.dentro() ? null : J.destino,
+    ecoAtivo: paineis.agenteJoga(),
+    doGrupo,
+    grupo: J.grupo.membros,
+    ocorrencias: J.ocorrencias,
+    desafios: meusDesafios(),
+    montes: montes(),
+    sinalDe: s => paineis.sinalDe(s),
+    modeloEvento: o => paineis.ev.modelo(o),
+    eventoInscrito: o => paineis.ev.inscrito(o),
+  });
 }
 
 // ---------- entrada ----------

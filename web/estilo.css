@@ -94,7 +94,7 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 #lado::-webkit-scrollbar { display: none; }
 #lado > *, #alvo, #topo-dir > *, #evento, #covil { pointer-events: auto; flex: none; }
 #topo-centro { position: fixed; top: 12px; left: 50%; translate: -50% 0; width: min(430px, calc(100vw - 536px)); display: grid; gap: 6px; pointer-events: none; z-index: 3; }
-#topo-dir { position: fixed; top: 12px; right: 12px; width: 168px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: end; align-items: start; pointer-events: none; z-index: 2; }
+#topo-dir { position: fixed; top: 12px; right: 12px; width: 164px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: end; align-items: start; pointer-events: none; z-index: 2; }
 #conversa, #painel { position: fixed; }
 #ficha, #equipe, #comando, #alvo, #evento, #covil, #primeiros, #conversa, #painel, #mais-pop { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 9px 10px; }
 /* Um risco dourado em cada canto, por dentro da moldura. */
@@ -200,8 +200,8 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 .andamento table { width: 100%; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; } .andamento :is(th, td) { padding: 2px 0; text-align: right; font-weight: 400; } .andamento :is(th, td):first-child { text-align: left; } .andamento thead th { color: var(--fraco); font-size: 14px; }
 .passos-rota { margin: 0; padding-left: 22px; font-size: 15px; } .guarda { display: grid; gap: 7px; padding-left: 12px; border-left: 3px solid var(--linha); }
 .autorizar fieldset { border: 2px solid var(--linha); border-radius: 4px; padding: 10px 12px; display: grid; gap: 8px; } #consentimento { display: grid; gap: 14px; } #consentimento .linha { justify-content: flex-start; } #consentimento button { min-height: 44px; padding: 6px 18px; }
-#mini { width: 168px; height: 168px; border: 2px solid var(--tinta); box-shadow: 0 0 0 2px var(--linha); border-radius: 5px; cursor: pointer; image-rendering: pixelated; background: var(--tinta); }
-#f-lugar { width: 168px; padding: 4px 7px; display: grid; gap: 2px; text-align: center; background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-variant-numeric: tabular-nums; }
+#mini { width: 164px; height: 164px; border: 2px solid var(--tinta); box-shadow: 0 0 0 2px #b97a26; border-radius: 5px; cursor: pointer; image-rendering: pixelated; background: #3f86a3; }
+#f-lugar { width: 164px; padding: 4px 7px; display: grid; gap: 2px; text-align: center; background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-variant-numeric: tabular-nums; }
 #f-lugar:empty { display: none; }
 #f-lugar.seguro { box-shadow: inset 0 0 0 2px #3f9f85; }
 .lg-linha1 { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 700; line-height: 1.15; min-width: 0; }
@@ -221,9 +221,9 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 #area strong { font: 500 40px/1.05 Titulo, sans-serif; color: var(--texto); text-shadow: 0 2px 0 var(--tinta); text-wrap: balance; } #area span { font-size: 18px; line-height: 1.2; color: var(--humano); font-weight: 700; } #area.alto span { color: var(--perigo); }
 @keyframes area { 0% { opacity: 0; translate: -50% 8px; } 10%, 82% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; } }
 /* Eventos, chefes e masmorras: abaixo do minimapa, oculta automaticamente quando há barra de chefe/evento ativa ou painel aberto. */
-#agenda { width: 168px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 6px; z-index: 1; }
+#agenda { width: 164px; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 6px; z-index: 1; }
 #jogo:has(#painel:not([hidden]), #evento:not([hidden]), #covil:not([hidden])) #agenda { display: none; }
-#ag-botao { width: 100%; min-height: 44px; padding: 4px 10px; display: grid; background: var(--fundo); text-align: left; line-height: 1.2; } #ag-botao > * { display: flex; justify-content: space-between; gap: 6px; } #ag-botao i { font-style: normal; color: var(--fraco); } #ag-botao small { font-size: 13px; font-weight: 400; } #ag-botao small > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #ag-botao.vivo { border-color: var(--humano); } #ag-botao.vivo .contagem { color: var(--humano); font-weight: 700; }
+#ag-botao { width: 100%; min-width: 0; min-height: 44px; padding: 4px 8px; display: grid; overflow: hidden; background: var(--fundo); text-align: left; line-height: 1.2; } #ag-botao > * { display: flex; justify-content: space-between; gap: 4px; min-width: 0; } #ag-botao i { font-style: normal; color: var(--fraco); flex: none; } #ag-botao small { font-size: 12.5px; font-weight: 400; min-width: 0; } #ag-botao small > :first-child { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #ag-botao .contagem { flex: none; } #ag-botao.vivo { border-color: var(--humano); } #ag-botao.vivo .contagem { color: var(--humano); font-weight: 700; }
 #ag-lista { width: 350px; max-height: calc(100dvh - 374px); overflow: auto; display: grid; gap: 8px; padding: 10px 12px; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-size: 15px; line-height: 1.25; }
 #ag-lista h3 { font-size: 14px; color: var(--fraco); } #ag-lista ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; } #ag-lista li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 8px; background: var(--alto); border-left: 3px solid var(--linha); border-radius: 3px; } #ag-lista li.agora { border-color: var(--humano); } #ag-lista li.longe img { filter: grayscale(1); opacity: .6; } #ag-lista img { width: 40px; height: 40px; object-fit: contain; image-rendering: pixelated; } #ag-lista .fraco { font-size: 13px; } #ag-lista .acoes { display: grid; gap: 4px; } #ag-lista .acoes button { padding-inline: 8px; } .agora .ag-estado { color: var(--humano); font-weight: 700; }
 /* Cluster de ações rápidas: no desktop só #f-comer aparece como slot [Q] separado à direita da dock. */
@@ -446,7 +446,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #f-folego #f-folego-txt { display: none; }
   #f-folego.cheio { display: none; }
   #f-folego .barra.folego { height: 4px; }
-  #equipe { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 3px 7px; width: fit-content; max-width: 100%; }
+  #equipe { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 10px; width: fit-content; max-width: 100%; }
   #equipe .eq-topo { font-size: 11px; gap: 4px; } #equipe .eq-topo span { display: none; }
   #equipe .eq-membro { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; }
   #equipe .eq-membro .eq-hp { display: none; }
@@ -499,8 +499,8 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   .ir-para .acoes button.forte { align-self: end; min-height: 44px; padding-inline: 18px; }
   .legenda { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 12.5px; gap: 4px 6px; padding: 7px 8px; }
 }
-/* Mobile Retrato: grid único impede qualquer colisão entre Player, Minimapa, Boss Bar e Grupo. */
-@media (max-width: 820px) and (orientation: portrait) {
+/* Mobile Retrato e previews estreitos (<=820px): grid único impede colisão entre Player, Minimapa, Boss Bar e Grupo. */
+@media (max-width: 820px) {
   #hud-topo { position: fixed; top: calc(10px + var(--topo)); bottom: auto; left: calc(10px + var(--esq)); right: calc(10px + var(--dir)); display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: max-content; gap: 6px 8px; align-items: start; }
   #lado-par { position: static; display: contents; }
   #lado { position: static; grid-column: 1; grid-row: 1; width: 100%; max-width: 236px; max-height: none; overflow: visible; gap: 5px; }
@@ -508,6 +508,8 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #mini { width: 84px; height: 84px; }
   #f-lugar, #agenda { width: 126px; padding: 3px 5px; }
   #agenda { padding: 0; }
+  #ag-botao { padding: 3px 6px; font-size: 12.5px; }
+  #ag-botao small { font-size: 11px; }
   .lg-linha1 { font-size: 11px; } .lg-linha2 { font-size: 10px; justify-content: center; }
   #topo-centro { position: static; grid-column: 1 / -1; width: 100%; translate: none; }
   #alvo { grid-column: 1 / -1; }
@@ -522,7 +524,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #jogo:has(#painel.largo:not([hidden])) ~ #avisos { bottom: calc(86px + max(68dvh, calc(100dvh - 180px)) + var(--pe)); }
   #jogo:has(#painel:not([hidden])) ~ #avisos div:nth-last-child(n + 2) { display: none; }
 }
-@media (max-width: 365px) and (orientation: portrait) {
+@media (max-width: 365px) {
   #topo-dir { width: 114px; gap: 6px; }
   #mini { width: 76px; height: 76px; }
   #f-lugar, #agenda { width: 114px; }
@@ -613,7 +615,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 @media (hover: none) and (max-height: 260px) { body:has(#fala:focus) #conversa .abas { display: none; } body:has(#fala:focus) #conversa { grid-template-rows: minmax(0, 1fr) auto !important; } }
 #som { position: fixed; z-index: 3; }
 body.fora #som { top: calc(12px + var(--topo)); right: calc(12px + var(--dir)); }
-body:not(.fora) #som { top: 12px; right: 188px; }
+body:not(.fora) #som { top: 12px; right: 184px; }
 #som-btn { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; }
 #som-btn:hover:not(:disabled) { background: var(--alto); border-color: var(--fraco); }
 #som-btn:focus-visible { outline: 3px solid var(--eco); outline-offset: 1px; }
@@ -629,12 +631,12 @@ body:not(.fora) #som { top: 12px; right: 188px; }
   body.fora #portal h1 { font-size: clamp(28px, 9.2vw, 38px); }
 }
 @media (min-width: 821px) { #jogo:has(#painel.largo:not([hidden])) ~ #som { display: none; } } /* o painel largo sobe até o topo */
-@media (max-width: 820px) and (orientation: portrait) {
+@media (max-width: 820px) {
   body:not(.fora) #som { top: calc(10px + var(--topo)); right: calc(100px + var(--dir)); }
   body:not(.fora) #som-btn { width: 36px; height: 36px; }
   body:not(.fora) #jogo:has(#painel:not([hidden])) ~ #som { display: none; }
 }
-@media (max-width: 365px) and (orientation: portrait) {
+@media (max-width: 365px) {
   body:not(.fora) #som { right: calc(90px + var(--dir)); }
   body:not(.fora) #som-btn { width: 34px; height: 34px; }
 }

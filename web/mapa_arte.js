@@ -734,7 +734,11 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
   cena.sort((a, b) => a.z - b.z || a.x - b.x);
   for (const item of cena) item.f();
 
-  // 5) Moldura cartográfica discreta e rosa-dos-ventos compacta (desligáveis para a Wiki)
+  return estamparDecoracaoMapa(c, { moldura, rosa });
+}
+
+function estamparDecoracaoMapa(c, { moldura = true, rosa = true } = {}) {
+  const g = c.getContext('2d'), W = c.width;
   if (moldura) {
     g.strokeStyle = TI; g.lineWidth = 4; g.strokeRect(2, 2, W - 4, W - 4);
     g.strokeStyle = LT; g.lineWidth = 2; g.strokeRect(5, 5, W - 10, W - 10);
@@ -751,6 +755,150 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
   }
   if (rosa) drRosa(g, 44, W - 44);
   return c;
+}
+
+export function decorarMapaBase(limpo) {
+  if (!limpo) return null;
+  const copia = cv(limpo.width, limpo.height), g = copia.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(limpo, 0, 0);
+  return estamparDecoracaoMapa(copia, { moldura: true, rosa: true });
+}
+
+export function desenharMinimapaHud(g, base, e = {}) {
+  if (!base) return;
+  const {
+    lado = 160, criaturas = {}, lugares = [], estruturas = [], masmorras = [],
+    ent = new Map(), eu = null, destino = null, ecoAtivo = false, doGrupo = new Set(),
+    grupo = [], ocorrencias = [], desafios = [], montes = [],
+    sinalDe = () => '', modeloEvento = o => o, eventoInscrito = () => false,
+  } = e;
+  const W = 160, CX = 80, CY = 80, S = base.width / lado;
+  const c = eu ?? { px: lado / 2, py: lado / 2 };
+  const ox = mr(CX - (c.px * S + S / 2)), oy = mr(CY - (c.py * S + S / 2));
+  const tx = x => mr(ox + x * S + S / 2), ty = y => mr(oy + y * S + S / 2);
+  const vis = (x, y, m = 6) => x >= m && x <= W - m && y >= m && y <= W - m;
+  const clampBorda = (x, y, m = 10) => {
+    if (vis(x, y, m)) return [x, y];
+    const dx = x - CX, dy = y - CY, lim = CX - m;
+    const esc = Math.max(Math.abs(dx), Math.abs(dy)) || 1;
+    return [mr(CX + (dx / esc) * lim), mr(CY + (dy / esc) * lim)];
+  };
+  const ponto = (x, y, cor, l = 3) => {
+    if (!vis(x, y, 2)) return;
+    R(g, mr(x - l / 2 - 1), mr(y - l / 2 - 1), l + 2, l + 2, TI);
+    R(g, mr(x - l / 2), mr(y - l / 2), l, l, cor);
+  };
+
+  g.imageSmoothingEnabled = false;
+  R(g, 0, 0, W, W, '#3f86a3');
+  g.drawImage(base, ox, oy);
+
+  // 1) Zona segura da Vila
+  const vl = lugares.find(l => l.id === 'vila');
+  if (vl) {
+    const vx = tx(vl.x), vy = ty(vl.y), vr = vl.raio * S;
+    if (vx + vr >= 0 && vx - vr <= W && vy + vr >= 0 && vy - vr <= W) {
+      g.save(); g.setLineDash([4, 3]); A(g, vx, vy, vr, 'rgba(127,227,196,.48)', 1.5); g.restore();
+    }
+  }
+
+  // 2) Área de eventos ativos/abertos
+  const evs = ocorrencias.filter(o => o.estado !== 'agendada').map(o => ({ o, m: modeloEvento(o) })).filter(q => q.m);
+  for (const { o, m } of evs) {
+    const l = (m.raio * 2 + 1) * S, x = mr(ox + (m.x - m.raio) * S), y = mr(oy + (m.y - m.raio) * S);
+    if (x + l < 0 || y + l < 0 || x > W || y > W) continue;
+    const cor = o.estado === 'ativa' ? EV : '#e9c9a0';
+    B0(g, x, y, l, l, o.estado === 'ativa' ? 'rgba(255,154,118,.14)' : 'rgba(233,201,160,.1)', TI, 3);
+    g.strokeStyle = cor; g.lineWidth = 1.5; g.strokeRect(x, y, l, l);
+  }
+
+  // 3) Rota e destino (projetado na borda se distante)
+  if (destino) {
+    const dx = tx(destino.x), dy = ty(destino.y), [px, py] = clampBorda(dx, dy, 9);
+    if (eu) {
+      L(g, CX, CY, px, py, TI, 3.5, [4, 3]);
+      L(g, CX, CY, px, py, ecoAtivo ? EC : OU, 1.5, [4, 3]);
+    }
+    A(g, px, py, 5, TI, 3); A(g, px, py, 5, OU, 1.5);
+    R(g, px - 1, py - 1, 2, 2, OU);
+  }
+
+  // 4) Vilarejos, entradas de masmorras e sinais de missão (! / ?)
+  for (const l of lugares) if (l.vilarejo) {
+    const lx = tx(l.x), ly = ty(l.y);
+    if (vis(lx, ly, 8)) dI(g, 'vilarejo', lx, ly, 10);
+  }
+  for (const po of masmorras) {
+    const ex = po.entrada?.x ?? po.entrada?.X, ey = po.entrada?.y ?? po.entrada?.Y;
+    const sx = po.sala?.X ?? po.sala?.x, sy = po.sala?.Y ?? po.sala?.y;
+    const sl = po.sala?.L ?? po.sala?.l ?? 0, sa = po.sala?.A ?? po.sala?.a ?? 0;
+    const mx = ex !== undefined && ey !== undefined ? tx(ex) : sx !== undefined && sy !== undefined ? mr(ox + (sx + sl / 2) * S) : null;
+    const my = ex !== undefined && ey !== undefined ? ty(ey) : sx !== undefined && sy !== undefined ? mr(oy + (sy + sa / 2) * S) : null;
+    if (mx !== null && my !== null && vis(mx, my, 9)) {
+      A(g, mx, my, 7, 'rgba(164,146,240,.35)'); A(g, mx, my, 7, AM, 1.2);
+      dI(g, 'masmorra', mx, my, 11);
+    }
+  }
+  for (const s of estruturas) {
+    const q = sinalDe(s); if (!q) continue;
+    const sx = tx(s.x), sy = ty(s.y) - 7;
+    if (!vis(sx, sy, 8)) continue;
+    const co = q === '?' ? EC : MS;
+    A(g, sx, sy, 4.4, TI); A(g, sx, sy, 3.7, co, 1);
+    T0(g, 'center', 'middle'); g.font = F(8); g.fillStyle = co; g.fillText(q, sx, sy + 0.5);
+  }
+
+  // 5) Radar vivo (saques, criaturas e outros jogadores)
+  for (const s of montes) ponto(tx(s.x), ty(s.y), OU, 3);
+  for (const q of ent.values()) {
+    if (q.k === 'c' && q.v > 0) {
+      const ex = tx(q.px), ey = ty(q.py);
+      if (!vis(ex, ey, 7)) continue;
+      const meta = criaturas[q.t];
+      if (meta?.chefe) dI(g, 'chefe_luta', ex, ey, 12);
+      else if (q.ev === 2) dI(g, 'desafio', ex, ey, 11);
+      else ponto(ex, ey, q.ev ? OU : meta?.agressivo ? '#ff6b7a' : '#a8e07c', 3);
+    } else if (q.k === 'j' && q !== eu && !doGrupo.has(q.i)) {
+      ponto(tx(q.px), ty(q.py), q.c === 'a' ? EC : CL, 3);
+    }
+  }
+
+  // 6) Pinos direcionais (eventos, desafios, grupo) e jogador no centro
+  for (const { o, m } of evs) {
+    const ex = tx(m.x), ey = ty(m.y);
+    if (eventoInscrito(o)) {
+      const [px, py] = clampBorda(ex, ey, 10);
+      dI(g, 'evento', px, py, 11);
+    } else if (vis(ex, ey, 9)) dI(g, 'evento', ex, ey, 11);
+  }
+  if (eu) for (const d of desafios) {
+    const [px, py] = clampBorda(tx(d.x), ty(d.y), 10);
+    dI(g, 'desafio', px, py, 11);
+  }
+  if (eu) for (const m of grupo) if (m.i !== eu.i && m.x !== undefined && m.y !== undefined) {
+    const [px, py] = clampBorda(tx(m.x), ty(m.y), 9);
+    dI(g, 'grupo', px, py, 10);
+  }
+  if (eu) {
+    A(g, CX, CY, 8.5, TI);
+    A(g, CX, CY, 7.5, ecoAtivo ? EC : OU, 1.5);
+    dI(g, ecoAtivo ? 'eco' : 'voce', CX, CY, 13);
+  }
+
+  // 7) Moldura cartográfica interna e selo Norte (N) com fundo de alto contraste
+  g.strokeStyle = TI; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, W - 2);
+  g.strokeStyle = LT; g.lineWidth = 1; g.strokeRect(2.5, 2.5, W - 5, W - 5);
+  for (const [x, y, a, b] of [[3, 3, 1, 1], [W - 3, 3, -1, 1], [3, W - 3, 1, -1], [W - 3, W - 3, -1, -1]]) {
+    Rs(g, [
+      [Math.min(x, x + a * 6), Math.min(y, y + b * 2), 6, 2, TI],
+      [Math.min(x, x + a * 2), Math.min(y, y + b * 6), 2, 6, TI],
+      [x + (a > 0 ? 0 : -1), y + (b > 0 ? 0 : -1), 2, 2, OU],
+    ]);
+  }
+  B0(g, CX - 6, 2, 12, 11, TI, LT, 1);
+  T0(g, 'center', 'middle'); g.font = F(8.5); g.fillStyle = OU; g.fillText('N', CX, 8);
+  g.textBaseline = 'alphabetic';
 }
 
 export function faixaNivel(l, nv = 1) {
