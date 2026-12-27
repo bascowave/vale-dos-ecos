@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,9 +56,15 @@ var versoesMCP = map[string]bool{
 }
 
 const (
-	mcpMaxLote = 10
-	mcpTTLMs   = 5 * 60_000
-	mcpGzipMin = 1024
+	mcpMaxLote          = 10
+	mcpTTLMs            = 5 * 60_000
+	mcpGzipMin          = 1024
+	limiteMCPAuthFalhas = 60 // falhas 401 por IP a cada 10 min
+)
+
+var (
+	reChaveMCP         = regexp.MustCompile(`^eco_[A-Za-z0-9_-]{32,64}$`)
+	reTokenAcessoOAuth = regexp.MustCompile(`^vat_[A-Za-z0-9_-]{32,64}$`)
 )
 
 var mcpGzipPool = sync.Pool{
@@ -164,9 +171,11 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var conta int64
 	var ok bool
 	var escopos map[string]bool
-	if chave != "" {
-		conta, ok = m.srv.banco.ContaDaChave(chave)
-		if !ok && m.srv.oauth != nil {
+	if len(chave) >= 36 && len(chave) <= 68 {
+		switch {
+		case reChaveMCP.MatchString(chave):
+			conta, ok = m.srv.banco.ContaDaChave(chave)
+		case m.srv.oauth != nil && reTokenAcessoOAuth.MatchString(chave):
 			if ac := m.srv.oauth.Acesso(chave); ac != nil {
 				conta = ac.Conta
 				escopos = ac.Escopos
@@ -175,6 +184,11 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	if !ok {
+		// Só quem falhou conta e é barrado: vários agentes podem sair pelo mesmo IP (conectores hospedados).
+		if m.srv.excedeu(req, "mcp_auth", limiteMCPAuthFalhas) {
+			negar(http.StatusTooManyRequests, "Muitas tentativas de autenticação. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+			return
+		}
 		www := "Bearer"
 		if m.srv.oauth != nil {
 			www = fmt.Sprintf(`Bearer resource_metadata="%s", scope="vale:ler vale:jogar"`, m.srv.oauth.Metadados)

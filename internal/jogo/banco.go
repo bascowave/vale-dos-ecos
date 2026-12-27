@@ -1287,6 +1287,9 @@ func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos
 	defer b.destravaSQLite(travou)
 	_, err := b.exec(`INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)`,
 		resumo(token), tipo, autorizacao, escopos, expira)
+	if ehErroFK(err) {
+		return ErrAutorizacaoInvalida
+	}
 	return err
 }
 
@@ -1303,12 +1306,20 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 	return &r, true
 }
 
-// GastarTokenOAuth marca um refresh token como já utilizado.
-func (b *Banco) GastarTokenOAuth(token string) error {
+// GastarTokenOAuth marca um refresh token como já utilizado de forma atômica.
+// Devolve true somente quando este chamado consumiu o token pela primeira vez.
+func (b *Banco) GastarTokenOAuth(token string) (bool, error) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
-	_, err := b.exec(`UPDATE oauth_tokens SET usado = 1 WHERE token = ?`, resumo(token))
-	return err
+	res, err := b.exec(`UPDATE oauth_tokens SET usado = 1 WHERE token = ? AND tipo = 'renovacao' AND usado = 0`, resumo(token))
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n == 1, nil
 }
 
 // LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
@@ -1316,7 +1327,7 @@ func (b *Banco) LimparOAuth(agoraMs int64) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
-	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE id NOT IN (SELECT autorizacao FROM oauth_tokens)`)
+	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE criado < ? AND id NOT IN (SELECT autorizacao FROM oauth_tokens)`, agoraMs-60_000)
 	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)
 }
 
