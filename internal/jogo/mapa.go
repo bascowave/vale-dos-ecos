@@ -84,6 +84,7 @@ var OBRAS_VILAREJO = map[string]struct {
 	"salina":  {1, "casa_pescador"},
 	"atalaia": {1, "torre"},
 	"abrigo":  {0, "casa_aberta"},
+	"ladeira": {0, "boca_mina"},
 }
 
 // REGIOES são as regiões que dão forma ao terreno. Os vilarejos entram depois, nos vãos entre elas.
@@ -183,7 +184,7 @@ func NewMapa(seed ...uint32) *Mapa {
 	m.visto = make([]uint32, n)
 	m.gerar(sd)
 	m.plantar(sd)
-	m.nevar(sd)
+	m.cobrir(sd)
 	m.alcance = m.alcancaveis()
 	return m
 }

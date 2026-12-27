@@ -17,7 +17,7 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 	}
 	type lugar struct{ X, Y, A int }
 	onde := map[string]map[string]lugar{}
-	for _, f := range []string{"cenario", "natureza", "animado", "ruinas"} {
+	for _, f := range []string{"cenario", "natureza", "animado", "ruinas", "vilarejos"} {
 		jogo, err := os.ReadFile("../../web/arte/" + f + ".png")
 		if err != nil {
 			t.Fatal(err)
@@ -70,6 +70,14 @@ func TestCenarioFolhasEPecas(t *testing.T) {
 	for _, p := range ruinas {
 		col, _ := strconv.Atoi(p[2])
 		confere("ruinas", p[1], col*16, 48)
+	}
+	vilarejos := regexp.MustCompile(`(\w+): \['vilarejos', (\d+), 0[,\]]`).FindAllStringSubmatch(string(js), -1)
+	if len(vilarejos) != 5 {
+		t.Fatalf("esperadas 5 peças na folha dos vilarejos, há %d", len(vilarejos))
+	}
+	for _, p := range vilarejos {
+		col, _ := strconv.Atoi(p[2])
+		confere("vilarejos", p[1], col*16, 0)
 	}
 }
 
@@ -175,33 +183,43 @@ func TestRenquesDasRuinas(t *testing.T) {
 	}
 }
 
-// A neve do Abrigo é só cor: não muda onde se anda, e as marcas da história ficam em chão livre, fora da trilha.
-func TestNeveDoAbrigo(t *testing.T) {
+// O chão próprio dos vilarejos é só cor, e as marcas da história ficam em chão livre, fora da trilha e longe de recurso.
+func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	m := NewMapa()
 	js, err := os.ReadFile("../../web/cenario.js")
 	if err != nil {
 		t.Fatal(err)
 	}
-	neve := 0
-	for y := 10; y <= 30; y++ {
-		for x := 58; x <= 78; x++ {
-			if m.Chao[m.I(x, y)] == T.Neve {
-				neve++
+	for _, l := range LUGARES {
+		c, ok := COBERTURA[l.ID]
+		if !ok {
+			continue
+		}
+		n := 0
+		for y := l.Y - 10; y <= l.Y+10; y++ {
+			for x := l.X - 10; x <= l.X+10; x++ {
+				if m.Chao[m.I(x, y)] == c.Chao {
+					n++
+				}
 			}
 		}
+		if n < 100 {
+			t.Errorf("%s: só %d casas com o chão próprio", l.Nome, n)
+		}
 	}
-	if neve < 100 {
-		t.Errorf("só %d casas de neve em volta do Abrigo", neve)
+	recurso := map[int]bool{}
+	for _, r := range m.Recursos {
+		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 2 {
-		t.Fatalf("esperadas as listas SINOS e BOTAS em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 6 {
+		t.Fatalf("esperadas 6 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
 			x, _ := strconv.Atoi(string(p[1]))
 			y, _ := strconv.Atoi(string(p[2]))
-			if c := m.Chao[m.I(x, y)]; !m.Livre(x, y) || c == T.Terra || c == T.Praca {
+			if c := m.Chao[m.I(x, y)]; !m.Livre(x, y) || recurso[m.I(x, y)] || c == T.Terra || c == T.Praca {
 				t.Errorf("marca em %d,%d: casa ocupada ou no meio do caminho", x, y)
 			}
 		}

@@ -5,6 +5,7 @@ import { azar } from './pintura.js';
 /** `luz` multiplica as cores da cena, em 0 a 255. `brilho` é quanto das luzes da noite aparece de dia. */
 const AR = {
   ruinas: { luz: [230, 213, 206], brilho: 0.4, ar: cinzas },
+  ladeira: { luz: [244, 226, 194], brilho: 0.5, ar: poeira, raio: 9 },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
@@ -41,6 +42,15 @@ function neve(g, t, ox, oy, W, H, Z, forca) {
     const x = volta(ox + azar(i, 1, 67) * L + s * (3 + c * 4) * Z + Math.sin(s * (0.4 + c) + i) * 4 * Z, L) - 20 * Z;
     const y = volta(oy + azar(i, 2, 67) * A + s * (8 + c * 9) * Z, A) - 20 * Z;
     g.globalAlpha = forca * (0.55 + c * 0.4); g.fillStyle = i % 4 ? '#ffffff' : '#a9c3dc'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, l, l);
+  }
+  g.globalAlpha = 1;
+}
+/** Pó de pedra: poucos grãos, quase parados, que acendem e apagam na luz. */
+function poeira(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 700), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 71), x = volta(ox + azar(i, 1, 71) * L + s * (1.5 + c * 2) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 71) * A + (Math.sin(s * 0.5 + i) * 4 - s * c) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * (0.25 + 0.5 * (0.5 + 0.5 * Math.sin(s * (0.6 + c) + i))); g.fillStyle = i % 3 ? '#fff0c8' : '#d9b98a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
   }
   g.globalAlpha = 1;
 }
