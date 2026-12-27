@@ -19,7 +19,7 @@ const (
 	hibpURLPadrao    = "https://api.pwnedpasswords.com/range/"
 	hibpTimeout      = 1800 * time.Millisecond
 	hibpTTLPadrao    = 15 * time.Minute
-	hibpMaxEntradas  = 2000
+	hibpMaxEntradas  = 100 // cada lista ocupa ~220 KB em memória: 100 dão uns 22 MB
 	hibpMaxRespostaB = 256 * 1024
 
 	msgSenhaVazada = "Essa senha já apareceu em vazamentos de dados. Escolha outra; uma frase curta funciona bem."
