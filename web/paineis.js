@@ -743,6 +743,7 @@ export function criarPaineis(J) {
     if (aberto !== 'mapa' || !J.minimapa) return; const k = 640 / (mapaGrande.clientWidth || 640), px = (a, piso) => Math.round(Math.max(a, piso * k)); // letra mínima em px de tela, mesmo com o mapa encolhido
     const g = mapaGrande.getContext('2d'), eu = J.ent.get(J.id); g.imageSmoothingEnabled = false; g.drawImage(J.minimapa, 0, 0, 640, 640);
     const postos = [], vaga = (s, x, y, f, h) => { g.font = `700 ${f}px Texto`; const l = g.measureText(s).width / 2; let d = 0; for (let k = 0; k < 40; k++) { d = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4; if (!postos.some(q => x - l < q[1] && x + l > q[0] && y + d - f < q[3] && y + d - f + h > q[2])) break; } postos.push([x - l, x + l, y + d - f, y + d - f + h]); return y + d; }; // o nome que cairia sobre outro vai para a vaga mais próxima
+    for (const d of J.meusDesafios()) postos.push([d.x * 4 - 8, d.x * 4 + 8, d.y * 4 - 8, d.y * 4 + 8]); // nenhum nome cobre a marca de um desafio
     const eventos = J.ocorrencias.filter(o => o.estado !== 'agendada').map(o => ({ o, m: ev.modelo(o), cor: ev.emCurso(o) ? '#ff9a76' : '#e9c9a0' }));
     for (const { m, cor } of eventos) for (const [c, w] of [['#2a1b33', 7], [cor, 3]]) { const l = (m.raio * 2 + 1) * 4; g.strokeStyle = c; g.lineWidth = w; g.strokeRect((m.x - m.raio) * 4, (m.y - m.raio) * 4, l, l); } // a área da luta fica por baixo dos nomes
     for (const l of J.mundo.lugares) { if (l.vilarejo) { g.fillStyle = '#2a1b33'; g.fillRect(l.x * 4 - 6, l.y * 4 - 6, 13, 13); g.fillStyle = '#fff6e0'; g.fillRect(l.x * 4 - 3, l.y * 4 - 3, 7, 7); g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; const f = px(15, 11), y = vaga(l.nome, l.x * 4, l.y * 4 + 6 + f, f, f); g.strokeText(l.nome, l.x * 4, y); g.fillStyle = '#fff6e0'; g.fillText(l.nome, l.x * 4, y); continue; } g.textAlign = 'center'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; const base = vaga(l.nome, l.x * 4, l.y * 4, px(19, 12), px(19, 12) + px(15, 11) + 2); for (const [s, y, f] of [[l.nome, 0, `700 ${px(19, 12)}px Texto`], [`nível ${l.nivel}`, px(15, 11) + 2, `700 ${px(15, 11)}px Texto`]]) { g.font = f; g.strokeText(s, l.x * 4, base + y); g.fillStyle = y ? '#fdf1d8' : '#ffd27a'; g.fillText(s, l.x * 4, base + y); } }
@@ -752,6 +753,7 @@ export function criarPaineis(J) {
     for (const { o, m, cor } of eventos) {
       escrever('★', m.x * 4 + 2, m.y * 4 + 10, px(26, 18), cor); if (k < 1.6 || ev.inscrito(o)) escrever(m.nome, m.x * 4 + 2, (m.y + m.raio) * 4 + px(18, 13), px(15, 11), cor);
     }
+    for (const d of J.meusDesafios()) { quadradinho(d.x, d.y, '#ff7a5c', 9); escrever(J.mundo.criaturas[d.id].nome, d.x * 4, d.y * 4 - 12, px(14, 11), '#ff9a76'); } // o desafio da missão e as revanches marcadas
     for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { quadradinho(m.x, m.y, '#9cc9ff', 9); if (k < 1.6) escrever(m.nome, m.x * 4, m.y * 4 - 12, px(14, 11), '#9cc9ff'); }
     if (J.destino) { const x = J.destino.x * 4 + 2, y = J.destino.y * 4 + 2; for (const [c, w] of [['#2a1b33', 8], ['#ffd27a', 4]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, px(11, 8), 0, 7); g.stroke(); g.beginPath(); g.arc(x, y, 1, 0, 7); g.stroke(); } }
     if (eu) { g.fillStyle = '#2a1b33'; g.fillRect(eu.px * 4 - 7, eu.py * 4 - 7, 15, 15); g.fillStyle = '#ffd27a'; g.fillRect(eu.px * 4 - 4, eu.py * 4 - 4, 9, 9); }
@@ -760,7 +762,7 @@ export function criarPaineis(J) {
     pintarMapa(); const l = [...J.mundo.lugares].sort((a, b) => a.nome.localeCompare(b.nome)); destino ??= l[0].id;
     return [mapaGrande, el('div', { class: 'ir-para' }, el('p', { class: 'fraco' }, 'Toque em um ponto do mapa para caminhar até lá, ou escolha um lugar.'),
       el('div', { class: 'acoes' }, el('label', { class: 'junto' }, 'Ir para ', selecao(l.map(q => [q.id, q.nome + (q.vilarejo ? '' : ` (nível ${q.nivel})`)]), destino, v => { destino = v; })), el('button', { class: 'forte', onclick: () => { const q = l.find(o => o.id === destino); if (plano([{ acao: 'ir', alvo: destino }])) J.irPara(q.x, q.y); } }, 'Ir')),
-      el('ul', { class: 'legenda', ariaLabel: 'Legenda do mapa' }, [['voce', '', 'Você'], ['destino', '', 'Destino'], ['amigo', '', 'Grupo'], ['vilarejo', '', 'Vilarejo'], ['nova', '!', 'Missão nova'], ['pronta', '?', 'Pronto para entregar'], ...(J.mundo.eventos ? [['evento', '★', 'Evento']] : [])].map(([c, s, r]) => el('li', {}, el('i', { class: c, ariaHidden: 'true' }, s), r))))];
+      el('ul', { class: 'legenda', ariaLabel: 'Legenda do mapa' }, [['voce', '', 'Você'], ['destino', '', 'Destino'], ['amigo', '', 'Grupo'], ['vilarejo', '', 'Vilarejo'], ['desafio', '', 'Desafio'], ['nova', '!', 'Missão nova'], ['pronta', '?', 'Pronto para entregar'], ...(J.mundo.eventos ? [['evento', '★', 'Evento']] : [])].map(([c, s, r]) => el('li', {}, el('i', { class: c, ariaHidden: 'true' }, s), r))))];
   }
 
   // ----- conversa -----

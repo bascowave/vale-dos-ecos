@@ -3,6 +3,7 @@ package jogo
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func cacadorSemComida(w *ambiente, nome string, combate int) *Jogador {
@@ -40,8 +41,12 @@ func TestPlanoParaQuandoAComidaAcaba(t *testing.T) {
 		if !strings.Contains(fim, "a comida acabou") || strings.Contains(fim, "pela guarda") {
 			t.Fatalf("fim: %q", fim)
 		}
-		if strings.Contains(fim, "no seu cofre") != comCofre {
+		if strings.Contains(fim, "do cofre") != comCofre {
 			t.Fatalf("cofre com comida = %v, mas o fim diz %q", comCofre, fim)
+		}
+		// A tela corta avisos com mais de 120 letras, e com guarda o começo é mais longo.
+		if n := utf8.RuneCountInString(fim) + len(" pela guarda"); n > 120 {
+			t.Fatalf("o aviso tem %d letras e sairia cortado: %q", n, fim)
 		}
 		if !w.mundo.Mapa.Seguro(p.X, p.Y) || p.RenasceEm != 0 {
 			t.Fatalf("parou fora de lugar seguro, em (%d,%d)", p.X, p.Y)
