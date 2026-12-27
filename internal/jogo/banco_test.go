@@ -6,6 +6,8 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -578,8 +580,17 @@ func TestBancoOAuth(t *testing.T) {
 	if !ok || row.Usado != 0 || row.Conta != conta || row.Cliente != "vc_1" {
 		t.Fatalf("TokenOAuth: %+v %v", row, ok)
 	}
-	if err := b.GastarTokenOAuth("vrt_x"); err != nil {
-		t.Fatal(err)
+	if gastou, err := b.GastarTokenOAuth("vat_x"); err != nil || gastou {
+		t.Fatalf("GastarTokenOAuth não deveria gastar access token: gastou=%v err=%v", gastou, err)
+	}
+	if gastou, err := b.GastarTokenOAuth("vrt_x"); err != nil || !gastou {
+		t.Fatalf("GastarTokenOAuth primeira chamada: gastou=%v err=%v", gastou, err)
+	}
+	if gastou, err := b.GastarTokenOAuth("vrt_x"); err != nil || gastou {
+		t.Fatalf("GastarTokenOAuth segunda chamada deveria devolver false: gastou=%v err=%v", gastou, err)
+	}
+	if gastou, err := b.GastarTokenOAuth("vrt_inexistente"); err != nil || gastou {
+		t.Fatalf("GastarTokenOAuth inexistente deveria devolver false: gastou=%v err=%v", gastou, err)
 	}
 	if row2, ok := b.TokenOAuth("vrt_x", "renovacao"); !ok || row2.Usado != 1 {
 		t.Fatalf("GastarTokenOAuth: %+v %v", row2, ok)
@@ -600,9 +611,74 @@ func TestBancoOAuth(t *testing.T) {
 	if _, ok := b.TokenOAuth("vrt_x", "renovacao"); ok {
 		t.Fatal("tokens deveriam ter sido removidos em cascata")
 	}
+	if err := b.GuardarTokenOAuth("vat_orfao", "acesso", authID, "vale:ler", now+60_000); !errors.Is(err, ErrAutorizacaoInvalida) {
+		t.Fatalf("GuardarTokenOAuth em autorização revogada deveria devolver ErrAutorizacaoInvalida, veio %v", err)
+	}
+	// Autorização recém-criada sem token ainda não deve ser apagada por LimparOAuth antes da janela de carência (60 s).
+	authNova, err := b.CriarAutorizacao(conta, "vc_1", "vale:ler", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.LimparOAuth(now + 10_000)
+	if len(b.Autorizacoes(conta)) != 1 || b.Autorizacoes(conta)[0].ID != authNova {
+		t.Fatalf("LimparOAuth não deveria remover autorização recém-criada antes de 60 s: %+v", b.Autorizacoes(conta))
+	}
+	b.LimparOAuth(now + 61_000)
+	if len(b.Autorizacoes(conta)) != 0 {
+		t.Fatalf("LimparOAuth deveria remover autorização órfã após 60 s: %+v", b.Autorizacoes(conta))
+	}
 	b.LimparOAuth(now + 200*msPorDia)
 	if _, ok := b.ClienteOAuth("vc_1"); ok {
 		t.Fatal("cliente inativo há >90 dias deveria ter sido limpo")
+	}
+}
+
+func TestBancoOAuthGastarConcorrente(t *testing.T) {
+	b := abrirTeste(t)
+	conta, ok, err := b.CriarConta("AnaConc", "frase-bem-forte")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: ok=%v err=%v", ok, err)
+	}
+	now := time.Now().UnixMilli()
+	if !b.CriarClienteOAuth("vc_conc", "AppConc", []string{"http://127.0.0.1/cb"}, now) {
+		t.Fatal("CriarClienteOAuth falhou")
+	}
+	authID, err := b.CriarAutorizacao(conta, "vc_conc", "vale:ler", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.GuardarTokenOAuth("vrt_conc", "renovacao", authID, "vale:ler", now+120_000); err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 16
+	largada := make(chan struct{})
+	var wg sync.WaitGroup
+	var vencedores atomic.Int32
+	errCh := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-largada
+			gastou, err := b.GastarTokenOAuth("vrt_conc")
+			if err != nil {
+				errCh <- err
+				return
+			}
+			if gastou {
+				vencedores.Add(1)
+			}
+		}()
+	}
+	close(largada)
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("GastarTokenOAuth concorrente retornou erro: %v", err)
+	}
+	if got := vencedores.Load(); got != 1 {
+		t.Fatalf("esperava exatamente 1 vencedor ao gastar refresh token concorrentemente, veio %d", got)
 	}
 }
 
