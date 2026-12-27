@@ -34,30 +34,17 @@ J.musica = musica;
 let emCena = false;
 const sincronizarAtenuacao = () => musica.atenuar(!!J.eu?.caido || emCena);
 const cena = criarCena(J, { calmo, aoMudar: ativo => { emCena = ativo; sincronizarAtenuacao(); } }), covil = criarCovil(J, { avisar, calmo, cena });
-let intro = null, aguardandoIntro = false, vigiandoAudio = false;
+let intro = null, aguardandoIntro = false;
 function sincronizarMusica() {
   const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
   musica.definirModo(modo);
   if (typeof pintarSom === 'function') pintarSom();
 }
-const GESTOS = ['pointerdown', 'pointerup', 'click', 'keydown']; // no toque, o navegador só libera o som quando o dedo sai da tela
-function removerDestravadores() {
-  for (const g of GESTOS) removeEventListener(g, destravarSom);
-}
-function aoAcordarAudio() {
-  if (musica.getCtx()?.state === 'running') { vigiandoAudio = false; removerDestravadores(); sincronizarMusica(); }
-}
+const GESTOS = ['pointerdown', 'touchend', 'click', 'keydown']; // mantém listeners ativos p/ recuperar após bloqueio/ligação no mobile
 function destravarSom() {
-  if (!musica.desbloquear()) return;
-  sincronizarMusica();
   const c = musica.getCtx();
-  if (!c) return;
-  if (c.state === 'running') { vigiandoAudio = false; removerDestravadores(); }
-  else if (!vigiandoAudio && typeof c.addEventListener === 'function') {
-    vigiandoAudio = true;
-    const vigiar = () => { if (c.state === 'running') { c.removeEventListener('statechange', vigiar); aoAcordarAudio(); } };
-    c.addEventListener('statechange', vigiar);
-  }
+  if (c && c.state === 'running') return;
+  if (musica.desbloquear()) sincronizarMusica();
 }
 for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
