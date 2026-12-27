@@ -63,6 +63,9 @@ func MascararDSN(dsn string) string {
 	return scheme + "://" + user + u.Host + u.Path
 }
 
+// ErrAutorizacaoInvalida indica que a autorização OAuth deixou de existir (ex.: revogada concorrentemente).
+var ErrAutorizacaoInvalida = errors.New("banco: autorização OAuth inexistente")
+
 // ehErroUnique detecta violação de unicidade no PostgreSQL (SQLSTATE 23505) ou SQLite.
 func ehErroUnique(err error) bool {
 	if err == nil {
@@ -74,6 +77,19 @@ func ehErroUnique(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "SQLSTATE 23505")
+}
+
+// ehErroFK detecta violação de chave estrangeira no PostgreSQL (SQLSTATE 23503) ou SQLite.
+func ehErroFK(err error) bool {
+	if err == nil {
+		return false
+	}
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "FOREIGN KEY constraint failed") || strings.Contains(msg, "SQLSTATE 23503")
 }
 
 var esquemaPostgres = []string{

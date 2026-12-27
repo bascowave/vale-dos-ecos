@@ -4,6 +4,7 @@ package transporte
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -26,14 +27,18 @@ var EscoposOAuth = map[string]string{
 var todosEscopos = []string{"vale:ler", "vale:jogar"}
 
 const (
-	oauthMinMs       int64 = 60_000
-	oauthHoraMs      int64 = 60 * oauthMinMs
-	oauthDiaMs       int64 = 24 * oauthHoraMs
-	prazoPedidoOAuth int64 = 10 * oauthMinMs
-	prazoCodigoOAuth int64 = oauthMinMs
-	prazoAcessoOAuth int64 = oauthHoraMs
-	prazoRenovOAuth  int64 = 30 * oauthDiaMs
-	maxPendentes           = 5000
+	oauthMinMs           int64 = 60_000
+	oauthHoraMs          int64 = 60 * oauthMinMs
+	oauthDiaMs           int64 = 24 * oauthHoraMs
+	prazoPedidoOAuth     int64 = 10 * oauthMinMs
+	prazoCodigoOAuth     int64 = oauthMinMs
+	prazoAcessoOAuth     int64 = oauthHoraMs
+	prazoRenovOAuth      int64 = 30 * oauthDiaMs
+	maxPendentes               = 5000
+	limiteOAuthAutorizar       = 60
+	limiteOAuthRegistrar       = 60
+	limiteOAuthToken           = 120
+	limiteOAuthRevogar         = 60
 )
 
 type pedidoOAuth struct {
@@ -180,9 +185,9 @@ func (oa *OAuth) Limpar() {
 }
 
 var (
-	reChatGPTOAuth  = regexp.MustCompile(`^/connector/oauth/[\w-]+$`)
-	reDesafioPKCE   = regexp.MustCompile(`^[\w-]{43}$`)
-	reVerifierPKCE  = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
+	reChatGPTOAuth = regexp.MustCompile(`^/connector/oauth/[\w-]+$`)
+	reDesafioPKCE  = regexp.MustCompile(`^[\w-]{43}$`)
+	reVerifierPKCE = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 )
 
 func (oa *OAuth) redirectAceito(texto string) bool {
@@ -482,19 +487,29 @@ func (oa *OAuth) Consentir(conta int64, id string, sim bool, escoposPedido []str
 	return oa.responderRedirect(p.redirect, p.estado, map[string]string{"code": codigo})
 }
 
-func (oa *OAuth) emitir(autorizacao int64, escopos, todos []string) map[string]any {
+func (oa *OAuth) emitir(autorizacao int64, escopos, todos []string) (map[string]any, error) {
 	at := jogo.NovoToken("vat_", 32)
 	rt := jogo.NovoToken("vrt_", 32)
 	t := oa.agora()
-	_ = oa.banco.GuardarTokenOAuth(at, "acesso", autorizacao, strings.Join(escopos, " "), t+prazoAcessoOAuth)
-	_ = oa.banco.GuardarTokenOAuth(rt, "renovacao", autorizacao, strings.Join(todos, " "), t+prazoRenovOAuth)
+	if err := oa.banco.GuardarTokenOAuth(at, "acesso", autorizacao, strings.Join(escopos, " "), t+prazoAcessoOAuth); err != nil {
+		if errors.Is(err, jogo.ErrAutorizacaoInvalida) {
+			return nil, recusaOAuth{codigo: "invalid_grant", texto: "Acesso revogado. Conecte de novo."}
+		}
+		return nil, err
+	}
+	if err := oa.banco.GuardarTokenOAuth(rt, "renovacao", autorizacao, strings.Join(todos, " "), t+prazoRenovOAuth); err != nil {
+		if errors.Is(err, jogo.ErrAutorizacaoInvalida) {
+			return nil, recusaOAuth{codigo: "invalid_grant", texto: "Acesso revogado. Conecte de novo."}
+		}
+		return nil, err
+	}
 	return map[string]any{
 		"access_token":  at,
 		"token_type":    "Bearer",
 		"expires_in":    prazoAcessoOAuth / 1000,
 		"refresh_token": rt,
 		"scope":         strings.Join(escopos, " "),
-	}
+	}, nil
 }
 
 func (oa *OAuth) derrubar(autorizacao int64) {
@@ -550,7 +565,7 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 		c.autorizacao = &authID
 		escopos := append([]string(nil), c.escopos...)
 		oa.mu.Unlock()
-		return oa.emitir(authID, escopos, escopos), nil
+		return oa.emitir(authID, escopos, escopos)
 
 	case "refresh_token":
 		rt := q.Get("refresh_token")
@@ -583,8 +598,15 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 				return nil, recusaOAuth{codigo: "invalid_scope", texto: "Não dá para pedir mais do que foi autorizado."}
 			}
 		}
-		_ = oa.banco.GastarTokenOAuth(rt)
-		return oa.emitir(t.Autorizacao, quer, tem), nil
+		gastou, err := oa.banco.GastarTokenOAuth(rt)
+		if err != nil {
+			return nil, err
+		}
+		if !gastou {
+			oa.derrubar(t.Autorizacao)
+			return nil, nao("Token já usado: por segurança, o acesso foi revogado. Conecte de novo.")
+		}
+		return oa.emitir(t.Autorizacao, quer, tem)
 	default:
 		return nil, recusaOAuth{codigo: "unsupported_grant_type", texto: "Use authorization_code ou refresh_token."}
 	}
@@ -672,20 +694,20 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 	}
 	if r == "/.well-known/oauth-authorization-server" {
 		return jsonResp(http.StatusOK, map[string]any{
-			"issuer":                                        oa.base,
-			"authorization_endpoint":                        oa.base + "/oauth/autorizar",
-			"token_endpoint":                                oa.base + "/oauth/token",
-			"registration_endpoint":                         oa.base + "/oauth/registrar",
-			"revocation_endpoint":                           oa.base + "/oauth/revogar",
-			"scopes_supported":                              todosEscopos,
-			"response_types_supported":                      []string{"code"},
-			"response_modes_supported":                      []string{"query"},
-			"grant_types_supported":                         []string{"authorization_code", "refresh_token"},
-			"code_challenge_methods_supported":              []string{"S256"},
-			"token_endpoint_auth_methods_supported":         []string{"none"},
-			"revocation_endpoint_auth_methods_supported":    []string{"none"},
+			"issuer":                                         oa.base,
+			"authorization_endpoint":                         oa.base + "/oauth/autorizar",
+			"token_endpoint":                                 oa.base + "/oauth/token",
+			"registration_endpoint":                          oa.base + "/oauth/registrar",
+			"revocation_endpoint":                            oa.base + "/oauth/revogar",
+			"scopes_supported":                               todosEscopos,
+			"response_types_supported":                       []string{"code"},
+			"response_modes_supported":                       []string{"query"},
+			"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+			"code_challenge_methods_supported":               []string{"S256"},
+			"token_endpoint_auth_methods_supported":          []string{"none"},
+			"revocation_endpoint_auth_methods_supported":     []string{"none"},
 			"authorization_response_iss_parameter_supported": true,
-			"client_id_metadata_document_supported":         false,
+			"client_id_metadata_document_supported":          false,
 		})
 	}
 	if !strings.HasPrefix(r, "/oauth/") {
@@ -702,7 +724,7 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		return jsonResp(http.StatusInternalServerError, map[string]string{"error": "server_error", "error_description": "Erro interno."})
 	}
 	if r == "/oauth/autorizar" && req.Method == http.MethodGet {
-		if oa.excedeu(req, "autorizar", 60) {
+		if oa.excedeu(req, "autorizar", limiteOAuthAutorizar) {
 			return responderRecusa(recusaOAuth{codigo: "temporarily_unavailable", texto: "Muitas tentativas. Espere alguns minutos."})
 		}
 		loc, err := oa.Autorizar(req.URL.Query())
@@ -725,7 +747,8 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 	}
 	tipo := strings.ToLower(req.Header.Get("Content-Type"))
 	if r == "/oauth/registrar" {
-		if oa.excedeu(req, "registrar", 60) {
+		if oa.excedeu(req, "registrar", limiteOAuthRegistrar) {
+			w.Header().Set("retry-after", "600")
 			return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitos registros. Espere alguns minutos."})
 		}
 		var j map[string]any
@@ -737,6 +760,17 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 			return responderRecusa(err)
 		}
 		return jsonResp(http.StatusCreated, res)
+	}
+	if r != "/oauth/token" && r != "/oauth/revogar" {
+		return jsonResp(http.StatusNotFound, map[string]string{"error": "invalid_request", "error_description": "Não existe."})
+	}
+	if r == "/oauth/token" && oa.excedeu(req, "oauth_token", limiteOAuthToken) {
+		w.Header().Set("retry-after", "600")
+		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
+	}
+	if r == "/oauth/revogar" && oa.excedeu(req, "oauth_revogar", limiteOAuthRevogar) {
+		w.Header().Set("retry-after", "600")
+		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
 	}
 	if !strings.HasPrefix(tipo, "application/x-www-form-urlencoded") {
 		return responderRecusa(recusaOAuth{codigo: "invalid_request", texto: "Envie como formulário."})
@@ -757,9 +791,6 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		}
 		return jsonResp(http.StatusOK, res)
 	}
-	if r == "/oauth/revogar" {
-		oa.Revogar(q)
-		return jsonResp(http.StatusOK, map[string]any{})
-	}
-	return jsonResp(http.StatusNotFound, map[string]string{"error": "invalid_request", "error_description": "Não existe."})
+	oa.Revogar(q)
+	return jsonResp(http.StatusOK, map[string]any{})
 }
