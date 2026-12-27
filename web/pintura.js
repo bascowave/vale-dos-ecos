@@ -998,10 +998,33 @@ export const RECURSO = { // [cheio, esgotado]
 
 const CARDUME = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5' };
 /** Peixes rodando na água. (sx, sy) é a casa, para cada cardume girar no seu tempo. */
-export function desenharCardume(g, tipo, x, y, Z, t, sx, sy) {
-  const c = CARDUME[tipo];
+export function desenharCardume(g, tipo, x, y, Z, t, sx, sy, cor = CARDUME[tipo]) {
+  const c = cor;
   for (let k = 0; k < 3; k++) { const a = t / 900 + k * 2.1 + sx, px = Math.round(8 + Math.cos(a) * 4 - 2), py = Math.round(8 + Math.sin(a) * 3); g.fillStyle = '#2b607d90'; g.fillRect(x + (px - 1) * Z, y + (py + 1) * Z, 6 * Z, 2 * Z); g.fillStyle = c; g.fillRect(x + px * Z, y + py * Z, 4 * Z, Z); }
   const f = (t / 1500 + sy) % 1; g.strokeStyle = `rgba(230,248,246,${0.7 * (1 - f)})`; g.lineWidth = Z; g.beginPath(); g.ellipse(x + 8 * Z, y + 9 * Z, f * 9 * Z, f * 6 * Z, 0, 0, 7); g.stroke();
+}
+const ECO = '#7fe3c4', VOLTA = 1600, silhuetas = new Map();
+/** O desenho inteiro em verde-água, com um resto da luz original. Um por imagem, guardado. */
+function silhueta(img) {
+  let c = silhuetas.get(img); if (c) return c;
+  c = tela(img.width, img.height); const g = c.getContext('2d');
+  g.drawImage(img, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = 0.78; g.fillStyle = ECO; g.fillRect(0, 0, c.width, c.height);
+  silhuetas.set(img, c); return c;
+}
+/** Um recurso que voltou há `passou` ms: primeiro o eco da terra, translúcido, e só depois o corpo. Devolve false quando já acabou. */
+export function desenharVolta(g, e, x, y, Z, t, passou, calmo) {
+  if (!(passou >= 0 && passou < VOLTA)) return false;
+  const p = passou / VOLTA, corpo = calmo ? 0 : Math.max(0, (p - 0.55) / 0.45), antes = g.globalAlpha;
+  if (e.t.startsWith('cardume')) {
+    g.globalAlpha = antes * (calmo ? 0.7 : Math.min(1, p / 0.3) * 0.7); desenharCardume(g, e.t, x, y, Z, t, e.x, e.y, ECO);
+    if (corpo) { g.globalAlpha = antes * corpo; desenharCardume(g, e.t, x, y, Z, t, e.x, e.y); }
+    g.globalAlpha = antes; return true;
+  }
+  const [cheio, gasto] = RECURSO[e.t], s = silhueta(cheio), h = calmo ? s.height : Math.ceil(s.height * Math.min(1, p / 0.4)), px = x + Math.round((16 - s.width) / 2) * Z, py = y + (16 - s.height) * Z;
+  g.drawImage(gasto, x + Math.round((16 - gasto.width) / 2) * Z, y + (16 - gasto.height) * Z, gasto.width * Z, gasto.height * Z);
+  g.globalAlpha = antes * 0.7; g.drawImage(s, 0, s.height - h, s.width, h, px, py + (s.height - h) * Z, s.width * Z, h * Z); // sobe do chão, em linhas inteiras
+  if (corpo) { g.globalAlpha = antes * corpo; g.drawImage(cheio, px, py, cheio.width * Z, cheio.height * Z); }
+  g.globalAlpha = antes; return true;
 }
 export function desenharFogueira(g, x, y, Z, t) {
   const r = (a, b, l, h, c) => { g.fillStyle = c; g.fillRect(x + a * Z, y + b * Z, l * Z, h * Z); };
