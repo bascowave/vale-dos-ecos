@@ -53,7 +53,7 @@ Na terceira das Sete Noites, um grupo fugiu de Toada pelo túnel da Grota. O tet
 
 A viga era de pau-brasa ainda verde, e criou raiz. Belmiro nunca soube se todos passaram. O gesto ficou, a raiz cresceu em volta dele, e o que há hoje no fundo do Covil ainda segura o teto e ainda recolhe quem encontra pelo caminho.
 
-Segue as regras da [história](HISTORIA.md): não há vilão, e o chefe cumpre uma promessa. Na wiki, só o que se vê (camada 2). O nome Belmiro fica para quem juntar as pistas (camada 3).
+Segue as regras da [história](HISTORIA-PUBLICA.md): não há vilão, e o chefe cumpre uma promessa. Na wiki, só o que se vê (camada 2). O nome Belmiro fica para quem juntar as pistas (camada 3).
 
 | Momento | Fala |
 |---|---|
@@ -161,7 +161,7 @@ Os 17 primeiros quadros seguem a ordem das outras criaturas. Os 7 últimos são 
 
 ## Decidido
 
-1. **Belmiro entra na história oficial.** Está em [HISTORIA.md](HISTORIA.md).
+1. **Belmiro entra na história oficial.** Está em [HISTORIA-PUBLICA.md](HISTORIA-PUBLICA.md).
 2. **Ninguém fica sem time:** companheiros do servidor completam as vagas, e ainda dá para ir só.
 3. **Cada masmorra tem um tipo de prêmio**, e a dificuldade melhora o equipamento.
 

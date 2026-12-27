@@ -1422,6 +1422,15 @@ func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
 			cp.Desgaste[k] = v
 		}
 	}
+	if d.Revanches != nil {
+		cp.Revanches = clonarMapaInt(d.Revanches)
+	}
+	if d.RevanchesAtivas != nil {
+		cp.RevanchesAtivas = make(map[string]bool, len(d.RevanchesAtivas))
+		for k, v := range d.RevanchesAtivas {
+			cp.RevanchesAtivas[k] = v
+		}
+	}
 	return &cp
 }
 
@@ -3262,7 +3271,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		v := p.Veneno
 		v.Em = t + 1000
 		v.Restam--
-		if v.Restam <= 0 || m.Mapa.Seguro(p.X, p.Y) {
+		if v.Restam <= 0 {
 			p.Veneno = nil
 		}
 		m.ferir(p, float64(v.Dano), v.De, "veneno", "")

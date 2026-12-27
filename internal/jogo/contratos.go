@@ -120,7 +120,7 @@ func Esforco(tipo, alvo string) float64 {
 	}
 	if f, ok := RECEITAS[alvo]; ok {
 		s := float64(f.Tempo) / 1000
-		for _, ing := range ordemReceitas {
+		for _, ing := range ordemItens {
 			n, ok := f.Ingredientes[ing]
 			if !ok {
 				continue

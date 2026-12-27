@@ -49,6 +49,7 @@ A maioria dos Ecos repete o que o dono ensinou. De uns tempos para cá, alguns c
 - **Bosque Antigo:** mais velho que a queda da estrela.
 - **Brejo Sussurrante:** sussurra de dia e de noite, baixo demais para se entender.
 - **Acampamento Goblin:** eles nunca fazem nada duas vezes do mesmo jeito. Têm um ditado: *"Caminho repetido é coleira."*
+- **Grota da Bruma:** passagem baixa e enevoada usada pelos tropeiros antes das Sete Noites. Os ursos tomaram as tocas, e ecos de antigos batedores ainda patrulham a neblina.
 - **Minas Altas:** casa dos goblins, depois mina da cidade, hoje de ninguém. Os golens continuam no expediente.
 - **Ruínas de Cinza:** o que resta de Toada. A guarda ainda faz a ronda.
 - **Costa Partida:** onde caiu a lasca da estrela.

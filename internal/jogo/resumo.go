@@ -366,6 +366,11 @@ func EmAndamento(m *Mundo, p *Jogador) []string {
 		}
 		l = append(l, fmt.Sprintf("  - contrato #%d (%s): %s → %s%s", c.ID, c.Quadro, pedido(pedidoContrato(c), &feito), pronto, pagoTexto(c)))
 	}
+	for _, d := range ordemDesafios {
+		if p.D.RevanchesAtivas[d.ID] && m.Desafios.RevancheDisponivel(p, d.ID) {
+			l = append(l, fmt.Sprintf("  - revanche marcada: %s", m.Desafios.ComoVencer(p, d)))
+		}
+	}
 	return l
 }
 
@@ -416,6 +421,14 @@ func VerQuadros(m *Mundo, p *Jogador) string {
 				linha += " BLOQUEADA: " + trava
 			}
 			l = append(l, linha)
+		}
+		for _, rv := range m.Desafios.RevanchesDoQuadro(p, id) {
+			d := DESAFIOS[rv["id"].(string)]
+			if rv["vencida"].(bool) {
+				l = append(l, fmt.Sprintf("  revanche de %s: vencida hoje", d.Nome))
+			} else {
+				l = append(l, fmt.Sprintf(`  revanche disponível hoje: %s (nível %d, em %s; use {"acao":"desafio","alvo":"%s"}, recomendado: %s)`, d.Nome, d.Nivel, nomeDo(d.Lugar), d.ID, d.ComidaRecomendada()))
+			}
 		}
 		for _, c := range p.D.Contratos {
 			if c.Quadro == id && !c.Aceito {

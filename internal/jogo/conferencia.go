@@ -462,6 +462,9 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			if nao := DESAFIOS[alvoTexto(p)].FaltaEquipamento(vestido); nao != "" {
 				anota(AvisoImpossivel, nao)
 			}
+			for _, i := range ordemItens {
+				de(total, i).max = math.Inf(1)
+			}
 		case "entregar_contratos":
 			if trab.tem() {
 				ouroMax = math.Inf(1)
