@@ -1,8 +1,8 @@
-// Marcas que a história deixa nos vilarejos, 256×96. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota e os lampiões dos Picos.
+// Marcas que a história deixa nos vilarejos e nas regiões, 256×112. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota os lampiões dos Picos e, na última fila, a passarela do Brejo.
 import { criarFolha, azar } from './folha.mjs';
 
-const folha = criarFolha(256, 96, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33' });
+const folha = criarFolha(256, 112, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33', a1: '#6fa7a0', a2: '#5b8f90', a3: '#4b7880' });
 const peca = (nome, regiao, col, f) => folha.peca(nome, regiao, [col * 16, 0, 16, 16], f);
 
 peca('lamparina', 'Ladeira', 0, ({ ret, p }) => {
@@ -159,5 +159,18 @@ folha.peca('lampiao_apagado', 'Picos do Inverno', [224, 64, 16, 32], ({ p, ret }
   ret(3, 3, 11, 2, 'k1'); ret(4, 1, 9, 2, 'i'); ret(5, 0, 6, 1, 'i'); ret(3, 3, 5, 1, 'I'); // neve no chapéu
   for (const [x, l] of [[4, 3], [6, 2], [10, 4], [12, 2]]) ret(x, 13, 1, l, 'I');
 });
+
+// ---------- Brejo Sussurrante: a passarela que afundou. As tábuas são tortas, cada uma de um tamanho ----------
+const tabua = (nome, col, f) => folha.peca(nome, 'Brejo Sussurrante', [col * 16, 96, 16, 16], f, false);
+const pranchas = ({ ret, p }, quais, cores = ['a', 't', 'b', 'B'], y0 = 0) => {
+  for (const i of quais) { const x = i * 4, cima = 2 + Math.round(azar(i, 1, 9) * 2) + y0, baixo = 13 - Math.round(azar(i, 2, 9) * 2) + y0;
+    if (cores[0] === 'a') ret(x, cima - 1, 4, baixo - cima + 3, 'o');
+    ret(x, cima, 3, baixo - cima + 1, cores[1 + (i % 2)]); ret(x, cima, 3, 1, cores[0]); ret(x + 3, cima, 1, baixo - cima + 1, cores[3]); p(x + 1, cima + 2, cores[3]); p(x + 1, baixo - 1, cores[3]); }
+};
+tabua('passarela', 0, d => { pranchas(d, [0, 1, 2, 3]); d.p(6, 8, 'j'); d.p(5, 9, 'J'); });
+tabua('passarela_partida', 1, d => { pranchas(d, [2, 3], ['a1', 'a2', 'a2', 'a3'], 1); pranchas(d, [0]); d.ret(4, 4, 3, 6, 'o'); d.ret(4, 5, 2, 4, 't'); d.p(6, 6, 't'); d.ret(8, 3, 6, 1, 'i'); });
+tabua('passarela_afundada', 2, d => { pranchas(d, [0, 1, 3], ['a1', 'a2', 'a3', 'a3'], 1); d.ret(2, 7, 4, 1, 'a1'); });
+tabua('passarela_estacas', 3, ({ ret, p }) => { for (const [x, y, h] of [[3, 2, 5], [10, 7, 6]]) { ret(x - 1, y - 1, 5, h + 2, 'o'); ret(x, y, 1, h, 't'); ret(x + 1, y, 2, h, 'b'); ret(x, y, 3, 1, 'a'); ret(x - 2, y + h, 7, 1, 'a1'); p(x + 1, y + 2, 'j'); } });
+tabua('passarela_flores', 4, d => { pranchas(d, [0, 1, 2, 3]); d.linha(4, 11, 11, 6, ['f', 'F']); d.linha(5, 12, 11, 9, ['F']); for (const [x, y, c] of [[10, 4, 'w'], [12, 6, 'x'], [10, 7, 'w'], [12, 9, 'w'], [8, 5, 'x']]) { d.ret(x, y, 2, 2, c); d.p(x + 1, y + 1, 'y'); } d.ret(5, 10, 2, 2, 'r'); });
 
 export default folha;

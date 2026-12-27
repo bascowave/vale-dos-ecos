@@ -180,5 +180,40 @@
   "l": 16,
   "a": 32,
   "regiao": "Picos do Inverno"
+ },
+ "passarela": {
+  "x": 0,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
+ },
+ "passarela_partida": {
+  "x": 16,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
+ },
+ "passarela_afundada": {
+  "x": 32,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
+ },
+ "passarela_estacas": {
+  "x": 48,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
+ },
+ "passarela_flores": {
+  "x": 64,
+  "y": 96,
+  "l": 16,
+  "a": 16,
+  "regiao": "Brejo Sussurrante"
  }
 }

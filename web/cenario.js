@@ -10,6 +10,7 @@ export const PECAS = {
   monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3], botas: ['ruinas', 5, 3], sino_trilha: ['ruinas', 6, 3],
   lamparina: ['vilarejos', 0, 0], galeria: ['vilarejos', 1, 0], galeria_escorada: ['vilarejos', 2, 0], pao: ['vilarejos', 3, 0], nucleos: ['vilarejos', 4, 0, 'rasa'],
   muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0], raiz_brasa: ['vilarejos', 11, 0, 'rasa'], manta: ['vilarejos', 12, 0, 'rasa'],
+  passarela: ['vilarejos', 0, 6, 'rasa'], passarela_partida: ['vilarejos', 1, 6, 'rasa'], passarela_afundada: ['vilarejos', 2, 6, 'rasa'], passarela_estacas: ['vilarejos', 3, 6, 'rasa'], passarela_flores: ['vilarejos', 4, 6, 'rasa'],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -66,6 +67,9 @@ const REGIOES = {
   picos: [{ chao: [T.neve], chance: 0.05, l: ['arbusto_nevado'] }],
 };
 
+/** A passarela do brejo, que ia para o lado do Pouso Seco: inteira só em terra firme, porque na água ninguém anda. Uma letra por casa. */
+const PASSARELA = [{ x: 79, y: 126, t: 'iiiiipaea e  a iii' }, { x: 76, y: 134, t: 'e aaiii' }];
+const TABUAS = { i: 'passarela', p: 'passarela_partida', a: 'passarela_afundada', e: 'passarela_estacas' };
 /** Mapa de casa (y * lado + x) para o nome da peça. `azar(x, y, s)` devolve sempre o mesmo número de 0 a 1 para a mesma casa. */
 export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casas = [] }, chao, azar) {
   const postos = new Map(), em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? -1 : chao[y * lado + x]);
@@ -76,6 +80,7 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casa
   for (const k of casas) if (k.obra === 'casa_aberta' || k.obra === 'boca_mina' || k.obra === 'galpao' || k.obra === 'estalagem') for (let i = 0; i < k.l; i++) cobertas.add((k.y + k.a) * lado + k.x + i); // nada na frente da porta aberta
   const lugarEm = (x, y) => { let m = null, d = 1; for (const l of lugares) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m; };
   const serve = (x, y, c) => em(x, y) === c && !cobertas.has(y * lado + x) && !postos.has(y * lado + x) && !perto(x, y, 1, (a, b) => ocupadas.has(b * lado + a));
+  for (const { x, y, t } of PASSARELA) [...t].forEach((c, i) => { if (TABUAS[c]) postos.set(y * lado + x + i, TABUAS[c]); });
   for (let y = 1; y < lado - 1; y++) for (let x = 1; x < lado - 1; x++) {
     const l = lugarEm(x, y), c = em(x, y); if (!l) continue;
     const regra = (REGIOES[l.id] ?? (l.vilarejo ? REGIOES.vilarejo : [])).find(r => r.chao.includes(c) && (!r.casa || perto(x, y, 1, (a, b) => em(a, b) === T.casa)));
@@ -108,6 +113,8 @@ const LATA = [100, 129];
 const PASSAGEM = [[24, 98], [26, 101], [29, 104], [32, 107]];
 // Nos Picos do Inverno: a manta que Quirina mandou, deixada perto de quem não desce.
 const MANTA = [33, 27];
+// No Brejo Sussurrante: flores na beira da passarela, onde alguém parou para escutar.
+const FLORES = [83, 126];
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -129,6 +136,7 @@ export function marcasDaHistoria(quadros, lado) {
   if (porteira >= 6) for (const p of LOBOS.slice(3)) por(p, 'branco_deitado'); // os que desceram
   const pouso = quadros?.pouso?.missao ?? 0;
   if (pouso >= 3) por(LATA, pouso >= 5 ? 'lata_flor' : 'lata');
+  if (pouso >= 5) por(FLORES, 'passarela_flores');
   if ((quadros?.moinho?.missao ?? 0) >= 6) for (const p of PASSAGEM) por(p, 'lamparina');
   return m;
 }

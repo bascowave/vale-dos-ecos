@@ -223,9 +223,9 @@ func TestChaoEMarcasDosVilarejos(t *testing.T) {
 	for _, r := range m.Recursos {
 		recurso[m.I(r.X, r.Y)] = true
 	}
-	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA) = ([^;]+);`).FindAllSubmatch(js, -1)
-	if len(bloco) != 11 {
-		t.Fatalf("esperadas 11 listas de marcas em cenario.js, há %d", len(bloco))
+	bloco := regexp.MustCompile(`(?:SINOS|BOTAS|LAMPARINAS|GALERIA|PAO|NUCLEOS|MUDAS|LOBOS|LATA|PASSAGEM|MANTA|FLORES) = ([^;]+);`).FindAllSubmatch(js, -1)
+	if len(bloco) != 12 {
+		t.Fatalf("esperadas 12 listas de marcas em cenario.js, há %d", len(bloco))
 	}
 	for _, b := range bloco {
 		for _, p := range regexp.MustCompile(`\[(\d+), (\d+)\]`).FindAllSubmatch(b[1], -1) {
@@ -302,6 +302,42 @@ func TestPecasDeLugarCerto(t *testing.T) {
 		for _, r := range m.Recursos {
 			if r.X >= c.X && r.X < c.X+c.L && r.Y >= c.Y && r.Y < c.Y+c.A {
 				t.Errorf("recurso dentro da estalagem, em %d,%d", r.X, r.Y)
+			}
+		}
+	}
+}
+
+// A passarela do brejo é só desenho: as tábuas inteiras ficam em terra livre, as outras na água, e em nenhum lugar cobre recurso ou peça grande.
+func TestPassarelaDoBrejo(t *testing.T) {
+	m := NewMapa()
+	js, err := os.ReadFile("../../web/cenario.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ocupada := map[Ponto]bool{}
+	for _, r := range m.Recursos {
+		ocupada[Ponto{X: r.X, Y: r.Y}] = true
+	}
+	for _, e := range m.Cenario {
+		for _, c := range e.casasDe() {
+			ocupada[c] = true
+		}
+	}
+	trechos := regexp.MustCompile(`\{ x: (\d+), y: (\d+), t: '([^']+)' \}`).FindAllSubmatch(js, -1)
+	if len(trechos) != 2 {
+		t.Fatalf("esperados 2 trechos de passarela, há %d", len(trechos))
+	}
+	for _, tr := range trechos {
+		x0, _ := strconv.Atoi(string(tr[1]))
+		y, _ := strconv.Atoi(string(tr[2]))
+		for i, peca := range string(tr[3]) {
+			if peca == ' ' {
+				continue
+			}
+			p := Ponto{X: x0 + i, Y: y}
+			agua := m.Chao[m.I(p.X, p.Y)] == T.Agua
+			if ocupada[p] || (!agua && !m.Livre(p.X, p.Y)) || (peca == 'i') == agua {
+				t.Errorf("tábua %q em lugar errado, em %d,%d", peca, p.X, p.Y)
 			}
 		}
 	}
