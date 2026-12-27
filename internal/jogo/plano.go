@@ -178,6 +178,8 @@ type EstadoPlano struct {
 	Pendencias map[int]string `json:"pendencias,omitempty"`
 	// Guardados é o que o próprio plano levou ao cofre sem um passo pedir: conta para o depositar com quantidade.
 	Guardados map[string]int `json:"guardados,omitempty"`
+	// FugasSemComida conta as fugas seguidas sem comida na mochila e sem avançar o passo.
+	FugasSemComida int `json:"fugasSemComida,omitempty"`
 }
 
 func (e *EstadoPlano) anotarPendencia(texto string) {
