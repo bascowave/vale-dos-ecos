@@ -145,5 +145,26 @@
   "l": 32,
   "a": 32,
   "regiao": "Pouso Seco"
+ },
+ "raiz_brasa": {
+  "x": 176,
+  "y": 0,
+  "l": 16,
+  "a": 16,
+  "regiao": "Grota da Bruma"
+ },
+ "escora": {
+  "x": 160,
+  "y": 64,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pouso Seco"
+ },
+ "escora_brotada": {
+  "x": 192,
+  "y": 64,
+  "l": 32,
+  "a": 32,
+  "regiao": "Pouso Seco"
  }
 }

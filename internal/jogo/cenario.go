@@ -19,6 +19,7 @@ var LARGAS = map[string]bool{
 	"barco": true, "arco_ruina": true, "cristais_estelita": true, "monte_feno": true,
 	"fachada_queimada": true, "fachada_caida": true,
 	"carroca": true, "carroca_lona": true, "mula": true,
+	"escora": true, "escora_brotada": true,
 }
 
 type plantio struct {
@@ -62,10 +63,10 @@ var COBERTURA = map[string]struct {
 	Raio  float64
 	Troca map[string]string
 }{
-	"abrigo":  {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
-	"ladeira": {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
+	"abrigo":   {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
+	"ladeira":  {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
 	"porteira": {Troca: map[string]string{"macieira": "pinheiro_alto", "ipe_rosa": "pinheiro_alto"}},
-	"pouso": {T.Terra, 8, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
+	"pouso":    {T.Terra, 8, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
 }
 
 // casasDe devolve as casas que a peça ocupa.
@@ -179,6 +180,7 @@ func (m *Mapa) plantar(seed uint32) {
 	}
 	m.cercar()
 	m.hospedar(cabe)
+	m.escorar(cabe)
 	m.plantarRenques(seed, cabe)
 }
 
@@ -198,6 +200,26 @@ func (m *Mapa) cercar() {
 
 // TROPA é o que os tropeiros deixam no pátio do Pouso Seco.
 var TROPA = []Enfeite{{"carroca_lona", 113, 130}, {"carroca", 98, 131}, {"carroca_lona", 108, 137}, {"mula", 101, 130}}
+
+// ESCORAS são os pórticos de pau-brasa que sobraram da passagem dos tropeiros, na Grota da Bruma. As mais perto do
+// Covil das Raízes já brotaram.
+var ESCORAS = []Enfeite{
+	{"escora", 20, 83}, {"escora", 28, 84}, {"escora", 20, 89}, {"escora", 13, 96},
+	{"escora_brotada", 25, 96}, {"escora_brotada", 26, 105}, {"escora_brotada", 20, 106},
+}
+
+// escorar põe os pórticos na grota, depois do sorteio das outras peças, para não mudar o lugar de nenhuma.
+func (m *Mapa) escorar(cabe func(Enfeite) bool) {
+	for _, e := range ESCORAS {
+		if !cabe(e) {
+			continue
+		}
+		m.Cenario = append(m.Cenario, e)
+		for _, c := range e.casasDe() {
+			m.Bloqueado[m.I(c.X, c.Y)] = 1
+		}
+	}
+}
 
 // hospedar estica a estalagem do Pouso Seco duas casas para o oeste, por cima da pedra que já fechava ali, e põe a
 // tropa no pátio. Vem depois do sorteio das outras peças, para não mudar o lugar de nenhuma.

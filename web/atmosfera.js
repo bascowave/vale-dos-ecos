@@ -9,6 +9,7 @@ const AR = {
   porteira: { luz: [240, 240, 206], brilho: 0.25, ar: folhas, raio: 10 },
   // A bruma vem do brejo e some para quem entregou o recado: o brejo continua lá, só que agora é brejo.
   pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
+  grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
@@ -76,6 +77,18 @@ function bruma(g, t, ox, oy, W, H, Z, forca) {
     const some = Math.min(1, (wx - 86) / 4) * Math.min(1, Math.max(0, (112 - wx) / 14)); if (some <= 0) continue;
     g.globalAlpha = forca * some * (0.1 + 0.05 * Math.sin(s * 0.4 + i));
     for (const [dx, dy, l, a] of [[0, 0, 60, 3], [8, -3, 40, 3], [14, 3, 52, 2], [22, -5, 14, 2]]) g.fillRect(Math.round(x / Z + dx - 30) * Z, Math.round(y / Z + dy) * Z, Math.round(l * (0.7 + c * 0.6)) * Z, a * Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Bruma da Grota: faixas que passam devagar, presas ao mundo, e só aparecem perto da borda da tela. O meio, onde se luta, fica limpo. */
+function brumaNasBordas(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 160 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 1500), s = t / 1000; g.fillStyle = '#dfe9ea';
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 83), x = volta(ox + azar(i, 1, 83) * L + s * (2 + c * 3) * Z, L) - 80 * Z, y = volta(oy + azar(i, 2, 83) * A, A) - 20 * Z;
+    const longe = Math.hypot((x - W / 2) / (W / 2), (y - H / 2) / (H / 2)), some = Math.min(1, Math.max(0, (longe - 0.55) / 0.5)) * Math.min(1, (x + 80 * Z) / (40 * Z), (L - 80 * Z - x) / (40 * Z));
+    if (some <= 0) continue;
+    g.globalAlpha = forca * some * (0.13 + 0.05 * Math.sin(s * 0.4 + i));
+    for (const [dx, dy, l, a] of [[0, 0, 78, 4], [10, -4, 52, 4], [18, 4, 62, 3], [30, -7, 20, 3]]) g.fillRect(Math.round(x / Z + dx - 39) * Z, Math.round(y / Z + dy) * Z, Math.round(l * (0.7 + c * 0.6)) * Z, a * Z);
   }
   g.globalAlpha = 1;
 }

@@ -80,7 +80,7 @@ O agente se chama **Eco**. O mundo é **o vale**, em minúscula.
 
 ## Lugares
 
-- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora têm a sua as Ruínas de Cinza, o Abrigo da Neve, onde o mundo é azul e só a porta aberta é quente, e a Ladeira, com pó de pedra na luz das lamparinas. Na Porteira, a luz é dourada e caem folhas do Pinheiral. No Pouso Seco, a bruma do brejo chega pelo oeste e some para quem entregou o recado.
+- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora têm a sua as Ruínas de Cinza, o Abrigo da Neve, onde o mundo é azul e só a porta aberta é quente, e a Ladeira, com pó de pedra na luz das lamparinas. Na Porteira, a luz é dourada e caem folhas do Pinheiral. No Pouso Seco, a bruma do brejo chega pelo oeste e some para quem entregou o recado. Na Grota, a bruma fica só na borda da tela e o meio, onde se luta, continua limpo.
 - **A mão e a repetição.** O que a vila fez é torto, remendado e quente, como a torre da Atalaia. O que a cidade antiga fez é reto, repetido e frio, como as fachadas das ruínas, todas iguais de propósito.
 - **O ar nunca esconde perigo.** Névoa, cinza e neve não podem tapar um inimigo nem um golpe anunciado.
 - **A história deixa marca.** O que muda com o progresso de cada pessoa é só desenho: o sino na capela, as pedras da Atalaia, as botas e os sinos do Abrigo, e as lamparinas, o pão e a galeria escorada da Ladeira, e a porteira nova, as mudas os lobos da Porteira, e a janela forrada e a lata do Pouso Seco.
