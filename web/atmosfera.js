@@ -5,6 +5,7 @@ import { azar } from './pintura.js';
 /** `luz` multiplica as cores da cena, em 0 a 255. `brilho` é quanto das luzes da noite aparece de dia. */
 const AR = {
   ruinas: { luz: [230, 213, 206], brilho: 0.4, ar: cinzas },
+  abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
 /** O ar em (x, y), com a força de 0 a 1: cresce aos poucos, da borda do lugar até 30% para dentro. */
@@ -12,7 +13,7 @@ export function arDe(lugares, x, y) {
   let melhor = null, forca = 0;
   for (const l of lugares ?? []) {
     if (!AR[l.id]) continue;
-    const f = Math.min(1, Math.max(0, (1.05 - Math.hypot(l.x - x, l.y - y) / l.raio) / 0.35)), suave = f * f * (3 - 2 * f);
+    const f = Math.min(1, Math.max(0, (1.05 - Math.hypot(l.x - x, l.y - y) / (AR[l.id].raio ?? l.raio)) / 0.35)), suave = f * f * (3 - 2 * f);
     if (suave > forca) { forca = suave; melhor = AR[l.id]; }
   }
   return melhor && { ...melhor, forca };
@@ -29,6 +30,17 @@ function cinzas(g, t, ox, oy, W, H, Z, forca) {
     const vida = brasa ? Math.sin(volta(s / (3 + c * 2) + a, 1) * Math.PI) : 1;
     g.globalAlpha = forca * vida * (brasa ? 0.95 : 0.5 + c * 0.4); g.fillStyle = brasa ? (c > 0.5 ? '#f08a3c' : '#d9553f') : c > 0.6 ? '#c7beb8' : '#aaa09b';
     g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, (c > 0.85 && !brasa ? 2 : 1) * Z, Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Neve mansa, que desce devagar e um pouco de lado. */
+function neve(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 420), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 67), l = (c > 0.7 ? 2 : 1) * Z;
+    const x = volta(ox + azar(i, 1, 67) * L + s * (3 + c * 4) * Z + Math.sin(s * (0.4 + c) + i) * 4 * Z, L) - 20 * Z;
+    const y = volta(oy + azar(i, 2, 67) * A + s * (8 + c * 9) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * (0.55 + c * 0.4); g.fillStyle = i % 4 ? '#ffffff' : '#a9c3dc'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, l, l);
   }
   g.globalAlpha = 1;
 }

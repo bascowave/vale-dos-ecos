@@ -4,7 +4,7 @@ import { animacao, desenharQuadro, quadroDe, vestirComo } from './animacao.js';
 import { abrirCriador } from './criador.js';
 import { arDe } from './atmosfera.js';
 import { LUZES, carregarFolhas, desenharEnfeite, desenharGrande, espalharEnfeites, marcasDaHistoria, quadroGrande, rasa, tapa } from './cenario.js';
-import { carregarObras, chaoSobObras, desenharCasa, encobre } from './construcoes.js';
+import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './construcoes.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
 import { criarPaineis } from './paineis.js';
@@ -132,7 +132,7 @@ function receber(m) {
           : Uint8Array.from(atob(m.chao), c => { const v = c.charCodeAt(0); return v < 14 ? v : 0; });
         chaoVisto = chaoSobObras(chao, m.lado, m.casas);
         blocos.clear();
-        casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor) }));
+        casas = m.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, m.lado, k)) }));
         enfeites = espalharEnfeites(m, chao, azar);
         fazerMinimapa();
       }
@@ -347,7 +347,7 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, (J.eu?.quadros?.vila?.missao ?? 0) >= 3); g.globalAlpha = 1; } });
+  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, (J.eu?.quadros?.vila?.missao ?? 0) >= 3, calmo ? 0 : t); g.globalAlpha = 1; } });
   for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) pilha.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) pilha.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
@@ -497,7 +497,7 @@ function luz(t, X, Y, ar) {
   const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * acesa})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
   for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
   for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
-  for (const c of casas) { if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
+  for (const c of casas) { if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
   for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
   g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
 }

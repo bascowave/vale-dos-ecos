@@ -1,4 +1,4 @@
-// Folha das ruínas e da Atalaia, 128×64: duas fachadas 32×48 em cima e cinco peças 16×16 embaixo.
+// Folha das ruínas, da Atalaia e do Abrigo da Neve, 128×64: duas fachadas 32×48 em cima e sete peças 16×16 embaixo.
 // As fachadas são todas iguais de propósito: a cidade fazia tudo reto e repetido. O que a vila faz é torto e remendado.
 import { criarFolha, azar } from './folha.mjs';
 
@@ -79,5 +79,29 @@ pequena('pedra_flores', 'Atalaia', 4, d => { pedra(d); nome(d); d.txt(3, 10, `
   .XxX.X..
   ..Xf.xX.
   ..f.f.f.`); });
+// Um par que sobrou, gasto, um pé meio caído. E o sino que se ouve na curva, num galho torto preso com pedras.
+pequena('botas', 'Abrigo da Neve', 5, ({ txt }) => txt(2, 6, `
+  .aaa........
+  .tbb..aaa...
+  .tbB..tbb...
+  .tbB..tbB...
+  .tbbb.tbB...
+  tbbbbBtbbbB.
+  BBBBBBbbbbbB
+  ......BBBBBB`));
+pequena('sino_trilha', 'Abrigo da Neve', 6, ({ ret, txt, linha }) => {
+  ret(3, 2, 1, 13, 't'); ret(4, 1, 1, 14, 'b'); ret(5, 2, 1, 13, 'B'); linha(5, 1, 12, 2, ['t']); linha(5, 2, 12, 3, ['B']);
+  txt(9, 4, `
+    ..s..
+    .iLl.
+    .iLg.
+    iLLlg
+    iLLlg
+    ooooo
+    ..s..`);
+  txt(1, 13, `
+    ..Ll....
+    LlglggG.`);
+});
 
 export default folha;
