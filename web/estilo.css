@@ -365,10 +365,10 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 .partes { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 2px 12px; font-size: 15px; } .partes .feito { color: var(--eco); } .posicao p { font-size: 14px; }
 .cq-destaque { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; } .cq-destaque li { flex: 1 1 100px; display: grid; justify-items: center; gap: 4px; text-align: center; background: var(--alto); border-radius: 4px; padding: 8px 6px; line-height: 1.15; font-size: 15px; } .titulo-cq { font-style: italic; }
 
-/* excluir a conta: a mesma peça serve de janela no jogo e de página */
-#excluir { margin: auto; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px 20px; color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; }
-#excluir::backdrop { background: #2a1b33b0; } .exclusao { display: grid; gap: 12px; } .exclusao h2 { font-size: 28px; font-weight: 500; } .exclusao ul { padding-left: 20px; display: grid; gap: 4px; } .exclusao input { min-height: 44px; }
-.exclusao .botoes { display: flex; flex-wrap: wrap; gap: 8px; } .exclusao .botoes button { min-height: 44px; padding: 6px 18px; } .exclusao [role=status]:empty { display: none; }
+/* excluir a conta e trocar senha: a mesma peça serve de janela no jogo e de página */
+#excluir, #trocar-senha { margin: auto; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px 20px; color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; }
+#excluir::backdrop, #trocar-senha::backdrop { background: #2a1b33b0; } .exclusao { display: grid; gap: 12px; } .exclusao h2 { font-size: 28px; font-weight: 500; } .exclusao ul { padding-left: 20px; display: grid; gap: 4px; } .exclusao input { min-height: 44px; }
+.exclusao .botoes { display: flex; flex-wrap: wrap; gap: 8px; } .exclusao .botoes button { min-height: 44px; padding: 6px 18px; } .exclusao [role=status]:empty { display: none; } .exclusao[aria-busy] button.forte { opacity: .75; cursor: progress; }
 /* criador de personagem */
 #criador { margin: auto; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; }
 #criador::backdrop { background: #2a1b33b0; }

@@ -47,7 +47,10 @@ type Config struct {
 	HTTPNaRede   bool     // HTTP_NA_REDE=1: só para rede de teste
 }
 
-const limiteNome = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
+const (
+	limiteNome       = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
+	limiteSenhaConta = 10 // tentativas de troca de senha por conta a cada 10 min
+)
 
 // recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
 type recursoCache struct {
@@ -989,6 +992,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.derrubarSessao(token)
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		responderJSON(w, 200, map[string]string{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
+	case rota == "/api/conta/senha":
+		s.trocarSenha(w, req, conta, origem)
 	case rota == "/api/chave":
 		chave, err := s.banco.GerarChave(conta)
 		if err != nil {
@@ -1067,6 +1072,86 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 	default:
 		erroJSON(w, 404, "Não existe.")
 	}
+}
+
+func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta int64, origem string) {
+	espere := func() {
+		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+	}
+	chaveConta := "senha|" + strconv.FormatInt(conta, 10)
+	ipExcedeu := s.excedeu(req, "senha", s.cfg.LimiteContas)
+	contaExcedeu := s.porNome.Excedeu(chaveConta, limiteSenhaConta)
+	if ipExcedeu || contaExcedeu {
+		espere()
+		return
+	}
+	j, err := corpoReq(req)
+	if err != nil {
+		if errors.Is(err, errGrande) {
+			erroJSON(w, 413, "Pedido grande demais.", map[string]string{"connection": "close"})
+		} else {
+			erroJSON(w, 400, "JSON inválido.")
+		}
+		return
+	}
+	senhaAtual, okAtual := j["senhaAtual"].(string)
+	novaSenha, okNova := j["novaSenha"].(string)
+	if !okAtual || !okNova || senhaAtual == "" || novaSenha == "" ||
+		utf8.RuneCountInString(senhaAtual) > 200 || utf8.RuneCountInString(novaSenha) > 200 {
+		erroJSON(w, 400, "Informe a senha atual e a nova senha.")
+		return
+	}
+	nomeDono, okNome := s.banco.NomeDaConta(conta)
+	if !okNome {
+		erroJSON(w, 401, "Entre de novo.")
+		return
+	}
+	if ruim := SenhaRuim(novaSenha, nomeDono); ruim != "" {
+		erroJSON(w, 400, ruim)
+		return
+	}
+	if novaSenha == senhaAtual {
+		erroJSON(w, 400, "A nova senha precisa ser diferente da atual.")
+		return
+	}
+	idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
+	if errors.Is(aerr, jogo.ErrOcupado) {
+		erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+		return
+	}
+	if aerr != nil {
+		erroJSON(w, 500, "Erro interno.")
+		return
+	}
+	if !okSenha || idConf != conta {
+		erroJSON(w, 401, "A senha atual não confere.")
+		return
+	}
+	if err := s.banco.AlterarSenha(conta, novaSenha); err != nil {
+		if errors.Is(err, jogo.ErrOcupado) {
+			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+			return
+		}
+		erroJSON(w, 500, "Erro interno.")
+		return
+	}
+	s.porNome.Esquecer(chaveConta)
+	s.porNome.Esquecer(strings.ToLower(nomeDono))
+
+	novoToken, err := s.banco.CriarSessao(conta)
+	if err != nil {
+		s.rede.EncerrarSessoesDaConta(conta, "")
+		erroJSON(w, 500, "Senha alterada, mas não foi possível renovar a sessão. Entre de novo.")
+		return
+	}
+	s.rede.EncerrarSessoesDaConta(conta, novoToken)
+
+	if len(req.Header.Values("Authorization")) == 0 && origem == "propria" {
+		setCookie := s.cookies.Escrever(req, novoToken, jogo.DiasSessao*86_400)
+		responderJSON(w, 200, map[string]any{"ok": true}, map[string]string{"set-cookie": setCookie})
+		return
+	}
+	responderJSON(w, 200, map[string]any{"ok": true, "token": novoToken})
 }
 
 // aparenciaDoJSON valida o esquemaAparencia (mesma regra de rede.go).

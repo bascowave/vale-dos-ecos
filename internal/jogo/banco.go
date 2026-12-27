@@ -1097,19 +1097,25 @@ func (b *Banco) EncerrarSessoesDaConta(conta int64) error {
 	return err
 }
 
-// AlterarSenha troca a senha da conta e invalida sincronamente todas as sessões ativas.
+// AlterarSenha troca a senha da conta (respeitando a fila NaVez) e invalida
+// sincronamente todas as sessões ativas.
 func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
-	s, err := b.gerarSenhas(novaSenha)
+	s, err := NaVez(func() (senhasConta, error) {
+		return b.gerarSenhas(novaSenha)
+	})
 	if err != nil {
 		return err
 	}
 	b.evictSessoesDaConta(conta)
-	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
-	if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
-		return fmt.Errorf("banco: alterar senha: %w", err)
-	}
-	_, err = b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta)
+	err = b.Transacao(func() error {
+		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
+			return fmt.Errorf("banco: alterar senha: %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: alterar senha: %w", err)
+		}
+		return nil
+	})
 	b.evictSessoesDaConta(conta)
 	return err
 }
