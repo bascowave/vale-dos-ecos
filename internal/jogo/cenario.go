@@ -20,6 +20,7 @@ var LARGAS = map[string]bool{
 	"fachada_queimada": true, "fachada_caida": true,
 	"carroca": true, "carroca_lona": true, "mula": true,
 	"escora": true, "escora_brotada": true,
+	"tenda_couro": true, "tenda_lona": true, "tenda_barco": true, "tenda_ossos": true, "tenda_galhos": true,
 }
 
 type plantio struct {
@@ -105,12 +106,13 @@ func (m *Mapa) plantar(seed uint32) {
 	for _, l := range LUGARES {
 		reservar(l.X, l.Y, 2)
 	}
+	naTerra := false // só o acampamento, que é todo de terra batida, aceita peça nesse chão
 	cabe := func(e Enfeite) bool {
 		for _, c := range e.casasDe() {
 			if !m.Dentro(c.X, c.Y) || reservado[m.I(c.X, c.Y)] || alcance[m.I(c.X, c.Y)] == 0 {
 				return false
 			}
-			if t := m.Chao[m.I(c.X, c.Y)]; t == T.Terra || t == T.Tabua || t == T.Praca {
+			if t := m.Chao[m.I(c.X, c.Y)]; t == T.Terra && !naTerra || t == T.Tabua || t == T.Praca {
 				return false
 			}
 			for b := -1; b <= 1; b++ {
@@ -182,6 +184,9 @@ func (m *Mapa) plantar(seed uint32) {
 	m.hospedar(cabe)
 	m.fixar(ESCORAS, cabe)
 	m.fixar(LAMPIOES, cabe)
+	naTerra = true
+	m.fixar(TENDAS, cabe)
+	naTerra = false
 	m.plantarRenques(seed, cabe)
 }
 
@@ -214,6 +219,11 @@ var LAMPIOES = []Enfeite{
 	{"lampiao_apagado", 30, 37}, {"lampiao_apagado", 35, 37}, {"lampiao_apagado", 31, 33},
 	{"lampiao_apagado", 30, 29}, {"lampiao_apagado", 34, 29}, {"lampiao_apagado", 30, 20},
 	{"lampiao_apagado", 34, 21}, {"lampiao_apagado", 30, 16}, {"lampiao_apagado", 34, 16},
+}
+
+// TENDAS são as do Acampamento Goblin. Cada uma é de um material e de um jeito, e nenhuma fica em fila com outra.
+var TENDAS = []Enfeite{
+	{"tenda_couro", 33, 120}, {"tenda_lona", 43, 117}, {"tenda_barco", 45, 126}, {"tenda_ossos", 38, 131}, {"tenda_galhos", 29, 129},
 }
 
 // fixar põe peças de lugar certo, depois do sorteio das outras, para não mudar o lugar de nenhuma.
