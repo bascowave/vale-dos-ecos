@@ -60,6 +60,7 @@ type Missao struct {
 type Historia struct {
 	Nome    string   `json:"nome"`
 	Quem    string   `json:"quem"`
+	Depois  string   `json:"depois"` // a saudação de quem conta, quando a história dele acabou
 	Missoes []Missao `json:"missoes"`
 }
 
@@ -84,8 +85,9 @@ func MissaoAtual(id string, q *Quadro) (Missao, bool) {
 // Historias são as histórias dos quadros do vale, por chave do quadro.
 var Historias = map[string]Historia{
 	"vila": {
-		Nome: "Um sino pequeno",
-		Quem: "Benedito",
+		Nome:   "Um sino pequeno",
+		Quem:   "Benedito",
+		Depois: "Já tocaram hoje. Não fui eu, e é disso que eu gosto.",
 		Missoes: []Missao{
 			{
 				Nome:     "Mãos na massa",
@@ -139,8 +141,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"moinho": {
-		Nome: "A roda travada",
-		Quem: "Filomena",
+		Nome:   "A roda travada",
+		Quem:   "Filomena",
+		Depois: "A mesa está posta, pode se servir. A farinha continua um pouco grossa, e eu continuo orgulhosa.",
 		Missoes: []Missao{
 			{
 				Nome:     "Paiol aberto",
@@ -216,8 +219,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"porteira": {
-		Nome: "Metade da matilha",
-		Quem: "Gaspar",
+		Nome:   "Metade da matilha",
+		Quem:   "Gaspar",
+		Depois: "A porteira está fechada, mas sem tranca. Eles já sabem esperar.",
 		Missoes: []Missao{
 			{
 				Nome:     "Lenha antes do frio",
@@ -294,8 +298,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"ladeira": {
-		Nome: "Vizinhos de pedra",
-		Quem: "Eulália",
+		Nome:   "Vizinhos de pedra",
+		Quem:   "Eulália",
+		Depois: "As escoras estão firmes, as nossas e as de lá. Hoje foi a vez deles de deixar o pão.",
 		Missoes: []Missao{
 			{
 				Nome:     "Lamparinas",
@@ -347,8 +352,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"atalaia": {
-		Nome: "Nomes na pedra",
-		Quem: "Venâncio",
+		Nome:   "Nomes na pedra",
+		Quem:   "Venâncio",
+		Depois: "Esta noite a vigia já tem quem assuma, e amanhã será outra pessoa. É assim que se guarda uma estrada.",
 		Missoes: []Missao{
 			{
 				Nome:     "Torre em pé",
@@ -397,8 +403,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"pouso": {
-		Nome: "O que o brejo diz",
-		Quem: "Anastácia",
+		Nome:   "O que o brejo diz",
+		Quem:   "Anastácia",
+		Depois: "Sente onde quiser, até na janela do oeste. De lá, agora, só se ouve sapo.",
 		Missoes: []Missao{
 			{
 				Nome:     "Casa cheia",
@@ -462,8 +469,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"salina": {
-		Nome: "A lasca",
-		Quem: "Honorato",
+		Nome:   "A lasca",
+		Quem:   "Honorato",
+		Depois: "O sal continua guardando tudo. Mas repare nos lírios: este ano vieram mais.",
 		Missoes: []Missao{
 			{
 				Nome:     "Sal da terra",
@@ -514,8 +522,9 @@ var Historias = map[string]Historia{
 		},
 	},
 	"abrigo": {
-		Nome: "Porta aberta",
-		Quem: "Quirina",
+		Nome:   "Porta aberta",
+		Quem:   "Quirina",
+		Depois: "Fale como quiser. Eu é que ainda baixo a voz, por costume. A porta está aberta.",
 		Missoes: []Missao{
 			{
 				Nome:     "Botas e lenha",

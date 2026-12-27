@@ -163,7 +163,7 @@ const temperamento = c => (c.agressivo ? el('span', { class: 'perigo' }, 'Ataca 
 function golpes(c) {
   const l = [], g = (t, d) => l.push(el('li', {}, el('strong', {}, t), d));
   if (c.pancada) g('Golpe no chão', `Marca uma área de ${c.pancada.raio * 2 + 1} por ${c.pancada.raio * 2 + 1} casas ${c.pancada.onde === 'si' ? 'em volta de si' : 'em volta de quem ataca'} e bate ${seg(c.pancada.aviso)} depois, com ${num(c.pancada.forca, 1)} vezes a força normal. Saia do vermelho antes que ele encha.`);
-  if (c.veneno) g('Veneno', `Cada golpe tem ${num(c.veneno.chance * 100)}% de chance de envenenar: ${num(c.veneno.dano)} de dano por segundo, durante ${c.veneno.vezes} segundos. Poção de vida e elixir do sal cortam o efeito, e entrar na vila também.`);
+  if (c.veneno) g('Veneno', `Cada golpe tem ${num(c.veneno.chance * 100)}% de chance de envenenar: ${num(c.veneno.dano)} de dano por segundo, durante ${c.veneno.vezes} segundos. Só poção de vida, tônico de arnica e elixir do sal cortam o efeito: entrar na vila não adianta.`);
   if (c.alcance) g('Ataque à distância', `Acerta a até ${c.alcance} casas. Paredes, árvores e pedras barram o tiro, então use-as para chegar perto.`);
   if (c.bando) g('Bando', `Quando apanha, chama os iguais que estiverem a até ${c.bando} casas. Atraia um de cada vez para longe dos outros.`);
   if (c.invoca) g('Reforços', ['Chama ajuda ', plural(c.invoca.em.length, 'vez', 'vezes'), ' durante a luta: até ', String(c.invoca.quantos), ' por vez de ', link('bicho', c.invoca.tipo), ', se houver algum por perto.']);
