@@ -33,7 +33,7 @@ function desenhar(d) {
     secao(resolvidos ? 'Relatos resolvidos' : 'Relatos abertos',
       el('button', { type: 'button', onclick: () => { resolvidos = !resolvidos; carregar(); } }, resolvidos ? 'Ver abertos' : 'Ver resolvidos'),
       lista(d.relatos.map(relato), resolvidos ? 'Nenhum relato resolvido.' : 'Nenhum relato aberto.')),
-    d.erros.length > 0 && secao('Erros do servidor', lista(d.erros.toReversed().map(e => el('li', {}, `${hora(e.t)} em ${e.onde}: ${e.texto}`)))),
+    d.erros.length ? secao('Erros do servidor', lista(d.erros.toReversed().map(e => el('li', {}, `${hora(e.t)} em ${e.onde}: ${e.texto}`)))) : '', // replaceChildren escreveria "false"
     secao(`Jogadores no vale (${d.jogadores.length})`, d.jogadores.length ? el('div', { class: 'larga' }, el('table', {},
       el('thead', {}, el('tr', {}, ['Nome', 'Modo', 'Combate', 'Ouro', 'Onde', 'XP na última hora', 'Ouro na última hora', 'Fazendo'].map(t => el('th', {}, t)))),
       el('tbody', {}, d.jogadores.map(j => el('tr', {}, [j.nome, MODO[j.controle] ?? '', num(j.combate), num(j.ouro), `${j.lugar} (${j.x}, ${j.y})`, sinal(j.xpHora), sinal(j.ouroHora), j.fazendo].map(t => el('td', {}, t))))))) : el('p', { class: 'vazio' }, 'Ninguém no vale.')),
