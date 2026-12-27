@@ -10,6 +10,8 @@ const AR = {
   // A bruma vem do brejo e some para quem entregou o recado: o brejo continua lá, só que agora é brejo.
   pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
   grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
+  // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.
+  picos: { luz: [196, 212, 242], brilho: 0.6, ar: nevasca, depois: q => ((q?.abrigo?.missao ?? 0) >= 4 ? { luz: [210, 222, 244], ar: neve } : null) },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
 };
 
@@ -46,6 +48,15 @@ function neve(g, t, ox, oy, W, H, Z, forca) {
     const x = volta(ox + azar(i, 1, 67) * L + s * (3 + c * 4) * Z + Math.sin(s * (0.4 + c) + i) * 4 * Z, L) - 20 * Z;
     const y = volta(oy + azar(i, 2, 67) * A + s * (8 + c * 9) * Z, A) - 20 * Z;
     g.globalAlpha = forca * (0.55 + c * 0.4); g.fillStyle = i % 4 ? '#ffffff' : '#a9c3dc'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, l, l);
+  }
+  g.globalAlpha = 1;
+}
+/** Neve de lado, com vento: riscos curtos e compridos que cruzam a tela. */
+function nevasca(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 60 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 420), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 89), x = volta(ox + azar(i, 1, 89) * L - s * (42 + c * 38) * Z, L) - 30 * Z, y = volta(oy + azar(i, 2, 89) * A + (s * (12 + c * 8) + Math.sin(s * 0.8 + i) * 3) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * (0.4 + c * 0.45); g.fillStyle = i % 4 ? '#ffffff' : '#a9c3dc'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, (c > 0.8 ? 4 : c > 0.4 ? 2 : 1) * Z, Z);
   }
   g.globalAlpha = 1;
 }

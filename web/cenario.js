@@ -9,7 +9,7 @@ export const PECAS = {
   carrinho_mina: ['cenario', 4, 0], trilho_mina: ['cenario', 5, 0, 'rasa'], ancora: ['cenario', 6, 0], arbusto_nevado: ['cenario', 7, 0],
   monte_cinza: ['ruinas', 0, 3, 'rasa'], viga_queimada: ['ruinas', 1, 3], pedra_lisa: ['ruinas', 2, 3], pedra_nome: ['ruinas', 3, 3], pedra_flores: ['ruinas', 4, 3], botas: ['ruinas', 5, 3], sino_trilha: ['ruinas', 6, 3],
   lamparina: ['vilarejos', 0, 0], galeria: ['vilarejos', 1, 0], galeria_escorada: ['vilarejos', 2, 0], pao: ['vilarejos', 3, 0], nucleos: ['vilarejos', 4, 0, 'rasa'],
-  muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0], raiz_brasa: ['vilarejos', 11, 0, 'rasa'],
+  muda: ['vilarejos', 5, 0], lobo_sentado: ['vilarejos', 6, 0], lobo_deitado: ['vilarejos', 7, 0], branco_deitado: ['vilarejos', 8, 0], lata: ['vilarejos', 9, 0], lata_flor: ['vilarejos', 10, 0], raiz_brasa: ['vilarejos', 11, 0, 'rasa'], manta: ['vilarejos', 12, 0, 'rasa'],
   ...Object.fromEntries(['barril', 'caixote', 'saco_graos', 'placa', 'balde', 'vaso_quebrado', 'abobora', 'colmeia', 'samambaia', 'moita_flores', 'vitoria_regia', 'estrela_mar', 'lapide', 'boneco_neve', 'fogueira_apagada', 'toco_machado']
     .map((k, i) => [k, ['natureza', i, 4.5, ...(k === 'vitoria_regia' || k === 'estrela_mar' ? ['rasa'] : [])]])),
 };
@@ -23,7 +23,7 @@ export const GRANDES = {
   juncos: ['cenario', 0, 16, 16, 32], coluna: ['cenario', 16, 16, 16, 32], coluna_quebrada: ['cenario', 32, 16, 16, 32], estandarte: ['cenario', 48, 16, 16, 32],
   tocha: ['cenario', 64, 16, 16, 32], lampiao: ['cenario', 80, 16, 16, 32], mastro_partido: ['cenario', 96, 16, 16, 32], pinheiro_nevado: ['cenario', 112, 16, 16, 32],
   carroca: ['vilarejos', 64, 64, 32, 32], carroca_lona: ['vilarejos', 96, 64, 32, 32], mula: ['vilarejos', 128, 64, 32, 32],
-  escora: ['vilarejos', 160, 64, 32, 32], escora_brotada: ['vilarejos', 192, 64, 32, 32],
+  escora: ['vilarejos', 160, 64, 32, 32], escora_brotada: ['vilarejos', 192, 64, 32, 32], lampiao_apagado: ['vilarejos', 224, 64, 16, 32],
   cerca: ['vilarejos', 0, 64, 16, 16], cerca_aroeira: ['vilarejos', 16, 64, 16, 16],
   fachada_queimada: ['ruinas', 0, 0, 32, 48], fachada_caida: ['ruinas', 32, 0, 32, 48],
 };
@@ -106,6 +106,8 @@ const LOBOS = [[58, 65], [58, 61], [66, 65], [55, 65], [68, 66]];
 const LATA = [100, 129];
 // Na Grota da Bruma: as lamparinas que a carroça de farinha do Moinho deixou na passagem.
 const PASSAGEM = [[24, 98], [26, 101], [29, 104], [32, 107]];
+// Nos Picos do Inverno: a manta que Quirina mandou, deixada perto de quem não desce.
+const MANTA = [33, 27];
 /** Marcas que a história deixou no vale para quem está jogando: casa (y * lado + x) para nome da peça. `quadros` é o progresso do personagem. */
 export function marcasDaHistoria(quadros, lado) {
   const feitos = quadros?.atalaia?.missao ?? 0, m = new Map();
@@ -113,6 +115,7 @@ export function marcasDaHistoria(quadros, lado) {
   if (feitos >= 4) m.set(108 * lado + 125, (quadros.pouso?.missao ?? 0) >= 5 ? 'pedra_flores' : 'pedra_lisa'); // a que ficou à parte, sem nome até o recado ser entregue
   const abrigo = quadros?.abrigo?.missao ?? 0;
   if (abrigo === 1) m.set(BOTAS[1] * lado + BOTAS[0], 'botas');
+  if (abrigo >= 4) m.set(MANTA[1] * lado + MANTA[0], 'manta');
   if (abrigo >= 2) for (const [x, y] of SINOS) m.set(y * lado + x, 'sino_trilha');
   const ladeira = quadros?.ladeira?.missao ?? 0, por = ([x, y], nome) => m.set(y * lado + x, nome);
   por(GALERIA, ladeira >= 4 ? 'galeria_escorada' : 'galeria');

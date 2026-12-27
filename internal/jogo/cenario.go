@@ -180,7 +180,8 @@ func (m *Mapa) plantar(seed uint32) {
 	}
 	m.cercar()
 	m.hospedar(cabe)
-	m.escorar(cabe)
+	m.fixar(ESCORAS, cabe)
+	m.fixar(LAMPIOES, cabe)
 	m.plantarRenques(seed, cabe)
 }
 
@@ -208,9 +209,16 @@ var ESCORAS = []Enfeite{
 	{"escora_brotada", 25, 96}, {"escora_brotada", 26, 105}, {"escora_brotada", 20, 106},
 }
 
-// escorar põe os pórticos na grota, depois do sorteio das outras peças, para não mudar o lugar de nenhuma.
-func (m *Mapa) escorar(cabe func(Enfeite) bool) {
-	for _, e := range ESCORAS {
+// LAMPIOES são os que alguém deixou pela subida dos Picos do Inverno: todos iguais, de quatro em quatro casas, e apagados.
+var LAMPIOES = []Enfeite{
+	{"lampiao_apagado", 30, 37}, {"lampiao_apagado", 35, 37}, {"lampiao_apagado", 31, 33},
+	{"lampiao_apagado", 30, 29}, {"lampiao_apagado", 34, 29}, {"lampiao_apagado", 30, 20},
+	{"lampiao_apagado", 34, 21}, {"lampiao_apagado", 30, 16}, {"lampiao_apagado", 34, 16},
+}
+
+// fixar põe peças de lugar certo, depois do sorteio das outras, para não mudar o lugar de nenhuma.
+func (m *Mapa) fixar(pecas []Enfeite, cabe func(Enfeite) bool) {
+	for _, e := range pecas {
 		if !cabe(e) {
 			continue
 		}
@@ -237,15 +245,7 @@ func (m *Mapa) hospedar(cabe func(Enfeite) bool) {
 			}
 		}
 	}
-	for _, e := range TROPA {
-		if !cabe(e) {
-			continue
-		}
-		m.Cenario = append(m.Cenario, e)
-		for _, c := range e.casasDe() {
-			m.Bloqueado[m.I(c.X, c.Y)] = 1
-		}
-	}
+	m.fixar(TROPA, cabe)
 }
 
 // plantarRenques põe os renques de fachadas nas ruínas, longe de onde o chefe luta. Tem sorteio próprio e vem por

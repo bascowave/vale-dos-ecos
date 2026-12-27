@@ -1,5 +1,5 @@
 // Marcas que a história deixa nos vilarejos, 256×96. Em cima, peças de 16×16 que cada pessoa vê conforme o próprio progresso.
-// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco e as escoras da Grota.
+// No meio, a porteira de Gaspar, em quadros de 64×48; embaixo, a cerca, as presas, a tropa do Pouso Seco as escoras da Grota e os lampiões dos Picos.
 import { criarFolha, azar } from './folha.mjs';
 
 const folha = criarFolha(256, 96, { z1: '#8fb3bd', z2: '#6d929f', q1: '#b56a4a', q2: '#8c4a38', q3: '#5f302b', k1: '#8d8798', k2: '#6b6478', k3: '#4c4658', p5: '#b7b0bf', p6: '#978fa1', p7: '#736b80', p8: '#544c62', br: '#241a2c', j1: '#ffe9a0', j2: '#ffb03c', e0: '#e8794a', e1: '#b8483a', e2: '#87303a', e3: '#591f33' });
@@ -142,6 +142,22 @@ larga('escora_brotada', 192, d => {
   linha(4, 28, 0, 30, ['e2']); linha(8, 29, 13, 30, ['e2']); linha(24, 29, 18, 30, ['e2']); linha(28, 28, 31, 30, ['e3']);
   for (const [x, y] of [[8, 4], [16, 4], [26, 5]]) { linha(x, y, x + 1, y - 3, ['e2']); ret(x - 2, y - 3, 3, 2, 'f'); ret(x + 1, y - 4, 3, 2, 'j'); p(x, y - 3, 'j'); }
   for (const [x, y] of [[6, 13], [6, 19], [7, 25], [25, 12], [26, 18], [25, 24], [13, 8], [20, 8]]) { p(x, y, 'j2'); p(x, y + 1, 'e0'); } // brasa por dentro
+});
+
+// ---------- Picos do Inverno: a manta e os lampiões, retos e iguais, que ninguém voltou para acender ----------
+peca('manta', 'Picos do Inverno', 12, ({ txt }) => txt(1, 6, `
+  .rrrryrrrrr...
+  rcrrryrrrrrR..
+  rrrrryrrrrrRRw
+  rrrrryrrrrrRRS
+  RRRRRYRRRRRRRw
+  .wSwSwSwSwSwS.`));
+folha.peca('lampiao_apagado', 'Picos do Inverno', [224, 64, 16, 32], ({ p, ret }) => {
+  ret(7, 13, 3, 16, 'k2'); ret(7, 13, 1, 16, 'k1'); ret(9, 13, 1, 16, 'k3'); ret(6, 20, 5, 1, 'k1'); // poste de ferro, no prumo
+  ret(5, 28, 7, 3, 'k2'); ret(5, 28, 7, 1, 'k1'); ret(4, 30, 9, 1, 'I'); ret(5, 29, 2, 1, 'i');
+  ret(4, 4, 9, 9, 'k2'); ret(5, 5, 7, 7, 'br'); ret(8, 5, 1, 7, 'k3'); ret(5, 5, 1, 7, 'K'); ret(6, 5, 1, 3, 'I'); p(11, 11, 'K'); p(10, 11, 'K'); // vidro escuro, com geada
+  ret(3, 3, 11, 2, 'k1'); ret(4, 1, 9, 2, 'i'); ret(5, 0, 6, 1, 'i'); ret(3, 3, 5, 1, 'I'); // neve no chapéu
+  for (const [x, l] of [[4, 3], [6, 2], [10, 4], [12, 2]]) ret(x, 13, 1, l, 'I');
 });
 
 export default folha;
