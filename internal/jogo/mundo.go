@@ -4093,14 +4093,25 @@ func (m *Mundo) passoCriatura(c *CriaturaViva) {
 			m.mudou(c)
 			return
 		}
-		if !m.rumo(c, c.OrigemX, c.OrigemY, float64(def.Passo)*0.7) {
+		// Em linha reta, um obstáculo o prenderia num vaivém sem fim, fora do alcance das caçadas.
+		lado := m.Mapa.Lado
+		if len(c.Rota) == 0 || cheb(c.X, c.Y, c.Rota[0]%lado, c.Rota[0]/lado) != 1 {
+			c.Rota = m.Mapa.Caminho(c.X, c.Y, c.OrigemX, c.OrigemY, 1)
+		}
+		if len(c.Rota) == 0 {
 			c.X = c.OrigemX
 			c.Y = c.OrigemY
 			c.Dur = 0
 			m.reposicionar(c)
+			return
 		}
+		k := c.Rota[0]
+		c.Rota = c.Rota[1:]
+		passo := float64(def.Passo) * 0.7
+		m.andar(c, k%lado-c.X, k/lado-c.Y, jsRound(passo), jsRound(passo*1.4))
 		return
 	}
+	c.Rota = nil
 	if c.Alvo == nil && def.Agressivo {
 		d, espera := VISAO_CRIATURA+1, false
 		for _, e := range m.Vizinhos(c.X, c.Y, VISAO_CRIATURA, VISAO_CRIATURA) {
