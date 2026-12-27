@@ -72,6 +72,7 @@ func sqliteCheio(t *testing.T, arq string) (ana, bia int64) {
 		`INSERT INTO ocorrencias VALUES ('o1', 'lobo', 'chefe', 1, NULL, 'aberta', 2, 3, '{}', 4), ('o2', 'lobo', 'chefe', 1, 8, 'fim', 2, 3, '{}', 4)`,
 		`INSERT INTO participacoes VALUES ('o1', 1, 5, 0.125, 1.5, 'humano', '{}', 0, 1, 9)`,
 		`INSERT INTO recompensas VALUES ('o1', 1, '{}', '{}', 1, 2, NULL)`,
+		`INSERT INTO relatos VALUES (12, 1, NULL, 'bug', 'alta', 'texto', '', 5, NULL)`,
 	} {
 		if _, err := b.exec(s); err != nil {
 			t.Fatalf("%s: %v", s, err)
@@ -123,7 +124,7 @@ func TestPostgresImportarSQLite(t *testing.T) {
 	if id, ok, err := pg.CriarConta("Nova", "senha-de-teste"); err != nil || !ok || id != 4 {
 		t.Errorf("conta nova: id=%d ok=%v err=%v", id, ok, err)
 	}
-	for tab, quer := range map[string]int64{"oauth_autorizacoes": 42, "ofertas": 71, "negocios": 91} {
+	for tab, quer := range map[string]int64{"oauth_autorizacoes": 42, "ofertas": 71, "negocios": 91, "relatos": 13} {
 		var id int64
 		if err := pg.queryRow(`SELECT nextval(pg_get_serial_sequence('` + tab + `', 'id'))`).Scan(&id); err != nil || id != quer {
 			t.Errorf("%s: próximo id %d, e deveria ser %d (%v)", tab, id, quer, err)

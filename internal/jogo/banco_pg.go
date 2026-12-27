@@ -222,6 +222,17 @@ var esquemaPostgres = []string{
 		PRIMARY KEY (origem, conta)
 	)`,
 	`CREATE INDEX IF NOT EXISTS recompensas_pendentes ON recompensas (conta) WHERE entregue_em IS NULL`,
+	`CREATE TABLE IF NOT EXISTS relatos (
+		id BIGSERIAL PRIMARY KEY,
+		autor BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		jogador BIGINT REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL,
+		gravidade TEXT NOT NULL,
+		texto TEXT NOT NULL,
+		contexto TEXT NOT NULL,
+		criado BIGINT NOT NULL,
+		resolvido BIGINT
+	)`,
 }
 
 // abrirPostgres abre o pool PostgreSQL ajustado para a mesma VPS (2 vCPU / 12 GB RAM).

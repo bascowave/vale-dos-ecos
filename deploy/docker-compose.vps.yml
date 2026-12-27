@@ -71,6 +71,7 @@ services:
       SENHA_SCRYPT: "${SENHA_SCRYPT:-manter}"
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
+      MODERADORES: "${MODERADORES:-}"
     networks:
       - vale_net
     logging: *default-logging

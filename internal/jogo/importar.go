@@ -43,6 +43,7 @@ var tabelasImportar = []tabelaImportar{
 	{"ocorrencias", "id, modelo, categoria, inicio, fim, estado, fase, semana, dados, salvo", false},
 	{"participacoes", "ocorrencia, conta, nivel, contribuicao, desempenho, modo, modos, mortes, elegivel, pontos", false},
 	{"recompensas", "origem, conta, premio, resta, criado, pago_em, entregue_em", false},
+	{"relatos", "id, autor, jogador, tipo, gravidade, texto, contexto, criado, resolvido", true},
 }
 
 const importarBloco = 200 // linhas por INSERT: longe do limite de 65535 parâmetros do PostgreSQL

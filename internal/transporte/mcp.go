@@ -76,6 +76,8 @@ type Mcp struct {
 	mu                 sync.Mutex // protege baldes (lido fora da trava do mundo)
 	toolsListSemFolego json.RawMessage
 	toolsListComFolego json.RawMessage
+	toolsModSemFolego  json.RawMessage // o mesmo catálogo, com a ferramenta moderar
+	toolsModComFolego  json.RawMessage
 }
 
 type baldeChamadas struct {
@@ -90,6 +92,8 @@ func NewMcp(s *Servidor) *Mcp {
 	comConq := s.mundo.Feitos != nil && s.mundo.Feitos.Mostra()
 	toolsSem, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, false)})
 	toolsCom, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, true)})
+	modSem, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comConq, false), ferramentaModerar())})
+	modCom, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comConq, true), ferramentaModerar())})
 	m := &Mcp{
 		srv:                s,
 		cursores:           map[int64]int64{},
@@ -97,6 +101,8 @@ func NewMcp(s *Servidor) *Mcp {
 		baldes:             map[int64]*baldeChamadas{},
 		toolsListSemFolego: toolsSem,
 		toolsListComFolego: toolsCom,
+		toolsModSemFolego:  modSem,
+		toolsModComFolego:  modCom,
 	}
 	go func() {
 		tk := time.NewTicker(time.Minute)
@@ -306,6 +312,12 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, ctx cont
 		m.srv.mundo.Travar()
 		comFolego := m.srv.mundo.Folego
 		m.srv.mundo.Destravar()
+		if m.srv.mundo.Moderacao.Tem(conta) {
+			if comFolego {
+				return rpcResultado(id, m.toolsModComFolego)
+			}
+			return rpcResultado(id, m.toolsModSemFolego)
+		}
 		if comFolego {
 			return rpcResultado(id, m.toolsListComFolego)
 		}
@@ -455,6 +467,9 @@ var errSemPersonagem = errors.New("Não consegui abrir seu personagem.")
 func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[string]bool, ctx context.Context) (saida toolResult) {
 	if nome == "aguardar" {
 		return m.toolAguardar(args, conta, ctx)
+	}
+	if nome == "moderar" && m.srv.mundo.Moderacao.Tem(conta) {
+		return m.moderar(args, conta, escopos)
 	}
 	defer func() {
 		if r := recover(); r != nil {
