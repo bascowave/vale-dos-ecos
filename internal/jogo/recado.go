@@ -56,6 +56,11 @@ func (c *Contratos) trazRecado(p *Jogador, chefe string) string {
 	return ""
 }
 
+// entregouRecado diz se a história do recado já acabou para o personagem: para ele, o brejo se calou.
+func (c *Contratos) entregouRecado(p *Jogador) bool {
+	return c.Quadro(p, "pouso").Missao >= len(Historias["pouso"].Missoes)
+}
+
 // dizerRecado trata a fala de quem está nessa etapa. Devolve false quando é conversa comum, que segue para o chat.
 func (c *Contratos) dizerRecado(p *Jogador, texto string) (Resultado, bool) {
 	m := c.mundo

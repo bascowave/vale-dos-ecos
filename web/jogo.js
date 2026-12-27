@@ -253,7 +253,7 @@ function efeito(f, t) {
   else if (f.k === 'nivel') flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
   else if (f.k === 'conquista') flutuantes.push({ x: f.x, y: f.y, s: 'Conquista épica', cor: cor.nivel, t, grande: 1 });
   else if (f.k === 'fala') baloes.set(f.i, { s: f.s, t, ate: t + 3500 + f.s.length * 45, px: f.x, py: f.y });
-  else if (f.k === 'sussurro') sussurros.push({ x: f.x, y: f.y, s: f.s, t });
+  else if (f.k === 'sussurro') brejoCalado() || sussurros.push({ x: f.x, y: f.y, s: f.s, t });
   else if (f.k === 'ponto') apanhou.set(f.x + ',' + f.y, t);
   else if (f.k === 'pensar') baloes.set(f.i, { s: f.s, t, ate: t + 5000, eco: 1 });
   else covil.efeito(f, t);
@@ -654,6 +654,8 @@ addEventListener('keydown', e => {
 /** Espaço: coleta, ataca ou pega o que estiver mais perto. Apertar de novo em seguida passa para o próximo. */
 let pulados = new Set(), agiuEm = 0;
 /** Os inimigos com nome que são a etapa atual de alguma missão, com o lugar em que aparecem. */
+// O sussurro sai para todos que estão perto; quem já entregou o recado não o ouve mais.
+const brejoCalado = () => J.eu?.quadros.pouso?.missao >= J.mundo.historias.pouso.missoes.length;
 const meusDesafios = () => Object.entries(J.eu?.quadros ?? {}).filter(([, q]) => q.etapa !== null && q.etapa < q.etapas).map(([id, q]) => J.mundo.historias[id].missoes[q.missao].etapas[q.etapa]).filter(e => e.tipo === 'desafio').map(e => ({ id: e.alvo, ...J.mundo.desafios[e.alvo] }));
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();

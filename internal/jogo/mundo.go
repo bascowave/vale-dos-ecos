@@ -3059,12 +3059,12 @@ func (m *Mundo) isolar(id string, f func()) {
 	f()
 }
 
-// sussurrar: o brejo sussurra de vez em quando, por perto de quem está passando por lá.
+// sussurrar: o brejo sussurra de vez em quando, por perto de quem está passando por lá e ainda não entregou o recado.
 func (m *Mundo) sussurrar() {
 	m.sussurroEm = m.Agora + 3000
 	la := []*Jogador{}
 	for _, p := range m.Jogadores {
-		if p.Conexoes > 0 && p.RenasceEm == 0 {
+		if p.Conexoes > 0 && p.RenasceEm == 0 && !m.Contratos.entregouRecado(p) {
 			if l := m.Mapa.LugarEm(p.X, p.Y); l != nil && l.ID == "brejo" {
 				la = append(la, p)
 			}
