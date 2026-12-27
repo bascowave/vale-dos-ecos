@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -828,5 +829,64 @@ func TestCacheSessoesEEviccaoSincrona(t *testing.T) {
 	b.sessoesCache.Delete(resumo(tokA4))
 	if c, ok := b.ContaDaSessaoRapida(tokA4); !ok || c != ana {
 		t.Fatalf("fallback RO em cache miss falhou: %d %v", c, ok)
+	}
+}
+
+func TestAlterarSenhaRespeitaNaVez(t *testing.T) {
+	b, err := Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Fechar()
+
+	ana, ok, err := b.CriarConta("AnaNaVez", "senha inicial ok")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: %d %v %v", ana, ok, err)
+	}
+	tok, err := b.CriarSessao(ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	soltar := make(chan struct{})
+	lotou := make(chan struct{}, 1)
+	var wg sync.WaitGroup
+	total := ArgonConcorrencia() + argonMaxEsperando + 4
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, nerr := NaVez(func() (struct{}, error) {
+				<-soltar
+				return struct{}{}, nil
+			})
+			if errors.Is(nerr, ErrOcupado) {
+				select {
+				case lotou <- struct{}{}:
+				default:
+				}
+			}
+		}()
+	}
+	select {
+	case <-lotou:
+	case <-time.After(5 * time.Second):
+		close(soltar)
+		wg.Wait()
+		t.Fatal("não conseguiu encher a fila NaVez")
+	}
+
+	err = b.AlterarSenha(ana, "outra senha forte")
+	close(soltar)
+	wg.Wait()
+
+	if !errors.Is(err, ErrOcupado) {
+		t.Fatalf("AlterarSenha com NaVez cheia = %v, esperado ErrOcupado", err)
+	}
+	if _, ok := b.ContaDaSessaoRapida(tok); !ok {
+		t.Fatal("sessão não deveria ter sido invalidada quando AlterarSenha devolve ErrOcupado")
+	}
+	if id, ok, err := b.ConferirSenha("AnaNaVez", "senha inicial ok"); err != nil || !ok || id != ana {
+		t.Fatalf("senha antiga deveria continuar válida: id=%d ok=%v err=%v", id, ok, err)
 	}
 }

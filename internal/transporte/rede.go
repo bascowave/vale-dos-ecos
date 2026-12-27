@@ -483,6 +483,23 @@ func (r *Rede) EncerrarSessao(token string) {
 	}
 }
 
+// EncerrarSessoesDaConta expulsa todas as abas abertas da conta, exceto as que já usam excetoToken.
+func (r *Rede) EncerrarSessoesDaConta(conta int64, excetoToken string) {
+	if conta == 0 {
+		return
+	}
+	r.mundo.Travar()
+	defer r.mundo.Destravar()
+	for _, c := range r.snapshotConexoes() {
+		c.stMu.Lock()
+		bate := c.p != nil && c.p.D.ID == conta && (excetoToken == "" || c.sessao != excetoToken)
+		c.stMu.Unlock()
+		if bate {
+			r.expulsar(c)
+		}
+	}
+}
+
 // DesativarConta marca a exclusão, expulsa todas as abas da conta e tira o personagem do vale.
 // Devolve quando a conta será apagada.
 func (r *Rede) DesativarConta(conta, em int64) (int64, error) {

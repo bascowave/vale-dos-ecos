@@ -18,7 +18,7 @@ import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA,
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
-import { ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
+import { abrirTrocaSenha, ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
@@ -184,6 +184,12 @@ function conectar() { rede.conectar(); }
 /** O servidor lê o cookie quando a conexão abre: depois de entrar ou sair, abre outra. */
 function reconectar() { faixa(); rede.reconectar(); }
 function guardarDentro(sim) { J.dentro = sim; if (sim) localStorage.setItem('vale.dentro', '1'); else localStorage.removeItem('vale.dentro'); }
+function sessaoTerminou() {
+  semSessao = true;
+  if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.';
+  recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' });
+}
+let trocandoSenha = false, sessaoCaiuNaTroca = false;
 function receber(m) {
   const t = performance.now(); if (caiu) faixa(false);
   switch (m.t) {
@@ -222,7 +228,7 @@ function receber(m) {
       vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
-    case 'sessao_invalida': semSessao = true; if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.'; recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' }); break;
+    case 'sessao_invalida': if (trocandoSenha) { sessaoCaiuNaTroca = true; break; } sessaoTerminou(); break;
     case 'eu': {
       const eq = m.equipado ?? {};
       if (equipadoAntes) {
@@ -1054,6 +1060,23 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
+J.trocarSenha = () => abrirTrocaSenha({
+  nome: J.nome,
+  aoEnviar: async dados => {
+    trocandoSenha = true; sessaoCaiuNaTroca = false;
+    try {
+      await pedir('/api/conta/senha', dados);
+      trocandoSenha = false; sessaoCaiuNaTroca = false;
+      rede.silenciar();
+      reconectar();
+    } catch (x) {
+      trocandoSenha = false;
+      if (sessaoCaiuNaTroca) { sessaoCaiuNaTroca = false; sessaoTerminou(); x.sessaoCaiu = true; }
+      throw x;
+    }
+  },
+  aoTrocar: () => avisar('Senha alterada. As outras sessões foram encerradas.', 'bom'),
+});
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
 J.excluirConta = () => abrirExclusao({ nome: J.nome, aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); } });
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
