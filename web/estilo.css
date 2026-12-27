@@ -499,8 +499,8 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   .ir-para .acoes button.forte { align-self: end; min-height: 44px; padding-inline: 18px; }
   .legenda { grid-template-columns: repeat(3, minmax(0, 1fr)); font-size: 12.5px; gap: 4px 6px; padding: 7px 8px; }
 }
-/* Mobile Retrato e previews estreitos (<=820px): grid único impede colisão entre Player, Minimapa, Boss Bar e Grupo. */
-@media (max-width: 820px) {
+/* Mobile Retrato e previews estreitos (<=820px): grid único impede colisão entre Player, Minimapa, Boss Bar e Grupo. O celular deitado fica de fora: tem o próprio bloco abaixo. */
+@media (max-width: 559px), (max-width: 820px) and (orientation: portrait), (max-width: 820px) and (min-height: 501px) {
   #hud-topo { position: fixed; top: calc(10px + var(--topo)); bottom: auto; left: calc(10px + var(--esq)); right: calc(10px + var(--dir)); display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: max-content; gap: 6px 8px; align-items: start; }
   #lado-par { position: static; display: contents; }
   #lado { position: static; grid-column: 1; grid-row: 1; width: 100%; max-width: 236px; max-height: none; overflow: visible; gap: 5px; }
