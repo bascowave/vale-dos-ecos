@@ -1,5 +1,6 @@
 // Painéis da interface. Todo texto entra por textContent: nada vindo de jogadores vira HTML.
 import { ESTRUTURA, iconeUrl } from './pintura.js';
+import { desenharSobreposicaoMapa, faixaNivel, iconeMapaUrl, INFO_LUGARES } from './mapa_arte.js';
 import { criarConquistas } from './conquistas.js';
 import { busto, pintarRetrato } from './personagem.js';
 import { criarEventos } from './eventos.js';
@@ -66,16 +67,59 @@ export function criarPaineis(J) {
   // Clique de mouse não deixa o foco no botão; senão o próximo Enter o aciona de novo em vez de abrir o chat. Pelo teclado (detail 0) o foco fica.
   const soltar = ev => { if (ev.detail) ev.currentTarget.blur(); };
   const botoes = {};
+  const menuEl = $('#menu'), maisPop = $('#mais-pop');
+  const ROTULO_CURTO = { mochila: 'Bolsa', mercado: 'Troca' };
+  const btnMais = el('button', { id: 'btn-mais', type: 'button', ariaExpanded: 'false', ariaControls: 'mais-pop', ariaLabel: 'Mais painéis', onclick: ev => { soltar(ev); alternarMais(); } },
+    el('span', { class: 'mais-ico', ariaHidden: 'true' }, '⋯'),
+    el('small', { ariaHidden: 'true' }, 'Mais'),
+    el('span', { class: 'selo', hidden: true }));
+  btnMais.dataset.nome = 'Mais';
+  const atualizarMeiaMenu = () => { if (menuEl) document.documentElement.style.setProperty('--meia-menu', Math.round(menuEl.getBoundingClientRect().width / 2) + 'px'); };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(atualizarMeiaMenu).observe(menuEl);
+  function fecharMais() {
+    if (!maisPop.hidden) { maisPop.hidden = true; btnMais.setAttribute('aria-expanded', 'false'); }
+  }
+  function atualizarSeloMais() {
+    let soma = 0, temAlerta = false;
+    for (const [id] of MENU) {
+      const b = botoes[id]; if (!b || b.hidden) continue;
+      if (getComputedStyle(b).display === 'none') {
+        const s = b.lastElementChild;
+        if (s && !s.hidden && s.textContent) { const n = Number(s.textContent); if (Number.isFinite(n)) soma += n; else temAlerta = true; }
+      }
+    }
+    const sm = btnMais.lastElementChild;
+    const txt = soma > 0 ? String(soma) : temAlerta ? '!' : '';
+    sm.hidden = !txt; sm.textContent = txt;
+  }
+  function renderMais() {
+    const ocultos = MENU.filter(([id]) => botoes[id] && !botoes[id].hidden && getComputedStyle(botoes[id]).display === 'none');
+    maisPop.replaceChildren(...ocultos.map(([id, rotulo]) => {
+      const s = botoes[id].lastElementChild, badge = s && !s.hidden && s.textContent;
+      return el('button', { type: 'button', role: 'menuitem', onclick: () => { fecharMais(); alternar(id); } },
+        img('ui_' + id), el('span', {}, rotulo), badge ? el('span', { class: 'selo' }, badge) : null);
+    }));
+  }
+  function alternarMais() {
+    const abrirPop = maisPop.hidden;
+    if (abrirPop) { J.fecharSom?.(); agenda.fechar?.(); renderMais(); }
+    maisPop.hidden = !abrirPop; btnMais.setAttribute('aria-expanded', String(abrirPop));
+  }
+  document.addEventListener('pointerdown', e => { if (!maisPop.hidden && !e.target.closest?.('#mais-pop, #btn-mais')) fecharMais(); });
+  addEventListener('resize', () => { fecharMais(); atualizarSeloMais(); atualizarMeiaMenu(); });
   function botaoDoMenu([id, rotulo, tecla], antes = null) {
-    const T = tecla.toUpperCase(), b = botoes[id] = el('button', { class: id === 'eco' ? 'eco' : '', onclick: ev => { soltar(ev); alternar(id); }, ariaPressed: 'false', ariaLabel: rotulo, ariaKeyshortcuts: T }, img('ui_' + id), el('kbd', { ariaHidden: 'true' }, T), el('small', { ariaHidden: 'true' }, rotulo), el('span', { class: 'selo', hidden: true }));
-    b.dataset.nome = rotulo; b.dataset.painel = id; $('#menu').insertBefore(b, antes);
+    const T = tecla.toUpperCase(), curto = ROTULO_CURTO[id] ?? rotulo;
+    const b = botoes[id] = el('button', { class: id === 'eco' ? 'eco' : '', onclick: ev => { soltar(ev); fecharMais(); alternar(id); }, ariaPressed: 'false', ariaLabel: rotulo, ariaKeyshortcuts: T }, img('ui_' + id), el('kbd', { ariaHidden: 'true' }, T), el('small', { ariaHidden: 'true' }, curto), el('span', { class: 'selo', hidden: true }));
+    b.dataset.nome = rotulo; b.dataset.painel = id; menuEl.insertBefore(b, antes);
   }
   for (const m of MENU) botaoDoMenu(m);
+  menuEl.append(btnMais);
   ligarLetras(comLetras); botoes.conquistas.hidden = true;
   /** Selo no canto do botão; `motivo` entra na dica e no nome lido em voz alta. */
   function selo(id, texto, motivo) {
     const b = botoes[id], s = b.lastElementChild, nome = MENU.find(m => m[0] === id)[1] + (texto ? `: ${motivo}` : '');
-    if (b.dataset.nome === nome) return; b.dataset.nome = nome; b.setAttribute('aria-label', nome); s.hidden = !texto; s.textContent = texto || '';
+    if (b.dataset.nome !== nome) { b.dataset.nome = nome; b.setAttribute('aria-label', nome); s.hidden = !texto; s.textContent = texto || ''; }
+    atualizarSeloMais();
   }
   $('#f-ouro').append(img('moeda'), el('span'));
   $('#fechar').addEventListener('click', fechar); $('#f-rosto').addEventListener('click', ev => { soltar(ev); verPerfil(null); });
@@ -137,11 +181,20 @@ export function criarPaineis(J) {
   $('#f-comer').addEventListener('click', ev => { soltar(ev); comer(); });
   let comidaVista = '';
   function botaoDeComer(e) {
-    const b = $('#f-comer'), k = comida(), v = k ? `${k}|${e.mochila[k]}` : ''; b.hidden = !k; b.classList.toggle('chama', !!k && (e.vida < e.vidaMax / 2 || e.veneno)); if (v === comidaVista) return; comidaVista = v; if (!k) return;
-    b.replaceChildren(img(k)); b.title = `Comer ${nome(k)} (Q): cura ${J.mundo.itens[k].cura}. Você tem ${e.mochila[k]}`; b.setAttribute('aria-label', `Comer ${nome(k)}, cura ${J.mundo.itens[k].cura}`);
+    const b = $('#f-comer'), k = comida(), n = k ? (e.mochila[k] ?? 0) : 0, al = !!(k && e.veneno && J.mundo.itens[k].antidoto);
+    const v = k ? `${k}|${n}|${al ? 1 : 0}` : '';
+    b.hidden = !k; b.classList.toggle('chama', !!k && (e.vida < e.vidaMax / 2 || e.veneno));
+    if (v === comidaVista) return; comidaVista = v; if (!k) return;
+    b.replaceChildren(img(k), el('kbd', { ariaHidden: 'true' }, 'Q'), el('span', { class: 'qtd', ariaHidden: 'true' }, `×${n}`), ...(al ? [el('span', { class: 'alerta-ven', ariaHidden: 'true' }, '!')] : []));
+    b.title = `Comer ${nome(k)} (Q): cura ${J.mundo.itens[k].cura}. Você tem ${n}`;
+    b.setAttribute('aria-label', `Comer ${nome(k)}, cura ${J.mundo.itens[k].cura}, ${n} na mochila`);
   }
   const trocarControle = () => { const e = J.eu; J.enviar({ t: e.assumido || e.plano?.situacao === 'pausado' ? 'devolver' : agenteNoComando(e) ? 'assumir' : 'parar' }); };
   $('#c-botao').addEventListener('click', trocarControle);
+  $('#c-quem-btn')?.addEventListener('click', ev => {
+    soltar(ev); const cm = $('#comando'), exp = cm.classList.toggle('expandido');
+    ev.currentTarget.setAttribute('aria-expanded', String(exp));
+  });
 
   let noGrupo = false;
   $('#canal').addEventListener('click', () => { noGrupo = !noGrupo; pintarCanal(); $('#fala').focus(); });
@@ -149,7 +202,15 @@ export function criarPaineis(J) {
   /** Quadro lateral, aviso de convite e canal do chat. */
   function grupoMudou() {
     const { membros, lider, convites } = J.grupo, outros = membros.filter(m => m.i !== J.id), q = $('#equipe'); q.hidden = !outros.length;
-    q.replaceChildren(...outros.map(m => el('div', { class: m.v === undefined ? 'ausente' : '' }, el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + ({ a: ' · IA', r: ' · rotina' }[m.c] ?? '') + (m.i === lider ? ' · lidera' : '')), el('span', { class: 'fraco peq' }, m.v === undefined ? 'fora do vale' : m.v <= 0 ? 'caiu' : J.mundo && Math.max(Math.abs(m.x - (J.ent.get(J.id)?.x ?? m.x)), Math.abs(m.y - (J.ent.get(J.id)?.y ?? m.y))) > 20 ? 'longe' : `combate ${m.l}`)), el('div', { class: 'barra vida', role: 'img', ariaLabel: `Vida ${m.v ?? 0} de ${m.m ?? 0}` }, el('i', { style: `width:${m.m ? (100 * Math.max(0, m.v)) / m.m : 0}%` })))));
+    q.replaceChildren(
+      el('div', { class: 'eq-topo' }, el('strong', {}, `Grupo (${membros.length})`), el('span', {}, lider === J.id ? 'Líder: você' : '')),
+      ...outros.map(m => {
+        const estado = m.v === undefined ? 'fora do vale' : m.v <= 0 ? 'caiu' : J.mundo && Math.max(Math.abs(m.x - (J.ent.get(J.id)?.x ?? m.x)), Math.abs(m.y - (J.ent.get(J.id)?.y ?? m.y))) > 20 ? 'longe' : `${m.v}/${m.m}`;
+        return el('div', { class: 'eq-membro' + (m.v === undefined ? ' ausente' : '') },
+          el('div', { class: 'linha' }, el('strong', { class: 'q-' + m.c }, m.nome + ({ a: ' · IA', r: ' · rotina' }[m.c] ?? '')), el('span', { class: 'eq-hp fraco' }, estado)),
+          el('div', { class: 'barra vida', role: 'img', ariaLabel: `Vida ${m.v ?? 0} de ${m.m ?? 0}` }, el('i', { style: `width:${m.m ? (100 * Math.max(0, m.v)) / m.m : 0}%;background:${m.v > 0 ? '#7cc46a' : 'var(--vida)'}` })));
+      }),
+    );
     $('#canal').hidden = !membros.length; if (!membros.length && noGrupo) { noGrupo = false; pintarCanal(); }
     selo('grupo', convites.length, convites.length === 1 ? '1 convite' : `${convites.length} convites`);
     if (aberto === 'grupo') desenhar();
@@ -222,9 +283,23 @@ export function criarPaineis(J) {
 
   // ----- Eventos -----
   const ev = criarEventos(J, { el, img, num, nome, abas: (...a) => abas(...a), selecao: (...a) => selecao(...a), confirma, plano, nivelEm: nv, verPerfil, aberto: () => aberto === 'eventos', desenhar, selo: (t, motivo) => botoes.eventos && selo('eventos', t, motivo) });
-  const agenda = criarAgenda(J, { el, ev, confirma, nivelEm: nv, abrir: id => abrir(id), pequena: () => pequena.matches });
-  /** O botão só entra no menu se o servidor tem eventos. */
-  function ligarEventos() { if (botoes.eventos) return; const m = ['eventos', 'Eventos', 'v']; MENU.splice(MENU.findIndex(q => q[0] === 'mapa'), 0, m); botaoDoMenu(m, botoes.mapa); document.body.classList.add('com-eventos'); ligarLetras(comLetras); }
+  const agenda = criarAgenda(J, { el, ev, confirma, nivelEm: nv, abrir: id => abrir(id), pequena: () => pequena.matches, aoAbrir: () => { J.fecharSom?.(); fecharMais(); } });
+  /** O botão só entra no menu se o servidor tem eventos; conquistas vai antes do Eco para manter simetria 5 + Eco + 5 no desktop. */
+  function ligarEventos() {
+    if (botoes.eventos) return;
+    const m = ['eventos', 'Eventos', 'v'];
+    MENU.splice(MENU.findIndex(q => q[0] === 'mapa'), 0, m);
+    botaoDoMenu(m, botoes.mapa);
+    const ic = MENU.findIndex(q => q[0] === 'conquistas'), ie = MENU.findIndex(q => q[0] === 'eco');
+    if (ic >= 0 && ie >= 0 && ic > ie) {
+      const [mc] = MENU.splice(ic, 1);
+      MENU.splice(ie, 0, mc);
+      menuEl.insertBefore(botoes.conquistas, botoes.eco);
+    }
+    document.body.classList.add('com-eventos');
+    ligarLetras(comLetras);
+    atualizarMeiaMenu();
+  }
 
   function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
   function abrir(id, aba, npc = null) { if (!id) return; if ($('#painel').hidden || aberto !== id) J.som?.ui('abrir'); if (pequena.matches && conversaAberta) { conversaAberta = rapida = false; pintarConversa(); } aberto = id; falando = npc; for (const f of Object.values(filtros)) f.q = ''; $('#painel').classList.toggle('do-eco', id === 'eco'); if (id === 'perfil') pedirPerfil(); if (id === 'eventos') ev.aoAbrir(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'conquistas') cq.abriu(); if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(true);
@@ -243,21 +318,159 @@ export function criarPaineis(J) {
   function folego(f) {
     const c = $('#f-folego'); c.hidden = !f; if (!f) return;
     const cheio = f.rendimento === 100, texto = cheio ? `Horas cheias: ${horasMin(f.resta_minutos)}` : f.resta_minutos ? `Rende ${f.rendimento}% por ${horasMin(f.resta_minutos)}` : `Rende ${f.rendimento}% até as 3 h`;
-    const bonus = cheio && f.descanso_minutos ? ' · descanso +50%' : '', [t, b] = c.children; c.classList.toggle('menor', !cheio);
-    t.textContent = texto + bonus; b.firstElementChild.style.width = (f.faixa_minutos ? (100 * f.resta_minutos) / f.faixa_minutos : 0) + '%'; b.setAttribute('aria-label', texto);
+    const meta = f.vitorias_cheias > 0 ? `${f.vitorias_cheias} ${f.vitorias_cheias === 1 ? 'vitória cheia' : 'vitórias cheias'}` : '';
+    const b = c.querySelector('.barra.folego'); c.classList.toggle('menor', !cheio); c.classList.toggle('cheio', cheio && !f.descanso_minutos);
+    $('#f-folego-txt').textContent = texto;
+    $('#f-folego-meta').textContent = meta;
+    b.firstElementChild.style.width = (f.faixa_minutos ? (100 * f.resta_minutos) / f.faixa_minutos : 0) + '%';
+    b.setAttribute('aria-label', `${texto}${meta ? ` · ${meta}` : ''}`);
     c.title = `Caçar, coletar e fabricar gastam o fôlego do dia; andar, conversar e negociar não.${f.descanso_minutos ? ` Descansado: 50% a mais de experiência por ${horasMin(f.descanso_minutos)}.` : ''} Renova às 3 h de Brasília, em ${horasMin(f.renova_minutos)}.`;
+  }
+
+  let xpAnterior = null, ultimoGanho = null, periciaAtiva = 'combate', lugarSig = '', alvoSig = '', agirSig = '', chipsSig = '';
+  const ABREV_SLOT = { arma: 'Esp.', armadura: 'Cota', machado: 'Mac.', picareta: 'Pic.', vara: 'Vara', foice: 'Foice' };
+  const ICO_CICLO = {
+    dia: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="4" width="4" height="4" fill="#ffd27a"/><rect x="3" y="5" width="6" height="2" fill="#ffd27a"/><rect x="5" y="3" width="2" height="6" fill="#ffd27a"/><rect x="5" y="0" width="2" height="2" fill="#ffd27a"/><rect x="5" y="10" width="2" height="2" fill="#ffd27a"/><rect x="0" y="5" width="2" height="2" fill="#ffd27a"/><rect x="10" y="5" width="2" height="2" fill="#ffd27a"/><rect x="2" y="2" width="1" height="1" fill="#ffeec2"/><rect x="9" y="2" width="1" height="1" fill="#ffeec2"/><rect x="2" y="9" width="1" height="1" fill="#ffeec2"/><rect x="9" y="9" width="1" height="1" fill="#ffeec2"/></svg>',
+    noite: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="2" width="4" height="2" fill="#9cc9ff"/><rect x="3" y="4" width="3" height="4" fill="#9cc9ff"/><rect x="4" y="8" width="4" height="2" fill="#9cc9ff"/><rect x="8" y="3" width="1" height="1" fill="#fff6e0"/></svg>',
+  };
+  function atualizarBarraXp(e, euEnt) {
+    const z = euEnt?.z, pAcao = z && J.mundo.pericias[z] ? z : null;
+    if (pAcao) periciaAtiva = pAcao;
+    else if (ultimoGanho && performance.now() < ultimoGanho.ate) periciaAtiva = ultimoGanho.pericia;
+    else periciaAtiva = 'combate';
+    const p = periciaAtiva, n = nv(p), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
+    const pct = ate > de ? Math.min(100, Math.floor((100 * (e.xp[p] - de)) / (ate - de))) : 100;
+    const bx = document.querySelector('#ficha .barra.xp');
+    bx.firstElementChild.style.width = pct + '%';
+    bx.setAttribute('aria-label', ate > de ? `${J.mundo.pericias[p]}: ${pct}% para o nível ${n + 1}` : `${J.mundo.pericias[p]}: nível máximo`);
+    const bonus = ultimoGanho && ultimoGanho.pericia === p && performance.now() < ultimoGanho.ate ? ` · +${num(ultimoGanho.delta)} XP` : '';
+    const fx = $('#f-xp');
+    fx.textContent = ate > de ? `${J.mundo.pericias[p]} ${pct}%${bonus}` : `${J.mundo.pericias[p]} máx.`;
+    fx.classList.toggle('pulso', !!bonus);
+    const sec = p === 'combate' ? Object.keys(e.xp).filter(k => k !== 'combate').sort((a, b) => e.xp[b] - e.xp[a])[0] : 'combate';
+    $('#f-xp-sec').textContent = sec ? `${J.mundo.pericias[sec]} ${nv(sec)}` : '';
+  }
+  function atualizarEstadoChips(e) {
+    const eq = Object.entries(e.equipado ?? {}).filter(([, k]) => !!k);
+    const gastos = eq.filter(([, k]) => (e.desgaste[k] ?? 0) >= 60).sort((a, b) => (e.desgaste[b[1]] ?? 0) - (e.desgaste[a[1]] ?? 0));
+    const chips = [];
+    if (e.veneno) chips.push(['perigo', 'Veneno']);
+    if (e.fuga) chips.push(['aviso', 'Recuando']);
+    if (e.folego?.descanso_minutos > 0) chips.push(['eco', 'Descanso +50%']);
+    if (e.chao?.length > 0) chips.push(['aviso', `${e.chao.length} no chão`]);
+    if (gastos.length) {
+      const [sl, k] = gastos[0], resta = Math.max(0, Math.floor(100 - (e.desgaste[k] ?? 0)));
+      chips.push([resta <= 10 ? 'perigo' : 'aviso', `⚠ ${ABREV_SLOT[sl] ?? sl} ${resta}%`, 'so-chip-mobile']);
+    }
+    const visSlots = eq.filter(([sl]) => ['arma', 'armadura', 'machado', 'picareta'].includes(sl)).slice(0, 4);
+    const sig = JSON.stringify([chips, visSlots.map(([sl, k]) => [sl, k, Math.floor(e.desgaste[k] ?? 0)])]);
+    if (sig === chipsSig) return; chipsSig = sig;
+    $('#f-chips').replaceChildren(...chips.map(([cl, tx, extra]) => el('span', { class: `chip ${cl}` + (extra ? ' ' + extra : '') }, tx)));
+    $('#f-desgaste').replaceChildren(...visSlots.map(([sl, k]) => {
+      const dg = Math.floor(e.desgaste[k] ?? 0), resta = Math.max(0, 100 - dg);
+      return el('div', { class: 'eq-mini' + (dg >= 90 ? ' crit' : dg >= 60 ? ' gasto' : ''), title: `${nome(k)}: ${resta}% restante` },
+        img(k), el('div', { class: 'uso-mini' }, el('i', { style: `width:${resta}%` })));
+    }));
+    $('#f-estado').hidden = !chips.length && !visSlots.length;
   }
 
   function atualizar() {
     const e = J.eu; if (!e || !J.mundo) return;
-    const [bv, bx] = document.querySelectorAll('#ficha .barra'), n = nv('combate'), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
+    if (xpAnterior) {
+      for (const [k, v] of Object.entries(e.xp)) {
+        const d = v - (xpAnterior[k] ?? v);
+        if (d > 0) { ultimoGanho = { pericia: k, delta: d, ate: performance.now() + 3500 }; break; }
+      }
+    }
+    xpAnterior = { ...e.xp };
+    const bv = document.querySelector('#ficha .barra.vida'), n = nv('combate');
     bv.firstElementChild.style.width = (100 * e.vida) / e.vidaMax + '%'; $('#f-pv').textContent = `${e.vida} / ${e.vidaMax}`; bv.setAttribute('aria-label', `Vida ${e.vida} de ${e.vidaMax}`);
-    bx.firstElementChild.style.width = Math.min(100, (100 * (e.xp.combate - de)) / (ate - de)) + '%'; bx.setAttribute('aria-label', ate > de ? `Experiência de combate: ${Math.min(100, Math.floor((100 * (e.xp.combate - de)) / (ate - de)))}% para o nível ${n + 1}` : 'Experiência de combate: nível máximo'); $('#f-nivel').textContent = n; $('#f-nivel').title = `Nível de combate ${n}`; $('#f-rosto').setAttribute('aria-label', `Abrir perfil. Nível de combate ${n}`); $('#f-ouro').lastElementChild.textContent = num(e.ouro); $('#f-ouro').title = `${num(e.ouro)} de ouro`;
-    $('#f-xp').textContent = ate > de ? `${Math.min(100, Math.floor((100 * (e.xp.combate - de)) / (ate - de)))}% para o ${n + 1}` : 'nível máximo';
+    $('#f-nivel').textContent = `Nv. ${n}`; $('#f-nivel').title = `Nível de combate ${n}`; $('#f-rosto').setAttribute('aria-label', `Abrir perfil. Nível de combate ${n}`);
+    $('#f-ouro').lastElementChild.textContent = num(e.ouro); $('#f-ouro').title = `${num(e.ouro)} de ouro`;
+    $('#f-atq').replaceChildren('ATQ ', el('b', {}, num(e.ataque)));
+    $('#f-def').replaceChildren('DEF ', el('b', {}, num(e.defesa)));
+    const total = Object.values(e.mochila).reduce((a, b) => a + b, 0), quase = total >= Math.ceil(e.espacos * 0.8), cheia = total >= e.espacos;
+    const fBolsa = $('#f-bolsa'); fBolsa.textContent = `Bolsa ${total}/${e.espacos}`; fBolsa.classList.toggle('quase', quase && !cheia); fBolsa.classList.toggle('cheia', cheia);
+    atualizarBarraXp(e, J.ent.get(J.id));
+    atualizarEstadoChips(e);
     const prontos = Object.keys(e.quadros).reduce((s, id) => s + prontosEm(id), 0); selo('contratos', prontos, prontos === 1 ? '1 pronto para entregar' : `${prontos} prontos para entregar`);
-    const cheia = Object.values(e.mochila).reduce((a, b) => a + b, 0) >= e.espacos; selo('mochila', e.chao.length || (cheia && '!'), [cheia && 'cheia', e.chao.length && `${e.chao.length} no chão`].filter(Boolean).join(', '));
+    const seloBolsa = e.chao.length ? String(e.chao.length) : cheia ? '!' : quase ? String(total) : 0;
+    selo('mochila', seloBolsa, [cheia && 'cheia', quase && `${total}/${e.espacos}`, e.chao.length && `${e.chao.length} no chão`].filter(Boolean).join(', '));
     const r = e.aparencia + '|' + (e.equipado.armadura ?? ''); if (r !== rosto) { rosto = r; $('#f-rosto').replaceChildren(busto(e.aparencia, e.equipado.armadura)); if (aberto === 'perfil' && !quem) pedirPerfil(); }
-    botoes.conquistas.hidden = !cq.ligadas(); selo('conquistas', ...cq.selo()); botaoDeComer(e); folego(e.folego); comando(e); ev.mudou(); if (aberto) desenhar();
+    botoes.conquistas.hidden = !cq.ligadas(); selo('conquistas', ...cq.selo()); botaoDeComer(e); folego(e.folego); comando(e); ev.mudou(); atualizarMeiaMenu(); if (aberto) desenhar();
+  }
+
+  /** Atualização periódica (200 ms): lugar/ciclo dia-noite/coordenadas, Target Frame, Boss Bar e botão contextual Agir. */
+  function pintarHud(euEnt, t, lugarOverride = null) {
+    if (!J.mundo || !J.eu) return;
+    atualizarBarraXp(J.eu, euEnt);
+    ev.cartao();
+    // Pílula unificada #f-lugar
+    const fl = $('#f-lugar');
+    if (euEnt) {
+      const l = lugarOverride ?? J.lugarDe(euEnt.x, euEnt.y), seguro = !lugarOverride && !!l && (l.id === 'vila' || l.vilarejo);
+      const fase = ((Date.now() + (J.relogio || 0)) / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4 >= 0.25;
+      const nomeL = l?.nome ?? 'Campo aberto', faixaL = lugarOverride ? 'Masmorra' : seguro ? 'Seguro' : l?.nivel ? `Nv. ${l.nivel}` : 'Aberto';
+      const sig = `${nomeL}|${faixaL}|${noite ? 1 : 0}|${euEnt.x},${euEnt.y}`;
+      if (sig !== lugarSig) {
+        lugarSig = sig;
+        fl.classList.toggle('seguro', seguro);
+        const ico = document.createElement('span'); ico.innerHTML = noite ? ICO_CICLO.noite : ICO_CICLO.dia;
+        fl.replaceChildren(
+          el('div', { class: 'lg-linha1' }, ico.firstChild, el('span', {}, nomeL)),
+          el('div', { class: 'lg-linha2' },
+            el('span', { class: seguro ? 'lg-seg' : '' }, faixaL),
+            el('span', { class: 'so-desktop' }, `(${euEnt.x}, ${euEnt.y}) · ${noite ? 'Noite' : 'Dia'}`)));
+      }
+    } else if (lugarSig) { lugarSig = ''; fl.replaceChildren(); }
+    // Target Frame (#alvo): nunca duplica o chefe já exibido na Boss Bar
+    const alvoEl = $('#alvo'), a = J.alvoAtual?.(t), chefeId = ev.chefeAtivoId?.();
+    if (!a || a.i === chefeId || (a.k !== 'c' && a.k !== 'r')) {
+      alvoEl.hidden = true; alvoSig = '';
+    } else if (a.k === 'c') {
+      const c = J.mundo.criaturas[a.t], dif = c.nivel - nv('combate');
+      const clNv = dif <= -3 ? 'facil' : dif <= 2 ? 'ok' : 'duro';
+      const sig = `c|${a.i}|${a.v}|${a.m}|${clNv}`;
+      alvoEl.hidden = false;
+      if (sig !== alvoSig) {
+        alvoSig = sig;
+        const chips = [[c.agressivo ? 'perigo' : 'eco', c.agressivo ? 'Agressivo' : 'Pacífico']];
+        if (c.pancada) chips.push(['perigo', 'Área']);
+        if (c.veneno) chips.push(['perigo', 'Veneno']);
+        if (c.alcance) chips.push(['aviso', 'Distância']);
+        if (c.bando) chips.push(['aviso', 'Bando']);
+        alvoEl.replaceChildren(
+          el('div', { class: 'alvo-cab' }, el('strong', {}, c.nome), el('span', { class: 'alvo-nv ' + clNv }, `Nv. ${c.nivel}`)),
+          el('div', { class: 'barra vida', role: 'img', ariaLabel: `${c.nome}: ${Math.max(0, a.v)} de ${a.m}` },
+            el('i', { style: `width:${a.m ? 100 * Math.max(0, a.v) / a.m : 0}%;background:#e0506a` }),
+            el('span', {}, `${Math.max(0, a.v)} / ${a.m}`)),
+          el('div', { class: 'alvo-chips' }, chips.slice(0, 3).map(([cl, tx]) => el('span', { class: 'chip ' + cl }, tx))));
+      }
+    } else {
+      const r = J.mundo.recursos[a.t], prog = J.eu.progresso, pct = prog ? Math.min(100, Math.max(0, Math.round(100 * (1 - (prog.resta - (t - J.eu.recebido)) / prog.dur)))) : 0;
+      const sig = `r|${a.i}|${a.g}|${pct}`;
+      alvoEl.hidden = false;
+      if (sig !== alvoSig) {
+        alvoSig = sig;
+        alvoEl.replaceChildren(
+          el('div', { class: 'alvo-cab' }, el('strong', {}, r.nome), el('span', { class: 'alvo-nv ' + (nv(r.pericia) >= r.nivel ? 'ok' : 'duro') }, `${J.mundo.pericias[r.pericia]} ${r.nivel}`)),
+          el('div', { class: 'alvo-rec' }, img(r.item), el('span', {}, a.g ? (prog ? `Coletando (${pct}%)` : 'Disponível') : 'Esgotado')),
+          ...(prog ? [el('div', { class: 'barra xp' }, el('i', { style: `width:${pct}%` }))] : []));
+      }
+    }
+    // Botão contextual mobile Agir
+    const btnAgir = $('#btn-agir');
+    if (btnAgir) {
+      const ac = J.acaoProxima?.();
+      const sig = ac ? `${ac.verbo}|${ac.icone}|${ac.rotulo}` : 'nenhum';
+      if (sig !== agirSig) {
+        agirSig = sig;
+        btnAgir.disabled = !ac;
+        btnAgir.querySelector('img').src = iconeUrl(ac?.icone ?? 'espada_treino');
+        btnAgir.querySelector('span').textContent = ac?.verbo ?? 'Agir';
+        btnAgir.setAttribute('aria-label', ac?.rotulo ?? 'Nada perto para agir');
+      }
+    }
   }
 
   const tempoDe = min => (min < 60 ? `${min} min` : `${num(min / 60)} h`);
@@ -735,34 +948,158 @@ export function criarPaineis(J) {
     ];
   }
 
-  let destino = null;
+  let destino = null, hoverLugar = null, mapaAssinatura = '', mapaBaseUsada = null;
+  const NOME_ICONE = { escudo: 'Zona segura', vilarejo: 'Vilarejo', pesca: 'Pesca', minerio: 'Minério', madeira: 'Madeira', erva: 'Ervas', combate: 'Combate', chefe: 'Chefe', masmorra: 'Masmorra' };
+  const icMapa = t => el('img', { class: 'ic-mapa', src: iconeMapaUrl(t), alt: '' });
   const mapaGrande = el('canvas', { role: 'img', ariaLabel: 'Mapa do vale', id: 'mapa-grande', width: 640, height: 640 });
-  mapaGrande.addEventListener('click', ev => { const r = mapaGrande.getBoundingClientRect(); const n = J.mundo.lado, x = Math.min(n - 1, Math.floor(((ev.clientX - r.left) / r.width) * n)), y = Math.min(n - 1, Math.floor(((ev.clientY - r.top) / r.height) * n)); if (J.enviar({ t: 'ir', x, y })) { J.irPara(x, y); pintarMapa(); } });
-  /** O laço do jogo chama a cada 200 ms: andar não manda dados novos do personagem, então o painel não se redesenha sozinho. */
-  function pintarMapa() {
-    if (aberto !== 'mapa' || !J.minimapa) return; const k = 640 / (mapaGrande.clientWidth || 640), px = (a, piso) => Math.round(Math.max(a, piso * k)); // letra mínima em px de tela, mesmo com o mapa encolhido
-    const g = mapaGrande.getContext('2d'), eu = J.ent.get(J.id); g.imageSmoothingEnabled = false; g.drawImage(J.minimapa, 0, 0, 640, 640);
-    const postos = [], vaga = (s, x, y, f, h) => { g.font = `700 ${f}px Texto`; const l = g.measureText(s).width / 2; let d = 0; for (let k = 0; k < 40; k++) { d = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 4; if (!postos.some(q => x - l < q[1] && x + l > q[0] && y + d - f < q[3] && y + d - f + h > q[2])) break; } postos.push([x - l, x + l, y + d - f, y + d - f + h]); return y + d; }; // o nome que cairia sobre outro vai para a vaga mais próxima
-    for (const d of J.meusDesafios()) postos.push([d.x * 4 - 8, d.x * 4 + 8, d.y * 4 - 8, d.y * 4 + 8]); // nenhum nome cobre a marca de um desafio
-    const eventos = J.ocorrencias.filter(o => o.estado !== 'agendada').map(o => ({ o, m: ev.modelo(o), cor: ev.emCurso(o) ? '#ff9a76' : '#e9c9a0' }));
-    for (const { m, cor } of eventos) for (const [c, w] of [['#2a1b33', 7], [cor, 3]]) { const l = (m.raio * 2 + 1) * 4; g.strokeStyle = c; g.lineWidth = w; g.strokeRect((m.x - m.raio) * 4, (m.y - m.raio) * 4, l, l); } // a área da luta fica por baixo dos nomes
-    for (const l of J.mundo.lugares) { if (l.vilarejo) { g.fillStyle = '#2a1b33'; g.fillRect(l.x * 4 - 6, l.y * 4 - 6, 13, 13); g.fillStyle = '#fff6e0'; g.fillRect(l.x * 4 - 3, l.y * 4 - 3, 7, 7); g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; const f = px(15, 11), y = vaga(l.nome, l.x * 4, l.y * 4 + 6 + f, f, f); g.strokeText(l.nome, l.x * 4, y); g.fillStyle = '#fff6e0'; g.fillText(l.nome, l.x * 4, y); continue; } g.textAlign = 'center'; g.lineWidth = 5; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; const base = vaga(l.nome, l.x * 4, l.y * 4, px(19, 12), px(19, 12) + px(15, 11) + 2); for (const [s, y, f] of [[l.nome, 0, `700 ${px(19, 12)}px Texto`], [`nível ${l.nivel}`, px(15, 11) + 2, `700 ${px(15, 11)}px Texto`]]) { g.font = f; g.strokeText(s, l.x * 4, base + y); g.fillStyle = y ? '#fdf1d8' : '#ffd27a'; g.fillText(s, l.x * 4, base + y); } }
-    const quadradinho = (x, y, cor, l) => { g.fillStyle = '#2a1b33'; g.fillRect(x * 4 - l / 2 - 3, y * 4 - l / 2 - 3, l + 6, l + 6); g.fillStyle = cor; g.fillRect(x * 4 - l / 2, y * 4 - l / 2, l, l); };
-    const escrever = (s, x, y, f, cor) => { g.textAlign = 'center'; g.lineWidth = 4; g.lineJoin = 'round'; g.strokeStyle = '#2a1b33'; const b = vaga(s, x, y, f, f); g.strokeText(s, x, b); g.fillStyle = cor; g.fillText(s, x, b); };
-    for (const s of J.mundo.estruturas) { const q = sinalDe(s); if (q) escrever(q, s.x * 4 + 14, s.y * 4 - 8, px(26, 18), q === '?' ? '#7fe3c4' : '#ffd84a'); } // missão nova ou algo a entregar
-    for (const { o, m, cor } of eventos) {
-      escrever('★', m.x * 4 + 2, m.y * 4 + 10, px(26, 18), cor); if (k < 1.6 || ev.inscrito(o)) escrever(m.nome, m.x * 4 + 2, (m.y + m.raio) * 4 + px(18, 13), px(15, 11), cor);
+  const fichaMapa = el('div', { class: 'mapa-info' });
+
+  function lugarEmTile(x, y) {
+    let m = null, d = 1.2;
+    for (const l of J.mundo?.lugares ?? []) {
+      const q = Math.hypot(l.x - x, l.y - y) / Math.max(4, l.raio);
+      if (q < d) { d = q; m = l; }
     }
-    for (const d of J.meusDesafios()) { quadradinho(d.x, d.y, '#ff7a5c', 9); escrever(J.mundo.criaturas[d.id].nome, d.x * 4, d.y * 4 - 12, px(14, 11), '#ff9a76'); } // o desafio da missão e as revanches marcadas
-    for (const m of J.grupo.membros) if (m.i !== J.id && m.x !== undefined) { quadradinho(m.x, m.y, '#9cc9ff', 9); if (k < 1.6) escrever(m.nome, m.x * 4, m.y * 4 - 12, px(14, 11), '#9cc9ff'); }
-    if (J.destino) { const x = J.destino.x * 4 + 2, y = J.destino.y * 4 + 2; for (const [c, w] of [['#2a1b33', 8], ['#ffd27a', 4]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.arc(x, y, px(11, 8), 0, 7); g.stroke(); g.beginPath(); g.arc(x, y, 1, 0, 7); g.stroke(); } }
-    if (eu) { g.fillStyle = '#2a1b33'; g.fillRect(eu.px * 4 - 7, eu.py * 4 - 7, 15, 15); g.fillStyle = '#ffd27a'; g.fillRect(eu.px * 4 - 4, eu.py * 4 - 4, 9, 9); }
+    return m?.id ?? null;
+  }
+
+  function atualizarFichaMapa() {
+    if (!J.mundo || !J.eu) return;
+    const id = hoverLugar ?? destino ?? 'vila';
+    const l = J.mundo.lugares.find(q => q.id === id);
+    if (!l) return;
+    const info = INFO_LUGARES[l.id] ?? { icones: l.vilarejo ? ['vilarejo'] : [], resumo: l.descricao };
+    const faixa = faixaNivel(l, nv('combate'));
+    const badges = (info.icones ?? []).map(ic => el('span', { class: 'mapa-badge' }, icMapa(ic), NOME_ICONE[ic] ?? ic));
+    const chefeMeta = info.chefe;
+    let chefeLinha = null;
+    if (chefeMeta) {
+      const cVivo = (agenda.chefes?.() ?? []).find(c => c.tipo === chefeMeta.tipo);
+      const estado = cVivo?.volta ? 'Renascendo' : cVivo?.luta ? `Em luta (${cVivo.vida}%)` : 'De pé agora';
+      const icChefe = cVivo?.volta ? 'chefe_renascendo' : cVivo?.luta ? 'chefe_luta' : 'chefe';
+      chefeLinha = el('div', { class: 'mapa-chefe ' + (cVivo?.volta ? 'longe' : cVivo?.luta ? 'luta' : 'vivo') },
+        icMapa(icChefe), el('strong', {}, chefeMeta.nome), el('span', {}, `Nv. ${chefeMeta.nivel}, ${chefeMeta.pessoas}+ pessoas · ${estado}`));
+    }
+    const masmorraMeta = info.masmorra;
+    const masmorraAberta = masmorraMeta && J.mundo.covil?.masmorras?.some(m => m.id === masmorraMeta.id);
+    const masmorraLinha = masmorraMeta
+      ? el('div', { class: 'mapa-masmorra' },
+          icMapa('masmorra'),
+          el('strong', {}, masmorraMeta.nome),
+          el('span', {}, `${masmorraMeta.chefe} · Nv. ${masmorraMeta.nivel}+, ${masmorraMeta.pessoas} pessoas · ${masmorraAberta ? 'Aberta' : 'Em preparação'}`))
+      : null;
+    fichaMapa.replaceChildren(...[
+      el('div', { class: 'mapa-info-topo' },
+        el('strong', { class: 'mapa-info-nome' }, l.nome),
+        el('span', { class: 'mapa-nivel ' + faixa.classe }, faixa.texto)),
+      badges.length ? el('div', { class: 'mapa-badges' }, badges) : null,
+      chefeLinha,
+      masmorraLinha,
+      el('p', { class: 'fraco' }, info.resumo),
+    ].filter(Boolean));
+  }
+
+  mapaGrande.addEventListener('pointermove', ev => {
+    if (ev.pointerType !== 'mouse' || !J.mundo) return;
+    const r = mapaGrande.getBoundingClientRect(), n = J.mundo.lado;
+    const x = Math.min(n - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * n)));
+    const y = Math.min(n - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * n)));
+    const achado = lugarEmTile(x, y);
+    if (achado !== hoverLugar) { hoverLugar = achado; atualizarFichaMapa(); pintarMapa(); }
+  });
+  mapaGrande.addEventListener('pointerleave', () => {
+    if (hoverLugar !== null) { hoverLugar = null; atualizarFichaMapa(); pintarMapa(); }
+  });
+  mapaGrande.addEventListener('click', ev => {
+    const r = mapaGrande.getBoundingClientRect(), n = J.mundo.lado;
+    const x = Math.min(n - 1, Math.max(0, Math.floor(((ev.clientX - r.left) / r.width) * n)));
+    const y = Math.min(n - 1, Math.max(0, Math.floor(((ev.clientY - r.top) / r.height) * n)));
+    const clicado = lugarEmTile(x, y);
+    if (clicado) { destino = clicado; atualizarFichaMapa(); }
+    if (J.enviar({ t: 'ir', x, y })) { J.irPara(x, y); pintarMapa(); }
+  });
+
+  /** O laço do jogo chama a cada 200 ms: só redesenha quando algo visível realmente muda. */
+  function pintarMapa() {
+    if (aberto !== 'mapa') { mapaAssinatura = ''; return; }
+    const base = J.garantirMapaBase?.() ?? J.mapaBase ?? J.minimapa;
+    if (!base) return;
+    const eu = J.ent.get(J.id), ecoAtivo = !!J.eu && agenteNoComando(J.eu);
+    const grupo = J.grupo.membros.filter(m => m.i !== J.id);
+    const chefes = agenda.chefes?.() ?? [];
+    const desafios = J.meusDesafios?.() ?? [];
+    const masmorras = J.mundo.covil?.masmorras ?? [];
+    const sinais = J.mundo.estruturas.map(sinalDe).join('');
+    const sig = JSON.stringify([
+      mapaGrande.clientWidth, eu?.px, eu?.py, ecoAtivo,
+      J.destino?.x, J.destino?.y, destino, hoverLugar, nv('combate'),
+      grupo.map(m => [m.x, m.y, m.nome]),
+      J.ocorrencias.map(o => [o.id, o.estado]),
+      chefes.map(c => [c.tipo, c.x, c.y, c.luta, c.volta, c.vida]),
+      desafios.map(d => [d.id, d.x, d.y]),
+      masmorras.map(m => m.id),
+      sinais,
+    ]);
+    if (sig === mapaAssinatura && base === mapaBaseUsada) return;
+    mapaAssinatura = sig; mapaBaseUsada = base;
+    const g = mapaGrande.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(base, 0, 0, 640, 640);
+    desenharSobreposicaoMapa(g, {
+      lado: J.mundo.lado,
+      lugares: J.mundo.lugares,
+      estruturas: J.mundo.estruturas,
+      eu,
+      destino: J.destino,
+      ecoAtivo,
+      grupo,
+      ocorrencias: J.ocorrencias,
+      chefes,
+      desafios,
+      masmorras,
+      sinalDe,
+      nivelCombate: nv('combate'),
+      selecionado: destino,
+      hover: hoverLugar,
+      escalaCss: 640 / (mapaGrande.clientWidth || 640),
+      modeloEvento: o => ev.modelo(o),
+      eventoEmCurso: o => ev.emCurso(o),
+      eventoInscrito: o => ev.inscrito(o),
+    });
   }
   function mapa() {
-    pintarMapa(); const l = [...J.mundo.lugares].sort((a, b) => a.nome.localeCompare(b.nome)); destino ??= l[0].id;
-    return [mapaGrande, el('div', { class: 'ir-para' }, el('p', { class: 'fraco' }, 'Toque em um ponto do mapa para caminhar até lá, ou escolha um lugar.'),
-      el('div', { class: 'acoes' }, el('label', { class: 'junto' }, 'Ir para ', selecao(l.map(q => [q.id, q.nome + (q.vilarejo ? '' : ` (nível ${q.nivel})`)]), destino, v => { destino = v; })), el('button', { class: 'forte', onclick: () => { const q = l.find(o => o.id === destino); if (plano([{ acao: 'ir', alvo: destino }])) J.irPara(q.x, q.y); } }, 'Ir')),
-      el('ul', { class: 'legenda', ariaLabel: 'Legenda do mapa' }, [['voce', '', 'Você'], ['destino', '', 'Destino'], ['amigo', '', 'Grupo'], ['vilarejo', '', 'Vilarejo'], ['desafio', '', 'Desafio'], ['nova', '!', 'Missão nova'], ['pronta', '?', 'Pronto para entregar'], ...(J.mundo.eventos ? [['evento', '★', 'Evento']] : [])].map(([c, s, r]) => el('li', {}, el('i', { class: c, ariaHidden: 'true' }, s), r))))];
+    const l = [...J.mundo.lugares].sort((a, b) => a.nome.localeCompare(b.nome));
+    destino ??= 'vila';
+    if (!l.some(q => q.id === destino)) destino = l[0].id;
+    atualizarFichaMapa();
+    pintarMapa();
+    const legendaItens = [
+      ['img', 'voce', 'Você'],
+      ['img', 'eco', 'Eco'],
+      ['img', 'destino', 'Destino'],
+      ['img', 'grupo', 'Grupo'],
+      ['img', 'escudo', 'Zona segura'],
+      ['img', 'vilarejo', 'Vilarejo'],
+      ['img', 'chefe', 'Chefe'],
+      ...(J.mundo.covil ? [['img', 'masmorra', 'Masmorra']] : []),
+      ['img', 'pesca', 'Pesca'],
+      ['img', 'minerio', 'Minério'],
+      ['img', 'madeira', 'Madeira'],
+      ['img', 'erva', 'Ervas'],
+      ['txt', 'nova', '!', 'Missão nova'],
+      ['txt', 'pronta', '?', 'Entregar'],
+      ...(J.mundo.eventos ? [['img', 'evento', 'Evento']] : []),
+    ];
+    return [mapaGrande, el('div', { class: 'ir-para' },
+      fichaMapa,
+      el('p', { class: 'fraco' }, 'Toque em um ponto do mapa para caminhar até lá, ou escolha um lugar.'),
+      el('div', { class: 'acoes' },
+        el('label', { class: 'junto' }, 'Ir para ', selecao(l.map(q => [q.id, q.nome + (q.vilarejo ? ' (seguro)' : ` (Nv. ${q.nivel})`)]), destino, v => { destino = v; atualizarFichaMapa(); pintarMapa(); })),
+        el('button', { class: 'forte', onclick: () => { const q = l.find(o => o.id === destino); if (q && plano([{ acao: 'ir', alvo: destino }])) J.irPara(q.x, q.y); } }, 'Ir')),
+      el('ul', { class: 'legenda', ariaLabel: 'Legenda do mapa' },
+        legendaItens.map(item => item[0] === 'img'
+          ? el('li', {}, icMapa(item[1]), item[2])
+          : el('li', {}, el('i', { class: item[1], ariaHidden: 'true' }, item[2]), item[3]))))];
   }
 
   // ----- conversa -----
@@ -797,5 +1134,5 @@ export function criarPaineis(J) {
     if (forcar) { ev.aoVoltarFoco?.(); cq.aoVoltarFoco?.(); agenda.pintar(); }
   }
   document.addEventListener('visibilitychange', () => aoVoltarFoco());
-  return { ensinar, seguirMissao, ev, agenda, aoVoltarFoco, ligarEventos, andou, rotaChegou, comer, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
+  return { ensinar, seguirMissao, ev, agenda, aoVoltarFoco, ligarEventos, andou, rotaChegou, comer, pintarHud, fecharMais, agenteJoga: () => !!J.eu && agenteNoComando(J.eu), atalhos: () => comLetras, nivelEm: nv, sairDoCampo, vendeu: () => { if (aberto === 'mercado') J.enviar({ t: 'mercado' }); }, conversar, atendente, sinalDe, pintarMapa, verPerfil, perfilChegou, falar, falou, limparConversa: () => { $('#chat').replaceChildren(); $('#diario').replaceChildren(); naoLidas = 0; entrouEm = performance.now(); pintarConversa(); }, grupoMudou, canalGrupo: () => noGrupo, abrir, fechar, atualizar, chat, diario, boasVindas, redesenhar: id => { if (aberto === id) { assinatura = ''; desenhar(true); } }, atalho: t => { const m = MENU.find(q => q[2] === t); if (m && !botoes[m[0]].hidden) alternar(m[0]); }, conquistas: cq, conquistasChegaram: m => { cq.chegou(m); atualizar(); } };
 }

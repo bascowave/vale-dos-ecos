@@ -1,7 +1,49 @@
-// Eventos na tela: painel, cartão da luta e lembretes. Só existe quando o servidor manda `eventos` ao entrar.
+// Eventos na tela: painel, barra de chefe/evento no topo central e lembretes. Só existe quando o servidor manda `eventos` ao entrar.
 // Horários chegam absolutos; aqui viram a hora local de quem joga.
+import { animacao, retratoAnimado } from './animacao.js';
+import { CRIATURA } from './pintura.js';
+
 const $ = s => document.querySelector(s);
 const MIN = 60_000, LEMBRETES = [15, 5, 1], ECO_ESPERA = 20 * MIN; // o Eco só parte para esperar quando falta pouco: antes disso, a rotina rende mais
+const retratoCache = new Map();
+function retratoChefe(tipo) {
+  if (!tipo) return '';
+  const f = animacao(tipo);
+  if (f) {
+    const k = 'a:' + tipo;
+    if (!retratoCache.has(k)) {
+      const rc = retratoAnimado(f), rg = rc.getContext('2d'), id = rg.getImageData(0, 0, rc.width, rc.height).data;
+      let minX = rc.width, minY = rc.height, maxX = 0, maxY = 0;
+      for (let y = 0; y < rc.height; y++) for (let x = 0; x < rc.width; x++) {
+        if (id[(y * rc.width + x) * 4 + 3] > 20) {
+          if (x < minX) minX = x; if (x > maxX) maxX = x;
+          if (y < minY) minY = y; if (y > maxY) maxY = y;
+        }
+      }
+      const bw = Math.max(1, maxX - minX + 1), bh = Math.max(1, maxY - minY + 1), side = Math.max(bw, bh);
+      const sx = minX - (side - bw) / 2, sy = minY - (side - bh) / 2;
+      const out = document.createElement('canvas'); out.width = 48; out.height = 48;
+      const og = out.getContext('2d'); og.imageSmoothingEnabled = false;
+      og.drawImage(rc, sx, sy, side, side, 0, 0, 48, 48);
+      retratoCache.set(k, out.toDataURL());
+    }
+    return retratoCache.get(k);
+  }
+  if (CRIATURA[tipo]) {
+    const k = 'c:' + tipo;
+    if (!retratoCache.has(k)) retratoCache.set(k, CRIATURA[tipo].toDataURL());
+    return retratoCache.get(k);
+  }
+  return '';
+}
+function chipsDeCriatura(c, extras = []) {
+  const out = [...extras];
+  if (c?.pancada) out.push(['perigo', 'Área']);
+  if (c?.veneno) out.push(['perigo', 'Veneno']);
+  if (c?.alcance) out.push(['aviso', 'Distância']);
+  if (c?.bando) out.push(['aviso', 'Bando']);
+  return out;
+}
 
 /** O que o painel usa vem de paineis.js: `f` traz el, img, num, abas, selecao, plano, desenhar, selo, verPerfil e nome. */
 export function criarEventos(J, f) {
@@ -98,24 +140,89 @@ export function criarEventos(J, f) {
   const dados = () => [J.eu?.folego?.vitorias_cheias, J.eu?.folego?.vitoria_cheia, st.aba, J.ocorrencias.map(o => [o.id, o.estado, o.fase, o.fechada, o.inscritos, emCurso(o) || o.inicio - agora() > ECO_ESPERA]), J.seusEventos, J.pessoal, st.rank, st.falhou, f.nivelEm('combate')];
   function aoAbrir() { if (st.aba === 'ranking') buscarRanking(); else if (st.aba !== 'agenda') pedirPessoal(); }
 
-  // ----- cartão da luta, na coluna do personagem -----
-  let visto = '';
+  // ----- barra de chefe / evento no topo central -----
+  let visto = '', chefeAtivo = null;
   const barra = (nome, v, m, classe) => el('div', { class: 'ponto ' + classe }, el('span', {}, nome.startsWith('Mourão do ') ? [el('span', { class: 'resto' }, 'Mourão do '), nome.slice(10)] : nome), el('div', { class: 'barra', role: 'img', ariaLabel: `${nome}: ${Math.max(0, v)} de ${m}` }, el('i', { style: `width:${m ? 100 * Math.max(0, v) / m : 0}%` })));
+  const barraChefe = (v, m) => el('div', { class: 'barra chefe', role: 'img', ariaLabel: `${Math.max(0, v)} de ${m}` },
+    el('i', { style: `width:${m ? 100 * Math.max(0, v) / m : 0}%` }),
+    el('div', { class: 'seg-ticks', ariaHidden: 'true' }, el('i'), el('i'), el('i')),
+    el('span', {}, `${num(Math.max(0, v))} / ${num(m)} · ${m ? Math.round(100 * Math.max(0, v) / m) : 0}%`));
+  const boxRetrato = tipo => {
+    const src = retratoChefe(tipo);
+    return el('div', { class: 'ev-retrato' }, src ? el('img', { src, alt: '' }) : img('ui_eventos'));
+  };
+  const bossProximo = () => {
+    const eu = J.ent.get(J.id);
+    if (!eu || !J.mundo) return null;
+    const desafios = new Set((J.meusDesafios?.() ?? []).map(d => d.id));
+    let melhor = null, dist = 16;
+    for (const e of J.ent.values()) {
+      if (e.k !== 'c' || e.v <= 0) continue;
+      const c = J.mundo.criaturas[e.t];
+      const ehChefe = !!c?.chefe && e.ev !== 1 && (e.v < e.m || J.eu?.alvo === e.i || Math.max(Math.abs(e.x - eu.x), Math.abs(e.y - eu.y)) <= 10);
+      const ehDesafio = e.ev === 2 && desafios.has(e.t);
+      if (!ehChefe && !ehDesafio) continue;
+      const d = Math.max(Math.abs(e.x - eu.x), Math.abs(e.y - eu.y));
+      if (d < dist) { dist = d; melhor = e; }
+    }
+    return melhor;
+  };
   function cartao() {
     const s = $('#evento'), p = eu(), r = st.resultado; if (r && performance.now() > r.ate) st.resultado = null;
-    const o = J.id && [...J.ocorrencias].sort((a, b) => emCurso(b) - emCurso(a)).find(q => (inscrito(q) && (emCurso(q) || q.estado === 'anunciada')) || (emCurso(q) && dentro(q, p)));
-    if (!o && !st.resultado) { s.hidden = true; visto = ''; return; }
-    if (st.resultado) {
-      const k = 'r' + r.id; s.hidden = false; if (visto === k) return; visto = k;
-      s.replaceChildren(el('div', { class: 'linha' }, el('strong', {}, `${r.nome}: ${FIM[r.estado]?.toLowerCase()}`), el('button', { class: 'fino', ariaLabel: 'Fechar resultado', onclick: () => { st.resultado = null; cartao(); } }, '✕')),
-        ...(r.elegivel ? [el('p', {}, `Contribuição de ${r.contribuicao}% da parte justa. +${r.pontos} pontos de eco.`), r.premio ? el('p', {}, `Prêmio: ${r.premio}.`) : ''] : [el('p', {}, r.motivo)])); return;
+    const o = J.id && J.mundo?.eventos ? [...J.ocorrencias].sort((a, b) => emCurso(b) - emCurso(a)).find(q => (inscrito(q) && (emCurso(q) || q.estado === 'anunciada')) || (emCurso(q) && dentro(q, p))) : null;
+    if (!o && !st.resultado) {
+      const bp = J.id ? bossProximo() : null;
+      if (!bp) { chefeAtivo = null; s.hidden = true; s.classList.remove('focado'); visto = ''; return; }
+      chefeAtivo = bp.i;
+      const c = J.mundo.criaturas[bp.t], focado = J.eu?.alvo === bp.i, tipoTag = bp.ev === 2 ? 'Desafio' : 'Chefe', k = `b|${bp.i}|${bp.v}|${bp.m}|${focado}|${!!animacao(bp.t)}`;
+      s.hidden = false; s.classList.toggle('focado', focado);
+      if (k === visto) return; visto = k;
+      const tags = chipsDeCriatura(c, [['aviso', `${tipoTag} · Nv. ${c.nivel}`]]);
+      s.replaceChildren(
+        el('div', { class: 'ev-topo' }, boxRetrato(bp.t),
+          el('div', { class: 'ev-corpo' },
+            el('div', { class: 'linha' }, el('strong', {}, c.nome), el('span', { class: 'fraco' }, `Nv. ${c.nivel}`)),
+            barraChefe(bp.v, bp.m))),
+        el('div', { class: 'ev-rodape' },
+          el('span', { class: 'fraco' }, bp.ev === 2 ? 'Alvo da sua missão' : 'Chefe do vale'),
+          el('div', { class: 'ev-chips' }, tags.map(([cl, tx]) => el('span', { class: 'chip ' + cl }, tx)))));
+      return;
     }
-    const m = modelo(o), meu = inscrito(o), la = dentro(o, p), chefe = o.chefe && J.ent.get(o.chefe), k = JSON.stringify([o.id, o.estado, o.fase, o.pontos.map(q => q.v), meu, la, chefe && [chefe.v, chefe.m], o.lutando, !!o.comeca, trava(o)]); s.hidden = false; if (k === visto) return; visto = k;
-    const ate = o.estado === 'ativa' ? o.ate : o.estado === 'aberta' ? o.comeca : o.inicio;
-    s.replaceChildren(el('div', { class: 'linha' }, el('strong', {}, m.nome), ate ? contagem(ate) : ''),
-      el('p', {}, o.estado === 'ativa' ? el('b', {}, `${m.fases[o.fase].nome}. `) : '', o.estado === 'ativa' ? m.fases[o.fase].objetivo : o.estado === 'aberta' ? (o.comeca ? 'A luta já vai começar.' : 'Aberto: vá até a área.') : 'Prepare comida e esteja na área quando abrir.'),
-      chefe && o.estado === 'ativa' ? barra(J.mundo.criaturas[chefe.t].nome, chefe.v, chefe.m, 'inimigo') : '', emCurso(o) && o.pontos.length ? el('div', { class: 'pontos' }, o.pontos.map(q => barra(q.nome, q.v, q.m, q.v <= 0 ? 'caiu' : 'nosso'))) : '',
-      !meu ? (trava(o) ? el('p', { class: 'fraco' }, trava(o)) : el('button', { class: 'forte', onclick: () => participar(o) }, 'Participar')) : !la ? el('button', { onclick: () => ir(o) }, 'Ir até lá') : '');
+    if (st.resultado) {
+      chefeAtivo = null; s.classList.remove('focado');
+      const k = 'r' + r.id; s.hidden = false; if (visto === k) return; visto = k;
+      s.replaceChildren(...[
+        el('div', { class: 'linha' }, el('strong', {}, `${r.nome}: ${FIM[r.estado]?.toLowerCase()}`), el('button', { class: 'fino', ariaLabel: 'Fechar resultado', onclick: () => { st.resultado = null; cartao(); } }, '✕')),
+        ...(r.elegivel ? [el('p', {}, `Contribuição de ${r.contribuicao}% da parte justa. +${r.pontos} pontos de eco.`), r.premio ? el('p', {}, `Prêmio: ${r.premio}.`) : null] : [el('p', {}, r.motivo)]),
+      ].filter(Boolean)); return;
+    }
+    const m = modelo(o), meu = inscrito(o), la = dentro(o, p), chefe = o.chefe && J.ent.get(o.chefe), ate = o.estado === 'ativa' ? o.ate : o.estado === 'aberta' ? o.comeca : o.inicio;
+    if (!m) { chefeAtivo = null; s.hidden = true; s.classList.remove('focado'); visto = ''; return; }
+    chefeAtivo = chefe && o.estado === 'ativa' ? chefe.i : null;
+    const focado = !!chefeAtivo && J.eu?.alvo === chefeAtivo;
+    s.hidden = false; s.classList.toggle('focado', focado);
+    const tipoRetrato = chefe?.t ?? (o.modelo === 'lobo_alfa' ? 'lobo_alfa' : 'goblin');
+    const k = JSON.stringify([o.id, o.estado, o.fase, o.pontos.map(q => q.v), meu, la, chefe && [chefe.v, chefe.m], o.lutando, !!o.comeca, o.inscritos, trava(o), focado, !!animacao(tipoRetrato)]);
+    if (k === visto) return; visto = k;
+    const cMeta = chefe ? J.mundo.criaturas[chefe.t] : null;
+    const chips = cMeta ? chipsDeCriatura(cMeta, o.inscritos ? [['aviso', `${num(o.inscritos)} inscritos`]] : []) : (o.inscritos ? [['aviso', `${num(o.inscritos)} inscritos`]] : []);
+    const acao = !meu ? (trava(o) ? el('span', { class: 'fraco' }, trava(o)) : el('button', { class: 'forte fino', onclick: () => participar(o) }, 'Participar'))
+      : !la ? el('button', { class: 'fino', onclick: () => ir(o) }, 'Ir até lá') : null;
+    const desc = o.estado === 'ativa' ? [el('b', {}, `Fase ${o.fase + 1}: ${m.fases[o.fase].nome}`), ` · ${m.fases[o.fase].objetivo}`]
+      : [o.estado === 'aberta' ? (o.comeca ? 'A luta já vai começar.' : 'Aberto: vá até a área.') : 'Prepare comida e esteja na área quando abrir.'];
+    s.replaceChildren(...[
+      el('div', { class: 'ev-topo' }, boxRetrato(tipoRetrato),
+        el('div', { class: 'ev-corpo' },
+          el('div', { class: 'linha' }, el('strong', {}, m.nome), el('div', { class: 'ev-dir' }, ate ? contagem(ate) : null, acao)),
+          chefe && o.estado === 'ativa' ? barraChefe(chefe.v, chefe.m)
+            : el('p', { class: 'ev-sub' }, ...desc))),
+      emCurso(o) && o.pontos.length ? el('div', { class: 'pontos' }, o.pontos.map(q => barra(q.nome, q.v, q.m, q.v <= 0 ? 'caiu' : 'nosso'))) : null,
+      (chefe && o.estado === 'ativa') || chips.length
+        ? el('div', { class: 'ev-rodape' },
+            chefe && o.estado === 'ativa' ? el('span', { class: 'ev-sub' }, ...desc) : el('span'),
+            chips.length ? el('div', { class: 'ev-chips' }, chips.map(([cl, tx]) => el('span', { class: 'chip ' + cl }, tx))) : null)
+        : null,
+    ].filter(Boolean));
   }
 
   // ----- o que chega e o que passa com o tempo -----
@@ -155,6 +262,7 @@ export function criarEventos(J, f) {
     mudou: () => { if (f.aberto() && (st.aba === 'semana' || st.aba === 'resultados')) pedirPessoal(); },
     /** Área das lutas em curso de que se participa. */
     minhas: () => J.ocorrencias.filter(o => emCurso(o) && inscrito(o)), dentro, emCurso, modelo, inscrito,
-    sair: () => { J.ocorrencias = []; J.seusEventos = []; J.pessoal = null; st.resultado = null; faltava.clear(); visto = ''; $('#evento').hidden = true; },
+    chefeAtivoId: () => chefeAtivo,
+    sair: () => { J.ocorrencias = []; J.seusEventos = []; J.pessoal = null; st.resultado = null; faltava.clear(); chefeAtivo = null; visto = ''; const e = $('#evento'); e.hidden = true; e.classList.remove('focado'); },
   };
 }

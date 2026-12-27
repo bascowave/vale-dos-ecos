@@ -63,8 +63,9 @@ export function criarAgenda(J, f) {
   }
   /** Em tela pequena a lista cobre o caminho: recolhe ao partir. */
   function partiu() { if (aberta && f.pequena()) alternar(); }
-  function alternar() { aberta = !aberta; localStorage.setItem('vale.agenda', aberta ? 'aberta' : 'fechada'); pintar(); }
+  function alternar() { aberta = !aberta; if (aberta) f.aoAbrir?.(); localStorage.setItem('vale.agenda', aberta ? 'aberta' : 'fechada'); pintar(); }
+  function fechar() { if (aberta) { aberta = false; localStorage.setItem('vale.agenda', 'fechada'); pintar(); } }
   setInterval(() => { if (!document.hidden) pintar(); }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pintar(); });
-  return { pintar, chegou: m => { if (typeof m.agora === 'number') J.relogio = m.agora - Date.now(); chefes = m.lista ?? []; pintar(); }, sair: () => { chefes = []; visto = ''; raiz.hidden = true; } };
+  return { pintar, fechar, chefes: () => chefes, chegou: m => { if (typeof m.agora === 'number') J.relogio = m.agora - Date.now(); chefes = m.lista ?? []; pintar(); }, sair: () => { chefes = []; visto = ''; raiz.hidden = true; } };
 }

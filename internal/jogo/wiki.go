@@ -282,6 +282,7 @@ type DadosWiki struct {
 	Chao          string                  `json:"chao"`
 	Casas         []Casa                  `json:"casas"`
 	Estruturas    []Estrutura             `json:"estruturas"`
+	Cenario       []Enfeite               `json:"cenario"`
 	Lugares       []LugarWiki             `json:"lugares"`
 	Itens         map[string]Item         `json:"itens"`
 	Recursos      map[string]Recurso      `json:"recursos"`
@@ -343,6 +344,7 @@ func DadosDaWiki(m *Mapa) DadosWiki {
 		Chao:          base64.StdEncoding.EncodeToString(m.Chao),
 		Casas:         m.Casas,
 		Estruturas:    m.Estruturas,
+		Cenario:       m.Cenario,
 		Lugares:       lugares,
 		Itens:         ITENS,
 		Recursos:      RECURSOS,

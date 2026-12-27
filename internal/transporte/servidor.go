@@ -242,6 +242,7 @@ func montarPublicos() map[string]string {
 		"/cenario.js":              "cenario.js",
 		"/atmosfera.js":            "atmosfera.js",
 		"/reflexo.js":              "reflexo.js",
+		"/mapa_arte.js":            "mapa_arte.js",
 		"/itens.js":                "itens.js",
 		"/construcoes.js":          "construcoes.js",
 		"/dom.js":                  "dom.js",
