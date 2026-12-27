@@ -1055,7 +1055,7 @@ func (cv *Covil) EntrarNaLuta(p *Jogador, _ string) Resultado {
 func (cv *Covil) aberta() bool { return cv.escorandoAt != 0 || cv.mundo.Agora < cv.abertaAte }
 
 // AjustarGolpe: cada golpe numa raiz vale 1, e a brasa exposta sofre mais.
-func (cv *Covil) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
+func (cv *Covil) AjustarGolpe(c *CriaturaViva, _ *Jogador, dano float64) float64 {
 	switch {
 	case c.Tipo == RAIZ:
 		return 1
@@ -1068,7 +1068,7 @@ func (cv *Covil) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
 }
 
 // Forca é o multiplicador de ataque da chefe: cresce com o grupo, na última fase e na fúria.
-func (cv *Covil) Forca(*CriaturaViva) float64 {
+func (cv *Covil) Forca(*CriaturaViva, *Jogador) float64 {
 	f := cv.dif().Ataque[max(cv.N, 1)-1] / covilAtaqueBase
 	if cv.Fase == 2 {
 		f *= COVIL_FASE3

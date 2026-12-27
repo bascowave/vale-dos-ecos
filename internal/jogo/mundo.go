@@ -531,8 +531,8 @@ type palco interface {
 	EntrarNaLuta(p *Jogador, id string) Resultado
 	Luta(id string, p *Jogador) bool
 	NaLuta(id string, p *Jogador) bool
-	AjustarGolpe(c *CriaturaViva, dano float64) float64
-	Forca(c *CriaturaViva) float64
+	AjustarGolpe(c *CriaturaViva, p *Jogador, dano float64) float64
+	Forca(c *CriaturaViva, p *Jogador) float64
 	AoFerir(c *CriaturaViva, p *Jogador, dano float64)
 	AoSofrer(c *CriaturaViva, p *Jogador, dano float64)
 	AoAbater(c *CriaturaViva)
@@ -3455,7 +3455,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		pal := m.palcoDe(c)
 		dano := float64(m.golpeCalc(m.Ataque(p), float64(defC.Defesa)))
 		if pal != nil {
-			dano = pal.AjustarGolpe(c, dano)
+			dano = pal.AjustarGolpe(c, p, dano)
 		}
 		dano = math.Min(c.Vida, dano)
 		c.Vida -= dano
@@ -3841,7 +3841,7 @@ func (m *Mundo) atingir(c *CriaturaViva, p *Jogador, forca float64) {
 	f := 1.0
 	pal := m.palcoDe(c)
 	if pal != nil {
-		f = pal.Forca(c)
+		f = pal.Forca(c, p)
 	} else if c.Furioso && def.Furia != nil {
 		f = def.Furia.Forca
 	}

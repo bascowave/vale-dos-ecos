@@ -1,5 +1,6 @@
 // Balanceamento dos eventos: joga de verdade, com o motor do jogo, banco em memória e personagens fictícios.
 // Uso: go run ./cmd/simular-eventos lobo_alfa 1x9,2x9,3x9,5x9 6
+// Um time de níveis diferentes se escreve com +: 1x24+2x9.
 package main
 
 import (
@@ -14,9 +15,11 @@ import (
 
 func kitPara(n int) (arma, armadura string) {
 	switch {
-	case n >= 21:
+	case n >= 32:
+		return "espada_estelar", "cota_estelar"
+	case n >= 22:
 		return "espada_lua", "cota_lua"
-	case n >= 13:
+	case n >= 12:
 		return "espada_ferro", "cota_ferro"
 	case n >= 11:
 		return "espada_ferro", "manto_seda"
@@ -26,6 +29,20 @@ func kitPara(n int) (arma, armadura string) {
 		return "espada_cobre", "gibao_couro"
 	default:
 		return "espada_treino", ""
+	}
+}
+
+// comidaPara é a comida que alguém do nível costuma levar.
+func comidaPara(n int) string {
+	switch {
+	case n >= 30:
+		return "peixe_lua_assado"
+	case n >= 21:
+		return "tucunare_assado"
+	case n >= 12:
+		return "dourado_assado"
+	default:
+		return "lambari_assado"
 	}
 }
 
@@ -54,12 +71,19 @@ func main() {
 		os.Exit(1)
 	}
 	for _, timeStr := range strings.Split(times, ",") {
-		partesT := strings.Split(timeStr, "x")
-		if len(partesT) != 2 {
-			continue
+		niveis := []int{}
+		for _, grupo := range strings.Split(timeStr, "+") {
+			partesT := strings.Split(grupo, "x")
+			if len(partesT) != 2 {
+				continue
+			}
+			n, _ := strconv.Atoi(partesT[0])
+			nivel, _ := strconv.Atoi(partesT[1])
+			for ; n > 0; n-- {
+				niveis = append(niveis, nivel)
+			}
 		}
-		q, _ := strconv.Atoi(partesT[0])
-		nivel, _ := strconv.Atoi(partesT[1])
+		q := len(niveis)
 		if q < 1 {
 			continue
 		}
@@ -79,8 +103,8 @@ func main() {
 				Eventos: true,
 			})
 			t := mundo.Agora
-			arma, armadura := kitPara(nivel)
-			for i := 0; i < q; i++ {
+			for i, nivel := range niveis {
+				arma, armadura := kitPara(nivel)
 				id, _, err := banco.CriarConta(fmt.Sprintf("Teste%d", i), "senha-de-teste")
 				if err != nil {
 					fmt.Fprintln(os.Stderr, err)
@@ -96,7 +120,7 @@ func main() {
 				if armadura != "" {
 					p.D.Equipado[jogo.SlotArmadura] = armadura
 				}
-				p.D.Mochila = map[string]int{"lambari_assado": 25}
+				p.D.Mochila = map[string]int{comidaPara(nivel): 25}
 				alvo := modelo
 				seg := 43_200
 				origem := "humano"
@@ -150,7 +174,7 @@ func main() {
 				pontos = append(pontos, float64(r.Pontos))
 			}
 			for _, p := range mundo.Jogadores {
-				comidaTotal += 25 - p.D.Mochila["lambari_assado"]
+				comidaTotal += 25 - p.D.Mochila[comidaPara(mundo.Nivel(p, jogo.PericiaCombate))]
 			}
 			sigla := "D"
 			if len(res) > 0 && res[0].Estado == jogo.EstadoEventoConcluida {

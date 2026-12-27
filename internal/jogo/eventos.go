@@ -480,7 +480,7 @@ func (ev *Eventos) carregar(l LinhaOcorrencia) {
 	if o.Modelo == ModeloLoboAlfa {
 		ev.surgirAlfa(o)
 		c := o.Chefe
-		c.VidaMax = ev.vidaDoAlfa(o.N)
+		c.VidaMax = ev.vidaDoChefe(o)
 		frac := 1.0
 		if o.Fase >= 0 && o.Fase < len(FASE_DO_ALFA) {
 			frac = FASE_DO_ALFA[o.Fase]
@@ -660,16 +660,17 @@ func (ev *Eventos) contar(o *Ocorrencia, i *InscritoEvento, p *Jogador) {
 	i.Nivel = ev.mundo.Nivel(p, PericiaCombate)
 	o.N++
 	ev.Versao++
-	if o.Estado != EstadoEventoAtiva || o.N < 2 || o.N > ESCALA_MAXIMA || o.Chefe == nil {
+	if o.Estado != EstadoEventoAtiva || o.Chefe == nil {
 		return
 	}
-	extra := VIDA_POR_LIDER_EXTRA
-	if o.Modelo == ModeloLoboAlfa {
-		extra = VIDA_POR_EXTRA
-	}
+	// quem chega no meio aumenta a vida do chefe, na proporção que resta; nunca a diminui
 	c := o.Chefe
-	c.Vida += math.Round(extra * c.Vida / c.VidaMax)
-	c.VidaMax += extra
+	nova := ev.vidaDoChefe(o)
+	if nova <= c.VidaMax {
+		return
+	}
+	c.Vida = math.Round(c.Vida * nova / c.VidaMax)
+	c.VidaMax = nova
 	ev.mundo.Mudou(c)
 }
 
@@ -837,7 +838,7 @@ func (ev *Eventos) iniciar(o *Ocorrencia) {
 	if o.Modelo == ModeloLoboAlfa {
 		c := o.Chefe
 		perdeu := c.VidaMax - c.Vida
-		c.VidaMax = ev.vidaDoAlfa(o.N)
+		c.VidaMax = ev.vidaDoChefe(o)
 		c.Vida = c.VidaMax - perdeu
 		ev.mundo.Mudou(c)
 	} else {
@@ -919,19 +920,9 @@ func (ev *Eventos) vaga(x, y int) Ponto {
 
 // ===== Lobo Alfa ============================================================
 
-func (ev *Eventos) vidaDoAlfa(n int) float64 {
-	k := n
-	if k < 1 {
-		k = 1
-	} else if k > ESCALA_MAXIMA {
-		k = ESCALA_MAXIMA
-	}
-	return float64(CRIATURAS_EVENTO["lobo_alfa"].Vida) + VIDA_POR_EXTRA*float64(k-1)
-}
-
 func (ev *Eventos) surgirAlfa(o *Ocorrencia) {
 	m := MODELOS[ModeloLoboAlfa]
-	o.Chefe = ev.mundo.Surgir("lobo_alfa", m.X, m.Y, o.ID, ev.vidaDoAlfa(1))
+	o.Chefe = ev.mundo.Surgir("lobo_alfa", m.X, m.Y, o.ID, float64(CRIATURAS_EVENTO["lobo_alfa"].Vida))
 	o.Chefe.Meta = &Ponto{X: m.X, Y: m.Y}
 }
 
@@ -951,7 +942,7 @@ func (ev *Eventos) uivar(o *Ocorrencia) {
 	qtd := LOBOS_DO_UIVO[k-1]
 	for i := 0; i < qtd && i < len(voltas); i++ {
 		v := ev.vaga(c.X+voltas[i][0], c.Y+voltas[i][1])
-		l := ev.mundo.Surgir("lobo", v.X, v.Y, o.ID, float64(CRIATURAS["lobo"].Vida))
+		l := ev.mundo.Surgir("lobo", v.X, v.Y, o.ID, math.Round(float64(CRIATURAS["lobo"].Vida)*o.escalaDoTime()))
 		l.Meta = &Ponto{X: c.OrigemX, Y: c.OrigemY}
 		o.Ajudantes = append(o.Ajudantes, l)
 	}
@@ -1027,7 +1018,7 @@ func (ev *Eventos) surgirInvasor(o *Ocorrencia) {
 	nasc := nascentesInvasao[int(ev.sorte()*float64(len(nascentesInvasao)))]
 	v := ev.vaga(nasc[0], nasc[1])
 	tipo := w.Tipos[int(ev.sorte()*float64(len(w.Tipos)))]
-	c := ev.mundo.Surgir(tipo, v.X, v.Y, o.ID, w.Vida)
+	c := ev.mundo.Surgir(tipo, v.X, v.Y, o.ID, math.Round(w.Vida*o.escalaDoTime()))
 	p := ev.pontoPara(o)
 	c.Meta = &Ponto{X: p.X, Y: p.Y}
 	o.Ajudantes = append(o.Ajudantes, c)
@@ -1036,14 +1027,8 @@ func (ev *Eventos) surgirInvasor(o *Ocorrencia) {
 func (ev *Eventos) surgirLider(o *Ocorrencia) {
 	v := ev.vaga(101, 106)
 	nico := o.Pontos[len(o.Pontos)-1]
-	k := o.N
-	if k < 1 {
-		k = 1
-	} else if k > ESCALA_MAXIMA {
-		k = ESCALA_MAXIMA
-	}
 	espDef := CRIATURAS_EVENTO["espantalho"]
-	o.Chefe = ev.mundo.Surgir("espantalho", v.X, v.Y, o.ID, float64(espDef.Vida)+VIDA_POR_LIDER_EXTRA*float64(k-1))
+	o.Chefe = ev.mundo.Surgir("espantalho", v.X, v.Y, o.ID, ev.vidaDoChefe(o))
 	o.Chefe.Meta = &Ponto{X: nico.X, Y: nico.Y}
 	ev.Versao++
 	if espDef.Falas != nil {
@@ -1143,35 +1128,37 @@ func (ev *Eventos) capanga(o *Ocorrencia, c *CriaturaViva) bool {
 	return o.Modelo == ModeloInvasaoPrado && c != o.Chefe
 }
 
-// TetoDoGolpe limita o dano por golpe contra invasores comuns para dar vez a jogadores novos.
-func (ev *Eventos) TetoDoGolpe(c *CriaturaViva) float64 {
+// TetoDoGolpe limita o dano por golpe contra invasores comuns para dar vez a jogadores novos. O veterano entre
+// novatos tem um teto maior, na proporção da vida que o nível dele pôs a mais nos invasores.
+func (ev *Eventos) TetoDoGolpe(c *CriaturaViva, p *Jogador) float64 {
 	o := ev.Vivas[c.Evento]
 	if o != nil && ev.capanga(o, c) {
-		return math.Ceil(c.VidaMax * TETO_DO_GOLPE)
+		return math.Ceil(c.VidaMax * TETO_DO_GOLPE * math.Max(1, ev.pesoNoTime(o, p)))
 	}
 	return math.Inf(1)
 }
 
 // AjustarGolpe aplica o teto do golpe.
-func (ev *Eventos) AjustarGolpe(c *CriaturaViva, dano float64) float64 {
-	return math.Min(ev.TetoDoGolpe(c), dano)
+func (ev *Eventos) AjustarGolpe(c *CriaturaViva, p *Jogador, dano float64) float64 {
+	return math.Min(ev.TetoDoGolpe(c, p), dano)
 }
 
-// Forca devolve o multiplicador de ataque da criatura de evento.
-func (ev *Eventos) Forca(c *CriaturaViva) float64 {
+// Forca devolve o multiplicador de ataque da criatura de evento contra o jogador.
+func (ev *Eventos) Forca(c *CriaturaViva, p *Jogador) float64 {
 	o := ev.Vivas[c.Evento]
 	if o == nil {
 		return 1
 	}
+	escala := escalaDeForca(MODELOS[o.Modelo], ev.mundo.Nivel(p, PericiaCombate))
 	if ev.capanga(o, c) {
-		return NIVEL_INVASOR
+		return NIVEL_INVASOR * escala
 	}
 	if c.Tipo == "lobo_alfa" && o.Fase == 2 {
 		if f := CRIATURAS_EVENTO[c.Tipo].Furia; f != nil {
-			return f.Forca
+			return f.Forca * escala
 		}
 	}
-	return 1
+	return escala
 }
 
 // AoFerir contabiliza dano causado numa criatura de evento.
@@ -1216,13 +1203,16 @@ func (ev *Eventos) AoFerir(c *CriaturaViva, p *Jogador, dano float64) {
 		s = map[int64]bool{}
 		o.Creditados[c.ID] = s
 	}
-	if !s[p.D.ID] && c.Danos[p.D.ID] >= c.VidaMax*CREDITO_MINIMO {
+	// ao lado de veteranos o invasor tem mais vida; o mínimo de cada um segue o próprio nível
+	parte := math.Min(1, ev.pesoNoTime(o, p))
+	if !s[p.D.ID] && c.Danos[p.D.ID] >= c.VidaMax*CREDITO_MINIMO*parte {
 		s[p.D.ID] = true
 		i.Objetivo[m]++
 	}
 }
 
-// AoSofrer contabiliza dano recebido de uma criatura de evento.
+// AoSofrer contabiliza dano recebido de uma criatura de evento. Desconta a escala do nível: o veterano apanha
+// mais, e sem o desconto a parte de quem luta ao lado dele encolheria.
 func (ev *Eventos) AoSofrer(c *CriaturaViva, p *Jogador, dano float64) {
 	o := ev.Vivas[c.Evento]
 	if o == nil {
@@ -1230,7 +1220,7 @@ func (ev *Eventos) AoSofrer(c *CriaturaViva, p *Jogador, dano float64) {
 	}
 	i := o.Inscritos[p.D.ID]
 	if i != nil && ev.mundo.Agora-i.GolpeEm < 10_000 && ev.valida(p) {
-		i.Sofrido[ev.modo(p)] += dano
+		i.Sofrido[ev.modo(p)] += dano / escalaDeForca(MODELOS[o.Modelo], ev.mundo.Nivel(p, PericiaCombate))
 	}
 }
 
