@@ -293,6 +293,9 @@ func (b *Banco) prepararPostgres(ctx context.Context) error {
 			return fmt.Errorf("migração de contas.argon: %w", err)
 		}
 	}
+	if err := b.garantirExclusao(ctx); err != nil {
+		return err
+	}
 
 	if !b.manterScrypt {
 		if err := b.aposentarScryptPendentes(); err != nil {

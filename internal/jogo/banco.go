@@ -423,6 +423,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 			return fmt.Errorf("banco: migração de contas.argon: %w", err)
 		}
 	}
+	if err := b.garantirExclusao(ctx); err != nil {
+		return err
+	}
 	if !b.manterScrypt {
 		if err := b.aposentarScryptPendentes(); err != nil {
 			return err
@@ -1648,7 +1651,7 @@ func (b *Banco) Ranking() ([]EntradaRanking, error) {
 func (b *Banco) RankingResumo() ([]Concorrente, error) {
 	lista := []Concorrente{}
 	err := b.comLeitura(func(db *sql.DB) error {
-		linhas, err := db.QueryContext(context.Background(), `SELECT conta, nome, dados_ranking FROM ranking_resumo ORDER BY soma_niveis DESC, conta ASC`)
+		linhas, err := db.QueryContext(context.Background(), `SELECT conta, nome, dados_ranking FROM ranking_resumo WHERE conta NOT IN (SELECT id FROM contas WHERE apagar_em IS NOT NULL) ORDER BY soma_niveis DESC, conta ASC`)
 		if err != nil {
 			return fmt.Errorf("banco: ranking_resumo: %w", err)
 		}
@@ -1693,7 +1696,7 @@ func (b *Banco) ContagemFeitos(desde int64, moradores map[int64]bool) (todos []D
 	porId = map[string]int{}
 	err = b.comLeitura(func(db *sql.DB) error {
 		ctx := context.Background()
-		if rows, qErr := db.QueryContext(ctx, `SELECT conta, id, em, modo FROM conquistas`); qErr == nil {
+		if rows, qErr := db.QueryContext(ctx, `SELECT conta, id, em, modo FROM conquistas WHERE conta NOT IN (SELECT id FROM contas WHERE apagar_em IS NOT NULL)`); qErr == nil {
 			for rows.Next() {
 				var d Desbloqueio
 				var modo string
@@ -2124,7 +2127,7 @@ func (b *Banco) ParticipacoesDaSemana(semana int, conta *int64) ([]LinhaParticip
 	var linhas *sql.Rows
 	var err error
 	if conta == nil {
-		linhas, err = b.query(selectParticipacao+` WHERE o.semana = ? ORDER BY o.inicio`, semana)
+		linhas, err = b.query(selectParticipacao+` WHERE o.semana = ? AND c.apagar_em IS NULL ORDER BY o.inicio`, semana)
 	} else {
 		linhas, err = b.query(selectParticipacao+` WHERE o.semana = ? AND p.conta = ? ORDER BY o.inicio`, semana, *conta)
 	}

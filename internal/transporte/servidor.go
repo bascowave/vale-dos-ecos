@@ -219,6 +219,8 @@ func montarPublicos() map[string]string {
 		"/":                        "index.html",
 		"/wiki":                    "wiki.html",
 		"/autorizar":               "autorizar.html",
+		"/excluir-conta":           "excluir.html",
+		"/excluir.js":              "excluir.js",
 		"/estilo.css":              "estilo.css",
 		"/jogo.js":                 "jogo.js",
 		"/audio.js":                "audio.js",
@@ -817,7 +819,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		erroJSON(w, 403, "Este endereço não usa https, e a senha viajaria aberta. Abra o vale pelo endereço https.")
 		return
 	}
-	if rota == "/api/registrar" || rota == "/api/entrar" {
+	if rota == "/api/registrar" || rota == "/api/entrar" || rota == "/api/conta/excluir" {
 		espere := func() {
 			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 		}
@@ -841,7 +843,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			return
 		}
 		var conta int64
-		var ok bool
+		var ok, voltou bool
 		var aerr error
 		if rota == "/api/registrar" {
 			if !nomeConta.MatchString(nome) {
@@ -903,6 +905,25 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				return
 			}
 			s.acertou(quem, lugar)
+			if rota == "/api/conta/excluir" {
+				// Não pede sessão: a senha basta, para valer também na página de quem não tem o jogo instalado.
+				_, daqui, temSessao := s.sessao(req)
+				em, err := s.rede.DesativarConta(conta, time.Now().UnixMilli()+jogo.PrazoExclusao)
+				if err != nil {
+					erroJSON(w, 500, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
+					return
+				}
+				var extra []map[string]string
+				if temSessao && daqui == conta && origem == "propria" {
+					extra = append(extra, map[string]string{"set-cookie": s.cookies.Apagar(req)})
+				}
+				responderJSON(w, 200, map[string]any{"ok": true, "apagaEm": em}, extra...)
+				return
+			}
+			if voltou, aerr = s.banco.CancelarExclusao(conta); aerr != nil {
+				erroJSON(w, 500, "Erro interno.")
+				return
+			}
 		}
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		if querCookie, _ := j["cookie"].(bool); querCookie && origem == "propria" {
@@ -911,7 +932,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 500, "Erro interno.")
 				return
 			}
-			responderJSON(w, 200, map[string]any{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
+			responderJSON(w, 200, map[string]any{"nome": nomeDono, "voltou": voltou}, map[string]string{"set-cookie": setCookie})
 			return
 		}
 		token, err := s.banco.CriarSessao(conta)
@@ -919,7 +940,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
-		responderJSON(w, 200, map[string]any{"token": token, "nome": nomeDono})
+		responderJSON(w, 200, map[string]any{"token": token, "nome": nomeDono, "voltou": voltou})
 		return
 	}
 	if rota == "/api/sair" {
@@ -1106,6 +1127,19 @@ func (s *Servidor) lerConcorrentes() []jogo.Concorrente {
 	return mesclados
 }
 
+func (s *Servidor) apagarContasVencidas() {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Fprintf(os.Stderr, "Erro na exclusão de contas: %v\n", rec)
+		}
+	}()
+	s.mundo.Travar()
+	defer s.mundo.Destravar()
+	if n := s.mundo.ApagarContasVencidas(time.Now().UnixMilli()); n > 0 {
+		fmt.Printf("Contas excluídas a pedido do dono: %d\n", n)
+	}
+}
+
 // ===== laço =================================================================
 
 // Rodar sobe o HTTP e o laço do jogo; bloqueia até Parar() ou sinal.
@@ -1178,6 +1212,20 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 				s.moradores.Pensar()
 				s.mundo.Destravar()
 			}()
+		}
+	}()
+
+	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos.
+	apagar := time.NewTicker(10 * time.Minute)
+	go func() {
+		defer apagar.Stop()
+		for {
+			s.apagarContasVencidas()
+			select {
+			case <-s.parar:
+				return
+			case <-apagar.C:
+			}
 		}
 	}()
 

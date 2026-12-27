@@ -9,6 +9,7 @@ import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './co
 import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
+import { abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { ACIMA, desenharPessoa, poseDe } from './personagem.js';
@@ -789,6 +790,8 @@ $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#
 function paraFora() { som.pararTudo(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
+/** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
+J.excluirConta = () => abrirExclusao({ nome: J.nome, aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); } });
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 $('#criar').addEventListener('click', () => {
   let criou = false; baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
@@ -796,7 +799,7 @@ $('#criar').addEventListener('click', () => {
 });
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
-ligarAcesso(async quem => { await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); });
+ligarAcesso(async quem => { const { voltou } = await pedir('/api/entrar', { ...quem, cookie: true }); entrou(); if (voltou) avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom'); });
 async function vivos() {
   if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }
