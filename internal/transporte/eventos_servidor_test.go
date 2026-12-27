@@ -116,7 +116,11 @@ func TestServidorEventosLigadoEDesligado(t *testing.T) {
 		Ocorrencia: invID, Conta: contaID, Nivel: 5, Contribuicao: 1, Desempenho: 1,
 		Modo: "h", Modos: `{"h":1}`, Mortes: 0, Elegivel: 1, Pontos: 60,
 	})
-	_ = sem
+	// Perto da virada (segunda, 6h UTC) a próxima invasão já é da semana seguinte: traz para a atual.
+	if _, err := banco.DB.Exec(`UPDATE ocorrencias SET semana = ? WHERE id = ?`, sem, invID); err != nil {
+		srv.mundo.Destravar()
+		t.Fatal(err)
+	}
 	srv.mundo.Destravar()
 
 	// Ranking filtra, oculta conta e recusa parâmetros ruins.
