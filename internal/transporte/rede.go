@@ -1304,6 +1304,7 @@ type missaoMundoJSON struct {
 type historiaMundoJSON struct {
 	Nome    string            `json:"nome"`
 	Quem    string            `json:"quem"`
+	Depois  string            `json:"depois"`
 	Missoes []missaoMundoJSON `json:"missoes"`
 }
 
@@ -1335,7 +1336,7 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 				Minutos: jogo.MinutosDaMissao(mi),
 			})
 		}
-		historias[k] = historiaMundoJSON{Nome: h.Nome, Quem: h.Quem, Missoes: missoes}
+		historias[k] = historiaMundoJSON{Nome: h.Nome, Quem: h.Quem, Depois: h.Depois, Missoes: missoes}
 	}
 	limites := make(map[string]int, len(jogo.ITENS))
 	for _, k := range jogo.OrdemItens() {

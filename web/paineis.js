@@ -558,7 +558,7 @@ export function criarPaineis(J) {
     const v = encarregado(l.id), cs = aceitos().filter(c => c.quadro === l.id), ofertas = ofertasDe(l.id), g = grauEm(l.id), grau = J.mundo.confianca[g], prox = J.mundo.confianca[g + 1], pontos = J.eu.quadros[l.id].confianca;
     return [
       !falando && el('div', {}, el('button', { class: 'fino', onclick: () => verQuadro(null) }, 'Voltar')),
-      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${v.saudacao}”`))),
+      el('div', { class: 'encarregado' }, rostoDe(l.id), el('div', {}, el('h3', {}, l.nome), el('p', {}, `${v.nome}: “${saudacaoDoFim(l.id) ?? v.saudacao}”`))),
       el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, `Confiança: ${grau.nome}`), el('span', {}, prox ? `${pontos}/${prox.pontos}` : num(pontos))), medida(prox ? pontos - grau.pontos : 1, prox ? prox.pontos - grau.pontos : 1), el('p', { class: 'fraco' }, [grau.bonus ? `Contratos daqui pagam ${Math.round(grau.bonus * 100)}% a mais.` : '', prox ? `Em “${prox.nome}”, ${Math.round(prox.bonus * 100)}% a mais.` : ''].filter(Boolean).join(' '))),
       cartaoDeMissao(l.id, false),
       cs.length ? [el('h3', {}, 'Aceitos aqui'), ...cs.map(c => cartaoDeContrato(c, false))] : null,
@@ -567,6 +567,8 @@ export function criarPaineis(J) {
       el('div', { class: 'acoes' }, el('button', { class: 'forte', disabled: !prontosEm(l.id), onclick: () => plano([entregarEm(l.id)]) }, 'Entregar o que está pronto'), el('button', { onclick: () => J.falarCom(v) }, `Falar com ${v.nome}`)),
     ].flat();
   }
+  // Quem já ouviu a história inteira é recebido de outro jeito.
+  const saudacaoDoFim = id => { const h = J.mundo.historias[id]; return J.eu.quadros[id].missao >= h.missoes.length ? h.depois : null; };
   function cartaoDeMissao(id, comLugar) {
     const h = J.mundo.historias[id], q = J.eu.quadros[id], m = h.missoes[q.missao];
     if (!m) return el('div', { class: 'cartao' }, el('strong', {}, h.nome), el('p', { class: 'fraco' }, 'História concluída.'));
