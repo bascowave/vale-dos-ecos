@@ -1372,9 +1372,13 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 	if cenario == nil {
 		cenario = []jogo.Enfeite{}
 	}
+	ondeRecursos := map[string][][2]int{}
+	for _, r := range m.Mapa.Recursos {
+		ondeRecursos[r.Tipo] = append(ondeRecursos[r.Tipo], [2]int{r.X, r.Y})
+	}
 	payload := map[string]any{
 		"versao": versao, "conquistas": m.Feitos != nil && m.Feitos.Mostra(), "lado": m.Mapa.Lado,
-		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares, "cenario": cenario,
+		"casas": m.Mapa.Casas, "estruturas": m.Mapa.Estruturas, "lugares": lugares, "cenario": cenario, "ondeRecursos": ondeRecursos,
 		"vilarejos": vilarejos, "trato": jogo.Trato,
 		"historias": historias, "desafios": m.Desafios.CatalogoDesafios(), "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
 		"tamanhos": jogo.TAMANHOS, "maxAceitos": jogo.CONTRATOS_ACEITOS,

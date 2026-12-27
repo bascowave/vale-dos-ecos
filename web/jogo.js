@@ -12,6 +12,7 @@ import { criarCovil } from './covil.js';
 import { abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
+import { renderizarMapaBase, renderizarMinimapa } from './mapa_arte.js';
 import { sortear } from './aparencia.js';
 import { ACIMA, busto, desenharPessoa, poseDe } from './personagem.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
@@ -25,8 +26,9 @@ const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
   mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', grupo: { membros: [], convites: [], lider: null },
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
-  lugarDe, minimapa: null, ent: new Map(),
+  lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
+J.garantirMapaBase = () => (J.mapaBase ??= chao && J.mundo ? renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos }) : null);
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
 const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
@@ -376,9 +378,8 @@ function efeito(f, t) {
 
 // ---------- mapa ----------
 function fazerMinimapa() {
-  const n = J.mundo.lado, c = novaTela(n, n), k = c.getContext('2d'), im = k.createImageData(n, n);
-  chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); });
-  k.putImageData(im, 0, 0); J.minimapa = c;
+  J.mapaBase = null;
+  J.minimapa = renderizarMinimapa(chao, J.mundo.lado, J.mundo.casas, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos });
 }
 function lugarDe(x, y) {
   let m = null, d = 1.15; for (const l of J.mundo?.lugares ?? []) { const q = Math.hypot(l.x - x, l.y - y) / l.raio; if (q < d) { d = q; m = l; } } return m;
@@ -581,7 +582,7 @@ function quadro(t) {
     g.globalAlpha = 1;
   }
   if (entrada) { vitrine.noAr(g, t, X, Y, Z, (s, x, y, cor) => contorno(s, x, y, cor, 13)); vitrine.cortina(g, W, H); }
-  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); const l = covil.dentro() ? { nome: covil.nome() } : eu && lugarDe(eu.x, eu.y); $('#f-lugar').textContent = eu ? l?.nome ?? 'Campo aberto' : ''; anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); }
+  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); }
   if (t - podadoEm > 5000) { podadoEm = t; for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
@@ -786,6 +787,42 @@ const meusDesafios = () => [
   ...Object.values(J.eu?.quadros ?? {}).flatMap(q => q.revanches ?? []).filter(r => r.ativa && !r.vencida).map(r => ({ id: r.id, ...J.mundo.desafios[r.id] })),
 ];
 J.meusDesafios = meusDesafios;
+J.alvoAtual = t => J.ent.get(J.eu?.alvo) ?? alvoTocado(t);
+const VERBO_PERICIA = { corte: 'Cortar', mineracao: 'Minerar', pesca: 'Pescar', coleta: 'Colher' };
+const ICONE_PERICIA = { corte: 'machado_ferro', mineracao: 'picareta_ferro', pesca: 'vara_ferro', coleta: 'foice_ferro' };
+function candidatoAcao(eu) {
+  if (!eu || !J.mundo || !J.eu) return null;
+  const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y));
+  const minhas = paineis.ev.minhas();
+  const serve = a => a.k === 'c'
+    ? a.v > 0 && (!a.ev || covil.dentro() || (a.ev === 2 && meusDesafios().some(d => d.id === a.t)) || minhas.some(o => paineis.ev.dentro(o, a, 2)))
+    : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
+  let perto = [...[...J.ent.values()].filter(serve), ...montes()].filter(a => longe(a) <= 12).sort((a, b) => longe(a) - longe(b));
+  if (perto.some(a => a.ev)) perto = perto.filter(a => a.ev);
+  if (covil.dentro()) perto.sort((a, b) => !!J.mundo.criaturas[a.t]?.chefe - !!J.mundo.criaturas[b.t]?.chefe);
+  if (perto.length) return perto[0];
+  const est = J.mundo.estruturas.filter(s => Math.max(Math.abs(s.x - eu.x), Math.abs(s.y - eu.y)) <= 3).sort((a, b) => longe(a) - longe(b))[0];
+  return est ? { ...est, _est: true } : null;
+}
+J.acaoProxima = () => {
+  const a = candidatoAcao(J.ent.get(J.id)); if (!a) return null;
+  if (a._est) {
+    const temNpc = !!a.papel || !!paineis.atendente(a);
+    return { alvo: a, verbo: temNpc ? 'Falar' : 'Usar', icone: a.servico === 'mercadora' ? 'moeda' : 'ui_contratos', rotulo: `${temNpc ? 'Falar com' : 'Usar'} ${a.nome}` };
+  }
+  if (a.item) return { alvo: a, verbo: 'Pegar', icone: a.item, rotulo: `Pegar ${J.mundo.itens[a.item].nome}` };
+  if (a.k === 'c') {
+    const c = J.mundo.criaturas[a.t];
+    return { alvo: a, verbo: 'Atacar', icone: J.eu?.equipado?.arma ?? 'espada_treino', rotulo: `Atacar ${c.nome}, nível ${covil.nivelDe(c)}` };
+  }
+  const r = J.mundo.recursos[a.t], slot = { corte: 'machado', mineracao: 'picareta', pesca: 'vara', coleta: 'foice' }[r.pericia];
+  return { alvo: a, verbo: VERBO_PERICIA[r.pericia] ?? 'Coletar', icone: J.eu?.equipado?.[slot] ?? ICONE_PERICIA[r.pericia] ?? r.item, rotulo: `${VERBO_PERICIA[r.pericia] ?? 'Coletar'} ${r.nome}` };
+};
+$('#btn-agir')?.addEventListener('click', () => {
+  const ac = J.acaoProxima(); if (!ac) { avisar('Nada perto para agir.'); return; }
+  if (ac.alvo._est) { const q = paineis.atendente(ac.alvo); if (q) J.falarCom(q); else paineis.abrir(ac.alvo.tipo); return; }
+  agir();
+});
 function agir() {
   const eu = J.ent.get(J.id), t = performance.now(); if (!eu || !J.mundo || !J.eu) return; if (t - agiuEm > 4000) pulados.clear();
   const longe = a => Math.max(Math.abs(a.x - eu.x), Math.abs(a.y - eu.y)), minhas = paineis.ev.minhas(), serve = a => a.k === 'c' ? a.v > 0 && (!a.ev || covil.dentro() || (a.ev === 2 && meusDesafios().some(d => d.id === a.t)) || minhas.some(o => paineis.ev.dentro(o, a, 2))) : a.k === 'r' && a.g > 0 && paineis.nivelEm(J.mundo.recursos[a.t].pericia) >= J.mundo.recursos[a.t].nivel;
@@ -853,8 +890,10 @@ function fecharSom() {
   if (!somPop.hidden) { somPop.hidden = true; somBtn.setAttribute('aria-expanded', 'false'); }
   if (timerSom) { clearInterval(timerSom); timerSom = null; }
 }
+J.fecharSom = fecharSom;
 somBtn.addEventListener('click', e => {
   e.stopPropagation(); destravarSom(); const abrir = somPop.hidden;
+  if (abrir) { paineis.fecharMais?.(); paineis.agenda.fechar?.(); }
   somPop.hidden = !abrir; somBtn.setAttribute('aria-expanded', String(abrir));
   if (abrir) { som.ui('clique'); pintarSom(); timerSom ??= setInterval(pintarSom, 1000); }
   else if (timerSom) { clearInterval(timerSom); timerSom = null; }

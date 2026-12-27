@@ -2,6 +2,7 @@
 import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
 import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
 import { carregarObras, chaoSobObras, desenharCasa, naNeve } from './construcoes.js';
+import { renderizarMapaBase } from './mapa_arte.js';
 import { el } from './dom.js';
 import { busto, desenharPessoa, poseDe } from './personagem.js';
 
@@ -147,10 +148,10 @@ function vizinhos(tipo, lista, id) {
   return el('nav', { class: 'vizinhos', ariaLabel: 'Outros verbetes' }, v(i - 1, 'Antes:'), v(i + 1, 'Depois:'));
 }
 
-function desenharMini(n) { const c = tela(D.lado * n, D.lado * n), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(mini, 0, 0, c.width, c.height); return [c, g]; }
+function desenharMini() { const c = tela(mini.width, mini.height), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(mini, 0, 0, c.width, c.height); return [c, g]; }
 function onde(pontos, rotulo) {
-  const [c, g] = desenharMini(4); c.className = 'onde'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', rotulo); g.globalAlpha = 0.45; g.fillStyle = '#2a1b33'; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
-  for (const [cor, l] of [['#2a1b33', 16], ['#ffd27a', 10]]) { g.fillStyle = cor; for (const [x, y] of pontos) g.fillRect(x * 4 + 2 - l / 2, y * 4 + 2 - l / 2, l, l); }
+  const [c, g] = desenharMini(), S = c.width / D.lado; c.className = 'onde'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', rotulo); g.globalAlpha = 0.45; g.fillStyle = '#2a1b33'; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1;
+  for (const [cor, l] of [['#2a1b33', 16], ['#ffd27a', 10]]) { g.fillStyle = cor; for (const [x, y] of pontos) g.fillRect(x * S + S / 2 - l / 2, y * S + S / 2 - l / 2, l, l); }
   return c;
 }
 function ondeEncontrar(pontos, nome) {
@@ -365,7 +366,7 @@ const PAGINAS = {
   agente: guiaAgente,
 };
 function inicio() {
-  const [c] = desenharMini(4); c.setAttribute('aria-hidden', 'true');
+  const [c] = desenharMini(); c.setAttribute('aria-hidden', 'true');
   const tiras = { bestiario: Object.keys(D.criaturas).filter(k => !D.criaturas[k].chefe).map(k => ['bicho', k]), natureza: Object.keys(D.recursos).filter(k => RECURSO[k]).map(k => ['recurso', k]), comidas: doTipo('comida').map(k => ['item', k]), equipamentos: ['espada_ferro', 'cota_ferro', 'machado_ferro', 'picareta_ferro', 'vara_ferro', 'foice_ferro', 'espada_lua', 'espada_estelar'].map(k => ['item', k]), materiais: ['madeira_pinho', 'minerio_ferro', 'barra_lua', 'couro', 'presa', 'nucleo', 'osso', 'coroa'].map(k => ['item', k]) };
   const total = { bestiario: plural(Object.keys(D.criaturas).length, 'criatura', 'criaturas'), natureza: plural(Object.keys(D.recursos).length, 'recurso', 'recursos'), comidas: plural(doTipo('comida').length, 'receita e compra', 'comidas e poções'), equipamentos: plural(doTipo('equipamento').length, 'peça', 'peças'), materiais: plural(doTipo('recurso', 'material', 'trofeu').length, 'material', 'materiais') };
   return [abertura('Wiki do Vale', 'Tudo o que vive, cresce e se fabrica no Vale dos Ecos. Os números são os mesmos que o jogo usa.'),
@@ -411,8 +412,7 @@ try {
   const r = await fetch('wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await Promise.all([folhasProntas, carregarObras()]);
   chao = Uint8Array.from(atob(D.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, D.lado, D.casas); casas = D.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, D.lado, k)) }));
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
-  mini = tela(D.lado, D.lado); const k = mini.getContext('2d'), im = k.createImageData(D.lado, D.lado);
-  chao.forEach((t, i) => { const q = t === 11 ? [207, 95, 73] : CORES_MINIMAPA[t], e = t === 6 || t === 8 ? 0.72 : 1; im.data.set([q[0] * e, q[1] * e, q[2] * e, 255], i * 4); }); k.putImageData(im, 0, 0);
+  mini = renderizarMapaBase(chao, D.lado, D.casas, D.estruturas, D.lugares, { cenario: D.cenario, ondeRecursos: D.ondeRecursos, moldura: false, rosa: false });
   addEventListener('hashchange', () => rota());
   addEventListener('click', e => { const a = e.target.closest?.('a[href^="#/"]'); if (a && a.hash === location.hash && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); rota(); } }); // o endereço não muda, então não há hashchange: sem isto a busca não sai da tela
   $('#busca').addEventListener('input', buscar);
