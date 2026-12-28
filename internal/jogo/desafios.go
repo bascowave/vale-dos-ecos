@@ -642,7 +642,7 @@ func (ds *Desafios) sortearSaqueRevanche(d Desafio, fator float64) (string, int)
 			if ITENS[item].Preco >= 40 {
 				q = 1 + int(m.sorte()*2) // 1..2
 			}
-			return item, maxInt(1, m.parcial(float64(q), fator))
+			return item, m.parcial(float64(q), fator)
 		}
 	}
 	var item string
@@ -669,7 +669,7 @@ func (ds *Desafios) sortearSaqueRevanche(d Desafio, fator float64) (string, int)
 	default:
 		item, q = "lambari_assado", 3+int(m.sorte()*3) // 3..5
 	}
-	return item, maxInt(1, m.parcial(float64(q), fator))
+	return item, m.parcial(float64(q), fator)
 }
 
 func (ds *Desafios) premiarRevanche(p *Jogador, d Desafio, x, y int) {
@@ -706,7 +706,11 @@ func (ds *Desafios) premiarRevanche(p *Jogador, d Desafio, x, y int) {
 		}
 		partes = append(partes, fmt.Sprintf("%d× %s%s", qtd, ITENS[item].Nome, suf))
 	}
-	m.Evento(p, "premio", fmt.Sprintf("Revanche contra %s: %s.", d.Nome, strings.Join(partes, ", ")))
+	resumo := "sem saque extra"
+	if len(partes) > 0 {
+		resumo = strings.Join(partes, ", ")
+	}
+	m.Evento(p, "premio", fmt.Sprintf("Revanche contra %s: %s.", d.Nome, resumo))
 	MarcarEuSujo(p, EuQuadros)
 	m.mudou(p)
 }

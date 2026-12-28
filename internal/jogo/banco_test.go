@@ -965,3 +965,136 @@ func TestAlterarSenhaRespeitaNaVez(t *testing.T) {
 		t.Fatalf("senha antiga deveria continuar válida: id=%d ok=%v err=%v", id, ok, err)
 	}
 }
+
+func TestBancoCacheChaveEOAuthComInvalidacao(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "cache-auth.db")
+	b, err := Abrir(arq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Fechar()
+
+	ana, ok, err := b.CriarConta("AnaCacheMCP", "senha forte cache mcp")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta ana: %d %v %v", ana, ok, err)
+	}
+	bia, ok, err := b.CriarConta("BiaCacheMCP", "senha forte cache mcp 2")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta bia: %d %v %v", bia, ok, err)
+	}
+
+	// 1. Cache da chave MCP e invalidação ao rotacionar/revogar.
+	chave1, err := b.GerarChave(ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := b.ContaDaChave(chave1); !ok || c != ana {
+		t.Fatalf("ContaDaChave(chave1) = %d %v", c, ok)
+	}
+	// Cache miss (após limpar entrada) recarrega do pool RO.
+	b.chavesCache.Delete(resumo(chave1))
+	if c, ok := b.ContaDaChave(chave1); !ok || c != ana {
+		t.Fatalf("ContaDaChave fallback RO falhou: %d %v", c, ok)
+	}
+	// Rotacionar chave invalida a antiga imediatamente e cacheia a nova.
+	chave2, err := b.GerarChave(ana)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaChave(chave1); ok {
+		t.Fatal("chave antiga deveria ter sido evictada ao gerar nova")
+	}
+	if c, ok := b.ContaDaChave(chave2); !ok || c != ana {
+		t.Fatalf("chave nova deveria estar válida: %d %v", c, ok)
+	}
+	// Revogar chave invalida imediatamente.
+	if err := b.RevogarChave(ana); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaChave(chave2); ok {
+		t.Fatal("RevogarChave deveria invalidar cache da chave")
+	}
+
+	// 2. Cache de token de acesso OAuth + invalidação em ApagarAutorizacao e LimparOAuth.
+	now := agora()
+	if !b.CriarClienteOAuth("vc_cache", "AppCache", []string{"http://localhost/cb"}, now) {
+		t.Fatal("CriarClienteOAuth falhou")
+	}
+	authA, err := b.CriarAutorizacao(ana, "vc_cache", "vale:ler vale:jogar", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	atA := NovoToken("vat_", 32)
+	rtA := NovoToken("vrt_", 32)
+	if err := b.GuardarTokenOAuth(atA, "acesso", authA, "vale:ler vale:jogar", now+3_600_000); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.GuardarTokenOAuth(rtA, "renovacao", authA, "vale:ler vale:jogar", now+30*msPorDia); err != nil {
+		t.Fatal(err)
+	}
+	// Popula cache do access token e confirma hit.
+	if r, ok := b.TokenOAuth(atA, "acesso"); !ok || r.Conta != ana || r.Autorizacao != authA {
+		t.Fatalf("TokenOAuth(acesso) = %+v %v", r, ok)
+	}
+	// Refresh token não fica em cache: gastar reflete na hora.
+	gastou, err := b.GastarTokenOAuth(rtA)
+	if err != nil || !gastou {
+		t.Fatalf("GastarTokenOAuth = %v %v", gastou, err)
+	}
+	if r, ok := b.TokenOAuth(rtA, "renovacao"); !ok || r.Usado != 1 {
+		t.Fatalf("refresh token deveria refletir usado=1: %+v %v", r, ok)
+	}
+	// ApagarAutorizacao invalida access token em cache.
+	if c, ok := b.ApagarAutorizacao(authA); !ok || c != ana {
+		t.Fatalf("ApagarAutorizacao = %d %v", c, ok)
+	}
+	if _, ok := b.TokenOAuth(atA, "acesso"); ok {
+		t.Fatal("ApagarAutorizacao deveria invalidar cache do token de acesso")
+	}
+
+	// 3. AgendarExclusao e RemoverConta invalidam chave MCP e tokens OAuth em cache.
+	chaveB, err := b.GerarChave(bia)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authB, err := b.CriarAutorizacao(bia, "vc_cache", "vale:ler", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	atB := NovoToken("vat_", 32)
+	if err := b.GuardarTokenOAuth(atB, "acesso", authB, "vale:ler", now+3_600_000); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaChave(chaveB); !ok {
+		t.Fatal("chaveB deveria estar válida")
+	}
+	if _, ok := b.TokenOAuth(atB, "acesso"); !ok {
+		t.Fatal("atB deveria estar válido")
+	}
+	if _, err := b.AgendarExclusao(bia, now+PrazoExclusao); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.ContaDaChave(chaveB); ok {
+		t.Fatal("AgendarExclusao deveria invalidar chaveB em cache")
+	}
+	if _, ok := b.TokenOAuth(atB, "acesso"); ok {
+		t.Fatal("AgendarExclusao deveria invalidar atB em cache")
+	}
+
+	// LimparOAuth remove tokens vencidos do cache.
+	authA2, err := b.CriarAutorizacao(ana, "vc_cache", "vale:ler", "https://vale.exemplo/mcp", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	atExp := NovoToken("vat_", 32)
+	if err := b.GuardarTokenOAuth(atExp, "acesso", authA2, "vale:ler", now+1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.TokenOAuth(atExp, "acesso"); !ok {
+		t.Fatal("atExp deveria popular cache")
+	}
+	b.LimparOAuth(now + 2000)
+	if _, ok := b.TokenOAuth(atExp, "acesso"); ok {
+		t.Fatal("LimparOAuth deveria limpar token expirado do banco e do cache")
+	}
+}

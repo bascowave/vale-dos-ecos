@@ -251,6 +251,11 @@ func (pr *Premios) Pagar(p *Jogador) {
 	}
 }
 
+// TemPendencia informa se a conta tem itens pendentes registrados em memória (chamar sob trava do mundo).
+func (pr *Premios) TemPendencia(conta int64) bool {
+	return pr != nil && pr.pendentes[conta]
+}
+
 // Caixa devolve os prêmios já pagos com itens aguardando espaço no cofre.
 func (pr *Premios) Caixa(conta int64) []CaixaItem {
 	if !pr.pendentes[conta] {
@@ -260,6 +265,19 @@ func (pr *Premios) Caixa(conta int64) []CaixaItem {
 	if err != nil {
 		return []CaixaItem{}
 	}
+	return caixaDeLinhas(linhas)
+}
+
+// CaixaSemTrava devolve os prêmios já pagos com itens aguardando espaço no cofre usando o pool somente leitura.
+func (pr *Premios) CaixaSemTrava(conta int64) []CaixaItem {
+	linhas, err := pr.banco.RecompensasPendentesRapido(conta)
+	if err != nil {
+		return []CaixaItem{}
+	}
+	return caixaDeLinhas(linhas)
+}
+
+func caixaDeLinhas(linhas []LinhaRecompensa) []CaixaItem {
 	out := []CaixaItem{}
 	for _, l := range linhas {
 		if l.PagoEm == nil {

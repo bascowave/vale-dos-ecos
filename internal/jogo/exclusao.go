@@ -29,6 +29,8 @@ func (b *Banco) garantirExclusao(ctx context.Context) error {
 // Devolve quando ela será apagada; pedir de novo não adia o prazo que já corre.
 func (b *Banco) AgendarExclusao(conta, em int64) (int64, error) {
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	err := b.Transacao(func() error {
 		if _, err := b.exec(`UPDATE contas SET apagar_em = COALESCE(apagar_em, ?) WHERE id = ?`, em, conta); err != nil {
 			return err
@@ -49,6 +51,8 @@ func (b *Banco) AgendarExclusao(conta, em int64) (int64, error) {
 		return nil
 	})
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	if err != nil {
 		return 0, fmt.Errorf("banco: agendar exclusão: %w", err)
 	}
@@ -116,6 +120,8 @@ func (b *Banco) apagarVencida(conta, agora int64) (bool, error) {
 		return false, fmt.Errorf("banco: apagar conta %d: %w", conta, err)
 	}
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	return apagou, nil
 }
 

@@ -585,12 +585,13 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		return
 	case rota == "/mercado.json" && req.Method == http.MethodGet:
 		s.mundo.Travar()
+		agora := s.mundo.Agora
 		precos := map[string]int64{}
 		for _, k := range jogo.OrdemItens() {
 			precos[k] = s.mundo.PrecoDeVenda(k)
 		}
-		resumo := s.mundo.Mercado.Resumo()
 		s.mundo.Destravar()
+		resumo := s.mundo.Mercado.ResumoSemTrava(agora)
 		responderJSON(w, 200, map[string]any{"precos": precos, "resumo": resumo})
 		return
 	}
@@ -821,10 +822,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 400, "Esse ranking não existe.")
 			return
 		}
-		s.mundo.Travar()
 		todos := s.rankingDeEventos(jogo.ModoEco(modo), jogo.Faixa(faixa), semana == "passada")
 		_, conta, temConta := s.sessao(req)
-		s.mundo.Destravar()
 		linhas := make([]jogo.Colocado, 0, 20)
 		var voce any
 		for i, p := range todos {
@@ -1255,24 +1254,35 @@ func modoExiste(modo string) bool {
 	return ok
 }
 
-// rankingDeEventos cacheia o ranking de eventos por 10 s por filtro. Chamar com m.mu tomado.
+// rankingDeEventos cacheia o ranking de eventos por 10 s por filtro e consulta o banco fora de m.mu.
 func (s *Servidor) rankingDeEventos(modo jogo.ModoEco, faixa jogo.Faixa, passada bool) []jogo.Colocado {
-	agoraMs := time.Now().UnixMilli()
-	chave := fmt.Sprintf("%s|%s|%t", modo, faixa, passada)
-	s.rankEvMu.Lock()
-	defer s.rankEvMu.Unlock()
-	if s.rankEv == nil {
-		s.rankEv = map[string]cacheRankingEv{}
-	}
-	if r, ok := s.rankEv[chave]; ok && agoraMs-r.em <= 10_000 {
-		return r.linhas
-	}
+	s.mundo.Travar()
 	sem := s.mundo.Eventos.Semana()
+	_, moradores := s.mundo.SnapshotMoradores()
+	s.mundo.Destravar()
 	if passada {
 		sem--
 	}
-	linhas := s.mundo.Eventos.Ranking(jogo.FiltroEco{Modo: modo, Faixa: faixa}, &sem)
+	agoraMs := s.agoraMs()
+	chave := fmt.Sprintf("%s|%s|%d", modo, faixa, sem)
+	s.rankEvMu.Lock()
+	if s.rankEv != nil {
+		if r, ok := s.rankEv[chave]; ok && agoraMs-r.em <= 10_000 {
+			linhas := r.linhas
+			s.rankEvMu.Unlock()
+			return linhas
+		}
+	}
+	s.rankEvMu.Unlock()
+
+	linhas := s.mundo.Eventos.RankingSemTrava(sem, moradores, jogo.FiltroEco{Modo: modo, Faixa: faixa})
+
+	s.rankEvMu.Lock()
+	if s.rankEv == nil {
+		s.rankEv = map[string]cacheRankingEv{}
+	}
 	s.rankEv[chave] = cacheRankingEv{em: agoraMs, linhas: linhas}
+	s.rankEvMu.Unlock()
 	return linhas
 }
 
@@ -1327,6 +1337,7 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		Addr:              endereco,
 		Handler:           http.HandlerFunc(s.handler),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 
 	// Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.

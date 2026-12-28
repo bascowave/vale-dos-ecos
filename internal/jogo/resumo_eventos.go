@@ -181,7 +181,11 @@ func ResumirDetalhe(id ModeloId) string {
 
 // DadosRankingEventos prepara o ranking de eventos estruturado (sem expor o id da conta).
 func DadosRankingEventos(m *Mundo, p *Jogador, f FiltroEco) map[string]any {
-	l := m.Eventos.Ranking(f, nil)
+	return FormatarDadosRankingEventos(m.Eventos.Ranking(f, nil), p.D.ID, f)
+}
+
+// FormatarDadosRankingEventos formata uma lista já classificada (ex.: vinda do cache) sem tocar no mundo.
+func FormatarDadosRankingEventos(l []Colocado, contaID int64, f FiltroEco) map[string]any {
 	publica := func(c Colocado) map[string]any {
 		return map[string]any{
 			"nome":          c.Nome,
@@ -199,7 +203,7 @@ func DadosRankingEventos(m *Mundo, p *Jogador, f FiltroEco) map[string]any {
 		if i < 20 {
 			linhas = append(linhas, publica(c))
 		}
-		if c.Conta == p.D.ID {
+		if c.Conta == contaID {
 			voce = publica(c)
 		}
 	}
@@ -241,13 +245,17 @@ func ResumirRankingEventos(d map[string]any) string {
 
 // ResumirResultadosEventos formata o resumo pessoal de eventos do jogador.
 func ResumirResultadosEventos(m *Mundo, p *Jogador) string {
-	r := m.Eventos.Pessoal(p)
+	return ResumirPessoalEventos(m.Eventos.Pessoal(p), m.Agora)
+}
+
+// ResumirPessoalEventos formata um PessoalEventos já coletado (ex.: fora de m.mu).
+func ResumirPessoalEventos(r PessoalEventos, agora int64) string {
 	pontosMetas := make([]string, len(METAS))
 	for i, mt := range METAS {
 		pontosMetas[i] = fmt.Sprintf("%d", mt.Pontos)
 	}
 	linhas := []string{
-		fmt.Sprintf("Semana: %d pontos de eco; metas em %s. Vira em %s.", r.Semana.Pontos, strings.Join(pontosMetas, ", "), TempoCurto(r.Semana.Termina-m.Agora)),
+		fmt.Sprintf("Semana: %d pontos de eco; metas em %s. Vira em %s.", r.Semana.Pontos, strings.Join(pontosMetas, ", "), TempoCurto(r.Semana.Termina-agora)),
 	}
 	for _, mt := range r.Semana.Metas {
 		feita := ""

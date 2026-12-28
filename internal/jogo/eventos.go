@@ -1756,26 +1756,42 @@ func (ev *Eventos) Ranking(f FiltroEco, semana *int) []Colocado {
 	if err != nil {
 		return []Colocado{}
 	}
+	return filtrarRankingEventos(linhas, f, ev.mundo.Moradores)
+}
+
+// RankingSemTrava devolve o ranking semanal usando o pool somente leitura (sem exigir m.mu durante o I/O).
+func (ev *Eventos) RankingSemTrava(semana int, moradores map[int64]bool, f FiltroEco) []Colocado {
+	linhas, err := ev.banco.ParticipacoesDaSemanaRapido(semana, nil)
+	if err != nil {
+		return []Colocado{}
+	}
+	return filtrarRankingEventos(linhas, f, moradores)
+}
+
+func filtrarRankingEventos(linhas []LinhaParticipacao, f FiltroEco, moradores map[int64]bool) []Colocado {
 	todos := ClassificarEco(linhas, f)
 	out := make([]Colocado, 0, len(todos))
 	for _, c := range todos {
-		if !ev.mundo.Moradores[c.Conta] {
+		if !moradores[c.Conta] {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// Pessoal monta a visão pessoal de semana, fragmentos, caixa, trocas e últimos eventos.
-func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
-	sem := ev.Semana()
-	id := p.D.ID
-	minhas, _ := ev.banco.ParticipacoesDaSemana(sem, &id)
-	pontos := SomarPontos(minhas)
-	metas := make([]MetaPessoalEventos, len(METAS))
-	for i, mt := range METAS {
-		metas[i] = MetaPessoalEventos{Pontos: mt.Pontos, Premio: DescreverPremio(mt.Premio), Feita: pontos >= mt.Pontos}
-	}
+// SnapshotPessoalEventos guarda os dados em memória de um jogador para montar PessoalEventos fora de m.mu.
+type SnapshotPessoalEventos struct {
+	Conta        int64
+	Semana       int
+	Agora        int64
+	Fragmentos   int
+	Titulos      []string
+	Trocas       []TrocaPessoalEventos
+	TemPendencia bool
+}
+
+// CapturarPessoal extrai o estado em memória necessário para consultar resultados de eventos fora de m.mu.
+func (ev *Eventos) CapturarPessoal(p *Jogador) SnapshotPessoalEventos {
 	trocas := make([]TrocaPessoalEventos, 0, len(OrdemTrocas))
 	for _, tid := range OrdemTrocas {
 		t := TROCAS[tid]
@@ -1783,12 +1799,57 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 			ID: tid, Nome: t.Nome, Fragmentos: t.Fragmentos, Ouro: t.Ouro, Itens: t.Itens, Trava: ev.mundo.Premios.Trava(p, tid),
 		})
 	}
-	titulos := p.D.Titulos
-	if titulos == nil {
-		titulos = []string{}
+	titulos := []string{}
+	if len(p.D.Titulos) > 0 {
+		titulos = append(titulos, p.D.Titulos...)
 	}
+	return SnapshotPessoalEventos{
+		Conta:        p.D.ID,
+		Semana:       ev.Semana(),
+		Agora:        ev.mundo.Agora,
+		Fragmentos:   p.D.Fragmentos,
+		Titulos:      titulos,
+		Trocas:       trocas,
+		TemPendencia: ev.mundo.Premios.TemPendencia(p.D.ID),
+	}
+}
+
+// PessoalSemTrava monta a visão pessoal de eventos usando o pool somente leitura (fora de m.mu).
+func (ev *Eventos) PessoalSemTrava(snap SnapshotPessoalEventos) PessoalEventos {
+	id := snap.Conta
+	minhas, _ := ev.banco.ParticipacoesDaSemanaRapido(snap.Semana, &id)
+	ultimas, _ := ev.banco.UltimasParticipacoesRapido(id, 8)
+	motivos, _ := ev.banco.MotivosDosEventosRapido(id, 8)
+	caixa := []CaixaItem{}
+	if snap.TemPendencia {
+		caixa = ev.mundo.Premios.CaixaSemTrava(id)
+	}
+	return montarPessoalEventos(snap, minhas, ultimas, motivos, caixa, ev.banco.RecompensaRapido)
+}
+
+// Pessoal monta a visão pessoal de semana, fragmentos, caixa, trocas e últimos eventos.
+func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
+	snap := ev.CapturarPessoal(p)
+	id := snap.Conta
+	minhas, _ := ev.banco.ParticipacoesDaSemana(snap.Semana, &id)
 	ultimas, _ := ev.banco.UltimasParticipacoes(id, 8)
 	motivos, _ := ev.banco.MotivosDosEventos(id, 8)
+	return montarPessoalEventos(snap, minhas, ultimas, motivos, ev.mundo.Premios.Caixa(id), ev.banco.Recompensa)
+}
+
+func montarPessoalEventos(
+	snap SnapshotPessoalEventos,
+	minhas []LinhaParticipacao,
+	ultimas []LinhaParticipacao,
+	motivos map[string]string,
+	caixa []CaixaItem,
+	lerRecompensa func(origem string, conta int64) (*LinhaRecompensa, bool),
+) PessoalEventos {
+	pontos := SomarPontos(minhas)
+	metas := make([]MetaPessoalEventos, len(METAS))
+	for i, mt := range METAS {
+		metas[i] = MetaPessoalEventos{Pontos: mt.Pontos, Premio: DescreverPremio(mt.Premio), Feita: pontos >= mt.Pontos}
+	}
 	res := make([]ResultadoPessoalEventos, 0, len(ultimas))
 	for _, l := range ultimas {
 		nome := l.Modelo
@@ -1798,7 +1859,7 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 			nome = q.Nome
 		}
 		premioTxt := ""
-		if rec, ok := ev.banco.Recompensa(l.Ocorrencia, id); ok {
+		if rec, ok := lerRecompensa(l.Ocorrencia, snap.Conta); ok {
 			var pr PremioEvento
 			if json.Unmarshal([]byte(rec.Premio), &pr) == nil {
 				premioTxt = DescreverPremio(pr)
@@ -1815,11 +1876,11 @@ func (ev *Eventos) Pessoal(p *Jogador) PessoalEventos {
 		})
 	}
 	return PessoalEventos{
-		Semana:     SemanaPessoalEventos{Pontos: pontos, Termina: InicioDaSemana(sem + 1), Metas: metas},
-		Fragmentos: p.D.Fragmentos,
-		Titulos:    titulos,
-		Caixa:      ev.mundo.Premios.Caixa(id),
-		Trocas:     trocas,
+		Semana:     SemanaPessoalEventos{Pontos: pontos, Termina: InicioDaSemana(snap.Semana + 1), Metas: metas},
+		Fragmentos: snap.Fragmentos,
+		Titulos:    snap.Titulos,
+		Caixa:      caixa,
+		Trocas:     snap.Trocas,
 		Resultados: res,
 	}
 }
