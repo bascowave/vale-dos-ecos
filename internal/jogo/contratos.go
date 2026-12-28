@@ -834,17 +834,14 @@ func (c *Contratos) concluir(p *Jogador, x Contrato) bool {
 
 // aceitoDeEntrega acha um contrato de entrega em andamento, ou diz por que ele não aceita entrega em partes.
 func aceitoDeEntrega(l []Contrato, id int64) (*Contrato, string) {
-	for i := range l {
-		x := &l[i]
-		if x.ID != id || !x.Aceito {
-			continue
-		}
-		if x.Tipo != TipoEntregar {
-			return nil, fmt.Sprintf("o contrato #%d é de caça: só contratos de entrega aceitam uma parte.", id)
-		}
-		return x, ""
+	x := contratoAceito(l, id)
+	if x == nil {
+		return nil, fmt.Sprintf("você não tem o contrato #%d em andamento.", id)
 	}
-	return nil, fmt.Sprintf("você não tem o contrato #%d em andamento.", id)
+	if x.Tipo != TipoEntregar {
+		return nil, fmt.Sprintf("o contrato #%d é de caça: só contratos de entrega aceitam uma parte.", id)
+	}
+	return x, ""
 }
 
 // EntregarParcial leva ao quadro tudo o que há para um contrato, mesmo que não o complete. O material sai da mochila
@@ -874,16 +871,36 @@ func (c *Contratos) emAberto(p *Jogador, id string) string {
 		if x.Quadro != id || !x.Aceito || c.Pronto(p, x) {
 			continue
 		}
-		s := fmt.Sprintf("contrato #%d em %d de %d", x.ID, c.Feito(p, x), x.Quantidade)
-		if n := c.Disponivel(p, x); n > 0 {
-			s += fmt.Sprintf(" (%d seus, que o passo entregar_parcial pode levar já)", n)
-		}
-		partes = append(partes, s)
+		partes = append(partes, c.situacao(p, x))
 	}
 	if len(partes) == 0 {
 		return ""
 	}
 	return juntar(partes, ", ") + "."
+}
+
+// situacao diz em que ponto está um contrato aceito. O "contrato #N" daqui e de parcialEmAberto é o que
+// pendenciasAoFim lê de volta, inclusive em plano salvo por versão anterior.
+func (c *Contratos) situacao(p *Jogador, x Contrato) string {
+	s := fmt.Sprintf("contrato #%d em %d de %d", x.ID, c.Feito(p, x), x.Quantidade)
+	if n := c.Disponivel(p, x); n > 0 {
+		s += fmt.Sprintf(" (%d seus, que o passo entregar_parcial pode levar já)", n)
+	}
+	return s
+}
+
+func parcialEmAberto(x Contrato) string {
+	return fmt.Sprintf("contrato #%d em aberto, com %d de %d entregues e sem pagamento até completar", x.ID, x.Entregue, x.Quantidade)
+}
+
+// contratoAceito acha um contrato em andamento pelo número, ou nil se ele já foi pago ou devolvido.
+func contratoAceito(l []Contrato, id int64) *Contrato {
+	for i := range l {
+		if l[i].ID == id && l[i].Aceito {
+			return &l[i]
+		}
+	}
+	return nil
 }
 
 func (c *Contratos) tomar(p *Jogador, item string, n int) {
