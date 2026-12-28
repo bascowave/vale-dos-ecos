@@ -285,6 +285,7 @@ func montarPublicos() map[string]string {
 		"/wiki.css":                "wiki.css",
 		"/autorizar.js":            "autorizar.js",
 		"/sessao.js":               "sessao.js",
+		"/social.js":               "social.js",
 		"/arte/pessoa.bin":         "arte/pessoa.bin",
 		"/fontes/titulo-500.woff2": "fontes/titulo-500.woff2",
 		"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
@@ -908,6 +909,40 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		}
 		nome, nomeStr := j["nome"].(string)
 		senha, senhaStr := j["senha"].(string)
+		confirmarNome, _ := j["confirmarNome"].(bool)
+		if rota == "/api/conta/excluir" && confirmarNome && (!senhaStr || senha == "") {
+			_, daqui, temSessao := s.sessao(req)
+			if !temSessao {
+				erroJSON(w, 401, "Entre de novo.")
+				return
+			}
+			if s.banco.ContaTemSenha(daqui) {
+				erroJSON(w, 400, "Informe nome e senha.")
+				return
+			}
+			if s.socialAtivo() {
+				if ids, err := s.banco.IdentidadesDaConta(daqui); err == nil && len(ids) > 0 {
+					erroJSON(w, 400, "Confirme a exclusão entrando com o Google.")
+					return
+				}
+			}
+			nomeDono, okNome := s.banco.NomeDaConta(daqui)
+			if !okNome || !nomeStr || !strings.EqualFold(strings.TrimSpace(nome), nomeDono) {
+				erroJSON(w, 400, "Digite exatamente o nome do personagem para confirmar.")
+				return
+			}
+			em, err := s.rede.DesativarConta(daqui, time.Now().UnixMilli()+jogo.PrazoExclusao)
+			if err != nil {
+				erroJSON(w, 500, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
+				return
+			}
+			var extra []map[string]string
+			if origem == "propria" {
+				extra = append(extra, map[string]string{"set-cookie": s.cookies.Apagar(req)})
+			}
+			responderJSON(w, 200, map[string]any{"ok": true, "apagaEm": em}, extra...)
+			return
+		}
 		if !nomeStr || !senhaStr || utf8.RuneCountInString(senha) > 200 {
 			erroJSON(w, 400, "Informe nome e senha.")
 			return
@@ -1153,10 +1188,14 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		}
 		return
 	}
+	temSenha := s.banco.ContaTemSenha(conta)
 	senhaAtual, okAtual := j["senhaAtual"].(string)
 	novaSenha, okNova := j["novaSenha"].(string)
-	if !okAtual || !okNova || senhaAtual == "" || novaSenha == "" ||
-		utf8.RuneCountInString(senhaAtual) > 200 || utf8.RuneCountInString(novaSenha) > 200 {
+	if !okNova || novaSenha == "" || utf8.RuneCountInString(novaSenha) > 200 {
+		erroJSON(w, 400, "Informe a nova senha.")
+		return
+	}
+	if temSenha && (!okAtual || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200) {
 		erroJSON(w, 400, "Informe a senha atual e a nova senha.")
 		return
 	}
@@ -1169,7 +1208,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 400, ruim)
 		return
 	}
-	if novaSenha == senhaAtual {
+	if temSenha && novaSenha == senhaAtual {
 		erroJSON(w, 400, "A nova senha precisa ser diferente da atual.")
 		return
 	}
@@ -1177,18 +1216,20 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 400, vazada)
 		return
 	}
-	idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
-	if errors.Is(aerr, jogo.ErrOcupado) {
-		erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
-		return
-	}
-	if aerr != nil {
-		erroJSON(w, 500, "Erro interno.")
-		return
-	}
-	if !okSenha || idConf != conta {
-		erroJSON(w, 401, "A senha atual não confere.")
-		return
+	if temSenha {
+		idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
+		if errors.Is(aerr, jogo.ErrOcupado) {
+			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+			return
+		}
+		if aerr != nil {
+			erroJSON(w, 500, "Erro interno.")
+			return
+		}
+		if !okSenha || idConf != conta {
+			erroJSON(w, 401, "A senha atual não confere.")
+			return
+		}
 	}
 	if err := s.banco.AlterarSenha(conta, novaSenha); err != nil {
 		if errors.Is(err, jogo.ErrOcupado) {
@@ -1211,10 +1252,10 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 
 	if len(req.Header.Values("Authorization")) == 0 && origem == "propria" {
 		setCookie := s.cookies.Escrever(req, novoToken, jogo.DiasSessao*86_400)
-		responderJSON(w, 200, map[string]any{"ok": true}, map[string]string{"set-cookie": setCookie})
+		responderJSON(w, 200, map[string]any{"ok": true, "criada": !temSenha}, map[string]string{"set-cookie": setCookie})
 		return
 	}
-	responderJSON(w, 200, map[string]any{"ok": true, "token": novoToken})
+	responderJSON(w, 200, map[string]any{"ok": true, "criada": !temSenha, "token": novoToken})
 }
 
 func (s *Servidor) verificarSenhaVazada(ctx context.Context, senha string) string {

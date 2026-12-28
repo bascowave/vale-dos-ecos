@@ -256,4 +256,87 @@ func TestGoogleOIDCFluxoCompletoCadastroLoginVinculoEExclusao(t *testing.T) {
 	if rOkDesv, _ := st.req("POST", "/api/auth/social/desvincular", map[string]any{"provedor": "google", "senhaAtual": "frase tradicional segura"}, map[string]string{"Origin": org, "Cookie": cookieTrad}); rOkDesv.StatusCode != 200 {
 		t.Fatalf("desvincular com senhaAtual falhou: %d", rOkDesv.StatusCode)
 	}
+
+	// 7. Conta social (sem senha local) cria sua primeira senha via /api/conta/senha sem senhaAtual.
+	cookieJoaoNovo := strings.SplitN(rVolta.Header.Get("Set-Cookie"), ";", 2)[0]
+	rCriaSenha, bCriaSenha := st.req("POST", "/api/conta/senha", map[string]any{
+		"novaSenha": "primeira senha local 2026",
+	}, map[string]string{"Origin": org, "Cookie": cookieJoaoNovo})
+	if rCriaSenha.StatusCode != 200 {
+		t.Fatalf("criar primeira senha em conta social: %d %s", rCriaSenha.StatusCode, bCriaSenha)
+	}
+	var mCriaSenha map[string]any
+	_ = json.Unmarshal(bCriaSenha, &mCriaSenha)
+	if mCriaSenha["criada"] != true {
+		t.Fatalf("esperava criada=true: %v", mCriaSenha)
+	}
+	// Agora entra normalmente com nome e senha!
+	if rEntS, _ := st.req("POST", "/api/entrar", map[string]any{"nome": "JoaoVale", "senha": "primeira senha local 2026"}, map[string]string{"Origin": org}); rEntS.StatusCode != 200 {
+		t.Fatalf("login com primeira senha criada falhou: %d", rEntS.StatusCode)
+	}
+
+	// 8. OAuth 2.1 /autorizar com Google no modo outro=true (emite token temporário sem Set-Cookie).
+	rReg, bReg := st.req("POST", "/oauth/registrar", map[string]any{
+		"client_name":   "Agente Social",
+		"redirect_uris": []string{"http://127.0.0.1:9999/cb"},
+	}, nil)
+	if rReg.StatusCode != 201 {
+		t.Fatalf("registrar oauth: %d %s", rReg.StatusCode, bReg)
+	}
+	var mReg map[string]any
+	_ = json.Unmarshal(bReg, &mReg)
+	cid := mReg["client_id"].(string)
+	rAut, _ := st.req("GET", "/oauth/autorizar?client_id="+url.QueryEscape(cid)+"&redirect_uri="+url.QueryEscape("http://127.0.0.1:9999/cb")+"&response_type=code&code_challenge="+jogo.DesafioPKCE("verificador-de-teste-com-mais-de-43-caracteres-12345")+"&code_challenge_method=S256", nil, nil)
+	if rAut.StatusCode != 302 {
+		t.Fatalf("oauth autorizar: %d", rAut.StatusCode)
+	}
+	locAut := rAut.Header.Get("Location")
+	pedidoID := strings.TrimPrefix(locAut, "/autorizar?pedido=")
+
+	ticketAut, locAutRet := executarGoogle("autorizar", map[string]any{"pedido": pedidoID, "outro": true}, "", "sub-joao-1", "joao@gmail.com", "João Silva")
+	if !strings.HasPrefix(locAutRet, "/autorizar?pedido="+pedidoID+"#social=") {
+		t.Fatalf("redirect de /autorizar inesperado: %s", locAutRet)
+	}
+	rConcAut, bConcAut := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": ticketAut}, map[string]string{"Origin": org})
+	if rConcAut.StatusCode != 200 || rConcAut.Header.Get("Set-Cookie") != "" {
+		t.Fatalf("autorizar outro=true não deveria gravar cookie: %d sc=%q body=%s", rConcAut.StatusCode, rConcAut.Header.Get("Set-Cookie"), bConcAut)
+	}
+	var mConcAut map[string]any
+	_ = json.Unmarshal(bConcAut, &mConcAut)
+	if tokTmp, _ := mConcAut["token"].(string); tokTmp == "" {
+		t.Fatalf("esperava token temporário em outro=true: %v", mConcAut)
+	}
+}
+
+func TestExclusaoSemSenhaFallbackQuandoGoogleDesligado(t *testing.T) {
+	st := novoServidorTeste(t)
+	org := st.http.URL
+	id, ok, err := st.srv.banco.CadastrarSocial("SemSenha", "google", "sub-off", "off@gmail.com")
+	if err != nil || !ok {
+		t.Fatalf("CadastrarSocial: ok=%v err=%v", ok, err)
+	}
+	tok, err := st.srv.banco.CriarSessao(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Nome errado falha.
+	if resp, _ := st.jsonReq("POST", "/api/conta/excluir", map[string]any{"nome": "Outro", "confirmarNome": true}, tok); resp.StatusCode != 400 {
+		t.Fatalf("nome errado deveria dar 400, deu %d", resp.StatusCode)
+	}
+	// Sem sessão falha.
+	if resp, _ := st.req("POST", "/api/conta/excluir", map[string]any{"nome": "SemSenha", "confirmarNome": true}, map[string]string{"Origin": org}); resp.StatusCode != 401 {
+		t.Fatalf("sem sessão deveria dar 401, deu %d", resp.StatusCode)
+	}
+	// Com sessão e nome exato funciona quando Google está desligado.
+	resp, m := st.jsonReq("POST", "/api/conta/excluir", map[string]any{"nome": "SemSenha", "confirmarNome": true}, tok)
+	if resp.StatusCode != 200 || m["ok"] != true {
+		t.Fatalf("exclusão fallback sem senha falhou: %d %v", resp.StatusCode, m)
+	}
+	// Conta com senha NÃO pode usar confirmarNome sem senha.
+	idCom, _, _ := st.srv.banco.CriarConta("ComSenha", "frase segura local")
+	tokCom, _ := st.srv.banco.CriarSessao(idCom)
+	if resp, _ := st.jsonReq("POST", "/api/conta/excluir", map[string]any{"nome": "ComSenha", "confirmarNome": true}, tokCom); resp.StatusCode != 400 {
+		t.Fatalf("conta com senha não deveria poder excluir só com confirmarNome: %d", resp.StatusCode)
+	}
 }

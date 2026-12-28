@@ -41,21 +41,22 @@ export function ligarAcesso(entrar) {
   });
 }
 
-/** Janela de troca de senha no Perfil: exige a senha atual, renova a sessão desta aba e derruba as outras. */
-export function abrirTrocaSenha({ nome = '', aoEnviar, aoTrocar }) {
+/** Janela de troca ou criação de senha no Perfil: renova a sessão desta aba e derruba as outras. */
+export function abrirTrocaSenha({ nome = '', semSenhaAtual = false, aoEnviar, aoTrocar }) {
   const campo = (id, name, auto, extras = {}) => {
     const inp = el('input', { id, name, type: 'password', autocomplete: auto, required: true, maxLength: 200, ...extras });
     const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar');
     const caps = el('p', { class: 'fraco', role: 'status' });
     return { inp, olho, caps };
   };
-  const atual = campo('ts-atual', 'current-password', 'current-password');
+  const atual = semSenhaAtual ? null : campo('ts-atual', 'current-password', 'current-password');
   const nova = campo('ts-nova', 'new-password', 'new-password', { minLength: 8 });
   nova.inp.setAttribute('aria-describedby', 'ts-dica');
   const confirma = campo('ts-confirma', 'confirm-password', 'new-password', { minLength: 8 });
-  const campos = [atual.inp, nova.inp, confirma.inp];
+  const campos = [atual?.inp, nova.inp, confirma.inp].filter(Boolean);
   const erro = el('p', { class: 'erro', role: 'alert' });
-  const botao = el('button', { class: 'forte' }, 'Trocar senha');
+  const tituloTexto = semSenhaAtual ? 'Criar senha' : 'Trocar senha';
+  const botao = el('button', { class: 'forte' }, tituloTexto);
   const cancelar = el('button', { type: 'button', onclick: () => { if (!enviando) d.close(); } }, 'Cancelar');
   const limparInvalidos = () => { for (const c of campos) c.removeAttribute('aria-invalid'); };
   for (const c of campos) c.addEventListener('input', () => c.removeAttribute('aria-invalid'));
@@ -65,33 +66,35 @@ export function abrirTrocaSenha({ nome = '', aoEnviar, aoTrocar }) {
     ev.preventDefault(); if (enviando) return;
     limparInvalidos(); erro.textContent = '';
     if (nova.inp.value !== confirma.inp.value) { marcar(confirma.inp, 'As duas novas senhas não conferem.'); return; }
-    if (nova.inp.value === atual.inp.value) { marcar(nova.inp, 'A nova senha precisa ser diferente da atual.'); return; }
-    enviando = true; botao.disabled = cancelar.disabled = true; botao.textContent = 'Trocando…'; form.setAttribute('aria-busy', 'true');
+    if (atual && nova.inp.value === atual.inp.value) { marcar(nova.inp, 'A nova senha precisa ser diferente da atual.'); return; }
+    enviando = true; botao.disabled = cancelar.disabled = true; botao.textContent = semSenhaAtual ? 'Salvando…' : 'Trocando…'; form.setAttribute('aria-busy', 'true');
     try {
-      await aoEnviar({ senhaAtual: atual.inp.value, novaSenha: nova.inp.value });
+      await aoEnviar(atual ? { senhaAtual: atual.inp.value, novaSenha: nova.inp.value } : { novaSenha: nova.inp.value });
       for (const c of campos) c.value = '';
-      enviando = false; d.close(); aoTrocar?.();
+      enviando = false; d.close(); aoTrocar?.(semSenhaAtual);
       return;
     } catch (x) {
       if (x.sessaoCaiu) { enviando = false; d.close(); return; }
-      if (x.status === 401) marcar(atual.inp, x.message);
+      if (atual && x.status === 401) marcar(atual.inp, x.message);
       else if (x.status === 400) marcar(nova.inp, x.message);
-      else { erro.textContent = x.message; atual.inp.focus(); }
+      else { erro.textContent = x.message; (atual?.inp ?? nova.inp).focus(); }
     }
-    enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Trocar senha'; form.removeAttribute('aria-busy');
+    enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = tituloTexto; form.removeAttribute('aria-busy');
   } },
-  el('h2', {}, 'Trocar senha'),
-  el('p', {}, 'Ao trocar a senha, todas as outras abas e aparelhos conectados nesta conta são desconectados na hora. Você continua jogando aqui.'),
+  el('h2', {}, tituloTexto),
+  el('p', {}, semSenhaAtual
+    ? 'Depois de criar uma senha, você pode entrar com nome e senha ou pelo Google. Outras abas abertas são desconectadas na hora.'
+    : 'Ao trocar a senha, todas as outras abas e aparelhos conectados nesta conta são desconectados na hora. Você continua jogando aqui.'),
   el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
-  el('div', { class: 'entrada' }, el('label', { htmlFor: 'ts-atual' }, 'Senha atual'), el('div', { class: 'com-olho' }, atual.inp, atual.olho), atual.caps),
+  atual && el('div', { class: 'entrada' }, el('label', { htmlFor: 'ts-atual' }, 'Senha atual'), el('div', { class: 'com-olho' }, atual.inp, atual.olho), atual.caps),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'ts-nova' }, 'Nova senha'), el('div', { class: 'com-olho' }, nova.inp, nova.olho), el('span', { class: 'fraco', id: 'ts-dica' }, '8 caracteres ou mais; uma frase curta funciona bem.'), nova.caps),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'ts-confirma' }, 'Confirmar nova senha'), el('div', { class: 'com-olho' }, confirma.inp, confirma.olho), confirma.caps),
   erro, el('div', { class: 'botoes' }, botao, cancelar));
-  cuidarDaSenha(atual.inp, atual.olho, atual.caps);
+  if (atual) cuidarDaSenha(atual.inp, atual.olho, atual.caps);
   cuidarDaSenha(nova.inp, nova.olho, nova.caps);
   cuidarDaSenha(confirma.inp, confirma.olho, confirma.caps);
-  const d = el('dialog', { id: 'trocar-senha', ariaLabel: 'Trocar senha' }, form);
+  const d = el('dialog', { id: 'trocar-senha', ariaLabel: tituloTexto }, form);
   d.addEventListener('cancel', ev => { if (enviando) ev.preventDefault(); });
   d.addEventListener('close', () => d.remove());
-  document.body.append(d); d.showModal(); atual.inp.focus({ preventScroll: true });
+  document.body.append(d); d.showModal(); (atual?.inp ?? nova.inp).focus({ preventScroll: true });
 }
