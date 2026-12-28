@@ -5,6 +5,14 @@ on:
     branches: [main]
 permissions:
   contents: read
+# Um push novo no mesmo PR cancela a execução anterior; na main todas rodam até o fim.
+concurrency:
+  group: testes-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # O detector de corrida fica ligado em todo o projeto, menos dentro de golang.org/x/crypto:
+  # ali ele só multiplica o custo do Argon2id e do scrypt, que quase todo teste usa ao criar contas.
+  GOFLAGS: -gcflags=golang.org/x/crypto/...=-race=false
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -22,6 +30,8 @@ jobs:
           bun-version: '1.4.5'
       - run: go vet ./...
       - run: go build ./...
+        env:
+          GOFLAGS: ''
       - run: go test -race -count=1 ./...
       # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
@@ -52,3 +62,23 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable
         run: go test -race -count=1 ./internal/jogo/...
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t vale-dos-ecos:ci .
+      - name: Subir o container e esperar o HEALTHCHECK
+        run: |
+          docker run -d --name vale --health-interval=2s -e HTTP_NA_REDE=1 vale-dos-ecos:ci
+          for _ in $(seq 30); do
+            estado=$(docker inspect -f '{{.State.Status}}/{{.State.Health.Status}}' vale)
+            echo "$estado"
+            case "$estado" in
+              running/healthy) exit 0 ;;
+              exited/*|dead/*) break ;;
+            esac
+            sleep 2
+          done
+          docker logs vale
+          exit 1
