@@ -2260,6 +2260,11 @@ func (m *Mundo) AgentePode(p *Jogador) string {
 
 // ConferirPlano valida o plano e simula os pré-requisitos passo a passo, sem começar nada.
 func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []string, []Conferido) {
+	return m.conferirPlanoCom(p, bruto, p.D.Instintos)
+}
+
+// conferirPlanoCom confere o plano com os instintos que vão valer durante ele, que podem ainda não ser os do personagem.
+func (m *Mundo) conferirPlanoCom(p *Jogador, bruto Plano, instintos Instintos) (Plano, []string, []string, []Conferido) {
 	plano, erros, avisos := PrepararPlano(bruto, func(per Pericia) int { return m.Nivel(p, per) })
 	if len(erros) > 0 {
 		return plano, erros, avisos, []Conferido{}
@@ -2287,7 +2292,7 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 		Equipado:      d.Equipado,
 		Ouro:          d.Ouro,
 		Capacidade:    m.Capacidade(p),
-		Instintos:     d.Instintos,
+		Instintos:     instintos,
 		Contratos:     d.Contratos,
 		Quadros:       d.Quadros,
 		Encomendas:    encomendas,
@@ -2517,10 +2522,27 @@ func (m *Mundo) rotaSegura(p *Jogador, x, y, dist int, rigido bool) []int {
 // IniciarPlano valida e começa um plano, do humano ou de um agente.
 // Se breve=true, passa na frente do plano atual e o retoma ao encerrar.
 func (m *Mundo) IniciarPlano(p *Jogador, bruto Plano, origem string, breveOpt ...bool) Resultado {
-	breve := len(breveOpt) > 0 && breveOpt[0]
-	plano, erros, todos, conf := m.ConferirPlano(p, bruto)
+	return m.iniciarPlano(p, bruto, origem, nil, len(breveOpt) > 0 && breveOpt[0])
+}
+
+// IniciarPlanoComInstintos começa um plano e troca os instintos junto: a conferência já usa os novos,
+// e um plano recusado não muda nem os instintos nem o plano atual.
+func (m *Mundo) IniciarPlanoComInstintos(p *Jogador, bruto Plano, origem string, novos Instintos) Resultado {
+	return m.iniciarPlano(p, bruto, origem, &novos, false)
+}
+
+func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Instintos, breve bool) Resultado {
+	instintos := p.D.Instintos
+	if novos != nil {
+		instintos = *novos
+	}
+	plano, erros, todos, conf := m.conferirPlanoCom(p, bruto, instintos)
 	if len(erros) > 0 {
 		return Falha(strings.Join(erros, "\n"))
+	}
+	if novos != nil {
+		p.D.Instintos = instintos
+		MarcarEuSujo(p, EuInstintos)
 	}
 	avisos := todos
 	if origem != "agente" {

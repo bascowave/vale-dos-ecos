@@ -584,13 +584,16 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			return erroMCP(msgErro)
 		}
 		return agir(func(p *jogo.Jogador) toolResult {
-			r := mundo.IniciarPlano(p, *plano, "agente")
+			var r jogo.Resultado
+			if instintos != nil {
+				novos := p.D.Instintos
+				fundirInstintos(&novos, instintos)
+				r = mundo.IniciarPlanoComInstintos(p, *plano, "agente", novos)
+			} else {
+				r = mundo.IniciarPlano(p, *plano, "agente")
+			}
 			if !r.Ok {
 				return erroMCP("O plano não começou:\n" + r.Erro)
-			}
-			if instintos != nil {
-				fundirInstintos(&p.D.Instintos, instintos)
-				jogo.MarcarEuSujo(p, jogo.EuInstintos)
 			}
 			m.zerar(p)
 			partes := []string{m.situacao(p)}
