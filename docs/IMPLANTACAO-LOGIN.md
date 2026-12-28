@@ -2,7 +2,7 @@
 
 O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha nem entrar de novo. Chaves `eco_` e aplicativos conectados continuam valendo.
 
-**Banco:** ganha a coluna `contas.argon`, a coluna `sessoes.mfa_em` e as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
+**Banco:** ganha a coluna `contas.argon`, as colunas `sessoes.mfa_em`, `sessoes.id_publico`, `sessoes.rotulo`, `sessoes.criado`, `sessoes.ultimo_uso`, `mfa_dispositivos.id_publico`, `mfa_dispositivos.rotulo`, as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`) e a trilha de segurança (`eventos_seguranca`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
 
 ## 1. Antes
 
@@ -36,6 +36,7 @@ go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 - [ ] Recarregar mantém dentro; sair numa aba tira das outras.
 - [ ] Uma chave `eco_` antiga e um aplicativo já conectado respondem.
 - [ ] Com `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` definidos: ativar a verificação em duas etapas em Perfil → Conta → Segurança da conta, baixar os 8 códigos de recuperação, entrar novamente marcando "Confiar neste navegador por 30 dias" (`__Host-vale-confianca` com `Secure` e `HttpOnly`) e confirmar que ações sensíveis (troca de senha, consentimento OAuth, chave Eco e exclusão de conta) continuam pedindo o código de 6 dígitos quando passam 5 minutos.
+- [ ] Em Perfil → Conta → Gerenciar segurança: validar a aba **Aparelhos** (listagem de sessões ativas com "Este aparelho" no topo, desconexão individual derrubando a aba WebSocket na hora, "Sair de todos os outros" preservando chave Eco/apps OAuth e remoção individual de navegadores confiáveis) e a aba **Atividade** (registro dos eventos críticos em ordem decrescente).
 - [ ] TLS da borda: `openssl s_client -connect <site>:443 -tls1_3 -groups X25519MLKEM768 </dev/null` (OpenSSL 3.5 ou mais novo) conclui e mostra esse grupo. Confira também o trecho entre a borda e o servidor. Sem os dois, não diga que o transporte é pós-quântico.
 
 ## 4. Voltar atrás

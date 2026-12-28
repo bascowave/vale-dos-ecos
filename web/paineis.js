@@ -557,30 +557,40 @@ export function criarPaineis(J) {
     if (!s) {
       return el('div', { class: 'cartao' },
         el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'fraco' }, 'Verificando…')),
-        el('p', { class: 'fraco' }, 'Verificação em duas etapas por aplicativo autenticador.'));
+        el('p', { class: 'fraco' }, 'Autenticador, aparelhos conectados e atividade recente.'),
+        el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.abrirSeguranca() }, 'Gerenciar segurança')));
     }
+    const sess = s.sessoesAtivas ?? 0;
+    const textoSessoes = sess > 0
+      ? `${sess} aparelho${sess === 1 ? ' conectado' : 's conectados'}`
+      : '';
     if (!s.disponivel && !s.ativo) {
       return el('div', { class: 'cartao' },
         el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status indisponivel' }, 'Indisponível')),
-        el('p', { class: 'fraco' }, 'A verificação em duas etapas não está ativada neste servidor.'));
+        el('p', { class: 'fraco' }, textoSessoes ? `${textoSessoes} · Autenticador indisponível neste servidor.` : 'Gerencie aparelhos conectados e acompanhe a atividade da conta.'),
+        el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.abrirSeguranca('aparelhos') }, 'Gerenciar segurança')));
     }
     if (!s.ativo) {
       return el('div', { class: 'cartao' },
         el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status desativada' }, 'Desativada')),
-        el('p', { class: 'fraco' }, 'Proteja sua conta com um aplicativo autenticador na entrada e em ações sensíveis.'),
-        el('div', { class: 'acoes' }, el('button', { class: 'fino forte', onclick: () => J.abrirSeguranca() }, 'Ativar autenticador')));
+        el('p', { class: 'fraco' }, textoSessoes ? `${textoSessoes} · Ative um autenticador para proteger a entrada e ações sensíveis.` : 'Proteja sua conta com um aplicativo autenticador na entrada e em ações sensíveis.'),
+        el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.abrirSeguranca() }, 'Gerenciar segurança')));
     }
     const rest = s.codigosRestantes ?? 0;
     const disp = s.dispositivosAtivos ?? 0;
+    const resumoDisp = [
+      textoSessoes,
+      disp > 0 ? `${disp} navegador${disp === 1 ? ' confiável' : 'es confiáveis'}` : '',
+    ].filter(Boolean).join(' · ');
     const avisoCodigos = rest === 0
       ? 'Nenhum código de recuperação restante: gere novos para não perder o acesso.'
       : rest <= 2
         ? `Resta${rest === 1 ? '' : 'm'} ${rest} código${rest === 1 ? '' : 's'} de recuperação: gere novos para não perder o acesso.`
-        : `Códigos de recuperação: ${rest} de 8 · ${disp === 0 ? 'nenhum navegador confiável' : `${disp} navegador${disp === 1 ? ' confiável' : 'es confiáveis'}`}.`;
+        : `Códigos de recuperação: ${rest} de 8${resumoDisp ? ` · ${resumoDisp}` : ''}.`;
     return el('div', { class: 'cartao' },
       el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status ativa' }, 'Ativa')),
       el('p', { class: rest <= 2 ? 'erro' : 'fraco' }, avisoCodigos),
-      rest <= 2 && disp > 0 ? el('p', { class: 'fraco' }, `${disp} navegador${disp === 1 ? ' confiável ativo' : 'es confiáveis ativos'}.`) : null,
+      rest <= 2 && resumoDisp ? el('p', { class: 'fraco' }, `${resumoDisp}.`) : null,
       el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.abrirSeguranca() }, 'Gerenciar segurança')));
   }
   function fichaDePerfil() {

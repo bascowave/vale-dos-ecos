@@ -295,6 +295,7 @@ type StatusMFA struct {
 	AtivadoEm          int64 `json:"ativadoEm,omitempty"`
 	CodigosRestantes   int   `json:"codigosRestantes"`
 	DispositivosAtivos int   `json:"dispositivosAtivos"`
+	SessoesAtivas      int   `json:"sessoesAtivas"`
 }
 
 // IniciarCadastroMFA sorteia um segredo TOTP, cifra com o cofre vinculado ao ID da conta
@@ -659,6 +660,9 @@ func (b *Banco) StatusMFA(conta, agoraMs int64) (StatusMFA, error) {
 	if err := b.queryRow(`SELECT COUNT(*) FROM mfa_dispositivos WHERE conta = ? AND expira > ?`, conta, agoraMs).Scan(&st.DispositivosAtivos); err != nil {
 		return st, fmt.Errorf("mfa: contar dispositivos: %w", err)
 	}
+	if err := b.queryRow(`SELECT COUNT(*) FROM sessoes WHERE conta = ? AND expira > ?`, conta, agoraMs).Scan(&st.SessoesAtivas); err != nil {
+		return st, fmt.Errorf("mfa: contar sessões: %w", err)
+	}
 	return st, nil
 }
 
@@ -821,27 +825,7 @@ func (b *Banco) rotacionarCofreMFA(cofre *Cofre, agoraMs int64) (int, error) {
 // CriarDispositivoConfiavel emite um token de navegador confiável válido por 30 dias
 // (salvo apenas como SHA-256) e limpa dispositivos vencidos da conta.
 func (b *Banco) CriarDispositivoConfiavel(conta, agoraMs int64) (string, int64, error) {
-	if agoraMs <= 0 {
-		agoraMs = agora()
-	}
-	token, err := tokenAleatorio(32)
-	if err != nil {
-		return "", 0, err
-	}
-	expira := agoraMs + MFADiasDispositivo*msPorDia
-	hash := resumo(token)
-	travou := b.travaSQLite()
-	if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE expira <= ?`, agoraMs); err != nil {
-		b.destravaSQLite(travou)
-		return "", 0, fmt.Errorf("mfa: limpar dispositivos vencidos: %w", err)
-	}
-	if _, err := b.exec(`INSERT INTO mfa_dispositivos (token, conta, criado, expira, usado_em) VALUES (?, ?, ?, ?, ?)`,
-		hash, conta, agoraMs, expira, agoraMs); err != nil {
-		b.destravaSQLite(travou)
-		return "", 0, fmt.Errorf("mfa: criar dispositivo confiável: %w", err)
-	}
-	b.destravaSQLite(travou)
-	return token, expira, nil
+	return b.CriarDispositivoConfiavelComRotulo(conta, "", agoraMs)
 }
 
 // ValidarDispositivoConfiavel confirma que o token pertence à conta e está dentro da validade,
@@ -867,9 +851,7 @@ func (b *Banco) ValidarDispositivoConfiavel(conta int64, token string, agoraMs i
 
 // RevogarDispositivosConfiaveis remove todos os navegadores confiáveis da conta.
 func (b *Banco) RevogarDispositivosConfiaveis(conta int64) error {
-	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
-	_, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta)
+	_, err := b.RevogarTodosDispositivosConfiaveis(conta)
 	return err
 }
 

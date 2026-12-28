@@ -142,6 +142,9 @@ func (s *Servidor) entrarComMFA(w http.ResponseWriter, req *http.Request, conta 
 					erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 					return
 				}
+				if voltou {
+					s.registrarSeguranca(conta, jogo.EventoExclusaoCancelada, s.rotuloDispositivo(req))
+				}
 				nomeDono, _ := s.banco.NomeDaConta(conta)
 				setCookie, err := s.abrirSessaoComMFA(w, req, conta, 0)
 				if err != nil {
@@ -224,15 +227,22 @@ func (s *Servidor) verificarMFALogin(w http.ResponseWriter, req *http.Request, o
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
 	}
+	rotulo := s.rotuloDispositivo(req)
+	if voltou {
+		s.registrarSeguranca(d.Conta, jogo.EventoExclusaoCancelada, rotulo)
+	}
 	nomeDono, _ := s.banco.NomeDaConta(d.Conta)
 	now := s.agoraMs()
 
 	resp := map[string]any{"nome": nomeDono, "voltou": voltou}
 	if usouRec {
 		resp["usouRecuperacao"] = true
+		detRec := rotulo
 		if st, err := s.banco.StatusMFA(d.Conta, now); err == nil {
 			resp["codigosRestantes"] = st.CodigosRestantes
+			detRec = strconv.Itoa(st.CodigosRestantes) + " restantes · " + rotulo
 		}
+		s.registrarSeguranca(d.Conta, jogo.EventoMFARecuperacaoUsado, detRec)
 	}
 
 	if d.Cookie && origem == "propria" {
@@ -243,8 +253,9 @@ func (s *Servidor) verificarMFALogin(w http.ResponseWriter, req *http.Request, o
 		}
 		var setConf string
 		if confiar {
-			if tokConf, _, err := s.banco.CriarDispositivoConfiavel(d.Conta, now); err == nil {
+			if tokConf, _, err := s.banco.CriarDispositivoConfiavelComRotulo(d.Conta, rotulo, now); err == nil {
 				setConf = s.cookies.EscreverConfianca(req, tokConf, jogo.MFADiasDispositivo*86_400)
+				s.registrarSeguranca(d.Conta, jogo.EventoDispositivoConfiavelNovo, rotulo)
 			}
 		}
 		adicionarCookies(w, setSess, setConf)
@@ -252,7 +263,7 @@ func (s *Servidor) verificarMFALogin(w http.ResponseWriter, req *http.Request, o
 		return
 	}
 
-	token, err := s.banco.CriarSessaoComMFA(d.Conta, now)
+	token, err := s.banco.CriarSessaoDetalhada(d.Conta, now, rotulo, now)
 	if err != nil {
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
@@ -349,6 +360,7 @@ func (s *Servidor) concluirExclusaoConta(w http.ResponseWriter, req *http.Reques
 		erroJSON(w, http.StatusInternalServerError, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
 		return
 	}
+	s.registrarSeguranca(conta, jogo.EventoExclusaoAgendada, s.rotuloDispositivo(req))
 	if temSessao && daqui == conta && origem == "propria" {
 		var conf string
 		if s.cookies.LerConfianca(req) != "" {
@@ -387,6 +399,7 @@ func (s *Servidor) apiMFA(w http.ResponseWriter, req *http.Request, rota, token 
 			"ativadoEm":          st.AtivadoEm,
 			"codigosRestantes":   st.CodigosRestantes,
 			"dispositivosAtivos": st.DispositivosAtivos,
+			"sessoesAtivas":      st.SessoesAtivas,
 			"stepUpAtivo":        stepUpAtivo,
 			"stepUpRestaSeg":     stepUpRestaSeg,
 		})
@@ -407,14 +420,22 @@ func (s *Servidor) apiMFA(w http.ResponseWriter, req *http.Request, rota, token 
 		s.desativarMFA(w, req, token, conta, origem)
 
 	case "/api/mfa/dispositivos/revogar":
-		if err := s.banco.RevogarDispositivosConfiaveis(conta); err != nil {
+		if s.excedeu(req, "dispositivos", s.cfg.LimiteContas) {
+			erroJSON(w, http.StatusTooManyRequests, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+			return
+		}
+		removidos, err := s.banco.RevogarTodosDispositivosConfiaveis(conta)
+		if err != nil {
 			erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 			return
+		}
+		if removidos > 0 {
+			s.registrarSeguranca(conta, jogo.EventoDispositivosConfiaveisRevog, s.rotuloDispositivo(req))
 		}
 		if len(req.Header.Values("Authorization")) == 0 && origem == "propria" && s.cookies.LerConfianca(req) != "" {
 			adicionarCookies(w, s.cookies.ApagarConfianca(req))
 		}
-		responderJSON(w, http.StatusOK, map[string]any{"ok": true})
+		responderJSON(w, http.StatusOK, map[string]any{"ok": true, "removidos": removidos})
 
 	default:
 		erroJSON(w, http.StatusNotFound, "Não existe.")
@@ -533,6 +554,7 @@ func (s *Servidor) ativarCadastroMFA(w http.ResponseWriter, req *http.Request, t
 	s.mfa.LimparFalhasConta(conta)
 	now := s.agoraMs()
 	_, _ = s.banco.MarcarSessaoMFA(token, now)
+	s.registrarSeguranca(conta, jogo.EventoMFAAtivado, s.rotuloDispositivo(req))
 	responderJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,
 		"codigos":   codigos,
@@ -593,9 +615,12 @@ func (s *Servidor) confirmarStepUpMFA(w http.ResponseWriter, req *http.Request, 
 	}
 	if usouRec {
 		resp["usouRecuperacao"] = true
+		detRec := s.rotuloDispositivo(req)
 		if st, err := s.banco.StatusMFA(conta, now); err == nil {
 			resp["codigosRestantes"] = st.CodigosRestantes
+			detRec = strconv.Itoa(st.CodigosRestantes) + " restantes · " + detRec
 		}
+		s.registrarSeguranca(conta, jogo.EventoMFARecuperacaoUsado, detRec)
 	}
 	responderJSON(w, http.StatusOK, resp)
 }
@@ -631,6 +656,7 @@ func (s *Servidor) regenerarCodigosMFA(w http.ResponseWriter, req *http.Request,
 		s.responderErroMFA(w, err)
 		return
 	}
+	s.registrarSeguranca(conta, jogo.EventoMFACodigosRegenerados, s.rotuloDispositivo(req))
 	responderJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
 		"codigos": codigos,
@@ -667,6 +693,7 @@ func (s *Servidor) desativarMFA(w http.ResponseWriter, req *http.Request, token 
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
 	}
+	s.registrarSeguranca(conta, jogo.EventoMFADesativado, s.rotuloDispositivo(req))
 	if len(req.Header.Values("Authorization")) == 0 && origem == "propria" && s.cookies.LerConfianca(req) != "" {
 		adicionarCookies(w, s.cookies.ApagarConfianca(req))
 	}

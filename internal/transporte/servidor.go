@@ -448,6 +448,8 @@ func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 	w.Header().Set("etag", rc.etag)
 	if rc.comSeguranca {
 		w.Header().Set("referrer-policy", "no-referrer")
+		w.Header().Set("x-frame-options", "DENY")
+		w.Header().Set("permissions-policy", "camera=(), microphone=(), geolocation=()")
 		w.Header().Set("content-security-policy", csp)
 	}
 	if len(rc.gzip) > 0 {
@@ -475,6 +477,8 @@ func responderJSON(w http.ResponseWriter, status int, corpo any, extra ...map[st
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.Header().Set("cache-control", "no-store")
 	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("referrer-policy", "no-referrer")
+	w.Header().Set("x-frame-options", "DENY")
 	for _, mp := range extra {
 		for k, v := range mp {
 			w.Header().Set(k, v)
@@ -597,6 +601,7 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 	rc, ok := s.cacheEstaticos[rota]
 	if !ok || (req.Method != http.MethodGet && req.Method != http.MethodHead) {
 		w.Header().Set("content-type", "text/plain; charset=utf-8")
+		w.Header().Set("x-content-type-options", "nosniff")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("Não encontrado"))
 		return
@@ -653,7 +658,7 @@ func (s *Servidor) abrirSessaoComMFA(w http.ResponseWriter, req *http.Request, c
 	if velha := s.cookies.Ler(req); velha != "" {
 		s.derrubarSessao(velha)
 	}
-	token, err := s.banco.CriarSessaoComMFA(conta, mfaEm)
+	token, err := s.banco.CriarSessaoDetalhada(conta, mfaEm, s.rotuloDispositivo(req), s.agoraMs())
 	if err != nil {
 		return "", err
 	}
@@ -682,6 +687,9 @@ func (s *Servidor) sessao(req *http.Request) (string, int64, bool) {
 		return "", 0, false
 	}
 	conta, ok := s.banco.ContaDaSessaoRapida(token)
+	if ok {
+		s.banco.TocarSessao(token, s.agoraMs())
+	}
 	return token, conta, ok
 }
 
@@ -847,6 +855,19 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.verModeracao(w, req, conta)
 		return
 	}
+	if req.Method == http.MethodGet && (rota == "/api/conta/dispositivos" || rota == "/api/conta/seguranca/atividade") {
+		token, conta, ok := s.sessao(req)
+		if !ok {
+			erroJSON(w, 401, "Entre de novo.")
+			return
+		}
+		if rota == "/api/conta/dispositivos" {
+			s.apiDispositivosLeitura(w, req, token, conta)
+			return
+		}
+		s.apiSegurancaAtividade(w, req, conta, 0)
+		return
+	}
 	if req.Method != http.MethodPost {
 		erroJSON(w, 405, "Método não permitido.")
 		return
@@ -983,6 +1004,9 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 500, "Erro interno.")
 				return
 			}
+			if voltou {
+				s.registrarSeguranca(conta, jogo.EventoExclusaoCancelada, s.rotuloDispositivo(req))
+			}
 		}
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		if querCookie, _ := j["cookie"].(bool); querCookie && origem == "propria" {
@@ -994,7 +1018,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			responderJSON(w, 200, map[string]any{"nome": nomeDono, "voltou": voltou}, map[string]string{"set-cookie": setCookie})
 			return
 		}
-		token, err := s.banco.CriarSessao(conta)
+		token, err := s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
@@ -1037,9 +1061,15 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]string{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
 	case strings.HasPrefix(rota, "/api/mfa/"):
 		s.apiMFA(w, req, rota, token, conta, origem)
+	case rota == "/api/conta/dispositivos" || strings.HasPrefix(rota, "/api/conta/dispositivos/") || strings.HasPrefix(rota, "/api/conta/seguranca/"):
+		s.apiDispositivosMutacao(w, req, rota, token, conta, origem)
 	case rota == "/api/conta/senha":
 		s.trocarSenha(w, req, conta, token, origem)
 	case rota == "/api/chave":
+		if s.excedeu(req, "chave", s.cfg.LimiteContas) {
+			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+			return
+		}
 		if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para gerar a chave do agente.") {
 			return
 		}
@@ -1048,11 +1078,20 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
+		s.registrarSeguranca(conta, jogo.EventoChaveEcoCriada, s.rotuloDispositivo(req))
 		responderJSON(w, 200, map[string]string{"chave": chave})
 	case rota == "/api/chave/revogar":
+		if s.excedeu(req, "chave", s.cfg.LimiteContas) {
+			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+			return
+		}
+		tinhaChave := s.banco.TemChave(conta)
 		if err := s.banco.RevogarChave(conta); err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
+		}
+		if tinhaChave {
+			s.registrarSeguranca(conta, jogo.EventoChaveEcoRevogada, s.rotuloDispositivo(req))
 		}
 		s.mundo.Travar()
 		if p := s.mundo.Jogadores[conta]; p != nil {
@@ -1117,6 +1156,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		case "/api/oauth/conectados":
 			responderJSON(w, 200, map[string]any{"aplicativos": s.oauth.Conectados(conta)})
 		case "/api/oauth/desconectar":
+			if s.excedeu(req, "oauth_desc", s.cfg.LimiteContas) {
+				erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
+				return
+			}
 			idVal, _ := inteiroDe(j["id"])
 			if !s.oauth.Desconectar(conta, int64(idVal)) {
 				erroJSON(w, 404, "Esse aplicativo não está conectado.")
@@ -1202,8 +1245,9 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 	}
 	s.porNome.Esquecer(chaveConta)
 	s.porNome.Esquecer(strings.ToLower(nomeDono))
+	s.registrarSeguranca(conta, jogo.EventoSenhaAlterada, s.rotuloDispositivo(req))
 
-	novoToken, err := s.banco.CriarSessaoComMFA(conta, mfaEmAtual)
+	novoToken, err := s.banco.CriarSessaoDetalhada(conta, mfaEmAtual, s.rotuloDispositivo(req), s.agoraMs())
 	if err != nil {
 		s.rede.EncerrarSessoesDaConta(conta, "")
 		erroJSON(w, 500, "Senha alterada, mas não foi possível renovar a sessão. Entre de novo.")

@@ -1076,9 +1076,10 @@ J.atualizarMfa = async () => {
   paineis.redesenhar('perfil');
   return J.mfa;
 };
-J.abrirSeguranca = () => abrirSeguranca({
+J.abrirSeguranca = abaInicial => abrirSeguranca({
   nome: J.nome,
   status: J.mfa,
+  abaInicial,
   aoMudar: async msg => {
     await J.atualizarMfa();
     if (msg) avisar(msg, 'bom');

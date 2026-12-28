@@ -366,8 +366,8 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 .cq-destaque { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; } .cq-destaque li { flex: 1 1 100px; display: grid; justify-items: center; gap: 4px; text-align: center; background: var(--alto); border-radius: 4px; padding: 8px 6px; line-height: 1.15; font-size: 15px; } .titulo-cq { font-style: italic; }
 
 /* excluir a conta, trocar senha e segurança (MFA / step-up): mesma moldura humana no jogo e fora */
-#excluir, #trocar-senha, #mfa-seguranca, #mfa-stepup { margin: auto; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px 20px calc(18px + var(--pe)); color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; font-variant-numeric: tabular-nums; }
-#excluir::backdrop, #trocar-senha::backdrop, #mfa-seguranca::backdrop, #mfa-stepup::backdrop { background: #2a1b33b0; } .exclusao { display: grid; gap: 12px; } .exclusao h2 { font-size: 28px; font-weight: 500; outline: none; } .exclusao ul:not(.mfa-codigos) { padding-left: 20px; display: grid; gap: 4px; } .exclusao input:not([type=checkbox]) { min-height: 44px; }
+#excluir, #trocar-senha, #mfa-seguranca, #mfa-stepup { margin: auto; width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px - var(--topo) - var(--pe)); padding: 18px 20px calc(18px + var(--pe)); color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; font-variant-numeric: tabular-nums; }
+#excluir::backdrop, #trocar-senha::backdrop, #mfa-seguranca::backdrop, #mfa-stepup::backdrop { background: #2a1b33b0; } .exclusao { display: grid; gap: 12px; } .exclusao h2 { font-size: 28px; font-weight: 500; outline: none; } .exclusao ul:not(.mfa-codigos, .seg-lista) { padding-left: 20px; display: grid; gap: 4px; } .exclusao input:not([type=checkbox]) { min-height: 44px; }
 .exclusao .botoes { display: flex; flex-wrap: wrap; gap: 8px; } .exclusao .botoes button { min-height: 44px; padding: 6px 18px; } .exclusao [role=status]:empty { display: none; } .exclusao[aria-busy] button.forte { opacity: .75; cursor: progress; }
 .codigo-mfa { font: 700 20px/1.2 ui-monospace, Consolas, monospace; letter-spacing: .14em; text-align: center; font-variant-numeric: tabular-nums; }
 .mfa-confiar { display: grid; gap: 4px; } .mfa-confiar p { font-size: 14px; padding-left: 26px; }
@@ -384,6 +384,23 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 .mfa-codigos { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .mfa-codigos li { background: var(--tinta); border: 1.5px solid var(--linha); border-radius: 3px; padding: 7px 8px; text-align: center; font: 700 13px/1.25 ui-monospace, Consolas, monospace; white-space: nowrap; user-select: all; }
 .mfa-secao { display: grid; gap: 8px; padding-top: 10px; border-top: 2px solid var(--linha); }
+.seg-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.seg-fechar { flex: none; padding-inline: 10px; line-height: 1; }
+.seg-secao-topo { border-top: 0; padding-top: 0; }
+.seg-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.seg-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--tinta); border: 1.5px solid var(--linha); border-radius: 4px; padding: 9px 11px; }
+.seg-item.atual { box-shadow: inset 3px 0 0 var(--humano); }
+.seg-item.seg-ev-eco { box-shadow: inset 3px 0 0 var(--eco); }
+.seg-item.seg-ev-bom { box-shadow: inset 3px 0 0 #b6e38a; }
+.seg-item.seg-ev-perigo { box-shadow: inset 3px 0 0 var(--perigo); }
+.seg-item.seg-ev-neutro { box-shadow: inset 3px 0 0 var(--fraco); }
+.seg-item-info { min-width: 0; display: grid; gap: 3px; }
+.seg-item-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.seg-rotulo { overflow-wrap: anywhere; line-height: 1.25; }
+.seg-meta { font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.seg-badge-atual { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 3px; background: var(--tinta); border: 1.5px solid var(--humano); color: var(--humano); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.seg-badge-atual i { width: 7px; height: 7px; border-radius: 50%; background: var(--humano); flex: none; }
+@media (max-width: 420px) { .seg-item { flex-direction: column; align-items: stretch; } .seg-item .acoes { justify-content: flex-start; } }
 @media (max-height: 620px) { .mfa-qr img { width: min(168px, 46vw); } }
 @media (max-width: 340px) { .mfa-codigos { grid-template-columns: 1fr; } }
 @media (hover: none) { .mfa-manual summary { padding-block: 10px; } .mfa-links button { min-height: 44px; } }
