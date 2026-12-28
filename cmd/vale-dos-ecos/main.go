@@ -7,6 +7,7 @@
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // HIBP_ATIVO (1|0, padrão 1; desliga a consulta de senhas vazadas em ambientes isolados),
+// GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (opcionais; ligam o login com Google OIDC),
 // MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // MODERADORES (contas que enxergam o vale inteiro, separadas por vírgula),
@@ -160,6 +161,10 @@ func main() {
 		OAuthHosts:   oauthHosts,
 		HTTPNaRede:   os.Getenv("HTTP_NA_REDE") == "1",
 		HIBPAtivo:    envBoolPadrao("HIBP_ATIVO", true),
+		Google: transporte.ConfigGoogle{
+			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		},
 	}
 	srv := transporte.NewServidor(mundo, banco, povo, cfg)
 	if err := srv.RodarSinais(context.Background()); err != nil {

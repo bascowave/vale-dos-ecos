@@ -162,6 +162,7 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 	tabelas := []string{
 		"contas", "sessoes", "chaves",
 		"oauth_clientes", "oauth_autorizacoes", "oauth_tokens",
+		"identidades_sociais", "tokens_recuperacao",
 		"personagens", "ranking_resumo",
 		"ofertas", "negocios", "mundo",
 		"conquistas", "economia", "ocorrencias", "participacoes", "recompensas", "relatos",
@@ -178,6 +179,11 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 
 	indices := []string{
 		"idx_contas_nome_lower",
+		"idx_contas_email",
+		"idx_identidades_sociais_conta",
+		"idx_identidades_sociais_conta_provedor",
+		"idx_tokens_recuperacao_conta",
+		"idx_tokens_recuperacao_expira",
 		"idx_personagens_salvo",
 		"idx_personagens_plano_ativo",
 		"idx_ranking_resumo_soma",

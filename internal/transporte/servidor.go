@@ -47,6 +47,7 @@ type Config struct {
 	HTTPNaRede      bool                   // HTTP_NA_REDE=1: só para rede de teste
 	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
 	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
+	Google          ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
 }
 
 const (
@@ -72,6 +73,7 @@ type Servidor struct {
 	rede       *Rede
 	mcp        *Mcp
 	oauth      *OAuth
+	social     *ControladorSocial
 	hibp       VerificadorSenhaVazada
 	cookies    *Cookies
 	urlPublica string
@@ -172,6 +174,9 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 				return s.excedeu(req, que, limite)
 			},
 		})
+		if cliGoogle := NewClienteGoogleOIDC(cfg.Google); cliGoogle != nil {
+			s.social = NewControladorSocial(cliGoogle, urlPub, nil)
+		}
 	}
 	s.mcp = NewMcp(s)
 	s.rede = NewRede(s, m, banco, s.versao, s.cookies.Ler)
@@ -206,6 +211,9 @@ func (s *Servidor) Parar() {
 		}
 		if s.oauth != nil {
 			s.oauth.Parar()
+		}
+		if s.social != nil {
+			s.social.Parar()
 		}
 	})
 }
@@ -554,6 +562,9 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	switch {
+	case rota == "/auth/google/callback":
+		s.handleGoogleCallback(w, req)
+		return
 	case strings.HasPrefix(rota, "/api/"):
 		s.api(w, req, rota)
 		return
@@ -820,6 +831,26 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
 		return
 	}
+	if rota == "/api/auth/provedores" {
+		if req.Method != http.MethodGet && req.Method != http.MethodHead {
+			erroJSON(w, 405, "Método não permitido.")
+			return
+		}
+		responderJSON(w, 200, map[string]bool{
+			"google": s.socialAtivo(),
+			"email":  false,
+		})
+		return
+	}
+	if rota == "/api/conta/acesso" && req.Method == http.MethodGet {
+		_, conta, ok := s.sessao(req)
+		if !ok {
+			erroJSON(w, 401, "Entre de novo.")
+			return
+		}
+		s.apiContaAcesso(w, conta)
+		return
+	}
 	if rota == "/api/moderacao" {
 		_, conta, ok := s.sessao(req)
 		if !ok {
@@ -844,6 +875,18 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 	}
 	if origem == "sem_https" {
 		erroJSON(w, 403, "Este endereço não usa https, e a senha viajaria aberta. Abra o vale pelo endereço https.")
+		return
+	}
+	if rota == "/api/auth/social/iniciar" {
+		s.apiSocialIniciar(w, req, origem)
+		return
+	}
+	if rota == "/api/auth/social/concluir" {
+		s.apiSocialConcluir(w, req, origem)
+		return
+	}
+	if rota == "/api/auth/social/completar" {
+		s.apiSocialCompletar(w, req, origem)
 		return
 	}
 	if rota == "/api/registrar" || rota == "/api/entrar" || rota == "/api/conta/excluir" {
@@ -1008,6 +1051,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]string{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
 	case rota == "/api/conta/senha":
 		s.trocarSenha(w, req, conta, origem)
+	case rota == "/api/auth/social/desvincular":
+		s.apiSocialDesvincular(w, req, conta)
 	case rota == "/api/chave":
 		chave, err := s.banco.GerarChave(conta)
 		if err != nil {

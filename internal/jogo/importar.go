@@ -27,7 +27,9 @@ type tabelaImportar struct {
 
 // Na ordem das chaves estrangeiras: quem é citado vem antes de quem cita.
 var tabelasImportar = []tabelaImportar{
-	{"contas", "id, nome, senha, sal, argon, criado, apagar_em", true},
+	{"contas", "id, nome, senha, sal, argon, criado, apagar_em, tem_senha, email, email_verificado_em", true},
+	{"identidades_sociais", "provedor, sujeito, conta, email, criado, ultimo_uso", false},
+	{"tokens_recuperacao", "token, conta, tipo, email, criado, expira, usado_em", false},
 	{"sessoes", "token, conta, expira", false},
 	{"chaves", "conta, chave, criado", false},
 	{"oauth_clientes", "id, nome, redirects, usado", false},
@@ -201,7 +203,7 @@ func copiarTabela(de, para *Banco, t tabelaImportar) (int64, error) {
 			if b, ok := v.([]byte); ok {
 				v = string(b)
 			}
-			if colunas[i] == "plano_ativo" {
+			if colunas[i] == "plano_ativo" || colunas[i] == "tem_senha" {
 				v = v != int64(0)
 			}
 			args = append(args, v)

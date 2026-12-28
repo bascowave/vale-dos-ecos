@@ -232,6 +232,47 @@ func (c *Cookies) Apagar(req *http.Request) string {
 	return c.Escrever(req, "", 0)
 }
 
+func (c *Cookies) nomeOIDC(req *http.Request) string {
+	if c.aberto(req) {
+		return "vale_oidc_" + strconv.Itoa(c.porta)
+	}
+	return "__Host-vale-oidc"
+}
+
+// LerOIDC devolve o token do cookie temporário de transação OIDC (SameSite=Lax).
+func (c *Cookies) LerOIDC(req *http.Request) string {
+	prefixo := c.nomeOIDC(req) + "="
+	bruto := strings.Join(req.Header.Values("Cookie"), "; ")
+	if bruto == "" {
+		return ""
+	}
+	achados := []string{}
+	for _, parte := range strings.Split(bruto, ";") {
+		p := strings.TrimSpace(parte)
+		if strings.HasPrefix(p, prefixo) {
+			achados = append(achados, p[len(prefixo):])
+		}
+	}
+	if len(achados) != 1 || !reTokenCookie.MatchString(achados[0]) {
+		return ""
+	}
+	return achados[0]
+}
+
+// EscreverOIDC cria o cookie curto de transação OIDC (SameSite=Lax, Path=/ para compatibilidade com __Host-).
+func (c *Cookies) EscreverOIDC(req *http.Request, token string, segundos int) string {
+	sec := ""
+	if !c.aberto(req) {
+		sec = "; Secure"
+	}
+	return c.nomeOIDC(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=Lax" + sec
+}
+
+// ApagarOIDC remove o cookie temporário de transação OIDC.
+func (c *Cookies) ApagarOIDC(req *http.Request) string {
+	return c.EscreverOIDC(req, "", 0)
+}
+
 // Origem classifica a origem do pedido: "propria", "nenhuma", "sem_https" ou "outra".
 func (c *Cookies) Origem(req *http.Request, publica string) string {
 	vals := req.Header.Values("Origin")
