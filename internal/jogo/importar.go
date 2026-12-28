@@ -30,7 +30,10 @@ var tabelasImportar = []tabelaImportar{
 	{"contas", "id, nome, senha, sal, argon, criado, apagar_em, tem_senha, email, email_verificado_em", true},
 	{"identidades_sociais", "provedor, sujeito, conta, email, criado, ultimo_uso", false},
 	{"tokens_recuperacao", "token, conta, tipo, email, criado, expira, usado_em", false},
-	{"sessoes", "token, conta, expira", false},
+	{"sessoes", "token, conta, expira, mfa_em", false},
+	{"mfa_totp", "conta, segredo, ativo, ultimo_passo, criado, ativado_em", false},
+	{"mfa_codigos", "id, conta, codigo, usado_em, criado", true},
+	{"mfa_dispositivos", "token, conta, criado, expira, usado_em", false},
 	{"chaves", "conta, chave, criado", false},
 	{"oauth_clientes", "id, nome, redirects, usado", false},
 	{"oauth_autorizacoes", "id, conta, cliente, escopos, recurso, criado", true},
@@ -203,7 +206,7 @@ func copiarTabela(de, para *Banco, t tabelaImportar) (int64, error) {
 			if b, ok := v.([]byte); ok {
 				v = string(b)
 			}
-			if colunas[i] == "plano_ativo" || colunas[i] == "tem_senha" {
+			if (t.nome == "personagens" && colunas[i] == "plano_ativo") || (t.nome == "contas" && colunas[i] == "tem_senha") || (t.nome == "mfa_totp" && colunas[i] == "ativo") {
 				v = v != int64(0)
 			}
 			args = append(args, v)

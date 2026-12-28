@@ -61,7 +61,10 @@ func sqliteCheio(t *testing.T, arq string) (ana, bia int64) {
 		`UPDATE contas SET tem_senha = 0, argon = '!sem-senha!', sal = '' WHERE id = 2`,
 		`INSERT INTO identidades_sociais (provedor, sujeito, conta, email, criado, ultimo_uso) VALUES ('google', 'sub-google-bia', 2, 'bia@gmail.com', 16, 17)`,
 		`INSERT INTO tokens_recuperacao (token, conta, tipo, email, criado, expira, usado_em) VALUES ('hash-tok-rec', 1, 'recuperar_senha', 'ana@exemplo.com', 18, 9000000000000, NULL)`,
-		`INSERT INTO sessoes VALUES ('tok', 1, 9000000000000)`,
+		`INSERT INTO sessoes (token, conta, expira, mfa_em) VALUES ('tok', 1, 9000000000000, 1800000000000)`,
+		`INSERT INTO mfa_totp (conta, segredo, ativo, ultimo_passo, criado, ativado_em) VALUES (1, 'v1.v1.dek.dados', 1, 60000000, 10, 20), (2, 'v1.v1.dek2.dados2', 0, -1, 11, NULL)`,
+		`INSERT INTO mfa_codigos (id, conta, codigo, usado_em, criado) VALUES (55, 1, 'hash-rec-1', NULL, 20), (54, 1, 'hash-rec-2', 30, 20)`,
+		`INSERT INTO mfa_dispositivos (token, conta, criado, expira, usado_em) VALUES ('disp-hash-1', 1, 20, 9000000000000, 25)`,
 		`INSERT INTO chaves VALUES (2, 'hash-da-chave', 5)`,
 		`INSERT INTO oauth_clientes VALUES ('cli', 'Cliente', '["https://x"]', 6)`,
 		`INSERT INTO oauth_autorizacoes (id, conta, cliente, escopos, recurso, criado) VALUES (41, 1, 'cli', 'jogar', 'r', 7)`,
@@ -84,7 +87,7 @@ func sqliteCheio(t *testing.T, arq string) (ana, bia int64) {
 	}
 	// Mais de um bloco, com sobra.
 	for i := 0; i < importarBloco*2+7; i++ {
-		if _, err := b.exec(`INSERT INTO sessoes VALUES (?, 2, ?)`, fmt.Sprintf("s%04d", i), i); err != nil {
+		if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, 2, ?)`, fmt.Sprintf("s%04d", i), i); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -128,7 +131,7 @@ func TestPostgresImportarSQLite(t *testing.T) {
 	if id, ok, err := pg.CriarConta("Nova", "senha-de-teste"); err != nil || !ok || id != 4 {
 		t.Errorf("conta nova: id=%d ok=%v err=%v", id, ok, err)
 	}
-	for tab, quer := range map[string]int64{"oauth_autorizacoes": 42, "ofertas": 71, "negocios": 91, "relatos": 13} {
+	for tab, quer := range map[string]int64{"mfa_codigos": 56, "oauth_autorizacoes": 42, "ofertas": 71, "negocios": 91, "relatos": 13} {
 		var id int64
 		if err := pg.queryRow(`SELECT nextval(pg_get_serial_sequence('` + tab + `', 'id'))`).Scan(&id); err != nil || id != quer {
 			t.Errorf("%s: próximo id %d, e deveria ser %d (%v)", tab, id, quer, err)

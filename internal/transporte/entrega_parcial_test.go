@@ -2,7 +2,9 @@ package transporte
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 )
@@ -76,4 +78,47 @@ func TestPassoDoClienteComContrato(t *testing.T) {
 			t.Error(corpo, err, validarPassoJSON(p))
 		}
 	}
+}
+
+// Relato #2, pelo MCP: a entrega que completa não deixa as parciais anteriores como pendentes no fim nem no diário.
+func TestMcpParciaisCompletasNaoFicamPendentes(t *testing.T) {
+	st := novoServidorTeste(t)
+	a := novoAgenteQA(t, st, "FimQA")
+	var ouro int64
+	a.mexer(func(_ *jogo.Mundo, p *jogo.Jogador) {
+		p.D.Contratos = []jogo.Contrato{{ID: 114, Quadro: "vila", Tamanho: 2, Tipo: jogo.TipoEntregar, Alvo: "minerio_ferro", Quantidade: 450, Ouro: 900, XP: 700, Pericia: jogo.PericiaMineracao, Aceito: true}}
+		p.D.Mochila = map[string]int{"minerio_ferro": 47, "pao": 5}
+		p.D.Cofre = map[string]int{}
+		ouro = p.D.Ouro
+	})
+	parcial := map[string]any{"acao": "entregar_parcial", "contrato": 114}
+	a.usar("executar_plano", passosQA(parcial, map[string]any{"acao": "esperar", "segundos": 3}, parcial))
+	chegou := false
+	for fim := time.Now().Add(30 * time.Second); !chegou && time.Now().Before(fim); time.Sleep(20 * time.Millisecond) {
+		a.mexer(func(_ *jogo.Mundo, p *jogo.Jogador) {
+			if p.D.Plano != nil && p.D.Plano.Indice == 1 {
+				p.D.Mochila["minerio_ferro"], chegou = 403, true
+			}
+		})
+	}
+	if !chegou {
+		t.Fatal("a primeira entrega não aconteceu")
+	}
+	s := a.terminar()
+	contemQA(t, "aguardar", s, "com 47 de 450", "Contrato cumprido: +900 de ouro", "Plano concluído.")
+	diario := ""
+	a.mexer(func(_ *jogo.Mundo, p *jogo.Jogador) {
+		for _, e := range p.Eventos {
+			diario += e.Texto + "\n"
+		}
+	})
+	contemQA(t, "diário", diario, "com 47 de 450", "Contrato cumprido: +900 de ouro", "Plano concluído.")
+	if strings.Contains(s+diario, "Ficou pendente") {
+		t.Error("pendência falsa:", s, diario)
+	}
+	a.mexer(func(_ *jogo.Mundo, p *jogo.Jogador) {
+		if p.D.Ouro != ouro+900 {
+			t.Error("ouro", p.D.Ouro)
+		}
+	})
 }

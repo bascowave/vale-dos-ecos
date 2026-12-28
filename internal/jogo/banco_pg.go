@@ -105,10 +105,37 @@ var esquemaPostgres = []string{
 	`CREATE TABLE IF NOT EXISTS sessoes (
 		token TEXT PRIMARY KEY,
 		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-		expira BIGINT NOT NULL
+		expira BIGINT NOT NULL,
+		mfa_em BIGINT
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessoes_conta ON sessoes (conta)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessoes_expira ON sessoes (expira)`,
+	`CREATE TABLE IF NOT EXISTS mfa_totp (
+		conta BIGINT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
+		segredo TEXT NOT NULL,
+		ativo BOOLEAN NOT NULL DEFAULT FALSE,
+		ultimo_passo BIGINT NOT NULL DEFAULT -1,
+		criado BIGINT NOT NULL,
+		ativado_em BIGINT
+	)`,
+	`CREATE TABLE IF NOT EXISTS mfa_codigos (
+		id BIGSERIAL PRIMARY KEY,
+		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		codigo TEXT NOT NULL,
+		usado_em BIGINT,
+		criado BIGINT NOT NULL,
+		UNIQUE (conta, codigo)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_codigos_conta ON mfa_codigos (conta)`,
+	`CREATE TABLE IF NOT EXISTS mfa_dispositivos (
+		token TEXT PRIMARY KEY,
+		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		criado BIGINT NOT NULL,
+		expira BIGINT NOT NULL,
+		usado_em BIGINT NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta ON mfa_dispositivos (conta)`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_expira ON mfa_dispositivos (expira)`,
 	`CREATE TABLE IF NOT EXISTS chaves (
 		conta BIGINT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
 		chave TEXT NOT NULL UNIQUE,
@@ -343,6 +370,9 @@ func (b *Banco) prepararPostgres(ctx context.Context) error {
 		}
 	}
 	if err := b.garantirExclusao(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirMFA(ctx); err != nil {
 		return err
 	}
 	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {

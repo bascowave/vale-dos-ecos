@@ -38,8 +38,8 @@ func testarSocialEEmailNoBanco(t *testing.T, b *Banco) {
 	if err != nil || !ok || idSocial <= 0 {
 		t.Fatalf("CadastrarSocial: id=%d ok=%v err=%v", idSocial, ok, err)
 	}
-	if b.ContaTemSenha(idSocial) {
-		t.Fatal("conta social nova não deveria ter senha local")
+	if tem, err := b.ContaTemSenha(idSocial); err != nil || tem {
+		t.Fatalf("conta social nova não deveria ter senha local: tem=%v err=%v", tem, err)
 	}
 	if b.SenhasAntigas() != 0 {
 		t.Fatalf("conta social não deveria contar em SenhasAntigas(): %d", b.SenhasAntigas())
@@ -76,8 +76,8 @@ func testarSocialEEmailNoBanco(t *testing.T, b *Banco) {
 	if err := b.AlterarSenha(idSocial, "minha frase local forte"); err != nil {
 		t.Fatalf("AlterarSenha em conta social: %v", err)
 	}
-	if !b.ContaTemSenha(idSocial) {
-		t.Fatal("após AlterarSenha, ContaTemSenha deveria ser true")
+	if tem, err := b.ContaTemSenha(idSocial); err != nil || !tem {
+		t.Fatalf("após AlterarSenha, ContaTemSenha deveria ser true: tem=%v err=%v", tem, err)
 	}
 	if cid, loginOK, err := b.ConferirSenha("LiaGoogle", "minha frase local forte"); err != nil || !loginOK || cid != idSocial {
 		t.Fatalf("login com nova senha local falhou: id=%d ok=%v err=%v", cid, loginOK, err)
@@ -142,13 +142,20 @@ func testarSocialEEmailNoBanco(t *testing.T, b *Banco) {
 		t.Fatalf("deveria retornar ErrEmailEmUso: %v", err)
 	}
 
-	// 3. Recuperação de senha: consumo atômico concorrente e derrubada de sessões.
+	// 3. Recuperação de senha: consumo atômico concorrente e derrubada de sessões e navegadores confiáveis.
 	sess, err := b.CriarSessao(idTrad)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := b.ContaDaSessao(sess); !ok {
 		t.Fatal("sessão deveria estar ativa")
+	}
+	dispTok, _, err := b.CriarDispositivoConfiavel(idTrad, agora())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if okDisp, err := b.ValidarDispositivoConfiavel(idTrad, dispTok, agora()); err != nil || !okDisp {
+		t.Fatalf("dispositivo confiável deveria estar válido antes da recuperação: ok=%v err=%v", okDisp, err)
 	}
 	tokRec, err := b.CriarTokenRecuperacao(idTrad, TipoRecuperarSenha, "beto@exemplo.com", 15*60_000)
 	if err != nil {
@@ -172,6 +179,9 @@ func testarSocialEEmailNoBanco(t *testing.T, b *Banco) {
 	}
 	if _, ok := b.ContaDaSessao(sess); ok {
 		t.Fatal("sessão antiga deveria ter sido invalidada após redefinição")
+	}
+	if okDisp, err := b.ValidarDispositivoConfiavel(idTrad, dispTok, agora()); err != nil || okDisp {
+		t.Fatalf("dispositivo confiável antigo deveria ter sido revogado após redefinição: ok=%v err=%v", okDisp, err)
 	}
 	if cid, ok, err := b.ConferirSenha("BetoTrad", "nova senha recuperada 99"); err != nil || !ok || cid != idTrad {
 		t.Fatalf("nova senha após recuperação falhou: id=%d ok=%v err=%v", cid, ok, err)

@@ -38,6 +38,7 @@ func (b *Banco) AgendarExclusao(conta, em int64) (int64, error) {
 		}
 		for _, q := range []string{
 			`DELETE FROM sessoes WHERE conta = ?`,
+			`DELETE FROM mfa_dispositivos WHERE conta = ?`,
 			`DELETE FROM chaves WHERE conta = ?`,
 			`DELETE FROM oauth_autorizacoes WHERE conta = ?`,
 			`DELETE FROM tokens_recuperacao WHERE conta = ? AND usado_em IS NULL`,

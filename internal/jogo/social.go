@@ -130,15 +130,19 @@ func (b *Banco) garantirAcessoSocialEEmail(ctx context.Context) error {
 	return nil
 }
 
-// ContaTemSenha informa se a conta possui senha local ativa.
-func (b *Banco) ContaTemSenha(conta int64) bool {
+// ContaTemSenha informa se a conta possui senha local ativa (fail-closed: devolve erro em falha de banco).
+func (b *Banco) ContaTemSenha(conta int64) (bool, error) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	var tem bool
-	if err := b.queryRow(`SELECT tem_senha FROM contas WHERE id = ?`, conta).Scan(&tem); err != nil {
-		return false
+	err := b.queryRow(`SELECT tem_senha FROM contas WHERE id = ?`, conta).Scan(&tem)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	return tem
+	if err != nil {
+		return false, err
+	}
+	return tem, nil
 }
 
 // EstadoAcesso devolve se a conta tem senha local, seu e-mail verificado e as identidades sociais vinculadas.
@@ -544,6 +548,9 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: redefinir senha: %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoRecuperarSenha); err != nil {

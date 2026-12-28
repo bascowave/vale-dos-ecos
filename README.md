@@ -313,6 +313,9 @@ bun protocol/test_parity.mjs
 | `LIMITE_CONTAS` | 20 | logins e cadastros por IP a cada 10 min |
 | `HTTP_NA_REDE` | | `1` aceita entrar por http fora desta máquina. Só para rede de teste: a senha viaja aberta |
 | `SENHA_SCRYPT` | `manter` | `apagar` aposenta os hashes de senha antigos; depois disso a versão anterior do servidor não aceita mais as senhas |
+| `HIBP_ATIVO` | `1` | `0` desliga a consulta anônima (k-anonymity) de senhas vazadas no cadastro e na troca de senha |
+| `MFA_ENCRYPTION_KEYS` | | chaves mestras do cofre AES-256-GCM de MFA (`v1:<chave-32B-base64url>,v2:<chave>`); guarde backup separado do banco (veja [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md)) |
+| `MFA_ENCRYPTION_ACTIVE` | | identificador da chave ativa em `MFA_ENCRYPTION_KEYS` (ex.: `v1`) para cifrar e rotacionar segredos TOTP |
 | `CODIGO_FONTE` | este repositório | endereço do código que está rodando; mude se você modificou o jogo |
 | `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth, o login com Google e links de recuperação por e-mail; sem ele, num servidor público, só a chave do painel Eco vale |
 | `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |

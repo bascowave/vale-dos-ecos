@@ -1,6 +1,7 @@
 // Login social (Google OIDC), descoberta de provedores e cartão de acesso/recuperação em Perfil → Conta.
 // Todo DOM usa textContent/createElementNS (zero HTML dinâmico).
 import { el } from './dom.js';
+import { garantirStepUp } from './seguranca.js';
 import { cuidarDaSenha, pedir } from './sessao.js';
 
 const ERROS_SOCIAL = {
@@ -41,7 +42,10 @@ export function lerRetornoSocial() {
 
 /** Inicia o fluxo Google OIDC no servidor (com cookie SameSite=Lax temporário) e redireciona. */
 export async function iniciarGoogle({ acao = 'entrar', pedido = '', outro = false, origem = '' } = {}) {
-  const { url } = await pedir('/api/auth/social/iniciar', { provedor: 'google', acao, pedido, outro, origem });
+  const chamar = () => pedir('/api/auth/social/iniciar', { provedor: 'google', acao, pedido, outro, origem });
+  const { url } = acao === 'vincular'
+    ? await garantirStepUp(chamar, { motivo: 'Confirme o código do autenticador para conectar o Google.' })
+    : await chamar();
   location.assign(url);
 }
 
@@ -86,7 +90,7 @@ export function botaoGoogle({ texto = 'Continuar com Google', classe = 'btn-soci
         await aoClicar();
       } catch (x) {
         indo = false; btn.disabled = false; btn.removeAttribute('aria-busy'); rotulo.textContent = texto;
-        aoErro?.(x);
+        if (!x?.canceladoStepUp) aoErro?.(x);
       }
     },
   }, iconeGoogle(), rotulo);
@@ -120,13 +124,18 @@ export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
       enviando = true; erro.textContent = ''; botao.disabled = cancelar.disabled = true; botao.textContent = 'Desconectando…';
       form.setAttribute('aria-busy', 'true');
       try {
-        await pedir('/api/auth/social/desvincular', { provedor: 'google', senhaAtual: inp.value });
+        await garantirStepUp(
+          () => pedir('/api/auth/social/desvincular', { provedor: 'google', senhaAtual: inp.value }),
+          { motivo: 'Confirme o código do autenticador para desconectar o Google.' },
+        );
         inp.value = ''; enviando = false; d.close(); aoConcluir?.();
         return;
       } catch (x) {
-        erro.textContent = x.message;
-        inp.setAttribute('aria-invalid', 'true');
-        inp.focus(); inp.select();
+        if (!x?.canceladoStepUp) {
+          erro.textContent = x.message;
+          inp.setAttribute('aria-invalid', 'true');
+          inp.focus(); inp.select();
+        }
       }
       enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Desconectar Google';
       form.removeAttribute('aria-busy');
@@ -169,7 +178,10 @@ export function abrirEmailRecuperacao({ nome = '', temSenha = true, emailAtual =
       form.setAttribute('aria-busy', 'true');
       try {
         const body = temSenha ? { email: cEmail.value.trim(), senhaAtual: cSenha.value } : { email: cEmail.value.trim() };
-        const r = await pedir('/api/conta/email/iniciar', body);
+        const r = await garantirStepUp(
+          () => pedir('/api/conta/email/iniciar', body),
+          { motivo: 'Confirme o código do autenticador para definir ou alterar o e-mail de recuperação.' },
+        );
         if (cSenha) cSenha.value = '';
         enviando = false;
         const h2 = el('h2', { tabIndex: -1 }, 'Confira seu e-mail');
@@ -183,10 +195,12 @@ export function abrirEmailRecuperacao({ nome = '', temSenha = true, emailAtual =
         aoEnviar?.();
         return;
       } catch (x) {
-        erro.textContent = x.message;
-        const alvo = temSenha && x.status === 401 ? cSenha : cEmail;
-        alvo.setAttribute('aria-invalid', 'true');
-        alvo.focus(); alvo.select();
+        if (!x?.canceladoStepUp) {
+          erro.textContent = x.message;
+          const alvo = temSenha && x.status === 401 ? cSenha : cEmail;
+          alvo.setAttribute('aria-invalid', 'true');
+          alvo.focus(); alvo.select();
+        }
       }
       enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Enviar link de confirmação';
       form.removeAttribute('aria-busy');
@@ -227,13 +241,18 @@ export function abrirRemoverEmail({ nome = '', temSenha = true, email = '', aoCo
       enviando = true; erro.textContent = ''; botao.disabled = cancelar.disabled = true; botao.textContent = 'Removendo…';
       form.setAttribute('aria-busy', 'true');
       try {
-        await pedir('/api/conta/email/remover', temSenha ? { senhaAtual: cSenha.value } : {});
+        await garantirStepUp(
+          () => pedir('/api/conta/email/remover', temSenha ? { senhaAtual: cSenha.value } : {}),
+          { motivo: 'Confirme o código do autenticador para remover o e-mail de recuperação.' },
+        );
         if (cSenha) cSenha.value = '';
         enviando = false; d.close(); aoConcluir?.();
         return;
       } catch (x) {
-        erro.textContent = x.message;
-        if (cSenha) { cSenha.setAttribute('aria-invalid', 'true'); cSenha.focus(); cSenha.select(); }
+        if (!x?.canceladoStepUp) {
+          erro.textContent = x.message;
+          if (cSenha) { cSenha.setAttribute('aria-invalid', 'true'); cSenha.focus(); cSenha.select(); }
+        }
       }
       enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Remover e-mail';
       form.removeAttribute('aria-busy');
@@ -292,9 +311,12 @@ export function cartaoAcessoConta({ nome, acesso, acessoErro = false, avisar, ao
             if (temSenha) {
               abrirDesvincularGoogle({ nome, aoConcluir: () => { avisar('Conta Google desconectada.', 'bom'); aoAtualizar?.(); } });
             } else {
-              pedir('/api/auth/social/desvincular', { provedor: 'google' })
+              garantirStepUp(
+                () => pedir('/api/auth/social/desvincular', { provedor: 'google' }),
+                { motivo: 'Confirme o código do autenticador para desconectar o Google.' },
+              )
                 .then(() => { avisar('Conta Google desconectada.', 'bom'); aoAtualizar?.(); })
-                .catch(x => avisar(x.message, 'ruim'));
+                .catch(x => { if (!x?.canceladoStepUp) avisar(x.message, 'ruim'); });
             }
           },
         }, 'Desconectar');

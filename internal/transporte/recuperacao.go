@@ -30,7 +30,10 @@ func (s *Servidor) emailAtivo() bool {
 	return s.email != nil && s.urlPublica != ""
 }
 
-func (s *Servidor) apiEmailIniciar(w http.ResponseWriter, req *http.Request, conta int64) {
+func (s *Servidor) apiEmailIniciar(w http.ResponseWriter, req *http.Request, token string, conta int64) {
+	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para definir ou alterar o e-mail de recuperação.") {
+		return
+	}
 	if !s.emailAtivo() {
 		erroJSON(w, 404, "A confirmação de e-mail não está ligada neste servidor.")
 		return
@@ -145,7 +148,10 @@ func (s *Servidor) apiEmailConfirmar(w http.ResponseWriter, req *http.Request) {
 	responderJSON(w, 200, map[string]any{"ok": true, "email": email})
 }
 
-func (s *Servidor) apiEmailRemover(w http.ResponseWriter, req *http.Request, conta int64) {
+func (s *Servidor) apiEmailRemover(w http.ResponseWriter, req *http.Request, token string, conta int64) {
+	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para remover o e-mail de recuperação.") {
+		return
+	}
 	if s.excedeu(req, "email_rem", limiteEmailIP) {
 		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 		return
@@ -159,7 +165,12 @@ func (s *Servidor) apiEmailRemover(w http.ResponseWriter, req *http.Request, con
 		}
 		return
 	}
-	if s.banco.ContaTemSenha(conta) {
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, 500, "Erro interno.")
+		return
+	}
+	if temSenha {
 		senhaAtual, okSenha := j["senhaAtual"].(string)
 		if !okSenha || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200 {
 			erroJSON(w, 400, "Informe a senha atual para remover o e-mail.")
@@ -260,7 +271,7 @@ func (s *Servidor) apiRecuperarPedir(w http.ResponseWriter, req *http.Request) {
 	responderNeutro()
 }
 
-func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Request) {
+func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Request, origem string) {
 	if s.excedeu(req, "rec_redef", s.cfg.LimiteContas) {
 		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 		return
@@ -313,8 +324,12 @@ func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Reques
 	}
 
 	// Expulsa imediatamente todas as abas WebSocket da conta, preservando chaves Eco e apps OAuth.
+	// RedefinirSenhaComToken já revogou sessoes e mfa_dispositivos no banco.
 	s.rede.EncerrarSessoesDaConta(conta, "")
 	s.porNome.Esquecer(strings.ToLower(nome))
 	s.porNome.Esquecer("senha|" + strconv.FormatInt(conta, 10))
+	if origem == "propria" && s.cookies.LerConfianca(req) != "" {
+		adicionarCookies(w, s.cookies.ApagarConfianca(req))
+	}
 	responderJSON(w, 200, map[string]any{"ok": true, "nome": nome})
 }

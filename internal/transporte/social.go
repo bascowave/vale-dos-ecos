@@ -416,9 +416,12 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 		}
 		outro, _ = j["outro"].(bool)
 	case "vincular":
-		_, conta, ok := s.sessao(req)
+		sessTok, conta, ok := s.sessao(req)
 		if !ok {
 			erroJSON(w, 401, "Entre de novo.")
+			return
+		}
+		if !s.exigirStepUp(w, conta, sessTok, "Confirme o código do autenticador para conectar o Google.") {
 			return
 		}
 		contaAlvo = conta
@@ -513,6 +516,16 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			return
 		}
 		_ = s.banco.AtualizarUsoSocial(tk.provedor, tk.sujeito, tk.email)
+		temMFA, errMFA := s.banco.TemMFAAtivo(conta)
+		if errMFA != nil {
+			s.responderErroConsultaMFA(w)
+			return
+		}
+		if temMFA {
+			querCookie := !(tk.acao == "autorizar" && tk.outro)
+			s.entrarComMFAComEstado(w, req, conta, querCookie, origem, true)
+			return
+		}
 		voltou, err := s.banco.CancelarExclusao(conta)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
@@ -580,22 +593,55 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			erroJSON(w, 403, "A conta Google escolhida não pertence ao personagem conectado.")
 			return
 		}
-		_, daqui, temSessao := s.sessao(req)
+		sessTok, daqui, temSessao := s.sessao(req)
 		nomeDono, _ := s.banco.NomeDaConta(conta)
-		em, err := s.rede.DesativarConta(conta, time.Now().UnixMilli()+jogo.PrazoExclusao)
+		temMFA, errMFA := s.banco.TemMFAAtivo(conta)
+		if errMFA != nil {
+			s.responderErroConsultaMFA(w)
+			return
+		}
+		if temMFA {
+			stepUpOK := temSessao && daqui == conta && s.banco.SessaoMFARecente(sessTok, s.agoraMs(), jogo.MFAJanelaStepUpMs)
+			if !stepUpOK {
+				if s.cofreMFA == nil {
+					s.responderErroMFA(w, jogo.ErrMFASemCofre)
+					return
+				}
+				desafio, err := s.mfa.CriarDesafio(jogo.DesafioMFA{
+					Conta:      conta,
+					Finalidade: "excluir",
+				})
+				if err != nil {
+					s.responderErroMFA(w, err)
+					return
+				}
+				responderJSON(w, 200, map[string]any{
+					"estado":  "mfa",
+					"mfa":     true,
+					"acao":    "excluir",
+					"nome":    nomeDono,
+					"desafio": desafio,
+				})
+				return
+			}
+		}
+		em, err := s.rede.DesativarConta(conta, s.agoraMs()+jogo.PrazoExclusao)
 		if err != nil {
 			erroJSON(w, 500, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
 			return
 		}
-		var extra []map[string]string
-		if temSessao && daqui == conta {
-			extra = append(extra, map[string]string{"set-cookie": s.cookies.Apagar(req)})
+		if temSessao && daqui == conta && origem == "propria" {
+			var conf string
+			if s.cookies.LerConfianca(req) != "" {
+				conf = s.cookies.ApagarConfianca(req)
+			}
+			adicionarCookies(w, s.cookies.Apagar(req), conf)
 		}
 		responderJSON(w, 200, map[string]any{
 			"estado":  "excluido",
 			"nome":    nomeDono,
 			"apagaEm": em,
-		}, extra...)
+		})
 		return
 
 	default:
@@ -687,7 +733,10 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 	responderJSON(w, 200, map[string]any{"token": token, "nome": nomeDono, "voltou": false})
 }
 
-func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request, conta int64) {
+func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request, token string, conta int64) {
+	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para desconectar o Google.") {
+		return
+	}
 	if s.excedeu(req, "social", limiteSocial) {
 		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 		return
@@ -706,7 +755,12 @@ func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request
 		erroJSON(w, 400, "Provedor inválido.")
 		return
 	}
-	if s.banco.ContaTemSenha(conta) {
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, 500, "Erro interno.")
+		return
+	}
+	if temSenha {
 		senhaAtual, okSenha := j["senhaAtual"].(string)
 		if !okSenha || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200 {
 			erroJSON(w, 400, "Informe a senha atual para desconectar.")
