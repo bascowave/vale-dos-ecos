@@ -427,3 +427,40 @@ func CofreDoAmbiente(nome string, getenv func(string) string) (*Cofre, error) {
 	}
 	return NovoCofre(chaves, getenv(nome+"_ACTIVE"))
 }
+
+// Ativa devolve o identificador (kid) da chave atualmente usada para cifrar novos envelopes.
+func (c *Cofre) Ativa() string {
+	if c == nil {
+		return ""
+	}
+	return c.ativa
+}
+
+// PrecisaRotacao indica se o envelope foi cifrado com uma chave diferente da ativa atual.
+func (c *Cofre) PrecisaRotacao(token string) bool {
+	if c == nil || c.ativa == "" {
+		return false
+	}
+	return !strings.HasPrefix(token, envVersao+"."+c.ativa+".")
+}
+
+// CofreMFADoAmbiente carrega MFA_ENCRYPTION_KEYS e MFA_ENCRYPTION_ACTIVE.
+// Quando ambas estão vazias, devolve (nil, nil) indicando que o cofre MFA está desligado.
+// Se apenas uma estiver preenchida ou malformada, devolve erro para falhar rápido na subida.
+func CofreMFADoAmbiente(getenv func(string) string) (*Cofre, error) {
+	keys := strings.TrimSpace(getenv("MFA_ENCRYPTION_KEYS"))
+	active := strings.TrimSpace(getenv("MFA_ENCRYPTION_ACTIVE"))
+	if keys == "" && active == "" {
+		return nil, nil
+	}
+	return CofreDoAmbiente("MFA_ENCRYPTION", func(k string) string {
+		switch k {
+		case "MFA_ENCRYPTION_KEYS":
+			return keys
+		case "MFA_ENCRYPTION_ACTIVE":
+			return active
+		default:
+			return getenv(k)
+		}
+	})
+}

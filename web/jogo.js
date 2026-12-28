@@ -19,12 +19,13 @@ import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
 import { abrirTrocaSenha, ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
+import { abrirSeguranca, garantirStepUp } from './seguranca.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
 const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
-  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', grupo: { membros: [], convites: [], lider: null },
+  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', mfa: null, grupo: { membros: [], convites: [], lider: null },
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
@@ -1067,15 +1068,31 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = J.mfa = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
+J.atualizarMfa = async () => {
+  try { J.mfa = await pedir('/api/mfa/status'); } catch { J.mfa = null; }
+  paineis.redesenhar('perfil');
+  return J.mfa;
+};
+J.abrirSeguranca = () => abrirSeguranca({
+  nome: J.nome,
+  status: J.mfa,
+  aoMudar: async msg => {
+    await J.atualizarMfa();
+    if (msg) avisar(msg, 'bom');
+  },
+});
 J.trocarSenha = () => abrirTrocaSenha({
   nome: J.nome,
   aoEnviar: async dados => {
     trocandoSenha = true; sessaoCaiuNaTroca = false;
     try {
-      await pedir('/api/conta/senha', dados);
+      await garantirStepUp(
+        () => pedir('/api/conta/senha', dados),
+        { motivo: 'Confirme o código do autenticador para trocar a senha.' },
+      );
       trocandoSenha = false; sessaoCaiuNaTroca = false;
       rede.silenciar();
       reconectar();
@@ -1085,7 +1102,7 @@ J.trocarSenha = () => abrirTrocaSenha({
       throw x;
     }
   },
-  aoTrocar: () => avisar('Senha alterada. As outras sessões foram encerradas.', 'bom'),
+  aoTrocar: () => { J.atualizarMfa(); avisar('Senha alterada. As outras sessões foram encerradas.', 'bom'); },
 });
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
 J.excluirConta = () => abrirExclusao({ nome: J.nome, aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); } });
@@ -1110,11 +1127,20 @@ async function chegar(nome) {
 for (let k = 0; k < 3; k++) $('#criar .turma').append(busto(sortear()));
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
-ligarAcesso(async quem => {
-  const { voltou } = await pedir('/api/entrar', { ...quem, cookie: true });
-  document.body.classList.add('partindo'); if (!calmo) await new Promise(r => { setTimeout(r, 420); }); entrou(); // a coluna sai antes de a cena mudar
-  if (voltou) avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom');
-});
+ligarAcesso(
+  quem => pedir('/api/entrar', { ...quem, cookie: true }),
+  async r => {
+    document.body.classList.add('partindo'); if (!calmo) await new Promise(res => { setTimeout(res, 420); }); entrou(); // a coluna sai antes de a cena mudar
+    if (r?.voltou) avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom');
+    if (r?.usouRecuperacao) {
+      const rest = r.codigosRestantes ?? 0;
+      avisar(rest === 0
+        ? 'Você usou seu último código de recuperação. Gere novos em Perfil, em Conta.'
+        : `Entrada feita com código de recuperação. Resta${rest === 1 ? '' : 'm'} ${rest} código${rest === 1 ? '' : 's'}.`,
+      rest <= 2 ? 'ruim' : '');
+    }
+  },
+);
 async function vivos() {
   if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
 }

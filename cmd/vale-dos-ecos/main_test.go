@@ -1,6 +1,13 @@
 package main
 
-import "testing"
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bascowave/vale-dos-ecos/internal/jogo"
+)
 
 func TestEnvBoolPadrao(t *testing.T) {
 	t.Setenv("HIBP_ATIVO", "")
@@ -25,5 +32,161 @@ func TestEnvBoolPadrao(t *testing.T) {
 	t.Setenv("HIBP_ATIVO", "talvez")
 	if !envBoolPadrao("HIBP_ATIVO", true) {
 		t.Fatal("valor desconhecido deveria cair no padrão")
+	}
+}
+
+func TestPrepararCofreMFA(t *testing.T) {
+	banco, err := jogo.Abrir(filepath.Join(t.TempDir(), "vale.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer banco.Fechar()
+
+	vazio := func(string) string { return "" }
+	// Sem chaves e sem contas MFA -> sobe desligado sem erro.
+	if c, n, err := prepararCofreMFA(banco, vazio); err != nil || c != nil || n != 0 {
+		t.Fatalf("vazio sem MFA ativo: c=%v n=%d err=%v", c, n, err)
+	}
+
+	k1 := jogo.GerarChaveB64()
+	k2 := jogo.GerarChaveB64()
+	env1 := func(k string) string {
+		switch k {
+		case "MFA_ENCRYPTION_KEYS":
+			return "v1:" + k1
+		case "MFA_ENCRYPTION_ACTIVE":
+			return "v1"
+		default:
+			return ""
+		}
+	}
+	cofre1, n, err := prepararCofreMFA(banco, env1)
+	if err != nil || cofre1 == nil || n != 0 {
+		t.Fatalf("env1: c=%v n=%d err=%v", cofre1, n, err)
+	}
+
+	// Ativa MFA numa conta usando v1.
+	id, _, err := banco.CriarConta("Liana", "senha-forte-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cad, err := banco.IniciarCadastroMFA(id, "Liana", "", cofre1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	agora := time.Unix(1_700_000_010, 0)
+	cod, err := jogo.CodigoTOTP(cad.Segredo, agora)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := banco.ConfirmarCadastroMFA(id, cod, cofre1, agora); err != nil {
+		t.Fatal(err)
+	}
+
+	// Agora sem chaves no ambiente tem de falhar na partida.
+	if _, _, err := prepararCofreMFA(banco, vazio); err == nil || !strings.Contains(err.Error(), "MFA_ENCRYPTION_KEYS") {
+		t.Fatalf("deveria exigir MFA_ENCRYPTION_KEYS com conta ativa: %v", err)
+	}
+
+	// Chave incompatível tem de falhar na partida.
+	envErrado := func(k string) string {
+		switch k {
+		case "MFA_ENCRYPTION_KEYS":
+			return "v2:" + k2
+		case "MFA_ENCRYPTION_ACTIVE":
+			return "v2"
+		default:
+			return ""
+		}
+	}
+	if _, _, err := prepararCofreMFA(banco, envErrado); err == nil {
+		t.Fatal("chave incompatível deveria falhar na partida")
+	}
+
+	// Rotação v1 -> v2 recifra automaticamente na partida.
+	envRot := func(k string) string {
+		switch k {
+		case "MFA_ENCRYPTION_KEYS":
+			return "v1:" + k1 + ",v2:" + k2
+		case "MFA_ENCRYPTION_ACTIVE":
+			return "v2"
+		default:
+			return ""
+		}
+	}
+	cofre2, recifrados, err := prepararCofreMFA(banco, envRot)
+	if err != nil || cofre2 == nil || recifrados != 1 {
+		t.Fatalf("rotação v1->v2: c=%v n=%d err=%v", cofre2, recifrados, err)
+	}
+	// Depois da rotação, subir apenas com v2 funciona sem recifrar nada.
+	if cSo2, rec2, err := prepararCofreMFA(banco, envErrado); err != nil || cSo2 == nil || rec2 != 0 {
+		t.Fatalf("subida só com v2 após rotação: c=%v n=%d err=%v", cSo2, rec2, err)
+	}
+}
+
+func TestPrepararCofreMFAPendenteAbandonadoEErroBanco(t *testing.T) {
+	banco, err := jogo.Abrir(filepath.Join(t.TempDir(), "vale-pendente.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer banco.Fechar()
+
+	k1 := jogo.GerarChaveB64()
+	k2 := jogo.GerarChaveB64()
+	envCom := func(keys, active string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case "MFA_ENCRYPTION_KEYS":
+				return keys
+			case "MFA_ENCRYPTION_ACTIVE":
+				return active
+			default:
+				return ""
+			}
+		}
+	}
+
+	cofre1, _, err := prepararCofreMFA(banco, envCom("v1:"+k1, "v1"))
+	if err != nil || cofre1 == nil {
+		t.Fatalf("preparar v1: %v", err)
+	}
+	id, _, err := banco.CriarConta("PendBoot", "senha-forte-pend-boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cria apenas um cadastro pendente (zero contas com MFA ativo) sob v1.
+	if _, err := banco.IniciarCadastroMFA(id, "PendBoot", "", cofre1); err != nil {
+		t.Fatal(err)
+	}
+
+	// Trocar para v2 sem v1 NÃO pode impedir o servidor de subir: pendência irrecuperável é descartada.
+	cofre2, rec, err := prepararCofreMFA(banco, envCom("v2:"+k2, "v2"))
+	if err != nil || cofre2 == nil || rec != 0 {
+		t.Fatalf("cadastro pendente abandonado bloqueou inicialização após troca de chave: c=%v rec=%d err=%v", cofre2, rec, err)
+	}
+	st, err := banco.StatusMFA(id, time.Now().UnixMilli())
+	if err != nil || st.Pendente || st.Ativo {
+		t.Fatalf("pendência irrecuperável deveria ter sido descartada: %+v err=%v", st, err)
+	}
+
+	// Pendência expirada com MFA desligado (sem chaves no ambiente) também é limpa na subida.
+	if _, err := banco.IniciarCadastroMFAEm(id, "PendBoot", "", cofre2, time.Now().UnixMilli()-jogo.MFATTLPendenteMs-60_000); err != nil {
+		t.Fatal(err)
+	}
+	vazio := func(string) string { return "" }
+	if c, rec, err := prepararCofreMFA(banco, vazio); err != nil || c != nil || rec != 0 {
+		t.Fatalf("subida sem chaves com pendência expirada: c=%v rec=%d err=%v", c, rec, err)
+	}
+	var nRestante int
+	if err := banco.DB.QueryRow(`SELECT COUNT(*) FROM mfa_totp WHERE conta = ?`, id).Scan(&nRestante); err != nil || nRestante != 0 {
+		t.Fatalf("pendência expirada deveria ter sido limpa na subida sem chaves: n=%d err=%v", nRestante, err)
+	}
+
+	// Falha de banco ao consultar contas MFA ativas impede partida insegura sem chaves.
+	if _, err := banco.DB.Exec(`DROP TABLE mfa_totp`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepararCofreMFA(banco, vazio); err == nil {
+		t.Fatal("prepararCofreMFA sem chaves deveria falhar quando consulta ao banco falha")
 	}
 }

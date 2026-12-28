@@ -6,7 +6,16 @@ const ANTIGO = 'vale.token'; // até 24/12/2026 o token ficava aqui
 
 export async function pedir(rota, corpo = {}, token = null) {
   const r = await fetch(rota, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(corpo) }).catch(() => { throw new Error('Sem conexão com o vale. Confira a internet e tente de novo.'); });
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.erro ?? 'O servidor não respondeu. Tente de novo.'), { status: r.status }); return j;
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    throw Object.assign(new Error(j.erro ?? 'O servidor não respondeu. Tente de novo.'), {
+      status: r.status,
+      dados: j,
+      mfaNecessario: !!j.mfaNecessario,
+      desafio: j.desafio ?? null,
+    });
+  }
+  return j;
 }
 /** Quem já estava dentro continua: o token guardado aqui vira cookie e some da página. Sem rede, fica para a próxima tentativa. */
 export async function trocarAntigo() {
@@ -26,23 +35,209 @@ export function cuidarDaSenha(campo, botao, aviso) {
   return ver;
 }
 
-/** Liga o formulário #acesso: envia, mostra que está trabalhando e devolve o foco ao lugar certo quando dá errado. */
-export function ligarAcesso(entrar) {
-  const form = document.querySelector('#acesso'), nome = form.querySelector('#nome'), senha = form.querySelector('#senha'), erro = form.querySelector('#acesso-erro'), botao = form.querySelector('button.forte'), texto = botao.textContent;
+/** Cria um campo de código que alterna entre 6 dígitos (aplicativo) e código de recuperação. */
+export function criarCampoCodigo({ id, erroId, aoAlternar } = {}) {
+  let recuperacao = false;
+  const rotulo = el('label', { htmlFor: id }, 'Código de verificação');
+  const inp = el('input', {
+    id,
+    name: 'one-time-code',
+    type: 'text',
+    class: 'codigo-mfa',
+    inputMode: 'numeric',
+    autocomplete: 'one-time-code',
+    autocapitalize: 'none',
+    spellcheck: false,
+    required: true,
+    maxLength: 16,
+    placeholder: '000 000',
+  });
+  if (erroId) inp.setAttribute('aria-describedby', erroId);
+  const dica = el('span', { class: 'fraco' }, 'Digite os 6 dígitos do aplicativo autenticador.');
+  const alternar = el('button', { type: 'button', class: 'nome', onclick: () => definirModo(!recuperacao) }, 'Usar código de recuperação');
+
+  function definirModo(rec, focar = true) {
+    recuperacao = !!rec;
+    inp.value = '';
+    inp.removeAttribute('aria-invalid');
+    if (recuperacao) {
+      rotulo.textContent = 'Código de recuperação';
+      inp.name = 'recovery-code';
+      inp.inputMode = 'text';
+      inp.autocomplete = 'off';
+      inp.autocapitalize = 'characters';
+      inp.maxLength = 20;
+      inp.placeholder = 'XXXX-XXXX-XXXX';
+      dica.textContent = 'Use um dos códigos de 12 caracteres que você guardou. Cada código vale uma vez.';
+      alternar.textContent = 'Usar código do aplicativo';
+    } else {
+      rotulo.textContent = 'Código de verificação';
+      inp.name = 'one-time-code';
+      inp.inputMode = 'numeric';
+      inp.autocomplete = 'one-time-code';
+      inp.autocapitalize = 'none';
+      inp.maxLength = 16;
+      inp.placeholder = '000 000';
+      dica.textContent = 'Digite os 6 dígitos do aplicativo autenticador.';
+      alternar.textContent = 'Usar código de recuperação';
+    }
+    aoAlternar?.(recuperacao);
+    if (focar) inp.focus();
+  }
+
+  inp.addEventListener('input', () => inp.removeAttribute('aria-invalid'));
+  return {
+    bloco: el('div', { class: 'entrada' }, rotulo, inp, dica),
+    inp,
+    alternar,
+    modoRecuperacao: () => recuperacao,
+    definirModo,
+  };
+}
+
+/**
+ * Liga o formulário #acesso (etapa 1) e cria o formulário separado #acesso-mfa (etapa 2) dentro de #porta.
+ * Se `concluir` for informado, `iniciar` devolve a resposta de /api/entrar e `concluir` recebe o resultado final
+ * (tanto no login direto quanto após /api/mfa/verificar). Devolve uma função para voltar à etapa 1.
+ */
+export function ligarAcesso(iniciar, concluir = null) {
+  const porta = document.querySelector('#porta');
+  const tituloPorta = porta.querySelector('#porta-titulo');
+  const tituloPadrao = tituloPorta?.textContent ?? '';
+  const novoBloco = porta.querySelector('.novo');
+  const form = porta.querySelector('#acesso'), nome = form.querySelector('#nome'), senha = form.querySelector('#senha'), erro = form.querySelector('#acesso-erro'), botao = form.querySelector('button.forte'), texto = botao.textContent;
   cuidarDaSenha(senha, form.querySelector('#ver-senha'), form.querySelector('#caps'));
+
   const dizer = s => { erro.textContent = s; for (const c of [nome, senha]) if (s) c.setAttribute('aria-invalid', 'true'); else c.removeAttribute('aria-invalid'); };
   for (const c of [nome, senha]) c.addEventListener('input', () => c.removeAttribute('aria-invalid'));
-  let enviando = false;
+
+  // Etapa 2: formulário separado evita conflito de autofill e de grid em paisagem mobile.
+  let desafioAtual = null, enviando = false, enviandoMfa = false;
+  const quemTexto = el('p', { class: 'fraco' });
+  const avisoExclusao = el('p', { class: 'fraco', hidden: true }, 'Ao confirmar, a exclusão pendente desta conta será cancelada.');
+  const mfaErro = el('p', { id: 'mfa-acesso-erro', class: 'erro', role: 'alert' });
+  const campoMfa = criarCampoCodigo({ id: 'mfa-codigo', erroId: 'mfa-acesso-erro', aoAlternar: () => { mfaErro.textContent = ''; } });
+  const chkConfiar = el('input', { type: 'checkbox', id: 'mfa-confiar' });
+  const blocoConfiar = el('div', { class: 'mfa-confiar', hidden: true },
+    el('label', { class: 'chave' }, chkConfiar, el('span', {}, 'Confiar neste navegador por 30 dias')),
+    el('p', { class: 'fraco' }, 'Ações sensíveis, como trocar a senha ou excluir a conta, continuam pedindo código.'),
+  );
+  const btnConfirmar = el('button', { class: 'forte' }, 'Confirmar');
+  const btnVoltar = el('button', { type: 'button', onclick: () => voltarEtapa1(true) }, 'Voltar');
+  const formMfa = el('form', { id: 'acesso-mfa', method: 'post', action: '/api/mfa/verificar', hidden: true },
+    quemTexto,
+    avisoExclusao,
+    campoMfa.bloco,
+    blocoConfiar,
+    mfaErro,
+    btnConfirmar,
+    el('div', { class: 'mfa-links' }, campoMfa.alternar, btnVoltar),
+  );
+  form.insertAdjacentElement('afterend', formMfa);
+
+  function voltarEtapa1(focar = false) {
+    desafioAtual = null;
+    enviandoMfa = false;
+    formMfa.hidden = true;
+    formMfa.removeAttribute('aria-busy');
+    form.hidden = false;
+    if (novoBloco) novoBloco.hidden = false;
+    if (tituloPorta) tituloPorta.textContent = tituloPadrao;
+    mfaErro.textContent = '';
+    campoMfa.definirModo(false, false);
+    chkConfiar.checked = false;
+    btnConfirmar.disabled = false;
+    btnConfirmar.textContent = 'Confirmar';
+    if (focar) nome.focus();
+  }
+
+  function entrarEtapa2(r, nomeDigitado) {
+    desafioAtual = r.desafio;
+    form.hidden = true;
+    if (novoBloco) novoBloco.hidden = true;
+    if (tituloPorta) tituloPorta.textContent = 'Confirme que é você';
+    quemTexto.textContent = `Confirmando a entrada de ${r.nome || nomeDigitado}.`;
+    avisoExclusao.hidden = !r.exclusaoPendente;
+    blocoConfiar.hidden = !r.podeConfiar;
+    chkConfiar.checked = false;
+    mfaErro.textContent = '';
+    campoMfa.definirModo(false, false);
+    btnConfirmar.disabled = false;
+    btnConfirmar.textContent = 'Confirmar';
+    formMfa.hidden = false;
+    campoMfa.inp.focus();
+  }
+
+  formMfa.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (enviandoMfa || !desafioAtual) return;
+    const codigo = campoMfa.inp.value.trim();
+    if (!codigo) {
+      mfaErro.textContent = 'Informe o código de verificação.';
+      campoMfa.inp.setAttribute('aria-invalid', 'true');
+      campoMfa.inp.focus();
+      return;
+    }
+    enviandoMfa = true;
+    mfaErro.textContent = '';
+    btnConfirmar.disabled = btnVoltar.disabled = true;
+    btnConfirmar.textContent = 'Confirmando…';
+    formMfa.setAttribute('aria-busy', 'true');
+    try {
+      const r = await pedir('/api/mfa/verificar', {
+        desafio: desafioAtual,
+        codigo,
+        recuperacao: campoMfa.modoRecuperacao(),
+        confiar: !blocoConfiar.hidden && chkConfiar.checked,
+      });
+      enviandoMfa = false;
+      btnConfirmar.disabled = btnVoltar.disabled = false;
+      voltarEtapa1(false);
+      await concluir?.(r);
+      return;
+    } catch (x) {
+      mfaErro.textContent = x.message;
+      campoMfa.inp.setAttribute('aria-invalid', 'true');
+      if (x.status === 410 || x.status === 429) {
+        desafioAtual = null;
+        btnConfirmar.disabled = true;
+        btnVoltar.disabled = false;
+        btnVoltar.focus();
+      } else {
+        btnConfirmar.disabled = btnVoltar.disabled = false;
+        campoMfa.inp.focus();
+        campoMfa.inp.select();
+      }
+    }
+    enviandoMfa = false;
+    btnConfirmar.textContent = 'Confirmar';
+    formMfa.removeAttribute('aria-busy');
+  });
+
   form.addEventListener('submit', async e => {
     e.preventDefault(); if (enviando) return; enviando = true; dizer(''); form.setAttribute('aria-busy', 'true'); botao.textContent = 'Entrando…';
-    try { await entrar({ nome: nome.value.trim(), senha: senha.value }); senha.value = ''; }
-    catch (x) { if (x.status === 401) dizer(x.message); else erro.textContent = x.message; senha.focus(); senha.select(); }
+    const nomeDigitado = nome.value.trim();
+    try {
+      const r = await iniciar({ nome: nomeDigitado, senha: senha.value });
+      senha.value = '';
+      if (r?.mfa) {
+        entrarEtapa2(r, nomeDigitado);
+      } else if (concluir) {
+        await concluir(r);
+      }
+    } catch (x) {
+      if (x.status === 401) dizer(x.message); else erro.textContent = x.message;
+      senha.focus(); senha.select();
+    }
     enviando = false; form.removeAttribute('aria-busy'); botao.textContent = texto;
   });
+
+  return () => voltarEtapa1(false);
 }
 
 /** Janela de troca de senha no Perfil: exige a senha atual, renova a sessão desta aba e derruba as outras. */
 export function abrirTrocaSenha({ nome = '', aoEnviar, aoTrocar }) {
+  const focoAntes = document.activeElement;
   const campo = (id, name, auto, extras = {}) => {
     const inp = el('input', { id, name, type: 'password', autocomplete: auto, required: true, maxLength: 200, ...extras });
     const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar');
@@ -74,6 +269,11 @@ export function abrirTrocaSenha({ nome = '', aoEnviar, aoTrocar }) {
       return;
     } catch (x) {
       if (x.sessaoCaiu) { enviando = false; d.close(); return; }
+      if (x.canceladoStepUp) {
+        enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Trocar senha'; form.removeAttribute('aria-busy');
+        botao.focus();
+        return;
+      }
       if (x.status === 401) marcar(atual.inp, x.message);
       else if (x.status === 400) marcar(nova.inp, x.message);
       else { erro.textContent = x.message; atual.inp.focus(); }
@@ -92,6 +292,6 @@ export function abrirTrocaSenha({ nome = '', aoEnviar, aoTrocar }) {
   cuidarDaSenha(confirma.inp, confirma.olho, confirma.caps);
   const d = el('dialog', { id: 'trocar-senha', ariaLabel: 'Trocar senha' }, form);
   d.addEventListener('cancel', ev => { if (enviando) ev.preventDefault(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => { d.remove(); if (focoAntes && focoAntes !== document.body && focoAntes.isConnected) focoAntes.focus({ preventScroll: true }); });
   document.body.append(d); d.showModal(); atual.inp.focus({ preventScroll: true });
 }

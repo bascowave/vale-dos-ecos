@@ -27,8 +27,8 @@ Tokens aleatórios guardados só como SHA-256, OAuth 2.1 com PKCE S256, destinos
 ## O que não foi feito, e por quê
 
 - **ML-KEM e ML-DSA no login.** O login não troca chave nem assina nada; não há onde pôr. O par híbrido não foi escrito: seria código sem uso. O teste `plataforma:` confere os dois algoritmos do Node contra vetores do NIST ACVP. Se surgir uso, a regra é híbrido (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65), nunca clássico sozinho.
-- **Cifrar dados do banco no ar.** Nenhum precisa ser lido de volta em segredo. `DATA_ENCRYPTION_KEYS` não existe.
-- **2FA, recuperação por e-mail e login externo.** Dependem de decisão de produto.
+- **Cifrar dados do banco no ar.** Nenhum dado geral precisa ser lido de volta em segredo (`DATA_ENCRYPTION_KEYS` não existe). A única exceção controlada, introduzida na Sprint 2 de autenticação (MFA TOTP), é o segredo TOTP em `mfa_totp.segredo`, que reaproveita o mesmo `jogo.Cofre` (AES-256-GCM + HKDF-SHA256 com AAD `totp:conta:<id>`) carregado por `MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE` — exigindo backup da chave mestra separado do dump do banco (veja [IMPLANTACAO-LOGIN.md](IMPLANTACAO-LOGIN.md)).
+- **2FA, recuperação por e-mail e login externo.** Aprovados no roadmap de autenticação pós-ADR 001 (iniciando pelo MFA TOTP com QR code gerado localmente e 8 códigos de recuperação salvos como hash).
 
 ## O que dá para afirmar
 

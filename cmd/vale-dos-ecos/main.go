@@ -7,6 +7,7 @@
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // HIBP_ATIVO (1|0, padrão 1; desliga a consulta de senhas vazadas em ambientes isolados),
+// MFA_ENCRYPTION_KEYS / MFA_ENCRYPTION_ACTIVE (cofre AES-256-GCM para segredos TOTP; opcional até ativar MFA),
 // MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // MODERADORES (contas que enxergam o vale inteiro, separadas por vírgula),
@@ -49,6 +50,31 @@ func envBoolPadrao(nome string, padrao bool) bool {
 	default:
 		return padrao
 	}
+}
+
+func prepararCofreMFA(banco *jogo.Banco, getenv func(string) string) (*jogo.Cofre, int, error) {
+	cofre, err := jogo.CofreMFADoAmbiente(getenv)
+	if err != nil {
+		return nil, 0, err
+	}
+	if cofre == nil {
+		ativos, err := banco.ContasComMFAAtivo()
+		if err != nil {
+			return nil, 0, fmt.Errorf("não foi possível verificar se há contas com MFA ativo: %w", err)
+		}
+		if ativos > 0 {
+			return nil, 0, fmt.Errorf("há %d conta(s) com MFA ativo no banco; defina MFA_ENCRYPTION_KEYS e MFA_ENCRYPTION_ACTIVE para iniciar o servidor", ativos)
+		}
+		if _, err := banco.LimparMFAPendentesExpirados(0); err != nil {
+			return nil, 0, fmt.Errorf("não foi possível limpar cadastros MFA pendentes expirados: %w", err)
+		}
+		return nil, 0, nil
+	}
+	recifrados, err := banco.RotacionarCofreMFA(cofre)
+	if err != nil {
+		return nil, 0, err
+	}
+	return cofre, recifrados, nil
 }
 
 func main() {
@@ -118,6 +144,14 @@ func main() {
 	if antigas := banco.SenhasAntigas(); antigas > 0 {
 		fmt.Printf("Senhas ainda no formato antigo (scrypt): %d\n", antigas)
 	}
+	cofreMFA, recifradosMFA, err := prepararCofreMFA(banco, os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if recifradosMFA > 0 {
+		fmt.Printf("Segredos MFA recifrados para a chave %s: %d\n", cofreMFA.Ativa(), recifradosMFA)
+	}
 	faseConq, err := jogo.LerFase(os.Getenv("CONQUISTAS"))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -160,6 +194,7 @@ func main() {
 		OAuthHosts:   oauthHosts,
 		HTTPNaRede:   os.Getenv("HTTP_NA_REDE") == "1",
 		HIBPAtivo:    envBoolPadrao("HIBP_ATIVO", true),
+		CofreMFA:     cofreMFA,
 	}
 	srv := transporte.NewServidor(mundo, banco, povo, cfg)
 	if err := srv.RodarSinais(context.Background()); err != nil {
