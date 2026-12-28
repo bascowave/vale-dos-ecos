@@ -1,4 +1,4 @@
-// Arte cartográfica do vale: mapa 640×640 (4px/casa), minimapa 160×160 (1px/casa), ícones pixel-art e sobreposição.
+// Arte cartográfica do vale: mapa base (4px/casa, ex. 768×768 em 192×192), minimapa HUD, ícones pixel-art e sobreposição.
 // 100% fiel ao terreno, recursos, cenários, estruturas e construções reais do mundo. Contorno sempre em tinta (#2a1b33).
 
 import { chaoSobObras, OBRAS } from './construcoes.js';
@@ -157,7 +157,7 @@ function distAgua(ch, n) {
   return d;
 }
 
-// ---------- minimapa 160×160 (1px/casa) ----------
+// ---------- minimapa (1px/casa) ----------
 const MINI_OBJ = {
   pinheiro: [56, 105, 74, 0.72], pinheiro_alto: [47, 93, 68, 0.75],
   carvalho: [73, 109, 56, 0.72], carvalho_anciao: [59, 92, 54, 0.78], macieira: [85, 120, 58, 0.72],
@@ -575,7 +575,7 @@ function drRosa(g, x, y) {
   g.textBaseline = 'alphabetic';
 }
 
-// ---------- mapa base 640×640 (4px/casa) ----------
+// ---------- mapa base (4px/casa) ----------
 export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares = [], op = {}) {
   const { cenario = [], ondeRecursos = {}, moldura = true, rosa = true } = op;
   const ch = chaoSobObras(chao, n, casas);
@@ -768,12 +768,12 @@ export function decorarMapaBase(limpo) {
 export function desenharMinimapaHud(g, base, e = {}) {
   if (!base) return;
   const {
-    lado = 160, criaturas = {}, lugares = [], estruturas = [], masmorras = [],
+    lado = 192, criaturas = {}, lugares = [], estruturas = [], masmorras = [],
     ent = new Map(), eu = null, destino = null, ecoAtivo = false, doGrupo = new Set(),
     grupo = [], ocorrencias = [], desafios = [], montes = [],
     sinalDe = () => '', modeloEvento = o => o, eventoInscrito = () => false,
   } = e;
-  const W = 160, CX = 80, CY = 80, S = base.width / lado;
+  const W = g.canvas?.width || 160, CX = W / 2, CY = W / 2, S = base.width / lado;
   const c = eu ?? { px: lado / 2, py: lado / 2 };
   const ox = mr(CX - (c.px * S + S / 2)), oy = mr(CY - (c.py * S + S / 2));
   const tx = x => mr(ox + x * S + S / 2), ty = y => mr(oy + y * S + S / 2);
@@ -909,22 +909,22 @@ export function faixaNivel(l, nv = 1) {
 
 export function desenharSobreposicaoMapa(g, e) {
   const {
-    lado = 160, lugares = [], estruturas = [], eu = null, destino = null, ecoAtivo = false,
+    lado = 192, lugares = [], estruturas = [], eu = null, destino = null, ecoAtivo = false,
     grupo = [], ocorrencias = [], chefes = [], desafios = [], covilSala = null, masmorras = [],
     sinalDe = () => '', nivelCombate = 1, selecionado = null, hover = null, escalaCss = 1,
     modeloEvento = o => o, eventoEmCurso = () => false, eventoInscrito = () => false,
   } = e;
-  const S = 640 / lado, k = Math.max(1, escalaCss), px = (b, p) => mr(Math.max(b, p * k));
-  const pos = [[10, 78, 562, 630]], res = (a, b, c, d) => pos.push([a, b, c, d]);
+  const W = g.canvas?.width || lado * 4, S = W / lado, meio = S / 2, k = Math.max(1, escalaCss), px = (b, p) => mr(Math.max(b, p * k));
+  const pos = [[10, 78, W - 78, W - 10]], res = (a, b, c, d) => pos.push([a, b, c, d]);
   const pin = (t, x, y, z, p = 0) => { dI(g, t, x, y, z); res(x - z / 2 - p, x + z / 2 + p, y - z / 2 - p, y + z / 2 + p); };
   const al = (cx, cy, w, h, pref = [[0, 0]]) => {
     const hw = w / 2, put = (ox, oy) => {
-      const x = mm(cx + ox, 12 + hw, 628 - hw), y = mm(cy + oy, 12, 628 - h);
+      const x = mm(cx + ox, 12 + hw, W - 12 - hw), y = mm(cy + oy, 12, W - 12 - h);
       return !pos.some(q => x - hw < q[1] + 2 && x + hw > q[0] - 2 && y < q[3] + 2 && y + h > q[2] - 2) ? (res(x - hw, x + hw, y, y + h), [x, y]) : null;
     };
     for (const [ox, oy] of pref) { const r = put(ox, oy); if (r) return r; }
     for (let n = 1; n <= 22; n++) for (const [a, b] of [[0, -5], [0, 5], [-12, 0], [12, 0], [-8, -4], [8, -4], [-8, 4], [8, 4]]) { const r = put(a * n, b * n); if (r) return r; }
-    const x = mm(cx, 12 + hw, 628 - hw), y = mm(cy, 12, 628 - h); res(x - hw, x + hw, y, y + h); return [x, y];
+    const x = mm(cx, 12 + hw, W - 12 - hw), y = mm(cy, 12, W - 12 - h); res(x - hw, x + hw, y, y + h); return [x, y];
   };
 
   const evs = ocorrencias.filter(o => o.estado !== 'agendada').map(o => ({ o, m: modeloEvento(o), cor: eventoEmCurso(o) ? EV : '#e9c9a0' }));
@@ -934,30 +934,30 @@ export function desenharSobreposicaoMapa(g, e) {
     g.strokeStyle = cor; g.lineWidth = 2.5; g.strokeRect(x, y, l, l);
   }
   const vl = lugares.find(l => l.id === 'vila');
-  if (vl) { g.save(); g.setLineDash([6, 4]); A(g, vl.x * S + 2, vl.y * S + 2, vl.raio * S, 'rgba(127,227,196,.42)', 2); g.restore(); }
+  if (vl) { g.save(); g.setLineDash([6, 4]); A(g, vl.x * S + meio, vl.y * S + meio, vl.raio * S, 'rgba(127,227,196,.42)', 2); g.restore(); }
   for (const [id, a, da] of [[selecionado, 0.72, [7, 5]], [hover, 0.55, [4, 4]]]) {
     const l = id && lugares.find(q => q.id === id); if (!l) continue;
     const r = (l.vilarejo ? l.raio + 1.5 : Math.min(l.raio * 0.7, 10.5)) * S;
     g.save(); g.setLineDash(da);
-    A(g, l.x * S + 2, l.y * S + 2, r, ra(0.65), 4.5);
-    A(g, l.x * S + 2, l.y * S + 2, r, l.id === 'vila' || l.vilarejo ? `rgba(127,227,196,${a})` : `rgba(255,210,122,${a})`, 2);
+    A(g, l.x * S + meio, l.y * S + meio, r, ra(0.65), 4.5);
+    A(g, l.x * S + meio, l.y * S + meio, r, l.id === 'vila' || l.vilarejo ? `rgba(127,227,196,${a})` : `rgba(255,210,122,${a})`, 2);
     g.restore();
   }
   if (eu && destino) {
-    L(g, eu.px * S + 2, eu.py * S + 2, destino.x * S + 2, destino.y * S + 2, TI, 6, [8, 6]);
-    L(g, eu.px * S + 2, eu.py * S + 2, destino.x * S + 2, destino.y * S + 2, ecoAtivo ? EC : OU, 2.5, [8, 6]);
+    L(g, eu.px * S + meio, eu.py * S + meio, destino.x * S + meio, destino.y * S + meio, TI, 6, [8, 6]);
+    L(g, eu.px * S + meio, eu.py * S + meio, destino.x * S + meio, destino.y * S + meio, ecoAtivo ? EC : OU, 2.5, [8, 6]);
   }
   if (destino) {
-    const x = destino.x * S + 2, y = destino.y * S + 2, r = px(10, 8);
+    const x = destino.x * S + meio, y = destino.y * S + meio, r = px(10, 8);
     A(g, x, y, r, TI, 6); A(g, x, y, r, OU, 2.5);
     Rs(g, [[-2, -2, 4, 4, TI], [-1, -1, 2, 2, OU]], x, y); res(x - r, x + r, y - r, y + r);
   }
-  for (const d of desafios) pin('desafio', d.x * S + 2, d.y * S + 2, px(18, 12));
+  for (const d of desafios) pin('desafio', d.x * S + meio, d.y * S + meio, px(18, 12));
   const mc = new Map(chefes.map(c => [c.tipo, c]));
   for (const l of lugares) {
     const mt = INFO_LUGARES[l.id]?.chefe;
     if (mt) {
-      const v = mc.get(mt.tipo), rn = !!v?.volta, lu = !rn && !!v?.luta, bx = (v?.x ?? l.x) * S + 2, by = (v?.y ?? l.y) * S + 2, t = px(20, 14);
+      const v = mc.get(mt.tipo), rn = !!v?.volta, lu = !rn && !!v?.luta, bx = (v?.x ?? l.x) * S + meio, by = (v?.y ?? l.y) * S + meio, t = px(20, 14);
       lu ? A(g, bx, by, t * 0.78, 'rgba(255,154,118,.85)', 3) : !rn && A(g, bx, by, t * 0.68, 'rgba(217,85,63,.28)');
       pin(rn ? 'chefe_renascendo' : lu ? 'chefe_luta' : 'chefe', bx, by, t);
     }
@@ -967,8 +967,8 @@ export function desenharSobreposicaoMapa(g, e) {
       const ex = po.entrada?.x ?? po.entrada?.X, ey = po.entrada?.y ?? po.entrada?.Y;
       const sx = po.sala?.X ?? po.sala?.x, sy = po.sala?.Y ?? po.sala?.y;
       const sl = po.sala?.L ?? po.sala?.l ?? 0, sa = po.sala?.A ?? po.sala?.a ?? 0;
-      const mx = ex !== undefined && ey !== undefined ? ex * S + 2 : sx !== undefined && sy !== undefined ? (sx + sl / 2) * S : null;
-      const my = ex !== undefined && ey !== undefined ? ey * S + 2 : sx !== undefined && sy !== undefined ? (sy + sa / 2) * S : null;
+      const mx = ex !== undefined && ey !== undefined ? ex * S + meio : sx !== undefined && sy !== undefined ? (sx + sl / 2) * S : null;
+      const my = ex !== undefined && ey !== undefined ? ey * S + meio : sx !== undefined && sy !== undefined ? (sy + sa / 2) * S : null;
       if (mx === null || my === null) continue;
       const t = px(19, 13);
       A(g, mx, my, t * 0.78, 'rgba(164,146,240,.35)'); A(g, mx, my, t * 0.78, AM, 2);
@@ -983,15 +983,15 @@ export function desenharSobreposicaoMapa(g, e) {
       pin('masmorra', mx, my, t, 2);
     }
   }
-  for (const l of lugares) l.vilarejo && pin('vilarejo', l.x * S + 2, l.y * S + 2, px(15, 11));
-  for (const m of grupo) m.x !== undefined && m.y !== undefined && pin('grupo', m.x * S + 2, m.y * S + 2, px(12, 9));
+  for (const l of lugares) l.vilarejo && pin('vilarejo', l.x * S + meio, l.y * S + meio, px(15, 11));
+  for (const m of grupo) m.x !== undefined && m.y !== undefined && pin('grupo', m.x * S + meio, m.y * S + meio, px(12, 9));
   if (eu) {
-    const x = eu.px * S + 2, y = eu.py * S + 2, t = px(15, 11);
+    const x = eu.px * S + meio, y = eu.py * S + meio, t = px(15, 11);
     ecoAtivo && (A(g, x, y, t * 0.72, TI, 6), A(g, x, y, t * 0.72, EC, 2.5));
     pin(ecoAtivo ? 'eco' : 'voce', x, y, t, 3);
   }
   for (const { o, m, cor } of evs) {
-    const t = px(19, 13), x = m.x * S + 2, y = m.y * S + 2;
+    const t = px(19, 13), x = m.x * S + meio, y = m.y * S + meio;
     pin('evento', x, y, t); eventoEmCurso(o) && A(g, x, y, t * 0.72, cor, 1.5);
   }
 
@@ -1008,7 +1008,7 @@ export function desenharSobreposicaoMapa(g, e) {
     const ic = INFO_LUGARES[l.id]?.icones ?? [], fx = faixaNivel(l, nivelCombate);
     g.font = F(fR); const wN = gf(l.nome).width + 6; g.font = F(fP);
     const wP = mr(ic.length * (iT + 2) + (ic.length ? 3 : 0) + gf(fx.texto).width + 10);
-    const [rx, ry] = al(l.x * S + 2, l.y * S + 2, Math.max(wN, wP), fR + 2 + pH, pf[l.id] ?? [[0, -12], [0, 14]]);
+    const [rx, ry] = al(l.x * S + meio, l.y * S + meio, Math.max(wN, wP), fR + 2 + pH, pf[l.id] ?? [[0, -12], [0, 14]]);
     T0(g, 'center', 'top'); T2(g, l.nome, rx, ry, F(fR), l.id === 'vila' ? EC : OU, k > 1.3 ? 5 : 4);
     const x0 = mr(rx - wP / 2), y0 = mr(ry + fR + 2); B0(g, x0, y0, wP, pH, ra(0.9), fx.cor);
     let ix = x0 + 5; for (const t of ic) { dI(g, t, ix + iT / 2, y0 + pH / 2, iT); ix += iT + 2; } if (ic.length) ix += 2;
@@ -1016,25 +1016,25 @@ export function desenharSobreposicaoMapa(g, e) {
   }
   for (const l of lugares) if (l.vilarejo) {
     g.font = F(fV); const w = gf(l.nome).width + 6, h = fV + 3;
-    const [rx, ry] = al(l.x * S + 2, l.y * S + 2, w, h, [[0, 9], [0, -9 - h], [-w / 2 - 8, -h / 2], [w / 2 + 8, -h / 2]]);
+    const [rx, ry] = al(l.x * S + meio, l.y * S + meio, w, h, [[0, 9], [0, -9 - h], [-w / 2 - 8, -h / 2], [w / 2 + 8, -h / 2]]);
     T0(g, 'center', 'top'); T2(g, l.nome, rx, ry + 1, F(fV), CL);
   }
   for (const s of estruturas) {
     const q = sinalDe(s); if (!q) continue;
     const h = fS + 2, co = q === '?' ? EC : MS;
-    const [rx, ry] = al(s.x * S + 2, s.y * S + 2, Math.max(14, fS), h, [[10, -h - 2], [-10, -h - 2], [0, -h - 8], [12, 4]]);
+    const [rx, ry] = al(s.x * S + meio, s.y * S + meio, Math.max(14, fS), h, [[10, -h - 2], [-10, -h - 2], [0, -h - 8], [12, 4]]);
     A(g, rx, ry + h / 2, h * 0.5, TI); A(g, rx, ry + h / 2, h * 0.44, co, 1.5);
     T0(g, 'center', 'middle'); g.font = F(fS); g.fillStyle = co; g.fillText(q, rx, ry + h / 2 + 1);
   }
   if (k < 1.5) for (const m of grupo) if (m.x !== undefined && m.y !== undefined && m.nome) {
     const fG = px(12, 10); g.font = F(fG);
-    const [rx, ry] = al(m.x * S + 2, m.y * S + 2, gf(m.nome).width + 6, fG + 2, [[0, -fG - 8], [0, 10]]);
+    const [rx, ry] = al(m.x * S + meio, m.y * S + meio, gf(m.nome).width + 6, fG + 2, [[0, -fG - 8], [0, 10]]);
     T0(g, 'center', 'top'); T2(g, m.nome, rx, ry, F(fG), GR);
   }
   for (const { o, m, cor } of evs) {
     if (k >= 1.6 && !eventoInscrito(o)) continue;
     g.font = F(fE); const w = gf(m.nome).width + 8;
-    const [rx, ry] = al(m.x * S + 2, (m.y + m.raio) * S + 4, w, fE + 4, [[0, 2], [0, -(m.raio * 2 * S + fE + 12)]]);
+    const [rx, ry] = al(m.x * S + meio, (m.y + m.raio) * S + S, w, fE + 4, [[0, 2], [0, -(m.raio * 2 * S + fE + 12)]]);
     B0(g, rx - w / 2, ry, w, fE + 3, ra(0.88), cor);
     T0(g, 'center', 'middle'); g.fillStyle = cor; g.fillText(m.nome, rx, ry + (fE + 3) / 2 + 0.5);
   }

@@ -34,9 +34,9 @@ const (
 	ALCANCE_Y = 17
 	BLOCO     = 16
 
-	// Grade espacial fixa (160×160 dividido em células 8×8 -> 20×20 = 400 células).
+	// Grade espacial fixa (MAPA_LADO×MAPA_LADO dividido em células 8×8 -> 24×24 = 576 células).
 	BlocoGrade   = 8
-	GradeLado    = 20
+	GradeLado    = MAPA_LADO / BlocoGrade
 	GradeCelulas = GradeLado * GradeLado
 )
 

@@ -164,13 +164,20 @@ type Mapa struct {
 	alcance []uint8 // até onde se chega a pé; só existe com o mapa pronto
 }
 
+const (
+	// MAPA_LADO é o lado atual do vale em casas (192×192, múltiplo de 16 e 8).
+	// Cresce apenas para Leste (x: 160..191) e Sul (y: 160..191), preservando (0..159, 0..159) e a Vila em (80, 80).
+	MAPA_LADO        = 192
+	mapaLadoOriginal = 160
+)
+
 func NewMapa(seed ...uint32) *Mapa {
 	sd := uint32(20261224)
 	if len(seed) > 0 {
 		sd = seed[0]
 	}
 	m := &Mapa{
-		Lado:       160,
+		Lado:       MAPA_LADO,
 		Estruturas: []Estrutura{},
 		Recursos:   []PontoRecurso{},
 		Criaturas:  []PontoCriatura{},
@@ -294,6 +301,14 @@ func (m *Mapa) gerar(seed uint32) {
 			}
 			if fora && math.Abs(ruido(float64(x)/11+40, float64(y)/11+40)-0.5) < 0.045 {
 				t = T.Penhasco
+			}
+			// Preserva como transitável o que era praia (areia) na borda leste/sul do mapa 160×160,
+			// evitando que posições salvas válidas fiquem presas em cristas de penhasco.
+			if t == T.Penhasco && x < mapaLadoOriginal && y < mapaLadoOriginal {
+				borda160 := math.Min(math.Min(float64(x), float64(y)), math.Min(float64(mapaLadoOriginal-1-x), float64(mapaLadoOriginal-1-y))) + r*5
+				if borda160 >= 6 && borda160 < 8 {
+					t = T.Relva
+				}
 			}
 			borda := math.Min(math.Min(float64(x), float64(y)), math.Min(float64(lado-1-x), float64(lado-1-y))) + r*5
 			if borda < 6 {
@@ -470,9 +485,50 @@ func (m *Mapa) gerar(seed uint32) {
 	}
 
 	// Só se espalha conteúdo onde se chega a pé.
-	alcance := m.alcancaveis()
+	// Na fase original (0..159), respeita os limites antigos para que nenhum recurso ou criatura
+	// das 12 regiões originais e do campo aberto original mude de lugar com a expansão 192×192.
+	faseOriginal := true
+	eraAgua160 := func(x, y int) bool {
+		if x < 0 || y < 0 || x >= mapaLadoOriginal || y >= mapaLadoOriginal {
+			return true
+		}
+		b160 := math.Min(math.Min(float64(x), float64(y)), math.Min(float64(mapaLadoOriginal-1-x), float64(mapaLadoOriginal-1-y))) + ruido(float64(x)/7, float64(y)/7)*5
+		return b160 < 6
+	}
+	livreNaFase := func(x, y int) bool {
+		if !m.Livre(x, y) {
+			return false
+		}
+		if faseOriginal && eraAgua160(x, y) {
+			return false
+		}
+		return true
+	}
+	alcanceOriginal := func() []uint8 {
+		v := make([]uint8, lado*lado)
+		ini := m.I(m.Nascimento.X, m.Nascimento.Y)
+		fila := []int{ini}
+		v[ini] = 1
+		for len(fila) > 0 {
+			k := fila[len(fila)-1]
+			fila = fila[:len(fila)-1]
+			x, y := k%lado, k/lado
+			for _, d := range [][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}} {
+				nx, ny := x+d[0], y+d[1]
+				if livreNaFase(nx, ny) {
+					q := m.I(nx, ny)
+					if v[q] == 0 {
+						v[q] = 1
+						fila = append(fila, q)
+					}
+				}
+			}
+		}
+		return v
+	}
+	alcance := alcanceOriginal()
 	vago := func(x, y int) bool {
-		return m.Livre(x, y) && alcance[m.I(x, y)] == 1
+		return livreNaFase(x, y) && alcance[m.I(x, y)] == 1
 	}
 	podeBloquear := func(x, y int) bool {
 		// Evita que um recurso feche passagens: exige vizinhança aberta e fora da estrada.
@@ -485,7 +541,7 @@ func (m *Mapa) gerar(seed uint32) {
 		}
 		for dy := -1; dy <= 1; dy++ {
 			for dx := -1; dx <= 1; dx++ {
-				if !m.Livre(x+dx, y+dy) {
+				if !livreNaFase(x+dx, y+dy) {
 					return false
 				}
 			}
@@ -581,8 +637,8 @@ func (m *Mapa) gerar(seed uint32) {
 	}
 	bichos, plantas := 0, 0
 	for k := 0; k < 9000 && (bichos < 70 || plantas < 110); k++ {
-		x := int(sorte() * float64(lado))
-		y := int(sorte() * float64(lado))
+		x := int(sorte() * float64(mapaLadoOriginal))
+		y := int(sorte() * float64(mapaLadoOriginal))
 		qual := sorte()
 		d := math.Hypot(float64(x-80), float64(y-80))
 		if d < 22 || !vago(x, y) {
@@ -615,6 +671,8 @@ func (m *Mapa) gerar(seed uint32) {
 			plantas++
 		}
 	}
+	faseOriginal = false
+	alcance = m.alcancaveis()
 
 	// Os picos têm sorteio próprio: mexer neles não muda o resto do vale. Cedro e estelita ficam na borda, longe do chefe e dos lobos.
 	sorte = CriarSorteio(seed ^ 0x91c05)
@@ -731,6 +789,57 @@ func (m *Mapa) gerar(seed uint32) {
 		espalhar("brejo", "cardume_tucunare", 1, margem, false)
 	}
 	espalhar("minas", "arnica", 14, podeBloquear, true)
+
+	// Campo aberto expandido (faixas Leste x >= 160 e Sul y >= 160): sorteio próprio no fim da geração,
+	// sem deslocar nada de 0..159. Inclui a 4ª faixa (dist >= 88 da vila) para o quadrante novo.
+	alcance = m.alcancaveis()
+	sorte = CriarSorteio(seed ^ 0xe9a192)
+	faixasExp := []faixa{
+		{42, []string{"rato", "gosma", "gosma"}, []string{"pinheiro", "erva_sol", "cobre", "carvalho"}},
+		{62, []string{"aranha", "aranha", "lobo"}, []string{"carvalho"}},
+		{88, []string{"aranha", "goblin", "lobo"}, []string{"arvore_brasa", "arvore_brasa", "carvalho"}},
+		{999, []string{"esqueleto", "rondante", "caranguejo"}, []string{"arvore_brasa", "prata_lua", "flor_noturna"}},
+	}
+	bichosExp, plantasExp := 0, 0
+	const metaBichosExp, metaPlantasExp = 25, 35 // somam aos 70/110 originais -> ~95 criaturas e ~145 nós
+	for k := 0; k < 12000 && (bichosExp < metaBichosExp || plantasExp < metaPlantasExp); k++ {
+		x := int(sorte() * float64(lado))
+		y := int(sorte() * float64(lado))
+		qual := sorte()
+		if x < mapaLadoOriginal && y < mapaLadoOriginal {
+			continue
+		}
+		d := math.Hypot(float64(x-80), float64(y-80))
+		if d < 22 || !vago(x, y) {
+			continue
+		}
+		perto := false
+		for i := range REGIOES {
+			l := &REGIOES[i]
+			if math.Hypot(float64(l.X-x), float64(l.Y-y)) < float64(l.Raio)*1.15 {
+				perto = true
+				break
+			}
+		}
+		if perto {
+			continue
+		}
+		var f *faixa
+		for i := range faixasExp {
+			if d < faixasExp[i].limite {
+				f = &faixasExp[i]
+				break
+			}
+		}
+		if k%2 != 0 && bichosExp < metaBichosExp {
+			m.Criaturas = append(m.Criaturas, PontoCriatura{Tipo: f.feras[int(qual*float64(len(f.feras)))], X: x, Y: y})
+			bichosExp++
+		} else if plantasExp < metaPlantasExp && podeBloquear(x, y) {
+			m.Recursos = append(m.Recursos, PontoRecurso{Tipo: f.coisas[int(qual*float64(len(f.coisas)))], X: x, Y: y})
+			m.Bloqueado[m.I(x, y)] = 1
+			plantasExp++
+		}
+	}
 
 	// Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.
 	fim := m.alcancaveis()

@@ -1448,15 +1448,15 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		"item":       map[string]any{"type": "string", "maxLength": 40, "description": `Id do item em fabricar, vender, comprar, anunciar, encomendar, depositar, retirar, largar, equipar e comer. Em vender/depositar, omita para levar todos os recursos e materiais`},
 		"quantidade": map[string]any{"type": "integer", "minimum": 1, "maximum": 5000, "description": "Quantas unidades (ou abates). Padrão: 10 em coletar, 5 em cacar, 1 em fabricar/comprar/retirar, tudo em vender/depositar/largar, 10 em anunciar/encomendar (nesses dois é o total aberto: repetir só completa o que falta). Se retirar, depositar ou comprar não conseguir a quantidade pedida por falta de espaço, de item na mochila ou no cofre ou de ouro, o plano para e diz quanto faltou"},
 		"preco":      map[string]any{"type": "integer", "minimum": 1, "maximum": 1000000, "description": "Obrigatório em anunciar (mínimo que você aceita por unidade) e encomendar (máximo que você paga por unidade)"},
-		"x":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada x, no lugar de alvo"},
-		"y":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada y"},
+		"x":          map[string]any{"type": "integer", "minimum": 0, "maximum": jogo.MAPA_LADO - 1, "description": "Somente em ir: coordenada x, no lugar de alvo"},
+		"y":          map[string]any{"type": "integer", "minimum": 0, "maximum": jogo.MAPA_LADO - 1, "description": "Somente em ir: coordenada y"},
 		"segundos":   map[string]any{"type": "integer", "minimum": 1, "maximum": 43200, "description": segDesc},
 		"contrato":   map[string]any{"type": "integer", "minimum": 1, "description": "Somente em entregar_parcial, e obrigatório nele: número do contrato de entrega. Leva ao quadro dele tudo o que você tem do item, até completar; não paga nada antes disso e não volta se você desistir"},
 	}
 	passoSchema := map[string]any{"type": "object", "properties": passoProps, "required": []string{"acao"}}
 	guardaSchema := map[string]any{"type": "object", "properties": map[string]any{
 		"regioes":          map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": 40}, "minItems": 1, "maxItems": 6, "description": `Onde caçar e coletar: ids de guia(tema: "lugares") ou campo_aberto, que é tudo fora deles. Omita para aceitar qualquer região dentro do limite de nível`},
-		"acima_do_nivel":   map[string]any{"type": "integer", "minimum": 0, "maximum": 40, "default": 3},
+		"acima_do_nivel":   map[string]any{"type": "integer", "minimum": 0, "maximum": jogo.NIVEL_MAXIMO, "default": 3},
 		"comida_minima":    map[string]any{"type": "integer", "minimum": 0, "maximum": 50, "default": 0},
 		"comida_alvo":      map[string]any{"type": "integer", "minimum": 1, "maximum": 100, "default": 10},
 		"orcamento_comida": map[string]any{"type": "integer", "minimum": 0, "maximum": 100000, "default": 0},

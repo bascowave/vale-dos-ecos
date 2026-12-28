@@ -601,7 +601,7 @@ func TestHTTPCacheDadosMapaECompressao(t *testing.T) {
 	if _, temChao := dados["chao"]; temChao {
 		t.Fatal("/dados.<ver>.json não deve conter chao base64")
 	}
-	if dados["versao"] != st.srv.versao || dados["lado"] != float64(160) {
+	if dados["versao"] != st.srv.versao || dados["lado"] != float64(jogo.MAPA_LADO) {
 		t.Fatalf("dados metadados inesperados: versao=%v lado=%v", dados["versao"], dados["lado"])
 	}
 	if covil, ok := dados["covil"].(map[string]any); !ok || len(covil["masmorras"].([]any)) != len(jogo.MASMORRAS) || covil["masmorras"].([]any)[1].(map[string]any)["fases"] == nil {
@@ -643,7 +643,7 @@ func TestHTTPCacheDadosMapaECompressao(t *testing.T) {
 		t.Fatalf("%s 304 falhou: status=%d len=%d", rotaDados, resp304.StatusCode, len(body304))
 	}
 
-	// 2. /mapa.<ver>.bin: 4-bit round-trip exato de todos os 25.600 tiles + immutable + gzip.
+	// 2. /mapa.<ver>.bin: 4-bit round-trip exato de todos os tiles (lado×lado) + immutable + gzip.
 	rotaMapa := "/mapa." + st.srv.versao + ".bin"
 	resp, gzMapa := fazerGET(rotaMapa, map[string]string{"Accept-Encoding": "gzip"})
 	if resp.StatusCode != 200 || !strings.Contains(resp.Header.Get("Cache-Control"), "immutable") {

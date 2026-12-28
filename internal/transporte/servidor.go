@@ -333,8 +333,13 @@ func calcularVersao(m *jogo.Mundo) string {
 		}
 	}
 	if m != nil {
-		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|xp40=%d",
-			m.Eventos != nil, m.Masmorra != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego, jogo.XpDoNivel(jogo.NIVEL_MAXIMO))
+		lado := 0
+		if m.Mapa != nil {
+			lado = m.Mapa.Lado
+		}
+		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|lado=%d|nv=%d|xpmax=%d|pat=%d|alf=%d",
+			m.Eventos != nil, m.Masmorra != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego,
+			lado, jogo.NIVEL_MAXIMO, jogo.XpDoNivel(jogo.NIVEL_MAXIMO), len(jogo.PATENTES), len(jogo.PRECO_ALFORJES))
 	}
 	return hex.EncodeToString(h.Sum(nil))[:12]
 }

@@ -86,8 +86,8 @@ func ValidarGuarda(g *Guarda) error {
 			return fmt.Errorf("guarda.regioes: nome grande demais.")
 		}
 	}
-	if g.AcimaDoNivel < 0 || g.AcimaDoNivel > 40 {
-		return fmt.Errorf("guarda.acima_do_nivel precisa ser entre 0 e 40.")
+	if g.AcimaDoNivel < 0 || g.AcimaDoNivel > NIVEL_MAXIMO {
+		return fmt.Errorf("guarda.acima_do_nivel precisa ser entre 0 e %d.", NIVEL_MAXIMO)
 	}
 	if g.ComidaMinima < 0 || g.ComidaMinima > 50 {
 		return fmt.Errorf("guarda.comida_minima precisa ser entre 0 e 50.")
