@@ -61,6 +61,7 @@ services:
       DATABASE_URL: "postgres://${POSTGRES_USER:-vale}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-vale}?sslmode=disable"
       ARGON_CONCORRENCIA: "1"
       PROXY: "1"
+      PROXY_SEGREDO: "${PROXY_SEGREDO:-}"
       URL_PUBLICA: "${URL_PUBLICA:?Defina URL_PUBLICA no .env}"
       MORADORES: "${MORADORES:-10}"
       LIMITE_CONTAS: "${LIMITE_CONTAS:-20}"

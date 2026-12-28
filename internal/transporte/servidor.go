@@ -41,6 +41,7 @@ type Config struct {
 	Porta           int                    // PORT, padrão 3737
 	CodigoFonte     string                 // CODIGO_FONTE, padrão o repositório no GitHub
 	Proxy           bool                   // PROXY=1: confia em X-Forwarded-For
+	ProxySegredo    string                 // PROXY_SEGREDO: segredo compartilhado para autenticar X-Vale-Client-IP vindo da borda
 	LimiteContas    int                    // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
 	URLPublica      string                 // URL_PUBLICA: endereço https público (liga OAuth)
 	OAuthHosts      []string               // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
@@ -623,8 +624,12 @@ func hostValido(req *http.Request) bool {
 
 var nomeConta = regexp.MustCompile(`^[\p{L}][\p{L}\p{N}_]{2,15}$`)
 
+func (s *Servidor) ipDe(req *http.Request) string {
+	return IPDeBorda(req, s.cfg.Proxy, s.cfg.ProxySegredo)
+}
+
 func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
-	return s.porIP.Excedeu(que+"|"+IPDe(req, s.cfg.Proxy), limite)
+	return s.porIP.Excedeu(que+"|"+s.ipDe(req), limite)
 }
 
 func (s *Servidor) travado(nome, lugar string) bool {
@@ -945,7 +950,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			if len(quem) > 40 {
 				quem = quem[:40]
 			}
-			lugar := quem + "|" + IPDe(req, s.cfg.Proxy)
+			lugar := quem + "|" + s.ipDe(req)
 			if s.travado(quem, lugar) {
 				espere()
 				return
