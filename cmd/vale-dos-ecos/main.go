@@ -58,8 +58,15 @@ func prepararCofreMFA(banco *jogo.Banco, getenv func(string) string) (*jogo.Cofr
 		return nil, 0, err
 	}
 	if cofre == nil {
-		if ativos := banco.ContasComMFAAtivo(); ativos > 0 {
+		ativos, err := banco.ContasComMFAAtivo()
+		if err != nil {
+			return nil, 0, fmt.Errorf("não foi possível verificar se há contas com MFA ativo: %w", err)
+		}
+		if ativos > 0 {
 			return nil, 0, fmt.Errorf("há %d conta(s) com MFA ativo no banco; defina MFA_ENCRYPTION_KEYS e MFA_ENCRYPTION_ACTIVE para iniciar o servidor", ativos)
+		}
+		if _, err := banco.LimparMFAPendentesExpirados(0); err != nil {
+			return nil, 0, fmt.Errorf("não foi possível limpar cadastros MFA pendentes expirados: %w", err)
 		}
 		return nil, 0, nil
 	}

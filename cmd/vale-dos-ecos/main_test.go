@@ -123,3 +123,70 @@ func TestPrepararCofreMFA(t *testing.T) {
 		t.Fatalf("subida só com v2 após rotação: c=%v n=%d err=%v", cSo2, rec2, err)
 	}
 }
+
+func TestPrepararCofreMFAPendenteAbandonadoEErroBanco(t *testing.T) {
+	banco, err := jogo.Abrir(filepath.Join(t.TempDir(), "vale-pendente.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer banco.Fechar()
+
+	k1 := jogo.GerarChaveB64()
+	k2 := jogo.GerarChaveB64()
+	envCom := func(keys, active string) func(string) string {
+		return func(k string) string {
+			switch k {
+			case "MFA_ENCRYPTION_KEYS":
+				return keys
+			case "MFA_ENCRYPTION_ACTIVE":
+				return active
+			default:
+				return ""
+			}
+		}
+	}
+
+	cofre1, _, err := prepararCofreMFA(banco, envCom("v1:"+k1, "v1"))
+	if err != nil || cofre1 == nil {
+		t.Fatalf("preparar v1: %v", err)
+	}
+	id, _, err := banco.CriarConta("PendBoot", "senha-forte-pend-boot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Cria apenas um cadastro pendente (zero contas com MFA ativo) sob v1.
+	if _, err := banco.IniciarCadastroMFA(id, "PendBoot", "", cofre1); err != nil {
+		t.Fatal(err)
+	}
+
+	// Trocar para v2 sem v1 NÃO pode impedir o servidor de subir: pendência irrecuperável é descartada.
+	cofre2, rec, err := prepararCofreMFA(banco, envCom("v2:"+k2, "v2"))
+	if err != nil || cofre2 == nil || rec != 0 {
+		t.Fatalf("cadastro pendente abandonado bloqueou inicialização após troca de chave: c=%v rec=%d err=%v", cofre2, rec, err)
+	}
+	st, err := banco.StatusMFA(id, time.Now().UnixMilli())
+	if err != nil || st.Pendente || st.Ativo {
+		t.Fatalf("pendência irrecuperável deveria ter sido descartada: %+v err=%v", st, err)
+	}
+
+	// Pendência expirada com MFA desligado (sem chaves no ambiente) também é limpa na subida.
+	if _, err := banco.IniciarCadastroMFAEm(id, "PendBoot", "", cofre2, time.Now().UnixMilli()-jogo.MFATTLPendenteMs-60_000); err != nil {
+		t.Fatal(err)
+	}
+	vazio := func(string) string { return "" }
+	if c, rec, err := prepararCofreMFA(banco, vazio); err != nil || c != nil || rec != 0 {
+		t.Fatalf("subida sem chaves com pendência expirada: c=%v rec=%d err=%v", c, rec, err)
+	}
+	var nRestante int
+	if err := banco.DB.QueryRow(`SELECT COUNT(*) FROM mfa_totp WHERE conta = ?`, id).Scan(&nRestante); err != nil || nRestante != 0 {
+		t.Fatalf("pendência expirada deveria ter sido limpa na subida sem chaves: n=%d err=%v", nRestante, err)
+	}
+
+	// Falha de banco ao consultar contas MFA ativas impede partida insegura sem chaves.
+	if _, err := banco.DB.Exec(`DROP TABLE mfa_totp`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := prepararCofreMFA(banco, vazio); err == nil {
+		t.Fatal("prepararCofreMFA sem chaves deveria falhar quando consulta ao banco falha")
+	}
+}

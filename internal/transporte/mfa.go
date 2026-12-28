@@ -35,18 +35,32 @@ func (s *Servidor) agoraTime() time.Time {
 	return time.UnixMilli(s.agoraMs())
 }
 
-// precisaStepUp diz se a conta tem MFA ativo e a sessão atual não tem confirmação recente (5 min).
-func (s *Servidor) precisaStepUp(conta int64, token string) bool {
-	if !s.banco.TemMFAAtivo(conta) {
-		return false
-	}
-	return !s.banco.SessaoMFARecente(token, s.agoraMs(), jogo.MFAJanelaStepUpMs)
+func (s *Servidor) responderErroConsultaMFA(w http.ResponseWriter) {
+	erroJSON(w, http.StatusServiceUnavailable, "Não foi possível verificar a autenticação em duas etapas agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
 }
 
-// exigirStepUp responde 403 com mfaNecessario=true quando a ação sensível exige confirmação recente de MFA.
+// precisaStepUp diz se a conta tem MFA ativo e a sessão atual não tem confirmação recente (5 min).
+func (s *Servidor) precisaStepUp(conta int64, token string) (bool, error) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		return false, err
+	}
+	if !ativo {
+		return false, nil
+	}
+	return !s.banco.SessaoMFARecente(token, s.agoraMs(), jogo.MFAJanelaStepUpMs), nil
+}
+
+// exigirStepUp responde 403 com mfaNecessario=true quando a ação sensível exige confirmação recente de MFA,
+// ou 503 em caso de falha na consulta do estado de MFA (fail-closed).
 // Devolve true se a ação pode seguir.
 func (s *Servidor) exigirStepUp(w http.ResponseWriter, conta int64, token, msg string) bool {
-	if !s.precisaStepUp(conta, token) {
+	precisa, err := s.precisaStepUp(conta, token)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return false
+	}
+	if !precisa {
 		return true
 	}
 	responderJSON(w, http.StatusForbidden, map[string]any{
@@ -272,7 +286,12 @@ func (s *Servidor) concluirExclusaoDesafio(w http.ResponseWriter, req *http.Requ
 
 // excluirContaAposSenha verifica step-up ou código MFA quando a conta tem MFA ativo antes de agendar a exclusão.
 func (s *Servidor) excluirContaAposSenha(w http.ResponseWriter, req *http.Request, conta int64, j map[string]any, origem string) {
-	if s.banco.TemMFAAtivo(conta) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return
+	}
+	if ativo {
 		sessToken, daqui, temSessao := s.sessao(req)
 		stepUpOK := temSessao && daqui == conta && s.banco.SessaoMFARecente(sessToken, s.agoraMs(), jogo.MFAJanelaStepUpMs)
 		if !stepUpOK {
@@ -347,7 +366,7 @@ func (s *Servidor) apiMFA(w http.ResponseWriter, req *http.Request, rota, token 
 		now := s.agoraMs()
 		st, err := s.banco.StatusMFA(conta, now)
 		if err != nil {
-			erroJSON(w, http.StatusInternalServerError, "Erro interno.")
+			s.responderErroConsultaMFA(w)
 			return
 		}
 		stepUpAtivo := false
@@ -442,7 +461,12 @@ func (s *Servidor) iniciarCadastroMFA(w http.ResponseWriter, req *http.Request, 
 		s.responderErroMFA(w, jogo.ErrMFASemCofre)
 		return
 	}
-	if s.banco.TemMFAAtivo(conta) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return
+	}
+	if ativo {
 		s.responderErroMFA(w, jogo.ErrMFAJaAtivo)
 		return
 	}
@@ -460,7 +484,7 @@ func (s *Servidor) iniciarCadastroMFA(w http.ResponseWriter, req *http.Request, 
 	if !ok {
 		return
 	}
-	cad, err := s.banco.IniciarCadastroMFA(conta, nomeDono, jogo.TOTPIssuerPadrao, s.cofreMFA)
+	cad, err := s.banco.IniciarCadastroMFAEm(conta, nomeDono, jogo.TOTPIssuerPadrao, s.cofreMFA, s.agoraMs())
 	if err != nil {
 		s.responderErroMFA(w, err)
 		return
@@ -521,7 +545,12 @@ func (s *Servidor) confirmarStepUpMFA(w http.ResponseWriter, req *http.Request, 
 		s.responderErroMFA(w, jogo.ErrMFAMuitasTentativas)
 		return
 	}
-	if !s.banco.TemMFAAtivo(conta) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return
+	}
+	if !ativo {
 		s.responderErroMFA(w, jogo.ErrMFANaoAtivo)
 		return
 	}
@@ -572,7 +601,12 @@ func (s *Servidor) confirmarStepUpMFA(w http.ResponseWriter, req *http.Request, 
 }
 
 func (s *Servidor) regenerarCodigosMFA(w http.ResponseWriter, req *http.Request, token string, conta int64) {
-	if !s.banco.TemMFAAtivo(conta) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return
+	}
+	if !ativo {
 		s.responderErroMFA(w, jogo.ErrMFANaoAtivo)
 		return
 	}
@@ -604,7 +638,12 @@ func (s *Servidor) regenerarCodigosMFA(w http.ResponseWriter, req *http.Request,
 }
 
 func (s *Servidor) desativarMFA(w http.ResponseWriter, req *http.Request, token string, conta int64, origem string) {
-	if !s.banco.TemMFAAtivo(conta) {
+	ativo, err := s.banco.TemMFAAtivo(conta)
+	if err != nil {
+		s.responderErroConsultaMFA(w)
+		return
+	}
+	if !ativo {
 		s.responderErroMFA(w, jogo.ErrMFANaoAtivo)
 		return
 	}

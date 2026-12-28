@@ -41,6 +41,8 @@ const (
 	MFADiasDispositivo = 30
 	// MFATTLDesafioMs é a validade de um desafio temporário de MFA (5 min).
 	MFATTLDesafioMs int64 = 5 * 60_000
+	// MFATTLPendenteMs é o prazo máximo para concluir um cadastro pendente de autenticador (30 min).
+	MFATTLPendenteMs int64 = 30 * 60_000
 	// MFAMaxTentativasDesafio é o máximo de tentativas antes de invalidar o desafio.
 	MFAMaxTentativasDesafio = 5
 	// MFAMaxFalhasConta é o máximo de falhas de MFA por conta dentro da janela.
@@ -262,6 +264,10 @@ func mfaAAD(conta int64) []byte {
 	return []byte("totp:conta:" + strconv.FormatInt(conta, 10))
 }
 
+func mfaPendenteExpirado(criado, agoraMs int64) bool {
+	return agoraMs-criado >= MFATTLPendenteMs
+}
+
 // garantirMFA adiciona sessoes.mfa_em em bancos anteriores à Sprint 2 de autenticação.
 func (b *Banco) garantirMFA(ctx context.Context) error {
 	tem, err := b.temColuna(ctx, "sessoes", "mfa_em")
@@ -294,8 +300,16 @@ type StatusMFA struct {
 // IniciarCadastroMFA sorteia um segredo TOTP, cifra com o cofre vinculado ao ID da conta
 // (AAD "totp:conta:<id>") e grava como pendente. Recusa se o MFA já estiver ativo.
 func (b *Banco) IniciarCadastroMFA(conta int64, nomeConta, issuer string, cofre *Cofre) (*CadastroMFA, error) {
+	return b.IniciarCadastroMFAEm(conta, nomeConta, issuer, cofre, agora())
+}
+
+// IniciarCadastroMFAEm é a variante com relógio explícito de IniciarCadastroMFA.
+func (b *Banco) IniciarCadastroMFAEm(conta int64, nomeConta, issuer string, cofre *Cofre, agoraMs int64) (*CadastroMFA, error) {
 	if cofre == nil {
 		return nil, ErrMFASemCofre
+	}
+	if agoraMs <= 0 {
+		agoraMs = agora()
 	}
 	segredo, err := GerarSegredoTOTP()
 	if err != nil {
@@ -311,7 +325,7 @@ func (b *Banco) IniciarCadastroMFA(conta int64, nomeConta, issuer string, cofre 
 		return nil, fmt.Errorf("mfa: gerar qr: %w", err)
 	}
 
-	now := agora()
+	now := agoraMs
 	err = b.Transacao(func() error {
 		var ativo bool
 		qErr := b.queryRow(`SELECT ativo FROM mfa_totp WHERE conta = ?`, conta).Scan(&ativo)
@@ -362,10 +376,12 @@ func (b *Banco) ConfirmarCadastroMFA(conta int64, codigo string, cofre *Cofre, i
 	}
 
 	now := instante.UnixMilli()
+	expirado := false
 	err = b.Transacao(func() error {
 		var cifrado string
 		var ativo bool
-		qErr := b.queryRow(`SELECT segredo, ativo FROM mfa_totp WHERE conta = ?`, conta).Scan(&cifrado, &ativo)
+		var criado int64
+		qErr := b.queryRow(`SELECT segredo, ativo, criado FROM mfa_totp WHERE conta = ?`, conta).Scan(&cifrado, &ativo, &criado)
 		if errors.Is(qErr, sql.ErrNoRows) {
 			return ErrMFACadastroPendenteAusente
 		}
@@ -374,6 +390,13 @@ func (b *Banco) ConfirmarCadastroMFA(conta int64, codigo string, cofre *Cofre, i
 		}
 		if ativo {
 			return ErrMFAJaAtivo
+		}
+		if mfaPendenteExpirado(criado, now) {
+			if _, err := b.exec(`DELETE FROM mfa_totp WHERE conta = ? AND ativo = ?`, conta, b.boolVal(false)); err != nil {
+				return fmt.Errorf("mfa: descartar cadastro pendente expirado: %w", err)
+			}
+			expirado = true
+			return nil
 		}
 		claro, err := cofre.Decifrar(cifrado, mfaAAD(conta))
 		if err != nil {
@@ -408,6 +431,9 @@ func (b *Banco) ConfirmarCadastroMFA(conta int64, codigo string, cofre *Cofre, i
 	})
 	if err != nil {
 		return nil, err
+	}
+	if expirado {
+		return nil, ErrMFACadastroPendenteAusente
 	}
 	return codigos, nil
 }
@@ -458,7 +484,11 @@ func (b *Banco) VerificarTOTP(conta int64, codigo string, cofre *Cofre, instante
 		return false, err
 	}
 	if n == 0 {
-		if !b.TemMFAAtivo(conta) {
+		ativo, err := b.TemMFAAtivo(conta)
+		if err != nil {
+			return false, err
+		}
+		if !ativo {
 			return false, ErrMFANaoAtivo
 		}
 		return false, ErrMFACodigoReutilizado
@@ -473,7 +503,11 @@ func (b *Banco) ConsumirCodigoRecuperacao(conta int64, codigo string, agoraMs in
 	}
 	norm, ok := NormalizarCodigoRecuperacao(codigo)
 	if !ok {
-		if !b.TemMFAAtivo(conta) {
+		ativo, err := b.TemMFAAtivo(conta)
+		if err != nil {
+			return false, err
+		}
+		if !ativo {
 			return false, ErrMFANaoAtivo
 		}
 		return false, ErrMFACodigoInvalido
@@ -496,7 +530,11 @@ func (b *Banco) ConsumirCodigoRecuperacao(conta int64, codigo string, agoraMs in
 	if n == 1 {
 		return true, nil
 	}
-	if !b.TemMFAAtivo(conta) {
+	ativo, err := b.TemMFAAtivo(conta)
+	if err != nil {
+		return false, err
+	}
+	if !ativo {
 		return false, ErrMFANaoAtivo
 	}
 	return false, ErrMFACodigoInvalido
@@ -566,23 +604,30 @@ func (b *Banco) DesativarMFA(conta int64) error {
 }
 
 // TemMFAAtivo indica se a conta possui MFA TOTP confirmado e ativo.
-func (b *Banco) TemMFAAtivo(conta int64) bool {
+// Apenas sql.ErrNoRows indica ausência de MFA; qualquer outra falha de consulta retorna erro.
+func (b *Banco) TemMFAAtivo(conta int64) (bool, error) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	var ativo bool
-	if err := b.queryRow(`SELECT ativo FROM mfa_totp WHERE conta = ?`, conta).Scan(&ativo); err != nil {
-		return false
+	err := b.queryRow(`SELECT ativo FROM mfa_totp WHERE conta = ?`, conta).Scan(&ativo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	return ativo
+	if err != nil {
+		return false, fmt.Errorf("mfa: consultar ativo: %w", err)
+	}
+	return ativo, nil
 }
 
 // ContasComMFAAtivo conta quantas contas têm MFA ativo no banco.
-func (b *Banco) ContasComMFAAtivo() int {
+func (b *Banco) ContasComMFAAtivo() (int, error) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	var n int
-	_ = b.queryRow(`SELECT COUNT(*) FROM mfa_totp WHERE ativo = ?`, b.boolVal(true)).Scan(&n)
-	return n
+	if err := b.queryRow(`SELECT COUNT(*) FROM mfa_totp WHERE ativo = ?`, b.boolVal(true)).Scan(&n); err != nil {
+		return 0, fmt.Errorf("mfa: contar contas ativas: %w", err)
+	}
+	return n, nil
 }
 
 // StatusMFA devolve o estado consolidado de MFA da conta (ativo, pendente, códigos restantes e navegadores confiáveis).
@@ -595,14 +640,15 @@ func (b *Banco) StatusMFA(conta, agoraMs int64) (StatusMFA, error) {
 
 	var st StatusMFA
 	var ativo bool
+	var criado int64
 	var ativadoEm sql.NullInt64
-	err := b.queryRow(`SELECT ativo, ativado_em FROM mfa_totp WHERE conta = ?`, conta).Scan(&ativo, &ativadoEm)
+	err := b.queryRow(`SELECT ativo, criado, ativado_em FROM mfa_totp WHERE conta = ?`, conta).Scan(&ativo, &criado, &ativadoEm)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return st, fmt.Errorf("mfa: status: %w", err)
 	}
 	if err == nil {
 		st.Ativo = ativo
-		st.Pendente = !ativo
+		st.Pendente = !ativo && !mfaPendenteExpirado(criado, agoraMs)
 		if ativadoEm.Valid {
 			st.AtivadoEm = ativadoEm.Int64
 		}
@@ -616,27 +662,54 @@ func (b *Banco) StatusMFA(conta, agoraMs int64) (StatusMFA, error) {
 	return st, nil
 }
 
+// LimparMFAPendentesExpirados remove cadastros MFA não concluídos cujo prazo (MFATTLPendenteMs) já venceu.
+func (b *Banco) LimparMFAPendentesExpirados(agoraMs int64) (int, error) {
+	if agoraMs <= 0 {
+		agoraMs = agora()
+	}
+	limite := agoraMs - MFATTLPendenteMs
+	travou := b.travaSQLite()
+	defer b.destravaSQLite(travou)
+	res, err := b.exec(`DELETE FROM mfa_totp WHERE ativo = ? AND criado <= ?`, b.boolVal(false), limite)
+	if err != nil {
+		return 0, fmt.Errorf("mfa: limpar cadastros pendentes expirados: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
+}
+
 // RotacionarCofreMFA recifra todos os segredos de mfa_totp que ainda estejam sob uma chave antiga
-// para a chave ativa do cofre, preservando o AAD de cada conta. Também valida que todos os segredos
-// existentes são decifráveis com o conjunto de chaves atual (falha rápida se a chave estiver errada).
+// para a chave ativa do cofre, preservando o AAD de cada conta.
+// Cadastros pendentes (ativo = false) expirados ou irrecuperáveis são descartados sem impedir a partida.
+// Qualquer segredo de conta com MFA ativo (ativo = true) que não abra com o conjunto de chaves atual
+// interrompe a partida com erro.
 func (b *Banco) RotacionarCofreMFA(cofre *Cofre) (int, error) {
+	return b.rotacionarCofreMFA(cofre, agora())
+}
+
+func (b *Banco) rotacionarCofreMFA(cofre *Cofre, agoraMs int64) (int, error) {
 	if cofre == nil {
 		return 0, ErrMFASemCofre
+	}
+	if agoraMs <= 0 {
+		agoraMs = agora()
 	}
 	type linhaMFA struct {
 		conta   int64
 		segredo string
+		ativo   bool
+		criado  int64
 	}
 	var todas []linhaMFA
 	travou := b.travaSQLite()
-	linhas, err := b.query(`SELECT conta, segredo FROM mfa_totp ORDER BY conta`)
+	linhas, err := b.query(`SELECT conta, segredo, ativo, criado FROM mfa_totp ORDER BY conta`)
 	if err != nil {
 		b.destravaSQLite(travou)
 		return 0, fmt.Errorf("mfa: listar para rotação: %w", err)
 	}
 	for linhas.Next() {
 		var l linhaMFA
-		if err := linhas.Scan(&l.conta, &l.segredo); err != nil {
+		if err := linhas.Scan(&l.conta, &l.segredo, &l.ativo, &l.criado); err != nil {
 			_ = linhas.Close()
 			b.destravaSQLite(travou)
 			return 0, err
@@ -653,28 +726,88 @@ func (b *Banco) RotacionarCofreMFA(cofre *Cofre) (int, error) {
 	}
 	b.destravaSQLite(travou)
 
-	recifrados := 0
+	type itemRecifrar struct {
+		conta   int64
+		segredo string
+		novo    string
+	}
+	var recifrar []itemRecifrar
+	var descartar []linhaMFA
+
+	// Fase 1: valida todas as contas com MFA ativo antes de descartar ou recifrar qualquer linha.
+	// Se qualquer segredo ativo falhar na decifração, interrompe a inicialização sem alterar o banco.
 	for _, l := range todas {
+		if !l.ativo {
+			continue
+		}
 		aad := mfaAAD(l.conta)
 		claro, err := cofre.Decifrar(l.segredo, aad)
 		if err != nil {
-			return recifrados, fmt.Errorf("mfa: conta %d não abre com MFA_ENCRYPTION_KEYS: %w", l.conta, err)
+			return 0, fmt.Errorf("mfa: conta %d com MFA ativo não abre com MFA_ENCRYPTION_KEYS: %w", l.conta, err)
 		}
 		if !cofre.PrecisaRotacao(l.segredo) {
 			continue
 		}
 		novo, err := cofre.Cifrar(claro, aad)
 		if err != nil {
-			return recifrados, fmt.Errorf("mfa: recifrar conta %d: %w", l.conta, err)
+			return 0, fmt.Errorf("mfa: recifrar conta %d: %w", l.conta, err)
 		}
 		if prova, err := cofre.Decifrar(novo, aad); err != nil || string(prova) != string(claro) {
-			return recifrados, fmt.Errorf("mfa: verificação pós-rotação falhou na conta %d", l.conta)
+			return 0, fmt.Errorf("mfa: verificação pós-rotação falhou na conta %d", l.conta)
 		}
+		recifrar = append(recifrar, itemRecifrar{conta: l.conta, segredo: l.segredo, novo: novo})
+	}
+
+	// Fase 2: trata cadastros pendentes (ativo = false).
+	// Pendências antigas (> MFATTLPendenteMs) ou irrecuperáveis com o cofre atual são descartadas;
+	// pendências recentes e decifráveis em chave antiga são recifradas para a chave ativa.
+	for _, l := range todas {
+		if l.ativo {
+			continue
+		}
+		if mfaPendenteExpirado(l.criado, agoraMs) {
+			descartar = append(descartar, l)
+			continue
+		}
+		aad := mfaAAD(l.conta)
+		claro, err := cofre.Decifrar(l.segredo, aad)
+		if err != nil {
+			descartar = append(descartar, l)
+			continue
+		}
+		if !cofre.PrecisaRotacao(l.segredo) {
+			continue
+		}
+		novo, err := cofre.Cifrar(claro, aad)
+		if err != nil {
+			descartar = append(descartar, l)
+			continue
+		}
+		if prova, err := cofre.Decifrar(novo, aad); err != nil || string(prova) != string(claro) {
+			descartar = append(descartar, l)
+			continue
+		}
+		recifrar = append(recifrar, itemRecifrar{conta: l.conta, segredo: l.segredo, novo: novo})
+	}
+
+	for _, l := range descartar {
 		travou := b.travaSQLite()
-		res, err := b.exec(`UPDATE mfa_totp SET segredo = ? WHERE conta = ? AND segredo = ?`, novo, l.conta, l.segredo)
+		_, err := b.exec(`DELETE FROM mfa_totp WHERE conta = ? AND ativo = ? AND segredo = ?`,
+			l.conta, b.boolVal(false), l.segredo)
 		b.destravaSQLite(travou)
 		if err != nil {
-			return recifrados, fmt.Errorf("mfa: gravar rotação conta %d: %w", l.conta, err)
+			return 0, fmt.Errorf("mfa: descartar cadastro pendente conta %d: %w", l.conta, err)
+		}
+	}
+
+	recifrados := 0
+	for _, item := range recifrar {
+		travou := b.travaSQLite()
+		res, err := b.exec(`UPDATE mfa_totp SET segredo = ? WHERE conta = ? AND segredo = ?`,
+			item.novo, item.conta, item.segredo)
+		b.destravaSQLite(travou)
+		if err != nil {
+			return recifrados, fmt.Errorf("mfa: gravar rotação conta %d: %w", item.conta, err)
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			recifrados++

@@ -969,7 +969,12 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				s.excluirContaAposSenha(w, req, conta, j, origem)
 				return
 			}
-			if s.banco.TemMFAAtivo(conta) {
+			temMFA, aerr := s.banco.TemMFAAtivo(conta)
+			if aerr != nil {
+				s.responderErroConsultaMFA(w)
+				return
+			}
+			if temMFA {
 				querCookie, _ := j["cookie"].(bool)
 				s.entrarComMFA(w, req, conta, querCookie, origem)
 				return
@@ -1080,7 +1085,12 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			nomeDono, _ := s.banco.NomeDaConta(conta)
 			v["personagem"] = nomeDono
-			v["precisaStepUp"] = s.precisaStepUp(conta, token)
+			precisaStepUp, aerr := s.precisaStepUp(conta, token)
+			if aerr != nil {
+				s.responderErroConsultaMFA(w)
+				return
+			}
+			v["precisaStepUp"] = precisaStepUp
 			responderJSON(w, 200, v)
 		case "/api/oauth/consentir":
 			pid, _ := j["pedido"].(string)
@@ -1391,6 +1401,7 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 			s.apagarContasVencidas()
 			s.mfa.Limpar()
 			_ = s.banco.LimparDispositivosMFAExpirados(s.agoraMs())
+			_, _ = s.banco.LimparMFAPendentesExpirados(s.agoraMs())
 			select {
 			case <-s.parar:
 				return

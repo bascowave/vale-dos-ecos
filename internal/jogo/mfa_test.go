@@ -338,8 +338,14 @@ func testarMFANoBanco(t *testing.T, b *Banco, dsnReabrir string) {
 	if len(codigosRec) != MFACodigosRecuperacaoQtd {
 		t.Fatalf("retornou %d códigos, esperado %d", len(codigosRec), MFACodigosRecuperacaoQtd)
 	}
-	if !b.TemMFAAtivo(ana) || b.ContasComMFAAtivo() != 1 {
-		t.Fatalf("MFA deveria estar ativo para Ana (ativos=%d)", b.ContasComMFAAtivo())
+	if ativo, err := b.TemMFAAtivo(ana); err != nil || !ativo {
+		t.Fatalf("TemMFAAtivo(ana) = (%v, %v), esperado (true, nil)", ativo, err)
+	}
+	if ativos, err := b.ContasComMFAAtivo(); err != nil || ativos != 1 {
+		t.Fatalf("ContasComMFAAtivo() = (%d, %v), esperado (1, nil)", ativos, err)
+	}
+	if ativoBia, err := b.TemMFAAtivo(bia); err != nil || ativoBia {
+		t.Fatalf("TemMFAAtivo(bia sem linha) = (%v, %v), esperado (false, nil)", ativoBia, err)
 	}
 	// Não pode reiniciar nem reconfirmar enquanto ativo.
 	if _, err := b.IniciarCadastroMFA(ana, "Ana", "", cofre1); !errors.Is(err, ErrMFAJaAtivo) {
@@ -496,8 +502,8 @@ func testarMFANoBanco(t *testing.T, b *Banco, dsnReabrir string) {
 	if ok, err := b.ValidarDispositivoConfiavel(ana, dispTok2, nowMs+1000); ok || err != nil {
 		t.Fatalf("AgendarExclusao deveria revogar dispositivos confiáveis: ok=%v err=%v", ok, err)
 	}
-	if !b.TemMFAAtivo(ana) {
-		t.Fatal("AgendarExclusao não deveria desligar MFA (quem cancela ainda precisa do 2º fator)")
+	if ativo, err := b.TemMFAAtivo(ana); err != nil || !ativo {
+		t.Fatalf("AgendarExclusao não deveria desligar MFA (quem cancela ainda precisa do 2º fator): ativo=%v err=%v", ativo, err)
 	}
 	if _, err := b.CancelarExclusao(ana); err != nil {
 		t.Fatal(err)
@@ -542,8 +548,11 @@ func testarMFANoBanco(t *testing.T, b *Banco, dsnReabrir string) {
 	if err := b.DesativarMFA(ana); err != nil {
 		t.Fatal(err)
 	}
-	if b.TemMFAAtivo(ana) || b.ContasComMFAAtivo() != 0 {
-		t.Fatal("MFA deveria estar desativado")
+	if ativo, err := b.TemMFAAtivo(ana); err != nil || ativo {
+		t.Fatalf("MFA deveria estar desativado: ativo=%v err=%v", ativo, err)
+	}
+	if ativos, err := b.ContasComMFAAtivo(); err != nil || ativos != 0 {
+		t.Fatalf("ContasComMFAAtivo deveria ser 0: ativos=%d err=%v", ativos, err)
 	}
 	if c, ok := b.ContaDaSessao(sess); !ok || c != ana {
 		t.Fatal("DesativarMFA não deveria derrubar a sessão ativa")
@@ -609,4 +618,259 @@ func TestMFABancoSQLite(t *testing.T) {
 func TestPostgresMFABanco(t *testing.T) {
 	b, dsn := abrirPostgresTeste(t, true)
 	testarMFANoBanco(t, b, dsn)
+}
+
+// testarMFAErroNoBanco valida que falhas de consulta no banco nunca são tratadas como ausência de MFA.
+func testarMFAErroNoBanco(t *testing.T, b *Banco) {
+	t.Helper()
+	ana, ok, err := b.CriarConta("ErroAna", "senha-forte-erro-ana")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta ErroAna: %v", err)
+	}
+	sem, ok, err := b.CriarConta("ErroSem", "senha-forte-erro-sem")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta ErroSem: %v", err)
+	}
+	cofre := cofreMFATeste(t, "v1", 31)
+	inst := time.Unix(1_700_000_010, 0)
+	cad, err := b.IniciarCadastroMFAEm(ana, "ErroAna", "", cofre, inst.UnixMilli())
+	if err != nil {
+		t.Fatalf("IniciarCadastroMFAEm: %v", err)
+	}
+	cod, err := CodigoTOTP(cad.Segredo, inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codigosRec, err := b.ConfirmarCadastroMFA(ana, cod, cofre, inst)
+	if err != nil {
+		t.Fatalf("ConfirmarCadastroMFA: %v", err)
+	}
+
+	// Confirma linha de base antes da falha: conta com MFA = (true, nil), sem linha = (false, nil).
+	if ativo, err := b.TemMFAAtivo(ana); err != nil || !ativo {
+		t.Fatalf("base TemMFAAtivo(ana) = (%v, %v)", ativo, err)
+	}
+	if ativo, err := b.TemMFAAtivo(sem); err != nil || ativo {
+		t.Fatalf("base TemMFAAtivo(sem) = (%v, %v)", ativo, err)
+	}
+	if n, err := b.ContasComMFAAtivo(); err != nil || n != 1 {
+		t.Fatalf("base ContasComMFAAtivo = (%d, %v)", n, err)
+	}
+
+	// Induz erro real de consulta na tabela mfa_totp com o pool ainda vivo (reproduz erro em SQLite e PostgreSQL 17).
+	if _, err := b.exec(`DROP TABLE mfa_totp`); err != nil {
+		t.Fatalf("DROP TABLE mfa_totp: %v", err)
+	}
+	if ativo, err := b.TemMFAAtivo(ana); err == nil || ativo {
+		t.Fatalf("TemMFAAtivo(ana) diante de erro de banco deveria falhar: ativo=%v err=%v", ativo, err)
+	}
+	if ativo, err := b.TemMFAAtivo(sem); err == nil || ativo {
+		t.Fatalf("TemMFAAtivo(sem) diante de erro de banco deveria falhar: ativo=%v err=%v", ativo, err)
+	}
+	if n, err := b.ContasComMFAAtivo(); err == nil || n != 0 {
+		t.Fatalf("ContasComMFAAtivo diante de erro de banco deveria falhar: n=%d err=%v", n, err)
+	}
+	if ok, err := b.VerificarTOTP(ana, cod, cofre, inst.Add(30*time.Second)); ok || err == nil || errors.Is(err, ErrMFANaoAtivo) {
+		t.Fatalf("VerificarTOTP diante de erro de banco não pode devolver ErrMFANaoAtivo: ok=%v err=%v", ok, err)
+	}
+	if ok, err := b.ConsumirCodigoRecuperacao(ana, "invalido", inst.UnixMilli()); ok || err == nil || errors.Is(err, ErrMFANaoAtivo) {
+		t.Fatalf("ConsumirCodigoRecuperacao (malformado) diante de erro de banco não pode devolver ErrMFANaoAtivo: ok=%v err=%v", ok, err)
+	}
+	if ok, err := b.ConsumirCodigoRecuperacao(ana, codigosRec[0], inst.UnixMilli()); ok || err == nil || errors.Is(err, ErrMFANaoAtivo) {
+		t.Fatalf("ConsumirCodigoRecuperacao (válido) diante de erro de banco não pode devolver ErrMFANaoAtivo: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestMFAErroBancoSQLite(t *testing.T) {
+	b, err := Abrir(filepath.Join(t.TempDir(), "vale-mfa-erro.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Fechar() })
+	testarMFAErroNoBanco(t, b)
+
+	// Banco fechado também devolve erro explícito.
+	bFechado, err := Abrir(filepath.Join(t.TempDir(), "vale-mfa-fechado.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = bFechado.Fechar()
+	if _, err := bFechado.TemMFAAtivo(1); err == nil {
+		t.Fatal("TemMFAAtivo em banco fechado deveria retornar erro")
+	}
+	if _, err := bFechado.ContasComMFAAtivo(); err == nil {
+		t.Fatal("ContasComMFAAtivo em banco fechado deveria retornar erro")
+	}
+}
+
+func TestPostgresMFAErroBanco(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	testarMFAErroNoBanco(t, b)
+}
+
+// testarMFARotacaoEPendencias valida descarte de pendências irrecuperáveis, expiração de pendências antigas
+// e interrupção segura da inicialização quando uma conta com MFA ativo não pode ser descriptografada.
+func testarMFARotacaoEPendencias(t *testing.T, b *Banco) {
+	t.Helper()
+	pendAband, ok, err := b.CriarConta("PendAband", "senha-forte-pend-1")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta PendAband: %v", err)
+	}
+	pendExp, ok, err := b.CriarConta("PendExp", "senha-forte-pend-2")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta PendExp: %v", err)
+	}
+	ativa, ok, err := b.CriarConta("AtivaRot", "senha-forte-ativa-3")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta AtivaRot: %v", err)
+	}
+	pendRec, ok, err := b.CriarConta("PendRec", "senha-forte-pend-4")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta PendRec: %v", err)
+	}
+	pendOrfa, ok, err := b.CriarConta("PendOrfa", "senha-forte-pend-5")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta PendOrfa: %v", err)
+	}
+
+	cofre1 := cofreMFATeste(t, "v1", 41)
+	cofre2 := cofreMFATeste(t, "v2", 42)
+	cofre3 := cofreMFATeste(t, "v3", 43)
+	cofre9 := cofreMFATeste(t, "v9", 49)
+	cofre12, err := NovoCofre(map[string][]byte{"v1": chaveTeste(41), "v2": chaveTeste(42)}, "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	contarLinha := func(conta int64) int {
+		t.Helper()
+		var n int
+		if err := b.queryRow(`SELECT COUNT(*) FROM mfa_totp WHERE conta = ?`, conta).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	t0 := time.Unix(1_700_000_000, 0)
+	t0Ms := t0.UnixMilli()
+
+	// 1. Reprodução do bloqueador: zero contas MFA ativas + 1 cadastro pendente sob v1 + troca direta para v2.
+	if _, err := b.IniciarCadastroMFAEm(pendAband, "PendAband", "", cofre1, t0Ms); err != nil {
+		t.Fatalf("IniciarCadastroMFAEm pendAband: %v", err)
+	}
+	if ativos, err := b.ContasComMFAAtivo(); err != nil || ativos != 0 {
+		t.Fatalf("esperava 0 contas ativas, veio %d err=%v", ativos, err)
+	}
+	if ativo, err := b.TemMFAAtivo(pendAband); err != nil || ativo {
+		t.Fatalf("cadastro pendente não pode contar como MFA ativo: ativo=%v err=%v", ativo, err)
+	}
+	if nRot, err := b.rotacionarCofreMFA(cofre2, t0Ms+60_000); err != nil || nRot != 0 {
+		t.Fatalf("RotacionarCofreMFA com zero ativas e pendente irrecuperável deveria iniciar sem erro: n=%d err=%v", nRot, err)
+	}
+	if contarLinha(pendAband) != 0 {
+		t.Fatal("cadastro pendente irrecuperável deveria ter sido descartado")
+	}
+
+	// 2. Expiração de pendências antigas: StatusMFA, ConfirmarCadastroMFA e LimparMFAPendentesExpirados.
+	cadExp, err := b.IniciarCadastroMFAEm(pendExp, "PendExp", "", cofre1, t0Ms)
+	if err != nil {
+		t.Fatalf("IniciarCadastroMFAEm pendExp: %v", err)
+	}
+	if st, err := b.StatusMFA(pendExp, t0Ms+MFATTLPendenteMs-1000); err != nil || !st.Pendente || st.Ativo {
+		t.Fatalf("StatusMFA antes de expirar: %+v err=%v", st, err)
+	}
+	instExp := time.UnixMilli(t0Ms + MFATTLPendenteMs)
+	if st, err := b.StatusMFA(pendExp, instExp.UnixMilli()); err != nil || st.Pendente || st.Ativo {
+		t.Fatalf("StatusMFA após expirar deveria marcar pendente=false: %+v err=%v", st, err)
+	}
+	codExp, err := CodigoTOTP(cadExp.Segredo, instExp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ConfirmarCadastroMFA(pendExp, codExp, cofre1, instExp); !errors.Is(err, ErrMFACadastroPendenteAusente) {
+		t.Fatalf("ConfirmarCadastroMFA após expiração deveria retornar ErrMFACadastroPendenteAusente, veio %v", err)
+	}
+	if contarLinha(pendExp) != 0 {
+		t.Fatal("ConfirmarCadastroMFA deveria apagar o cadastro pendente expirado")
+	}
+
+	// LimparMFAPendentesExpirados remove pendência vencida, mas preserva conta ativa antiga e pendência recente.
+	cadAtiva, err := b.IniciarCadastroMFAEm(ativa, "AtivaRot", "", cofre1, t0Ms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codAtiva, err := CodigoTOTP(cadAtiva.Segredo, t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ConfirmarCadastroMFA(ativa, codAtiva, cofre1, t0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.IniciarCadastroMFAEm(pendExp, "PendExp", "", cofre1, t0Ms); err != nil {
+		t.Fatal(err)
+	}
+	t1Ms := t0Ms + MFATTLPendenteMs + 60_000
+	cadRec, err := b.IniciarCadastroMFAEm(pendRec, "PendRec", "", cofre1, t1Ms-5*60_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nLimpas, err := b.LimparMFAPendentesExpirados(t1Ms)
+	if err != nil || nLimpas != 1 {
+		t.Fatalf("LimparMFAPendentesExpirados = (%d, %v), esperado (1, nil)", nLimpas, err)
+	}
+	if contarLinha(pendExp) != 0 || contarLinha(ativa) != 1 || contarLinha(pendRec) != 1 {
+		t.Fatalf("estado inesperado pós-limpeza: pendExp=%d ativa=%d pendRec=%d", contarLinha(pendExp), contarLinha(ativa), contarLinha(pendRec))
+	}
+
+	// 3. Rotação planejada v1->v2 com mistura de: ativa antiga, pendente antiga, pendente recente e pendente órfã (v9).
+	if _, err := b.IniciarCadastroMFAEm(pendExp, "PendExp", "", cofre1, t0Ms); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.IniciarCadastroMFAEm(pendOrfa, "PendOrfa", "", cofre9, t1Ms-60_000); err != nil {
+		t.Fatal(err)
+	}
+	nRot, err := b.rotacionarCofreMFA(cofre12, t1Ms)
+	if err != nil || nRot != 2 {
+		t.Fatalf("rotacionarCofreMFA(v1->v2) misto = (%d, %v), esperado (2, nil)", nRot, err)
+	}
+	if contarLinha(pendExp) != 0 || contarLinha(pendOrfa) != 0 {
+		t.Fatalf("pendências expiradas/irrecuperáveis deveriam ser descartadas: pendExp=%d pendOrfa=%d", contarLinha(pendExp), contarLinha(pendOrfa))
+	}
+	// Conta ativa continua validando só com v2.
+	t1 := time.UnixMilli(t1Ms)
+	codAtivaV2, _ := CodigoTOTP(cadAtiva.Segredo, t1)
+	if ok, err := b.VerificarTOTP(ativa, codAtivaV2, cofre2, t1); !ok || err != nil {
+		t.Fatalf("VerificarTOTP da conta ativa só com v2 falhou: ok=%v err=%v", ok, err)
+	}
+	// Pendência recente foi recifrada para v2 e conclui confirmação com v2.
+	codRecV2, _ := CodigoTOTP(cadRec.Segredo, t1)
+	if _, err := b.ConfirmarCadastroMFA(pendRec, codRecV2, cofre2, t1); err != nil {
+		t.Fatalf("ConfirmarCadastroMFA da pendência recente recifrada falhou: %v", err)
+	}
+
+	// 4. Segurança mantida: conta com MFA ativo ilegível com chave errada (v3) DEVE abortar inicialização
+	// sem apagar uma pendência recente válida.
+	if _, err := b.IniciarCadastroMFAEm(pendOrfa, "PendOrfa", "", cofre2, t1Ms); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.rotacionarCofreMFA(cofre3, t1Ms+1000); err == nil {
+		t.Fatal("RotacionarCofreMFA deveria falhar quando conta com MFA ativo não abre com o cofre")
+	}
+	if contarLinha(pendOrfa) != 1 {
+		t.Fatal("falha de chave em conta ativa não deveria descartar pendência antes de abortar")
+	}
+}
+
+func TestMFARotacaoEPendenciasSQLite(t *testing.T) {
+	b, err := Abrir(filepath.Join(t.TempDir(), "vale-mfa-rot.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Fechar() })
+	testarMFARotacaoEPendencias(t, b)
+}
+
+func TestPostgresMFARotacaoEPendencias(t *testing.T) {
+	b, _ := abrirPostgresTeste(t, true)
+	testarMFARotacaoEPendencias(t, b)
 }

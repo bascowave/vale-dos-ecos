@@ -40,7 +40,42 @@ go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 
 ## 4. Voltar atrás
 
-Com `SENHA_SCRYPT=manter`, basta subir a versão anterior no mesmo banco: todas as senhas valem, inclusive de contas novas. Quem entrou pelo navegador terá de entrar de novo, porque a versão anterior não lê o cookie.
+**Regra para senhas (`SENHA_SCRYPT=manter`):** todas as senhas continuam valendo na versão anterior, inclusive de contas novas. Quem entrou pelo navegador usando o formato de cookie novo terá de entrar de novo se a versão anterior não ler esse cookie.
+
+**Atenção crítica com MFA (risco de bypass silencioso no downgrade):** uma versão anterior do servidor **não conhece** `mfa_totp`, `mfa_codigos`, `mfa_dispositivos` nem `sessoes.mfa_em` — e como as consultas de `sessoes` da versão anterior listam colunas explicitamente, ela **sobe normalmente sem erro de esquema e passa a ignorar o segundo fator** de quem ativou MFA, permitindo login e ações sensíveis apenas com senha.
+
+Antes de decidir voltar o binário para uma versão sem MFA, consulte quantas contas já têm segundo fator ativo:
+
+```sql
+-- PostgreSQL
+SELECT COUNT(*) FROM mfa_totp WHERE ativo = TRUE;
+
+-- SQLite
+SELECT COUNT(*) FROM mfa_totp WHERE ativo = 1;
+```
+
+- **Se o resultado for `0` (nenhuma conta com MFA ativo):** o rollback de binário no mesmo banco é seguro; a versão anterior ignora as tabelas `mfa_*` vazias e a coluna `sessoes.mfa_em`. Por isso, na primeira subida em produção, recomenda-se implantar primeiro com `MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE` vazios, validar a estabilidade e só então habilitar as chaves de MFA.
+- **Se o resultado for maior que `0` (já há contas com MFA ativo):**
+  1. **Prefira corrigir para frente (hotfix / roll-forward)** em vez de subir um binário que ignora MFA.
+  2. **Se o rollback de emergência para uma versão sem MFA for inevitável:**
+     - Pare o servidor (ou coloque o acesso em modo de manutenção) antes da troca e faça backup completo do banco (`./deploy/backup-pg.sh` ou `copia-cifrada`).
+     - **Não apague** as tabelas `mfa_totp`, `mfa_codigos` e `mfa_dispositivos` nem descarte `MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE` do cofre externo, para que o MFA volte a valer integralmente ao retornar à versão corrigida.
+     - Liste as contas afetadas antes da troca e avise explicitamente que o segundo fator ficará temporariamente suspenso durante a janela de rollback (ou mantenha o jogo em manutenção até subir o hotfix com MFA):
+       ```sql
+       -- PostgreSQL (no SQLite troque TRUE por 1)
+       SELECT c.id, c.nome, m.ativado_em
+       FROM mfa_totp m JOIN contas c ON c.id = m.conta
+       WHERE m.ativo = TRUE;
+       ```
+     - Ao retornar para a versão com MFA (com as mesmas `MFA_ENCRYPTION_KEYS` e `MFA_ENCRYPTION_ACTIVE`), invalide todas as sessões abertas sem segundo fator para contas com MFA antes de reabrir o tráfego, forçando nova entrada com autenticador:
+       ```sql
+       -- PostgreSQL (no SQLite troque TRUE por 1)
+       DELETE FROM sessoes
+       WHERE mfa_em IS NULL
+         AND conta IN (SELECT conta FROM mfa_totp WHERE ativo = TRUE);
+       ```
+  3. **Nunca use `importar-postgres` de uma versão anterior** para migrar um banco com MFA, pois ela não copia `sessoes.mfa_em` nem as tabelas `mfa_*`.
+  4. **Não restaure backup antigo** apenas para voltar versão (isso apaga progresso dos jogadores); siga a restauração em [IMPLANTACAO-INTEGRIDADE.md](IMPLANTACAO-INTEGRIDADE.md) apenas em caso de banco corrompido.
 
 ## 5. Encerrar a volta
 
@@ -66,7 +101,7 @@ MFA_ENCRYPTION_ACTIVE="v1"
 ```
 
 - [ ] **Backup separado do banco (obrigatório):** salve `MFA_ENCRYPTION_KEYS` e `MFA_ENCRYPTION_ACTIVE` num cofre de segredos **fora do servidor e separado do dump do PostgreSQL** (`./deploy/backup-pg.sh`) ou do `.cofre` do SQLite. Nunca coloque as chaves no mesmo bucket/arquivo do dump: o dump sozinho não abre os segredos TOTP, e perder a chave sem backup impede todos os jogadores com MFA de validar o autenticador.
-- [ ] **Proteção contra partida incompleta:** se o banco já tiver contas com MFA ativo e `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` estiverem ausentes ou incompatíveis, o servidor recusa iniciar na subida para evitar abrir sem conseguir validar o segundo fator.
+- [ ] **Proteção contra partida incompleta:** se o banco já tiver contas com MFA ativo e `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` estiverem ausentes ou incompatíveis, o servidor recusa iniciar na subida para evitar abrir sem conseguir validar o segundo fator. Cadastros pendentes não concluídos vencem em 30 minutos e, se ficarem irrecuperáveis após uma troca de chave, são descartados automaticamente na partida sem bloquear a inicialização. Para voltar versão com contas MFA ativas, siga a seção **4. Voltar atrás**.
 
 ### 6.2 Rotação planejada de chaves (sem derrubar contas com MFA)
 

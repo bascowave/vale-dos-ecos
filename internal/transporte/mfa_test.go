@@ -677,3 +677,158 @@ func TestMFALimitesTentativasEDesafioExpirado(t *testing.T) {
 		t.Fatalf("conta bloqueada após 10 falhas: status=%d retry=%q", resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
 }
+
+func TestMFAFalhaBancoRetorna503SemBypass(t *testing.T) {
+	st := novoServidorMFATeste(t, true, true)
+	org := st.http.URL
+
+	// Registra cliente OAuth para validar step-up de consentimento sob falha de banco.
+	redirect := "https://cliente.exemplo.com/cb"
+	resp, reg, _ := st.req("POST", "/oauth/registrar", map[string]any{
+		"client_name": "AppFalhaMFA", "redirect_uris": []string{redirect},
+	}, nil)
+	if resp.StatusCode != 201 {
+		t.Fatalf("registrar app oauth: %d %v", resp.StatusCode, reg)
+	}
+	clientID := reg["client_id"].(string)
+
+	verifier := strings.Repeat("f", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
+	q := url.Values{
+		"client_id": {clientID}, "redirect_uri": {redirect}, "response_type": {"code"},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
+		"scope": {"vale:ler vale:jogar"}, "resource": {"https://vale.exemplo.com/mcp"},
+	}
+	rOAuth, _, _ := st.req("GET", "/oauth/autorizar?"+q.Encode(), nil, nil)
+	if rOAuth.StatusCode != 302 {
+		t.Fatalf("oauth autorizar: %d", rOAuth.StatusCode)
+	}
+	loc, _ := url.Parse(rOAuth.Header.Get("Location"))
+	pid := loc.Query().Get("pedido")
+
+	// Cria conta, ativa MFA e vence a janela de step-up (5 min).
+	resp, _, raw := st.req("POST", "/api/registrar", map[string]any{
+		"nome": "FailAna", "senha": "frase forte falha mfa", "cookie": true,
+	}, map[string]string{"Origin": org})
+	if resp.StatusCode != 200 {
+		t.Fatalf("registrar: %d %s", resp.StatusCode, raw)
+	}
+	sessCookie, _ := cookieDe(resp, "vale_0")
+	hdrCookie := map[string]string{"Origin": org, "Cookie": sessCookie}
+	ativarMFAParaConta(t, st, hdrCookie, "frase forte falha mfa")
+	st.avancar(6 * time.Minute)
+
+	contaID, okConta := st.srv.banco.ContaPorNome("FailAna")
+	if !okConta {
+		t.Fatal("conta FailAna deveria existir")
+	}
+
+	// Induz erro real de consulta em mfa_totp enquanto contas e sessoes continuam respondendo.
+	if _, err := st.srv.banco.DB.Exec(`DROP TABLE mfa_totp`); err != nil {
+		t.Fatalf("DROP TABLE mfa_totp: %v", err)
+	}
+
+	// 1. Login (cookie e Bearer) DEVE responder 503 sem emitir sessão nem cookie!
+	resp, m, raw := st.req("POST", "/api/entrar", map[string]any{
+		"nome": "FailAna", "senha": "frase forte falha mfa", "cookie": true,
+	}, map[string]string{"Origin": org})
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Set-Cookie") != "" || m["token"] != nil {
+		t.Fatalf("login cookie sob falha MFA deveria dar 503 sem sessão: status=%d setCookie=%q body=%s", resp.StatusCode, resp.Header.Get("Set-Cookie"), raw)
+	}
+	resp, m, raw = st.req("POST", "/api/entrar", map[string]any{
+		"nome": "FailAna", "senha": "frase forte falha mfa",
+	}, nil)
+	if resp.StatusCode != http.StatusServiceUnavailable || m["token"] != nil {
+		t.Fatalf("login bearer sob falha MFA deveria dar 503 sem token: status=%d body=%s", resp.StatusCode, raw)
+	}
+
+	// 2. Gerar chave Eco DEVE responder 503 sem emitir chave!
+	resp, m, raw = st.req("POST", "/api/chave", map[string]any{}, hdrCookie)
+	if resp.StatusCode != http.StatusServiceUnavailable || m["chave"] != nil {
+		t.Fatalf("/api/chave sob falha MFA deveria dar 503 sem chave: status=%d body=%s", resp.StatusCode, raw)
+	}
+
+	// 3. Troca de senha DEVE responder 503 sem alterar senha!
+	resp, _, raw = st.req("POST", "/api/conta/senha", map[string]any{
+		"senhaAtual": "frase forte falha mfa", "novaSenha": "outra frase forte 2026",
+	}, hdrCookie)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("/api/conta/senha sob falha MFA deveria dar 503: status=%d body=%s", resp.StatusCode, raw)
+	}
+
+	// 4. OAuth pedido e consentimento DEVEM responder 503 sem liberar redirecionamento!
+	resp, _, raw = st.req("POST", "/api/oauth/pedido", map[string]any{"pedido": pid}, hdrCookie)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("/api/oauth/pedido sob falha MFA deveria dar 503: status=%d body=%s", resp.StatusCode, raw)
+	}
+	resp, m, raw = st.req("POST", "/api/oauth/consentir", map[string]any{"pedido": pid, "sim": true}, hdrCookie)
+	if resp.StatusCode != http.StatusServiceUnavailable || m["ir"] != nil {
+		t.Fatalf("/api/oauth/consentir sob falha MFA deveria dar 503 sem ir: status=%d body=%s", resp.StatusCode, raw)
+	}
+
+	// 5. Exclusão de conta DEVE responder 503 e NÃO agendar exclusão!
+	resp, _, raw = st.req("POST", "/api/conta/excluir", map[string]any{
+		"nome": "FailAna", "senha": "frase forte falha mfa",
+	}, nil)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("/api/conta/excluir sob falha MFA deveria dar 503: status=%d body=%s", resp.StatusCode, raw)
+	}
+	if st.srv.banco.ExclusaoMarcada(contaID) {
+		t.Fatal("exclusão de conta não podia ser agendada quando consulta MFA falhou")
+	}
+
+	// 6. Rotas de gestão MFA também respondem 503 diante da falha do banco.
+	for _, caso := range []struct {
+		rota  string
+		corpo map[string]any
+	}{
+		{"/api/mfa/status", map[string]any{}},
+		{"/api/mfa/iniciar", map[string]any{"senhaAtual": "frase forte falha mfa"}},
+		{"/api/mfa/confirmar", map[string]any{"codigo": "123456"}},
+		{"/api/mfa/codigos/regenerar", map[string]any{"senhaAtual": "frase forte falha mfa"}},
+		{"/api/mfa/desativar", map[string]any{"senhaAtual": "frase forte falha mfa"}},
+	} {
+		resp, _, raw = st.req("POST", caso.rota, caso.corpo, hdrCookie)
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("%s sob falha MFA deveria dar 503: status=%d body=%s", caso.rota, resp.StatusCode, raw)
+		}
+	}
+}
+
+func TestMFACadastroPendenteExpiradoHTTP(t *testing.T) {
+	st := novoServidorMFATeste(t, true, false)
+
+	resp, m, raw := st.req("POST", "/api/registrar", map[string]any{
+		"nome": "PendHTTP", "senha": "frase forte pend http",
+	}, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("registrar: %d %s", resp.StatusCode, raw)
+	}
+	hdr := map[string]string{"Authorization": "Bearer " + m["token"].(string)}
+
+	// Inicia cadastro e confirma status pendente=true.
+	resp, m, raw = st.req("POST", "/api/mfa/iniciar", map[string]any{"senhaAtual": "frase forte pend http"}, hdr)
+	if resp.StatusCode != 200 {
+		t.Fatalf("iniciar: %d %s", resp.StatusCode, raw)
+	}
+	segredo := m["segredo"].(string)
+	resp, m, _ = st.req("POST", "/api/mfa/status", map[string]any{}, hdr)
+	if resp.StatusCode != 200 || m["pendente"] != true || m["ativo"] != false {
+		t.Fatalf("status pendente esperado: %d %v", resp.StatusCode, m)
+	}
+
+	// Após vencer MFATTLPendenteMs (30 min), status volta a pendente=false e ativação é recusada com 400.
+	st.avancar(time.Duration(jogo.MFATTLPendenteMs)*time.Millisecond + time.Second)
+	resp, m, _ = st.req("POST", "/api/mfa/status", map[string]any{}, hdr)
+	if resp.StatusCode != 200 || m["pendente"] != false || m["ativo"] != false {
+		t.Fatalf("status após vencer pendência deveria ser pendente=false: %d %v", resp.StatusCode, m)
+	}
+	resp, _, raw = st.req("POST", "/api/mfa/ativar", map[string]any{"codigo": st.codigoAgora(segredo)}, hdr)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("ativar pendência vencida deveria dar 400: %d %s", resp.StatusCode, raw)
+	}
+
+	// Reiniciar o cadastro com o relógio já avançado funciona normalmente.
+	ativarMFAParaConta(t, st, hdr, "frase forte pend http")
+}
