@@ -144,16 +144,20 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
 
 ## 6. CI e Verificação
 
-O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/testes.yml) com dois jobs executados em `push` (`main`) e `pull_request`:
+O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/testes.yml) com quatro jobs executados em `push` (`main`) e `pull_request`:
 
 1. **Job `testes` (Go + Node 24 + Bun, SQLite):**
    - `go vet ./...`
    - `go build ./...`
-   - `go test -race -count=1 ./...`
+   - `go test -race -count=1` em todos os pacotes, menos `internal/jogo`
    - `node protocol/test_parity.mjs` (V8, motor do Chrome)
    - `bun protocol/test_parity.mjs` (JavaScriptCore, motor do Safari)
-2. **Job `postgres` (serviço `postgres:17-alpine`):**
-   - `TEST_DATABASE_URL=postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable go test -race -count=1 ./internal/jogo/...`
+2. **Job `jogo` (SQLite, 3 fatias paralelas):**
+   - `bash .github/fatia-testes.sh <fatia> 3 -race -count=1 ./internal/jogo` (a lista vem do `go test -list`, então teste novo entra sozinho)
+3. **Job `postgres` (serviço `postgres:17-alpine`, 3 fatias paralelas):**
+   - o mesmo comando, com `TEST_DATABASE_URL=postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable`
+4. **Job `docker`:**
+   - `docker build` e espera o `HEALTHCHECK` do container ficar `healthy`
 
 ## 7. Documentação Relacionada
 

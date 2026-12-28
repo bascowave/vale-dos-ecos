@@ -42,5 +42,7 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 ## Verificação (CI)
 
 Definida em [`.github/workflows/testes.yml`](.github/workflows/testes.yml):
-- Job `testes`: `go vet ./...`, `go build ./...`, `go test -race -count=1 ./...`, `node protocol/test_parity.mjs` (Node 24) e `bun protocol/test_parity.mjs` (Bun 1.4.5).
-- Job `postgres`: `TEST_DATABASE_URL=... go test -race -count=1 ./internal/jogo/...` sobre `postgres:17-alpine`.
+- Job `testes`: `go vet ./...`, `go build ./...`, `go test -race -count=1` em tudo menos `internal/jogo`, `node protocol/test_parity.mjs` (Node 24) e `bun protocol/test_parity.mjs` (Bun 1.4.5).
+- Job `jogo`: `internal/jogo` com `-race` em 3 fatias paralelas (`.github/fatia-testes.sh`).
+- Job `postgres`: as mesmas 3 fatias com `TEST_DATABASE_URL=...` sobre `postgres:17-alpine`.
+- Job `docker`: monta a imagem e espera o `HEALTHCHECK` do container.
