@@ -48,6 +48,8 @@ type Config struct {
 	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
 	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
 	Google          ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
+	Email           ConfigEmail            // EMAIL_REMETENTE + EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
+	EnviadorEmail   EnviadorEmail          // opcional (testes); sobrepõe Email
 }
 
 const (
@@ -74,6 +76,7 @@ type Servidor struct {
 	mcp        *Mcp
 	oauth      *OAuth
 	social     *ControladorSocial
+	email      EnviadorEmail
 	hibp       VerificadorSenhaVazada
 	cookies    *Cookies
 	urlPublica string
@@ -146,10 +149,21 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	} else if cfg.HIBPAtivo {
 		hibp = NewClienteHIBP()
 	}
+	var envEmail EnviadorEmail
+	if cfg.EnviadorEmail != nil {
+		envEmail = cfg.EnviadorEmail
+	} else {
+		e, err := NewEnviadorEmail(cfg.Email)
+		if err != nil {
+			panic(err)
+		}
+		envEmail = e
+	}
 	s := &Servidor{
 		mundo:      m,
 		banco:      banco,
 		moradores:  moradores,
+		email:      envEmail,
 		hibp:       hibp,
 		parar:      make(chan struct{}),
 		cfg:        cfg,
@@ -242,6 +256,8 @@ func montarPublicos() map[string]string {
 		"/autorizar":               "autorizar.html",
 		"/excluir-conta":           "excluir.html",
 		"/excluir.js":              "excluir.js",
+		"/recuperar":               "recuperar.html",
+		"/recuperar.js":            "recuperar.js",
 		"/moderacao":               "moderacao.html",
 		"/moderacao.js":            "moderacao.js",
 		"/moderacao.css":           "moderacao.css",
@@ -839,7 +855,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		}
 		responderJSON(w, 200, map[string]bool{
 			"google": s.socialAtivo(),
-			"email":  false,
+			"email":  s.emailAtivo(),
 		})
 		return
 	}
@@ -888,6 +904,18 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 	}
 	if rota == "/api/auth/social/completar" {
 		s.apiSocialCompletar(w, req, origem)
+		return
+	}
+	if rota == "/api/conta/email/confirmar" {
+		s.apiEmailConfirmar(w, req)
+		return
+	}
+	if rota == "/api/recuperar/pedir" {
+		s.apiRecuperarPedir(w, req)
+		return
+	}
+	if rota == "/api/recuperar/redefinir" {
+		s.apiRecuperarRedefinir(w, req)
 		return
 	}
 	if rota == "/api/registrar" || rota == "/api/entrar" || rota == "/api/conta/excluir" {
@@ -1088,6 +1116,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.trocarSenha(w, req, conta, origem)
 	case rota == "/api/auth/social/desvincular":
 		s.apiSocialDesvincular(w, req, conta)
+	case rota == "/api/conta/email/iniciar":
+		s.apiEmailIniciar(w, req, conta)
+	case rota == "/api/conta/email/remover":
+		s.apiEmailRemover(w, req, conta)
 	case rota == "/api/chave":
 		chave, err := s.banco.GerarChave(conta)
 		if err != nil {
@@ -1427,12 +1459,14 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		}
 	}()
 
-	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos.
+	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos;
+	// também limpa tokens de recuperação/verificação expirados.
 	apagar := time.NewTicker(10 * time.Minute)
 	go func() {
 		defer apagar.Stop()
 		for {
 			s.apagarContasVencidas()
+			s.banco.LimparTokensRecuperacao(time.Now().UnixMilli())
 			select {
 			case <-s.parar:
 				return

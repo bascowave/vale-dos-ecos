@@ -93,8 +93,9 @@ export function abrirTrocaSenha({ nome = '', semSenhaAtual = false, aoEnviar, ao
   if (atual) cuidarDaSenha(atual.inp, atual.olho, atual.caps);
   cuidarDaSenha(nova.inp, nova.olho, nova.caps);
   cuidarDaSenha(confirma.inp, confirma.olho, confirma.caps);
+  const abridor = document.activeElement;
   const d = el('dialog', { id: 'trocar-senha', ariaLabel: tituloTexto }, form);
   d.addEventListener('cancel', ev => { if (enviando) ev.preventDefault(); });
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => { d.remove(); if (abridor?.isConnected) abridor.focus({ preventScroll: true }); });
   document.body.append(d); d.showModal(); (atual?.inp ?? nova.inp).focus({ preventScroll: true });
 }

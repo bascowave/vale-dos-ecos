@@ -65,17 +65,17 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
   const rascunho = lerRascunho(), portal = document.querySelector('#portal'); nome ||= rascunho?.nome ?? '';
   const modoSocial = !!social;
   let passo = 0, feito = false, enviando = false;
-  const cNome = el('input', { id: 'novo-nome', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true, minLength: 3, maxLength: 16, pattern: '\\p{L}[\\p{L}\\p{N}_]{2,15}', title: 'De 3 a 16 letras, números ou _, começando por letra', spellcheck: false, value: nome, oninput: () => mudou() }); cNome.setAttribute('aria-describedby', 'dica-nome');
+  const cNome = el('input', { id: 'novo-nome', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true, minLength: 3, maxLength: 16, pattern: '\\p{L}[\\p{L}\\p{N}_]{2,15}', title: 'De 3 a 16 letras, números ou _, começando por letra', spellcheck: false, value: nome, oninput: () => { cNome.removeAttribute('aria-invalid'); mudou(); } }); cNome.setAttribute('aria-describedby', 'dica-nome registro-erro');
   const cSenha = !modoSocial ? el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha, id: 'nova-senha' }) : null;
-  if (cSenha) cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo');
+  if (cSenha) { cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo registro-erro'); cSenha.addEventListener('input', () => cSenha.removeAttribute('aria-invalid')); }
   const olho = !modoSocial ? el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar') : null;
   const caps = !modoSocial ? el('span', { class: 'fraco', id: 'caps-novo', role: 'status' }) : null;
-  const erro = el('p', { class: 'erro', role: 'alert' });
+  const erro = el('p', { id: 'registro-erro', class: 'erro', role: 'alert' });
   const ajustes = montarAjustes(rascunho?.a ?? sortear(), { aoMudar: () => mudou() }), mudou = () => aoMudar(ajustes.valor(), cNome.value.trim());
-  const titulo = el('h2', { id: 'registro-titulo', tabIndex: -1 }), passos = el('ol', { class: 'progresso-conta' }, ['Visual', modoSocial ? 'Nome' : 'Nome e senha'].map(s => el('li', {}, s)));
+  const titulo = el('h2', { id: 'registro-titulo', tabIndex: -1 }), passos = el('ol', { class: 'progresso-conta' }, ['Visual', modoSocial ? 'Nome' : 'Nome e senha'].map(s => el('li', {}, s, el('span', { class: 'so-leitor', hidden: true }, ' (feito)'))));
+  const avisoGoogle = modoSocial ? el('p', { class: 'fraco social-aviso' }, social.email ? ['Conta Google: ', el('strong', {}, social.email), '. Se quiser, você pode criar uma senha depois em Perfil → Conta.'] : 'Você vai entrar pela sua conta Google. Se quiser, pode criar uma senha depois em Perfil → Conta.') : null;
   const visual = el('fieldset', { ariaLabel: 'Visual' }, el('button', { type: 'button', class: 'sortear', onclick: ajustes.sortear }, 'Sortear visual'), ajustes.no);
   const conta = el('fieldset', { ariaLabel: modoSocial ? 'Nome do personagem' : 'Nome e senha' },
-    modoSocial && el('p', { class: 'fraco' }, social.email ? `Conta Google: ${social.email}. Você vai entrar por ela; se quiser, pode criar uma senha depois em Perfil → Conta.` : 'Você vai entrar pela sua conta Google; se quiser, pode criar uma senha depois em Perfil → Conta.'),
     el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-nome' }, 'Nome do personagem'), cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')),
     !modoSocial && el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem.'), caps));
   const voltar = el('button', { type: 'button', onclick: () => (passo ? ir(0) : fechar()) }, 'Voltar'), pronto = el('button', { class: 'forte' });
@@ -83,7 +83,7 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
   function ir(n, focar = true) {
     passo = n; erro.textContent = ''; visual.hidden = visual.disabled = n !== 0; conta.hidden = conta.disabled = n !== 1; // o passo escondido não conta na validação
     titulo.textContent = n ? (modoSocial ? 'Escolha o nome' : 'Nome e senha') : 'Monte seu personagem'; pronto.textContent = n ? 'Entrar no vale' : 'Continuar';
-    [...passos.children].forEach((li, i) => { li.classList.toggle('feito', i < n); if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
+    [...passos.children].forEach((li, i) => { li.classList.toggle('feito', i < n); const sl = li.querySelector('.so-leitor'); if (sl) sl.hidden = i >= n; if (i === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
     portal.scrollTop = 0; if (focar) (n ? cNome : titulo).focus({ preventScroll: true });
   }
   const secao = el('section', { id: 'registro', ariaLabelledby: 'registro-titulo' }, el('form', { onsubmit: async ev => {
@@ -96,10 +96,16 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
       await criar(payload); feito = true;
     } catch (x) {
       erro.textContent = x.message; pronto.textContent = 'Entrar no vale';
-      (modoSocial || x.status === 409 ? cNome : cSenha).focus();
+      if (modoSocial && x.status === 410) {
+        erro.replaceChildren(x.message, ' ', el('button', { type: 'button', class: 'fino', onclick: () => fechar() }, 'Voltar e entrar de novo'));
+      } else {
+        const alvo = modoSocial || x.status === 409 ? cNome : cSenha;
+        alvo.setAttribute('aria-invalid', 'true');
+        alvo.focus();
+      }
     }
     enviando = false; voltar.disabled = false; if (feito) { if (cSenha) cSenha.value = ''; aoConcluir(quem); }
-  } }, passos, titulo, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
+  } }, passos, titulo, avisoGoogle, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
   if (cSenha) cuidarDaSenha(cSenha, olho, caps);
   const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };
   const tecla = e => { if (e.key === 'Escape' && !feito && !enviando) voltar.click(); };

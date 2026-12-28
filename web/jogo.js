@@ -25,7 +25,7 @@ const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
 const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
-  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', acesso: null, grupo: { membros: [], convites: [], lider: null },
+  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', acesso: null, acessoErro: false, grupo: { membros: [], convites: [], lider: null },
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
@@ -1074,11 +1074,16 @@ let carregandoAcesso = false;
 J.carregarAcesso = async (forcar = false) => {
   if (carregandoAcesso || (!forcar && J.acesso)) return;
   carregandoAcesso = true;
+  J.acessoErro = false;
   try {
     const r = await fetch('/api/conta/acesso', { cache: 'no-store' });
-    if (r.ok) { J.acesso = await r.json(); paineis.redesenhar('perfil'); }
-  } catch { /* tenta novamente ao reabrir o perfil */ }
+    if (r.ok) { J.acesso = await r.json(); J.acessoErro = false; }
+    else J.acessoErro = true;
+  } catch {
+    J.acessoErro = true;
+  }
   carregandoAcesso = false;
+  paineis.redesenhar('perfil');
 };
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 J.trocarSenha = (semSenhaAtual = false) => abrirTrocaSenha({
@@ -1104,13 +1109,16 @@ J.trocarSenha = (semSenhaAtual = false) => abrirTrocaSenha({
   },
 });
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
-J.excluirConta = () => abrirExclusao({
-  nome: J.nome,
-  temSenha: J.acesso ? !!J.acesso.temSenha : true,
-  googleAtivo: !!J.acesso?.googleAtivo,
-  temGoogle: !!(J.acesso?.identidades ?? []).some(i => i.provedor === 'google'),
-  aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); },
-});
+J.excluirConta = async () => {
+  if (!J.acesso) await J.carregarAcesso(true);
+  abrirExclusao({
+    nome: J.nome,
+    temSenha: J.acesso ? !!J.acesso.temSenha : true,
+    googleAtivo: !!J.acesso?.googleAtivo,
+    temGoogle: !!(J.acesso?.identidades ?? []).some(i => i.provedor === 'google'),
+    aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); },
+  });
+};
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 let registro = null;
 $('#criar').addEventListener('click', () => {

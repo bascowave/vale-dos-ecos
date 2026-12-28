@@ -756,7 +756,7 @@ func (s *Servidor) apiContaAcesso(w http.ResponseWriter, conta int64) {
 	responderJSON(w, 200, map[string]any{
 		"temSenha":          est.TemSenha,
 		"googleAtivo":       s.socialAtivo(),
-		"emailAtivo":        false,
+		"emailAtivo":        s.emailAtivo(),
 		"email":             est.Email,
 		"emailVerificadoEm": est.EmailVerificadoEm,
 		"identidades":       est.Identidades,

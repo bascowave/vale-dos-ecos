@@ -2,7 +2,7 @@
 
 O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha nem entrar de novo. Chaves `eco_` e aplicativos conectados continuam valendo.
 
-**Banco:** ganha a coluna `contas.argon`. Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
+**Banco:** ganha a coluna `contas.argon`, as colunas de acesso social e e-mail (`contas.tem_senha`, `contas.email`, `contas.email_verificado_em`) e as tabelas `identidades_sociais` e `tokens_recuperacao`. Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
 
 ## 1. Antes
 
@@ -44,3 +44,50 @@ Com `SENHA_SCRYPT=manter`, basta subir a versão anterior no mesmo banco: todas 
 ## 5. Encerrar a volta
 
 Depois de alguns dias sem problema, suba com `SENHA_SCRYPT=apagar` e mantenha assim. Isso retira os hashes scrypt de quem já migrou e não tem desfazer. Backups anteriores ainda os contêm: descarte-os quando não servirem mais. O log ao ligar diz quantas contas faltam migrar.
+
+## 6. Login com Google e e-mail opcional de recuperação
+
+Os dois recursos são **opcionais** e ficam desligados automaticamente quando as variáveis de ambiente não estão preenchidas. Ambos exigem `URL_PUBLICA` configurada.
+
+### 6.1 Google OIDC
+
+No Google Cloud Console (APIs & Services › Credentials › OAuth 2.0 Client IDs, tipo *Web application*):
+
+- **Authorized JavaScript origins:** `<URL_PUBLICA>` (ex.: `https://vale.exemplo.com`)
+- **Authorized redirect URIs:** `<URL_PUBLICA>/auth/google/callback`
+
+Defina em `deploy/.env`:
+
+```sh
+GOOGLE_CLIENT_ID="<seu-client-id>.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="<seu-client-secret>"
+```
+
+- [ ] A tela de entrada (`/`) e `/autorizar` passam a mostrar **Continuar com Google** / **Entrar com Google**.
+- [ ] O cookie temporário `__Host-vale-oidc` (`SameSite=Lax`) é apagado no retorno e a sessão do jogo continua em `__Host-vale` com `SameSite=Strict`.
+- [ ] A primeira entrada com Google abre o criador (Visual + Nome, sem exigir senha); contas existentes podem conectar/desconectar o Google em Perfil → Conta.
+
+### 6.2 E-mail verificado e recuperação de senha
+
+Configure SPF, DKIM e DMARC no domínio remetente e defina `EMAIL_REMETENTE` junto com **um** dos provedores abaixo em `deploy/.env`:
+
+**Opção A — Resend (API HTTP):**
+
+```sh
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
+EMAIL_RESEND_API_KEY="re_..."
+```
+
+**Opção B — SMTP com TLS/STARTTLS (AWS SES, Postmark, Brevo etc.):**
+
+```sh
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
+EMAIL_SMTP_HOST="email-smtp.us-east-1.amazonaws.com"
+EMAIL_SMTP_PORT="587"
+EMAIL_SMTP_USER="..."
+EMAIL_SMTP_PASS="..."
+EMAIL_SMTP_TLS="starttls"   # ou "tls" na porta 465
+```
+
+- [ ] Em Perfil → Conta, adicionar um e-mail envia o link `/recuperar#verificar=...` (validade 30 min, uso único).
+- [ ] Em `/recuperar`, pedir recuperação sempre responde de forma neutra; o link `/recuperar#redefinir=...` (validade 15 min, uso único) redefine a senha, derruba todas as sessões e WebSockets abertos e preserva chaves `eco_` e aplicativos OAuth conectados.
