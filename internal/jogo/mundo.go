@@ -4561,8 +4561,8 @@ func (m *Mundo) conduzir(p *Jogador) {
 				txt += ": " + *e.Plano.Nome
 			}
 			txt += "."
-			if len(e.Pendencias) > 0 {
-				txt += " Ficou pendente: " + strings.Join(e.pendencias(), " ")
+			if pend := m.pendenciasAoFim(p, e); len(pend) > 0 {
+				txt += " Ficou pendente: " + strings.Join(pend, " ")
 			}
 			m.EncerrarPlano(p, "concluido", txt)
 		} else if !e.Avancou {
@@ -5096,11 +5096,15 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		if m.Contratos.Entregar(p, alvoQ) > 0 {
 			e.Avancou = true
+			// Numa volta seguinte, "nada foi entregue" deixou de ser verdade; os contratos citados ainda podem estar abertos.
+			if s, ok := e.Pendencias[e.Indice]; ok {
+				e.Pendencias[e.Indice] = strings.TrimPrefix(s, nadaEntregue)
+			}
 		} else {
 			m.Evento(p, "aviso", "Nada pronto para entregar neste quadro.")
 			// Sem isto, "Plano concluído" soaria como contrato pago.
 			if s := m.Contratos.emAberto(p, alvoQ); s != "" {
-				e.anotarPendencia("nada foi entregue: " + s)
+				e.anotarPendencia(nadaEntregue + s)
 			}
 		}
 		m.proximoPasso(p)
@@ -5131,7 +5135,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 			} else {
 				m.Evento(p, "aviso", fmt.Sprintf("Você não tem %s para o contrato #%d: ele segue com %d de %d.", nomeItem, id, x.Entregue, total))
 			}
-			e.anotarPendencia(fmt.Sprintf("contrato #%d em aberto, com %d de %d entregues e sem pagamento até completar.", id, x.Entregue, total))
+			e.anotarPendencia(parcialEmAberto(*x) + ".")
 		}
 		m.proximoPasso(p)
 		return
