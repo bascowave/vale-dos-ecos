@@ -103,6 +103,7 @@ type EntradaRanking struct {
 type sessaoCacheEntry struct {
 	conta    int64
 	expiraEm int64
+	mfaEm    int64
 }
 
 // Banco é a persistência do mundo. Use Abrir para criar.
@@ -326,7 +327,23 @@ var esquema = []string{
 		id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
 		senha TEXT NOT NULL, sal TEXT NOT NULL, criado INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS sessoes (
-		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL)`,
+		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL, mfa_em INTEGER)`,
+	`CREATE TABLE IF NOT EXISTS mfa_totp (
+		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
+		segredo TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 0, ultimo_passo INTEGER NOT NULL DEFAULT -1,
+		criado INTEGER NOT NULL, ativado_em INTEGER)`,
+	`CREATE TABLE IF NOT EXISTS mfa_codigos (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		codigo TEXT NOT NULL, usado_em INTEGER, criado INTEGER NOT NULL,
+		UNIQUE (conta, codigo))`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_codigos_conta ON mfa_codigos (conta)`,
+	`CREATE TABLE IF NOT EXISTS mfa_dispositivos (
+		token TEXT PRIMARY KEY,
+		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta ON mfa_dispositivos (conta)`,
+	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_expira ON mfa_dispositivos (expira)`,
 	`CREATE TABLE IF NOT EXISTS chaves (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, chave TEXT NOT NULL UNIQUE, criado INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS oauth_clientes (
@@ -427,6 +444,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 		}
 	}
 	if err := b.garantirExclusao(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirMFA(ctx); err != nil {
 		return err
 	}
 	if !b.manterScrypt {
@@ -1013,6 +1033,12 @@ func (b *Banco) NomeDaConta(id int64) (string, bool) {
 // CriarSessao cria uma sessão de 30 dias para a conta e devolve o token em
 // claro (o banco só guarda o sha256 dele). Tokens vencidos são limpos aqui.
 func (b *Banco) CriarSessao(conta int64) (string, error) {
+	return b.CriarSessaoComMFA(conta, 0)
+}
+
+// CriarSessaoComMFA cria uma sessão de 30 dias registrando opcionalmente o instante (ms)
+// em que o segundo fator foi verificado (mfaEm <= 0 grava NULL).
+func (b *Banco) CriarSessaoComMFA(conta, mfaEm int64) (string, error) {
 	token, err := tokenAleatorio(32)
 	if err != nil {
 		return "", err
@@ -1020,46 +1046,100 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 	now := agora()
 	expira := now + DiasSessao*msPorDia
 	hash := resumo(token)
+	var mfaArg any
+	var mfaGuardado int64
+	if mfaEm > 0 {
+		mfaArg = mfaEm
+		mfaGuardado = mfaEm
+	}
 	travou := b.travaSQLite()
 	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
 		b.destravaSQLite(travou)
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
-	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira) VALUES (?, ?, ?)`,
-		hash, conta, expira); err != nil {
+	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira, mfa_em) VALUES (?, ?, ?, ?)`,
+		hash, conta, expira, mfaArg); err != nil {
 		b.destravaSQLite(travou)
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	b.destravaSQLite(travou)
-	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
+	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado})
 	return token, nil
+}
+
+func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool) {
+	if token == "" {
+		return sessaoCacheEntry{}, false
+	}
+	hash := resumo(token)
+	if v, ok := b.sessoesCache.Load(hash); ok {
+		e := v.(sessaoCacheEntry)
+		if e.expiraEm > now {
+			return e, true
+		}
+		b.sessoesCache.Delete(hash)
+		return sessaoCacheEntry{}, false
+	}
+	var conta, expira, mfaEm int64
+	err := b.comLeitura(func(db *sql.DB) error {
+		return db.QueryRowContext(context.Background(), b.q(`SELECT conta, expira, COALESCE(mfa_em, 0) FROM sessoes WHERE token = ? AND expira > ?`), hash, now).Scan(&conta, &expira, &mfaEm)
+	})
+	if err != nil {
+		return sessaoCacheEntry{}, false
+	}
+	entry := sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaEm}
+	b.sessoesCache.Store(hash, entry)
+	return entry, true
 }
 
 // ContaDaSessao devolve a conta do token, se a sessão existir e não estiver vencida.
 // Usa cache em memória (sessoesCache) com fallback no pool somente leitura.
 func (b *Banco) ContaDaSessao(token string) (int64, bool) {
-	if token == "" {
+	e, ok := b.lerSessaoAtiva(token, agora())
+	if !ok {
 		return 0, false
+	}
+	return e.conta, true
+}
+
+// MarcarSessaoMFA registra na sessão ativa o instante (ms) da última verificação de segundo fator.
+func (b *Banco) MarcarSessaoMFA(token string, em int64) (bool, error) {
+	if token == "" || em <= 0 {
+		return false, nil
 	}
 	hash := resumo(token)
 	now := agora()
-	if v, ok := b.sessoesCache.Load(hash); ok {
-		e := v.(sessaoCacheEntry)
-		if e.expiraEm > now {
-			return e.conta, true
-		}
-		b.sessoesCache.Delete(hash)
-		return 0, false
-	}
-	var conta, expira int64
-	err := b.comLeitura(func(db *sql.DB) error {
-		return db.QueryRowContext(context.Background(), b.q(`SELECT conta, expira FROM sessoes WHERE token = ? AND expira > ?`), hash, now).Scan(&conta, &expira)
-	})
+	b.sessoesCache.Delete(hash)
+	travou := b.travaSQLite()
+	res, err := b.exec(`UPDATE sessoes SET mfa_em = ? WHERE token = ? AND expira > ?`, em, hash, now)
+	b.sessoesCache.Delete(hash)
+	b.destravaSQLite(travou)
 	if err != nil {
+		return false, fmt.Errorf("banco: marcar mfa na sessão: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// SessaoMFAEm devolve o instante (ms) da última confirmação MFA da sessão ativa.
+func (b *Banco) SessaoMFAEm(token string) (int64, bool) {
+	e, ok := b.lerSessaoAtiva(token, agora())
+	if !ok || e.mfaEm <= 0 {
 		return 0, false
 	}
-	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira})
-	return conta, true
+	return e.mfaEm, true
+}
+
+// SessaoMFARecente indica se a sessão passou por confirmação MFA dentro da janela informada (ex.: 5 min).
+func (b *Banco) SessaoMFARecente(token string, agoraMs, janelaMs int64) bool {
+	if janelaMs <= 0 {
+		return false
+	}
+	e, ok := b.lerSessaoAtiva(token, agoraMs)
+	if !ok || e.mfaEm <= 0 {
+		return false
+	}
+	return agoraMs-e.mfaEm <= janelaMs && e.mfaEm <= agoraMs+60_000
 }
 
 // ContaDaSessaoRapida valida a sessão sem travar m.mu nem tocar no SQLite quando em cache.
@@ -1112,6 +1192,9 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: alterar senha: %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		return nil

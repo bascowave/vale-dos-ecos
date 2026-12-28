@@ -70,6 +70,9 @@ services:
       FOLEGO: "${FOLEGO:-1}"
       SENHA_SCRYPT: "${SENHA_SCRYPT:-manter}"
       HIBP_ATIVO: "${HIBP_ATIVO:-1}"
+      # Cofre de segredos MFA (TOTP): opcional até ativar MFA; guarde backup fora do dump do PostgreSQL.
+      MFA_ENCRYPTION_KEYS: "${MFA_ENCRYPTION_KEYS:-}"
+      MFA_ENCRYPTION_ACTIVE: "${MFA_ENCRYPTION_ACTIVE:-}"
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
       MODERADORES: "${MODERADORES:-}"

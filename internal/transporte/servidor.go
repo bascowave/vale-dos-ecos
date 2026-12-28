@@ -37,16 +37,17 @@ import (
 
 // Config são os ajustes do servidor vindos do ambiente (main.go preenche).
 type Config struct {
-	Host         string   // HOST, padrão 127.0.0.1
-	Porta        int      // PORT, padrão 3737
-	CodigoFonte  string   // CODIGO_FONTE, padrão o repositório no GitHub
-	Proxy        bool     // PROXY=1: confia em X-Forwarded-For
-	LimiteContas int      // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
-	URLPublica   string   // URL_PUBLICA: endereço https público (liga OAuth)
+	Host            string                 // HOST, padrão 127.0.0.1
+	Porta           int                    // PORT, padrão 3737
+	CodigoFonte     string                 // CODIGO_FONTE, padrão o repositório no GitHub
+	Proxy           bool                   // PROXY=1: confia em X-Forwarded-For
+	LimiteContas    int                    // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
+	URLPublica      string                 // URL_PUBLICA: endereço https público (liga OAuth)
 	OAuthHosts      []string               // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
 	HTTPNaRede      bool                   // HTTP_NA_REDE=1: só para rede de teste
 	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
 	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
+	CofreMFA        *jogo.Cofre            // opcional: cofre AES-256-GCM dos segredos TOTP (MFA_ENCRYPTION_*)
 }
 
 const (
@@ -73,6 +74,8 @@ type Servidor struct {
 	mcp        *Mcp
 	oauth      *OAuth
 	hibp       VerificadorSenhaVazada
+	cofreMFA   *jogo.Cofre
+	mfa        *jogo.ControladorMFA
 	cookies    *Cookies
 	urlPublica string
 	versao     string
@@ -149,6 +152,8 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		banco:      banco,
 		moradores:  moradores,
 		hibp:       hibp,
+		cofreMFA:   cfg.CofreMFA,
+		mfa:        jogo.NewControladorMFA(nil),
 		parar:      make(chan struct{}),
 		cfg:        cfg,
 		cookies:    NewCookies(cfg.Porta, cfg.HTTPNaRede),

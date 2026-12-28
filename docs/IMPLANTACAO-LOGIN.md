@@ -2,7 +2,7 @@
 
 O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha nem entrar de novo. Chaves `eco_` e aplicativos conectados continuam valendo.
 
-**Banco:** ganha a coluna `contas.argon`. Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
+**Banco:** ganha a coluna `contas.argon`, a coluna `sessoes.mfa_em` e as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
 
 ## 1. Antes
 
@@ -44,3 +44,46 @@ Com `SENHA_SCRYPT=manter`, basta subir a versão anterior no mesmo banco: todas 
 ## 5. Encerrar a volta
 
 Depois de alguns dias sem problema, suba com `SENHA_SCRYPT=apagar` e mantenha assim. Isso retira os hashes scrypt de quem já migrou e não tem desfazer. Backups anteriores ainda os contêm: descarte-os quando não servirem mais. O log ao ligar diz quantas contas faltam migrar.
+
+## 6. Cofre de MFA (chaves mestras, backup separado e rotação)
+
+Os segredos TOTP (`mfa_totp.segredo`) precisam ser lidos em claro na validação do código de 6 dígitos, por isso ficam cifrados com o mesmo `jogo.Cofre` (AES-256-GCM + HKDF-SHA256) usado nas cópias do banco, amarrados ao identificador da conta via AAD (`totp:conta:<id>`).
+
+### 6.1 Gerar e configurar a chave mestra
+
+Gere uma chave aleatória de 32 bytes em base64url fora do Git:
+
+```sh
+go run ./cmd/copia-cifrada chave
+```
+
+Defina em `deploy/.env` (ou no gerenciador de segredos da hospedagem):
+
+```sh
+MFA_ENCRYPTION_KEYS="v1:<chave-gerada>"
+MFA_ENCRYPTION_ACTIVE="v1"
+```
+
+- [ ] **Backup separado do banco (obrigatório):** salve `MFA_ENCRYPTION_KEYS` e `MFA_ENCRYPTION_ACTIVE` num cofre de segredos **fora do servidor e separado do dump do PostgreSQL** (`./deploy/backup-pg.sh`) ou do `.cofre` do SQLite. Nunca coloque as chaves no mesmo bucket/arquivo do dump: o dump sozinho não abre os segredos TOTP, e perder a chave sem backup impede todos os jogadores com MFA de validar o autenticador.
+- [ ] **Proteção contra partida incompleta:** se o banco já tiver contas com MFA ativo e `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` estiverem ausentes ou incompatíveis, o servidor recusa iniciar na subida para evitar abrir sem conseguir validar o segundo fator.
+
+### 6.2 Rotação planejada de chaves (sem derrubar contas com MFA)
+
+1. Gere uma nova chave (`v2`) com `go run ./cmd/copia-cifrada chave` e guarde-a imediatamente no cofre de segredos externo.
+2. Atualize `deploy/.env` mantendo a chave antiga junto da nova e apontando `ACTIVE` para a nova:
+   ```sh
+   MFA_ENCRYPTION_KEYS="v1:<chave-v1>,v2:<chave-v2>"
+   MFA_ENCRYPTION_ACTIVE="v2"
+   ```
+3. Reinicie o servidor (`docker compose -f deploy/docker-compose.vps.yml --env-file deploy/.env up -d`). Na partida, o servidor valida cada envelope existente com o AAD da conta, recifra automaticamente os registros antigos para `v2` e imprime `Segredos MFA recifrados para a chave v2: <N>`.
+4. Confirme que não restou nenhum segredo na chave anterior:
+   ```sql
+   SELECT COUNT(*) FROM mfa_totp WHERE segredo NOT LIKE 'v1.v2.%';
+   ```
+5. Com o resultado igual a `0`, remova `v1` de `MFA_ENCRYPTION_KEYS` (deixando apenas `v2:<chave-v2>`), reinicie novamente e confirme no log que a subida ocorreu sem erros.
+6. Mantenha `v1` arquivada no cofre externo apenas enquanto ainda existir algum backup antigo do banco que contenha segredos cifrados com `v1`.
+
+### 6.3 Resposta a vazamento da chave mestra
+
+- **Somente a chave vazou (sem acesso ao banco):** execute imediatamente a rotação da seção 6.2 para uma nova chave (`v2`) e descarte a `v1` da configuração ativa.
+- **Chave e banco (ou dump) expostos juntos:** rotacione imediatamente para `v2`, revogue sessões e dispositivos confiáveis (`sessoes` e `mfa_dispositivos`) e oriente as contas afetadas a recadastrar o aplicativo autenticador (gerando novo segredo TOTP e novos códigos de recuperação).
