@@ -54,7 +54,7 @@ func TestEventosFalhaAoCriarPremioNaoFechaSemPagar(t *testing.T) {
 			if r := w.mundo.Eventos.Inscrever(p, o.ID); !r.Ok {
 				t.Fatalf("inscrever: %s", r.Erro)
 			}
-			w.avancar(20, func() bool { return o.Estado == EstadoEventoAtiva })
+			w.avancar(45, func() bool { return o.Estado == EstadoEventoAtiva })
 			i := o.Inscritos[p.D.ID]
 			i.Dano["h"], i.Janelas = 100, 1
 

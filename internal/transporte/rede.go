@@ -640,6 +640,9 @@ func validarPassoJSON(p jogo.Passo) bool {
 	if p.Quantidade != nil && (*p.Quantidade < 1 || *p.Quantidade > 5000) {
 		return false
 	}
+	if p.Contrato != nil && *p.Contrato < 1 {
+		return false
+	}
 	if p.Preco != nil && (*p.Preco < 1 || *p.Preco > 1_000_000) {
 		return false
 	}
@@ -1503,6 +1506,8 @@ type contratoRespJSON struct {
 	Pericia    jogo.Pericia `json:"pericia"`
 	Aceito     bool         `json:"aceito,omitempty"`
 	Pronto     bool         `json:"pronto"`
+	Entregue   int          `json:"entregue"`
+	Disponivel int          `json:"disponivel"`
 	Minutos    *int         `json:"minutos"`
 }
 
@@ -2030,9 +2035,9 @@ func (r *Rede) contratosDe(p *jogo.Jogador) []contratoRespJSON {
 	d := p.D
 	contratos := make([]contratoRespJSON, 0, len(d.Contratos))
 	for _, k := range d.Contratos {
-		feito := 0
+		feito, disponivel := 0, 0
 		if k.Aceito {
-			feito = w.Contratos.Feito(p, k)
+			feito, disponivel = w.Contratos.Feito(p, k), w.Contratos.Disponivel(p, k)
 		}
 		contratos = append(contratos, contratoRespJSON{
 			ID:         k.ID,
@@ -2047,6 +2052,8 @@ func (r *Rede) contratosDe(p *jogo.Jogador) []contratoRespJSON {
 			Pericia:    k.Pericia,
 			Aceito:     k.Aceito,
 			Pronto:     w.Contratos.Pronto(p, k),
+			Entregue:   k.Entregue,
+			Disponivel: disponivel,
 			Minutos:    jogo.MinutosPara(k.Tipo, k.Alvo, k.Quantidade-feito),
 		})
 	}

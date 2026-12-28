@@ -245,6 +245,7 @@ var COMO_JOGAR = []SecaoGuia{
 	}},
 	{ID: "missoes", Titulo: "Contratos e missões", Texto: []string{
 		"Cada quadro da vila e dos vilarejos oferece até " + itoa(CONTRATOS_POR_QUADRO) + " contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter " + itoa(CONTRATOS_ACEITOS) + " aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.",
+		"Contrato grande pode ser entregue em partes: “Entregar parte” leva o que você tem agora, da mochila e do cofre, e abre espaço. O pagamento sai inteiro quando a última unidade chega. Se você desistir, o que já foi entregue fica com o quadro.",
 		"Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.",
 		"A partir do segundo, quase todo capítulo termina num desafio: um inimigo com nome próprio, que só aparece para quem está nessa etapa. Ele pede uma arma e uma armadura mínimas, e quem cai ou se afasta recomeça a luta do zero. Colegas de grupo que estejam na mesma etapa lutam juntos, e ele fica mais resistente a cada um que entra.",
 	}},

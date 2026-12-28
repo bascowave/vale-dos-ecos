@@ -1307,6 +1307,7 @@ func clonarPlano(p Plano) Plano {
 				X:          clonarPtrInt(s.X),
 				Y:          clonarPtrInt(s.Y),
 				Segundos:   clonarPtrInt(s.Segundos),
+				Contrato:   clonarPtrInt64(s.Contrato),
 			}
 		}
 	}
@@ -2830,7 +2831,7 @@ func (m *Mundo) Comer(p *Jogador, item string) Resultado {
 		return Falha("Você está caído.")
 	}
 	m.TirarDe(p.D.Mochila, item, 1)
-	p.ComerEm = m.Agora + 3000
+	p.ComerEm = m.Agora + RECARGA_COMIDA
 	p.D.Vida = math.Min(float64(m.VidaMaxima(p)), p.D.Vida+float64(i.Cura))
 	if i.Antidoto {
 		p.Veneno = nil
@@ -4331,27 +4332,7 @@ func sinalInt(n int) int {
 func (m *Mundo) instintos(p *Jogador) bool {
 	i := p.D.Instintos
 	max := m.VidaMaxima(p)
-	pct := (p.D.Vida / float64(max)) * 100
-	if pct < float64(i.CurarAbaixo) && m.Agora >= p.ComerEm {
-		falta := float64(max) - p.D.Vida
-		comidas := []string{}
-		for k := range p.D.Mochila {
-			if ITENS[k].Cura > 0 {
-				comidas = append(comidas, k)
-			}
-		}
-		dif := func(k string) float64 { return math.Abs(float64(ITENS[k].Cura) - falta) }
-		for a := 1; a < len(comidas); a++ {
-			for b := a; b > 0 && dif(comidas[b]) < dif(comidas[b-1]); b-- {
-				comidas[b], comidas[b-1] = comidas[b-1], comidas[b]
-			}
-		}
-		if len(comidas) > 0 {
-			if r := m.Comer(p, comidas[0]); r.Ok && lutaPorPlano(p) && !temComida(p) {
-				m.Evento(p, "aviso", "A comida da mochila acabou. O plano segue enquanto as lutas renderem.")
-			}
-		}
-	}
+	comeu, antes := m.curar(p)
 	if i.Esquivar && len(m.avisos) > 0 && m.esquivar(p) {
 		return true
 	}
@@ -4375,7 +4356,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 		p.Foco = nil
 		p.Rota = nil
 		m.largar(p)
-		m.Evento(p, "fuga", "Vida baixa: recuando para a vila.")
+		m.Evento(p, "fuga", "Vida baixa: recuando para a vila. "+m.motivoDaFuga(p, comeu, antes))
 		m.fugiuSemComida(p)
 	}
 	if p.Fuga {
@@ -5117,6 +5098,40 @@ func (m *Mundo) conduzir(p *Jogador) {
 			e.Avancou = true
 		} else {
 			m.Evento(p, "aviso", "Nada pronto para entregar neste quadro.")
+			// Sem isto, "Plano concluído" soaria como contrato pago.
+			if s := m.Contratos.emAberto(p, alvoQ); s != "" {
+				e.anotarPendencia("nada foi entregue: " + s)
+			}
+		}
+		m.proximoPasso(p)
+		return
+	case "entregar_parcial":
+		x, erro := aceitoDeEntrega(p.D.Contratos, contratoDoPasso(passo))
+		if erro != "" {
+			falhar(erro)
+			return
+		}
+		quadro := x.Quadro
+		if quadro == "vila" {
+			quadro = ""
+		}
+		if !m.naEstrutura(p, "quadro", quadro) {
+			return
+		}
+		nomeItem, id, total := ITENS[x.Alvo].Nome, x.ID, x.Quantidade
+		levou, completo, _ := m.Contratos.EntregarParcial(p, id)
+		if levou > 0 || completo {
+			e.Avancou = true
+		}
+		if completo {
+			delete(e.Pendencias, e.Indice)
+		} else {
+			if levou > 0 {
+				m.Evento(p, "pedido", fmt.Sprintf("Entrega parcial: %d× %s. Contrato #%d com %d de %d; o pagamento sai ao completar.", levou, nomeItem, id, x.Entregue, total))
+			} else {
+				m.Evento(p, "aviso", fmt.Sprintf("Você não tem %s para o contrato #%d: ele segue com %d de %d.", nomeItem, id, x.Entregue, total))
+			}
+			e.anotarPendencia(fmt.Sprintf("contrato #%d em aberto, com %d de %d entregues e sem pagamento até completar.", id, x.Entregue, total))
 		}
 		m.proximoPasso(p)
 		return

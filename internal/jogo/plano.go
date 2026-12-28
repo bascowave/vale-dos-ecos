@@ -16,7 +16,7 @@ var separadores = regexp.MustCompile(`[\s-]+`)
 // ACOES são os verbos que um passo aceita (o mesmo vocabulário de `mcp.ts` e do corpo).
 var ACOES = []string{
 	"coletar", "cacar", "ir", "fabricar", "vender", "comprar", "anunciar", "encomendar",
-	"depositar", "retirar", "largar", "pegar", "equipar", "comer", "entregar_contratos", "ampliar_mochila",
+	"depositar", "retirar", "largar", "pegar", "equipar", "comer", "entregar_contratos", "entregar_parcial", "ampliar_mochila",
 	"consertar", "seguir", "reunir_grupo", "esperar", "desafio",
 }
 
@@ -126,6 +126,7 @@ type Passo struct {
 	X          *int    `json:"x,omitempty"`
 	Y          *int    `json:"y,omitempty"`
 	Segundos   *int    `json:"segundos,omitempty"`
+	Contrato   *int64  `json:"contrato,omitempty"` // só em entregar_parcial
 }
 
 type Instintos struct {
@@ -406,6 +407,14 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 				}
 				erros = append(erros, fmt.Sprintf(`%s: não há quadro em "%s". Opções: %s.`, onde, *p.Alvo, strings.Join(nomes, ", ")))
 			}
+		case "entregar_parcial": // o quadro é o do contrato; leva tudo o que há, para que repetir o passo não mude a conta
+			if p.Contrato == nil {
+				erros = append(erros, fmt.Sprintf(`%s: faltou "contrato", o número dele em contratos(operacao: "ver").`, onde))
+			}
+			if p.Quantidade != nil {
+				erros = append(erros, fmt.Sprintf(`%s: não aceita "quantidade": leva tudo o que você tem para o contrato, até completar.`, onde))
+			}
+			p.Alvo, p.Item = nil, nil
 		case "desafio":
 			alvo := alvoTexto(p)
 			id, ok := Resolver(DESAFIOS, alvo)
@@ -530,6 +539,13 @@ func alvoTexto(p Passo) string {
 	return *p.Alvo
 }
 
+func contratoDoPasso(p Passo) int64 {
+	if p.Contrato == nil {
+		return 0
+	}
+	return *p.Contrato
+}
+
 // DescreverPasso é a frase curta que o diário e a interface mostram.
 func DescreverPasso(p Passo) string {
 	q := intTexto(p.Quantidade)
@@ -607,6 +623,8 @@ func DescreverPasso(p Passo) string {
 			return "Entregar no quadro em " + nome
 		}
 		return "Entregar no quadro na vila"
+	case "entregar_parcial":
+		return fmt.Sprintf("Entregar o que houver do contrato #%d", contratoDoPasso(p))
 	case "ampliar_mochila":
 		return "Ampliar a mochila"
 	case "consertar":

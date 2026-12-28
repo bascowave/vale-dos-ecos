@@ -82,6 +82,8 @@ type Contrato struct {
 	XP         int     `json:"xp"`
 	Pericia    Pericia `json:"pericia"`
 	Aceito     bool    `json:"aceito,omitempty"`
+	// Entregue é o que já saiu do personagem por entregas parciais. Contrato gravado antes disso não tem o campo: vale 0.
+	Entregue int `json:"entregue,omitempty"`
 }
 
 // EtapaQuadro é o progresso da missão do povoado dentro do quadro.

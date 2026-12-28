@@ -86,6 +86,7 @@ type Modelo struct {
 	Recomendado [2]int       `json:"recomendado"`
 	Anuncio     int64        `json:"anuncio"`
 	Limite      int64        `json:"limite"`
+	Reunir      int64        `json:"reunir"` // da primeira pessoa na área até a luta começar
 	Fases       []FaseModelo `json:"fases"`
 	Pontos      int          `json:"pontos"`
 	Premio      TabelaPremio `json:"premio"`
@@ -102,6 +103,7 @@ var MODELOS = map[ModeloId]Modelo{
 		ID: ModeloLoboAlfa, Nome: "Lobo Alfa", Categoria: CategoriaMinichefe, Lugar: "bosque",
 		Resumo: "O chefe da matilha do Bosque Antigo. Investe, chama os lobos e se enfurece no fim.",
 		X: 29, Y: 60, Raio: 9, Minimo: 7, Recomendado: [2]int{9, 12}, Anuncio: 3 * minEventoMs, Limite: 10 * minEventoMs,
+		Reunir: 30_000, // a pé, o lugar mais longe do vale fica a uns 26 s dali
 		Fases: []FaseModelo{
 			{Nome: "A caçada", Objetivo: "Derrote o Lobo Alfa. Saia do chão marcado antes da investida."},
 			{Nome: "O uivo", Objetivo: "Os lobos vieram ajudar. Derrube-os ou siga no Alfa."},
@@ -118,6 +120,7 @@ var MODELOS = map[ModeloId]Modelo{
 		ID: ModeloInvasaoPrado, Nome: "Invasão do Prado", Categoria: CategoriaEvento, Lugar: "prado",
 		Resumo: "Três ondas contra os mourões do Prado e, no fim, quem as mandou. Defender o ponto vale tanto quanto derrubar.",
 		X: 101, Y: 95, Raio: 13, Minimo: 3, Recomendado: [2]int{3, 8}, Anuncio: 15 * minEventoMs, Limite: 10 * minEventoMs,
+		Reunir: 10_000,
 		Fases: []FaseModelo{
 			{Nome: "Primeira onda", Objetivo: "Defenda os três mourões."},
 			{Nome: "Segunda onda", Objetivo: "Defenda os mourões. Vêm gosmas e lobos."},
@@ -170,7 +173,6 @@ const (
 	ABANDONO             = 30_000
 	FORA_DO_AR           = 10 * minEventoMs
 	GRACA                = 60_000
-	REUNIR               = 10_000
 	JANELA               = 20_000
 	MINIMO_DA_PARTE      = 0.25
 	MINIMO_DE_JANELAS    = 0.4

@@ -74,7 +74,7 @@ func TestEventosLoboAlfaVitoriaEscalaEPassante(t *testing.T) {
 		porEntidade(w.mundo, passante, 30, 61)
 		vidaPassante := passante.D.Vida
 
-		w.avancar(30, func() bool { return o.Estado == EstadoEventoAtiva })
+		w.avancar(45, func() bool { return o.Estado == EstadoEventoAtiva })
 		if o.N != tc.n {
 			t.Fatalf("o.N = %d, esperado %d", o.N, tc.n)
 		}
@@ -172,7 +172,7 @@ func TestEventosCaixaTrocaReinicioEClassificarEco(t *testing.T) {
 	o := abrirEvento(w, ModeloLoboAlfa)
 	porEntidade(w.mundo, p, 34, 60)
 	_ = w.mundo.Eventos.Inscrever(p, o.ID)
-	w.avancar(20, func() bool { return o.Estado == EstadoEventoAtiva })
+	w.avancar(45, func() bool { return o.Estado == EstadoEventoAtiva })
 	o.Fase = 1
 	w.mundo.SalvarTudo()
 	salvoEm := w.mundo.Agora

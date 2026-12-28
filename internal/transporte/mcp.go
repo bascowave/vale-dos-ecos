@@ -1428,7 +1428,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
 	acoes := jogo.ACOES
-	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos aceitos e etapas de missão). desafio: id do inimigo que a etapa da missão mostra`
+	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos completos e etapas de missão; o que está pela metade só vai com entregar_parcial). desafio: id do inimigo que a etapa da missão mostra`
 	segDesc := "Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600"
 	if comEventos {
 		acoes = jogo.TodasAcoes()
@@ -1448,6 +1448,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		"x":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada x, no lugar de alvo"},
 		"y":          map[string]any{"type": "integer", "minimum": 0, "maximum": 159, "description": "Somente em ir: coordenada y"},
 		"segundos":   map[string]any{"type": "integer", "minimum": 1, "maximum": 43200, "description": segDesc},
+		"contrato":   map[string]any{"type": "integer", "minimum": 1, "description": "Somente em entregar_parcial, e obrigatório nele: número do contrato de entrega. Leva ao quadro dele tudo o que você tem do item, até completar; não paga nada antes disso e não volta se você desistir"},
 	}
 	passoSchema := map[string]any{"type": "object", "properties": passoProps, "required": []string{"acao"}}
 	guardaSchema := map[string]any{"type": "object", "properties": map[string]any{
@@ -1592,7 +1593,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		},
 		{
 			"name": "contratos", "title": "Contratos e missões",
-			"description": "Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro e só funciona perto da pessoa que cuida dele (ver mostra quem é e onde está; vá antes com o passo ir, usando x e y). Contratos dão para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos.",
+			"description": "Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro e só funciona perto da pessoa que cuida dele (ver mostra quem é e onde está; vá antes com o passo ir, usando x e y). Contratos dão para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos. ver separa o que já foi entregue do que está disponível com você: disponível ainda não conta para o quadro. Contrato grande pode ir em partes, com o passo entregar_parcial; desistir não devolve o que já foi entregue.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"operacao": map[string]any{"type": "string", "enum": []string{"ver", "aceitar", "desistir", "aceitar_missao"}},
 				"contrato": map[string]any{"type": "integer", "description": "Número do contrato em aceitar e desistir"},
