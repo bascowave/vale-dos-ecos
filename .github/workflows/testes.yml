@@ -9,10 +9,6 @@ permissions:
 concurrency:
   group: testes-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-env:
-  # O detector de corrida fica ligado em todo o projeto, menos dentro de golang.org/x/crypto:
-  # ali ele só multiplica o custo do Argon2id e do scrypt, que quase todo teste usa ao criar contas.
-  GOFLAGS: -gcflags=golang.org/x/crypto/...=-race=false
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -30,14 +26,30 @@ jobs:
           bun-version: '1.4.5'
       - run: go vet ./...
       - run: go build ./...
-        env:
-          GOFLAGS: ''
-      - run: go test -race -count=1 ./...
+      # internal/jogo é o pacote mais demorado e roda em fatias, no job "jogo"
+      - run: go test -race -count=1 $(go list ./... | grep -v '/internal/jogo$')
       # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
       - run: bun protocol/test_parity.mjs
+  jogo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        fatia: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: bash .github/fatia-testes.sh ${{ matrix.fatia }} 3 -race -count=1 ./internal/jogo
   postgres:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fatia: [1, 2, 3]
     timeout-minutes: 10
     services:
       postgres:
@@ -61,7 +73,7 @@ jobs:
       - name: Testes Go com PostgreSQL 17
         env:
           TEST_DATABASE_URL: postgres://vale:vale@127.0.0.1:5432/vale_test?sslmode=disable
-        run: go test -race -count=1 ./internal/jogo/...
+        run: bash .github/fatia-testes.sh ${{ matrix.fatia }} 3 -race -count=1 ./internal/jogo
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 10
