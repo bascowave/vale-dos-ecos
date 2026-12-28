@@ -48,6 +48,7 @@ type Config struct {
 	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
 	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
 	CofreMFA        *jogo.Cofre            // opcional: cofre AES-256-GCM dos segredos TOTP (MFA_ENCRYPTION_*)
+	Agora           func() int64           // opcional (testes): relógio em ms usado por MFA/OAuth/step-up
 }
 
 const (
@@ -76,6 +77,7 @@ type Servidor struct {
 	hibp       VerificadorSenhaVazada
 	cofreMFA   *jogo.Cofre
 	mfa        *jogo.ControladorMFA
+	agoraFn    func() int64
 	cookies    *Cookies
 	urlPublica string
 	versao     string
@@ -147,13 +149,18 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	} else if cfg.HIBPAtivo {
 		hibp = NewClienteHIBP()
 	}
+	agoraFn := cfg.Agora
+	if agoraFn == nil {
+		agoraFn = func() int64 { return time.Now().UnixMilli() }
+	}
 	s := &Servidor{
 		mundo:      m,
 		banco:      banco,
 		moradores:  moradores,
 		hibp:       hibp,
 		cofreMFA:   cfg.CofreMFA,
-		mfa:        jogo.NewControladorMFA(nil),
+		mfa:        jogo.NewControladorMFA(agoraFn),
+		agoraFn:    agoraFn,
 		parar:      make(chan struct{}),
 		cfg:        cfg,
 		cookies:    NewCookies(cfg.Porta, cfg.HTTPNaRede),
@@ -176,6 +183,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 			Excedeu: func(req *http.Request, que string, limite int) bool {
 				return s.excedeu(req, que, limite)
 			},
+			Agora: agoraFn,
 		})
 	}
 	s.mcp = NewMcp(s)
@@ -282,6 +290,7 @@ func montarPublicos() map[string]string {
 		"/wiki.css":                "wiki.css",
 		"/autorizar.js":            "autorizar.js",
 		"/sessao.js":               "sessao.js",
+		"/seguranca.js":            "seguranca.js",
 		"/arte/pessoa.bin":         "arte/pessoa.bin",
 		"/fontes/titulo-500.woff2": "fontes/titulo-500.woff2",
 		"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
@@ -640,15 +649,19 @@ func (s *Servidor) derrubarSessao(token string) {
 	s.rede.EncerrarSessao(token)
 }
 
-func (s *Servidor) abrirSessao(w http.ResponseWriter, req *http.Request, conta int64) (string, error) {
+func (s *Servidor) abrirSessaoComMFA(w http.ResponseWriter, req *http.Request, conta, mfaEm int64) (string, error) {
 	if velha := s.cookies.Ler(req); velha != "" {
 		s.derrubarSessao(velha)
 	}
-	token, err := s.banco.CriarSessao(conta)
+	token, err := s.banco.CriarSessaoComMFA(conta, mfaEm)
 	if err != nil {
 		return "", err
 	}
 	return s.cookies.Escrever(req, token, jogo.DiasSessao*86_400), nil
+}
+
+func (s *Servidor) abrirSessao(w http.ResponseWriter, req *http.Request, conta int64) (string, error) {
+	return s.abrirSessaoComMFA(w, req, conta, 0)
 }
 
 // sessao devolve o token e a conta da sessão (Authorization: Bearer ou cookie HttpOnly).
@@ -851,6 +864,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		erroJSON(w, 403, "Este endereço não usa https, e a senha viajaria aberta. Abra o vale pelo endereço https.")
 		return
 	}
+	if rota == "/api/mfa/verificar" {
+		s.verificarMFALogin(w, req, origem)
+		return
+	}
 	if rota == "/api/registrar" || rota == "/api/entrar" || rota == "/api/conta/excluir" {
 		espere := func() {
 			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
@@ -867,6 +884,12 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 400, "JSON inválido.")
 			}
 			return
+		}
+		if rota == "/api/conta/excluir" {
+			if _, temDesafio := j["desafio"]; temDesafio {
+				s.concluirExclusaoDesafio(w, req, j, origem)
+				return
+			}
 		}
 		nome, nomeStr := j["nome"].(string)
 		senha, senhaStr := j["senha"].(string)
@@ -942,18 +965,13 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			s.acertou(quem, lugar)
 			if rota == "/api/conta/excluir" {
-				// Não pede sessão: a senha basta, para valer também na página de quem não tem o jogo instalado.
-				_, daqui, temSessao := s.sessao(req)
-				em, err := s.rede.DesativarConta(conta, time.Now().UnixMilli()+jogo.PrazoExclusao)
-				if err != nil {
-					erroJSON(w, 500, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
-					return
-				}
-				var extra []map[string]string
-				if temSessao && daqui == conta && origem == "propria" {
-					extra = append(extra, map[string]string{"set-cookie": s.cookies.Apagar(req)})
-				}
-				responderJSON(w, 200, map[string]any{"ok": true, "apagaEm": em}, extra...)
+				// Não pede sessão: a senha (e o segundo fator, se MFA ativo) basta, inclusive em /excluir-conta.
+				s.excluirContaAposSenha(w, req, conta, j, origem)
+				return
+			}
+			if s.banco.TemMFAAtivo(conta) {
+				querCookie, _ := j["cookie"].(bool)
+				s.entrarComMFA(w, req, conta, querCookie, origem)
 				return
 			}
 			if voltou, aerr = s.banco.CancelarExclusao(conta); aerr != nil {
@@ -1003,7 +1021,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 400, "Nada para trocar.")
 			return
 		}
-		setCookie, err := s.abrirSessao(w, req, conta)
+		mfaEm, _ := s.banco.SessaoMFAEm(token)
+		setCookie, err := s.abrirSessaoComMFA(w, req, conta, mfaEm)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
@@ -1011,9 +1030,14 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.derrubarSessao(token)
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		responderJSON(w, 200, map[string]string{"nome": nomeDono}, map[string]string{"set-cookie": setCookie})
+	case strings.HasPrefix(rota, "/api/mfa/"):
+		s.apiMFA(w, req, rota, token, conta, origem)
 	case rota == "/api/conta/senha":
-		s.trocarSenha(w, req, conta, origem)
+		s.trocarSenha(w, req, conta, token, origem)
 	case rota == "/api/chave":
+		if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para gerar a chave do agente.") {
+			return
+		}
 		chave, err := s.banco.GerarChave(conta)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
@@ -1056,10 +1080,14 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			nomeDono, _ := s.banco.NomeDaConta(conta)
 			v["personagem"] = nomeDono
+			v["precisaStepUp"] = s.precisaStepUp(conta, token)
 			responderJSON(w, 200, v)
 		case "/api/oauth/consentir":
 			pid, _ := j["pedido"].(string)
 			sim, _ := j["sim"].(bool)
+			if sim && !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para conectar este aplicativo.") {
+				return
+			}
 			var escopos []string
 			filtrar := false
 			if lista, ok := j["escopos"].([]any); ok {
@@ -1093,7 +1121,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 	}
 }
 
-func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta int64, origem string) {
+func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta int64, token, origem string) {
+	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para trocar a senha.") {
+		return
+	}
 	espere := func() {
 		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 	}
@@ -1150,6 +1181,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 401, "A senha atual não confere.")
 		return
 	}
+	mfaEmAtual, _ := s.banco.SessaoMFAEm(token)
 	if err := s.banco.AlterarSenha(conta, novaSenha); err != nil {
 		if errors.Is(err, jogo.ErrOcupado) {
 			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
@@ -1161,7 +1193,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 	s.porNome.Esquecer(chaveConta)
 	s.porNome.Esquecer(strings.ToLower(nomeDono))
 
-	novoToken, err := s.banco.CriarSessao(conta)
+	novoToken, err := s.banco.CriarSessaoComMFA(conta, mfaEmAtual)
 	if err != nil {
 		s.rede.EncerrarSessoesDaConta(conta, "")
 		erroJSON(w, 500, "Senha alterada, mas não foi possível renovar a sessão. Entre de novo.")
@@ -1171,7 +1203,12 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 
 	if len(req.Header.Values("Authorization")) == 0 && origem == "propria" {
 		setCookie := s.cookies.Escrever(req, novoToken, jogo.DiasSessao*86_400)
-		responderJSON(w, 200, map[string]any{"ok": true}, map[string]string{"set-cookie": setCookie})
+		var setConf string
+		if s.cookies.LerConfianca(req) != "" {
+			setConf = s.cookies.ApagarConfianca(req)
+		}
+		adicionarCookies(w, setCookie, setConf)
+		responderJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
 	responderJSON(w, 200, map[string]any{"ok": true, "token": novoToken})
@@ -1352,6 +1389,8 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		defer apagar.Stop()
 		for {
 			s.apagarContasVencidas()
+			s.mfa.Limpar()
+			_ = s.banco.LimparDispositivosMFAExpirados(s.agoraMs())
 			select {
 			case <-s.parar:
 				return

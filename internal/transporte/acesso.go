@@ -196,11 +196,17 @@ func (c *Cookies) nome(req *http.Request) string {
 	return "__Host-vale"
 }
 
+func (c *Cookies) nomeConfianca(req *http.Request) string {
+	if c.aberto(req) {
+		return "vale_confianca_" + strconv.Itoa(c.porta)
+	}
+	return "__Host-vale-confianca"
+}
+
 var reTokenCookie = regexp.MustCompile(`^[\w-]{43}$`)
 
-// Ler devolve o token do cookie de sessão, rejeitando duplicatas e formatos inválidos.
-func (c *Cookies) Ler(req *http.Request) string {
-	prefixo := c.nome(req) + "="
+func (c *Cookies) lerPorNome(req *http.Request, nome string) string {
+	prefixo := nome + "="
 	bruto := strings.Join(req.Header.Values("Cookie"), "; ")
 	if bruto == "" {
 		return ""
@@ -218,18 +224,42 @@ func (c *Cookies) Ler(req *http.Request) string {
 	return achados[0]
 }
 
-// Escrever monta o valor do cabeçalho Set-Cookie.
-func (c *Cookies) Escrever(req *http.Request, token string, segundos int) string {
+func (c *Cookies) escreverPorNome(req *http.Request, nome, token string, segundos int) string {
 	sec := ""
 	if !c.aberto(req) {
 		sec = "; Secure"
 	}
-	return c.nome(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=Strict" + sec
+	return nome + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=Strict" + sec
+}
+
+// Ler devolve o token do cookie de sessão, rejeitando duplicatas e formatos inválidos.
+func (c *Cookies) Ler(req *http.Request) string {
+	return c.lerPorNome(req, c.nome(req))
+}
+
+// Escrever monta o valor do cabeçalho Set-Cookie da sessão.
+func (c *Cookies) Escrever(req *http.Request, token string, segundos int) string {
+	return c.escreverPorNome(req, c.nome(req), token, segundos)
 }
 
 // Apagar monta o cabeçalho Set-Cookie que remove o cookie da sessão.
 func (c *Cookies) Apagar(req *http.Request) string {
 	return c.Escrever(req, "", 0)
+}
+
+// LerConfianca devolve o token do cookie de navegador confiável (30 dias), rejeitando duplicatas e formatos inválidos.
+func (c *Cookies) LerConfianca(req *http.Request) string {
+	return c.lerPorNome(req, c.nomeConfianca(req))
+}
+
+// EscreverConfianca monta o cabeçalho Set-Cookie do navegador confiável (__Host-vale-confianca em produção).
+func (c *Cookies) EscreverConfianca(req *http.Request, token string, segundos int) string {
+	return c.escreverPorNome(req, c.nomeConfianca(req), token, segundos)
+}
+
+// ApagarConfianca monta o cabeçalho Set-Cookie que remove o cookie de navegador confiável.
+func (c *Cookies) ApagarConfianca(req *http.Request) string {
+	return c.EscreverConfianca(req, "", 0)
 }
 
 // Origem classifica a origem do pedido: "propria", "nenhuma", "sem_https" ou "outra".

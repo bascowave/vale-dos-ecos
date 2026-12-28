@@ -35,6 +35,7 @@ go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 - [ ] Entrar com uma conta de teste criada antes da atualização. O cookie `__Host-vale` aparece com `Secure` e `HttpOnly`.
 - [ ] Recarregar mantém dentro; sair numa aba tira das outras.
 - [ ] Uma chave `eco_` antiga e um aplicativo já conectado respondem.
+- [ ] Com `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` definidos: ativar a verificação em duas etapas em Perfil → Conta → Segurança da conta, baixar os 8 códigos de recuperação, entrar novamente marcando "Confiar neste navegador por 30 dias" (`__Host-vale-confianca` com `Secure` e `HttpOnly`) e confirmar que ações sensíveis (troca de senha, consentimento OAuth, chave Eco e exclusão de conta) continuam pedindo o código de 6 dígitos quando passam 5 minutos.
 - [ ] TLS da borda: `openssl s_client -connect <site>:443 -tls1_3 -groups X25519MLKEM768 </dev/null` (OpenSSL 3.5 ou mais novo) conclui e mostra esse grupo. Confira também o trecho entre a borda e o servidor. Sem os dois, não diga que o transporte é pós-quântico.
 
 ## 4. Voltar atrás

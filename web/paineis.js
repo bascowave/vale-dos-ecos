@@ -5,6 +5,7 @@ import { criarConquistas } from './conquistas.js';
 import { busto, pintarRetrato } from './personagem.js';
 import { criarEventos } from './eventos.js';
 import { criarAgenda } from './agenda.js';
+import { garantirStepUp } from './seguranca.js';
 import { el } from './dom.js';
 export { el };
 
@@ -515,7 +516,7 @@ export function criarPaineis(J) {
   // Redesenha só quando os dados do painel mudam, e nunca enquanto se digita nele.
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu; pedirRota();
-    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(contaDoContrato).map(c => [c.id, c.aceito, c.feito, c.pronto, c.entregue, c.disponivel]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
+    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida, J.mfa]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(contaDoContrato).map(c => [c.id, c.aceito, c.feito, c.pronto, c.entregue, c.disponivel]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
     const s = aberto + JSON.stringify([dados, falando?.id, aberto === 'contratos' && Object.keys(e.quadros).filter(id => pertoDe(encarregado(id))), falando && [e.conserto, e.ouro, e.espacos, ampliando()]]); if (s === assinatura) return;
     if (!forcar && $('#painel').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select')) return;
     assinatura = s; $('#painel h2').textContent = falando ? falando.nome : MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; const partes = [falando && aberto !== 'contratos' && saudacao(falando), ...PAINEIS[aberto]()].flat(Infinity).filter(Boolean), rodape = partes.filter(p => p.classList?.contains('detalhe'));
@@ -544,6 +545,44 @@ export function criarPaineis(J) {
     const vaga = ([s, r, molde]) => el('div', { class: 'peca' }, equipado[s] ? peca(equipado[s]) : el('div', { class: 'vaga falta', title: `Sem ${r.toLowerCase()}`, role: 'img', ariaLabel: `Sem ${r.toLowerCase()}` }, img(molde)), el('span', { class: 'fraco' }, r));
     return el('div', { class: 'boneco' }, el('div', {}, VESTE.slice(0, 3).map(vaga)), pintarRetrato(el('canvas', { class: 'retrato', role: 'img', ariaLabel: `Retrato de ${dono}` }), aparencia, equipado), el('div', {}, VESTE.slice(3).map(vaga)));
   }
+  let mfaEm = 0, mfaDe = null;
+  function verMfa() {
+    mfaEm = performance.now();
+    mfaDe = J.id;
+    J.atualizarMfa?.();
+  }
+  function cartaoSeguranca() {
+    if (mfaDe !== J.id || performance.now() - mfaEm > 15_000) verMfa();
+    const s = J.mfa;
+    if (!s) {
+      return el('div', { class: 'cartao' },
+        el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'fraco' }, 'Verificando…')),
+        el('p', { class: 'fraco' }, 'Verificação em duas etapas por aplicativo autenticador.'));
+    }
+    if (!s.disponivel && !s.ativo) {
+      return el('div', { class: 'cartao' },
+        el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status indisponivel' }, 'Indisponível')),
+        el('p', { class: 'fraco' }, 'A verificação em duas etapas não está ativada neste servidor.'));
+    }
+    if (!s.ativo) {
+      return el('div', { class: 'cartao' },
+        el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status desativada' }, 'Desativada')),
+        el('p', { class: 'fraco' }, 'Proteja sua conta com um aplicativo autenticador na entrada e em ações sensíveis.'),
+        el('div', { class: 'acoes' }, el('button', { class: 'fino forte', onclick: () => J.abrirSeguranca() }, 'Ativar autenticador')));
+    }
+    const rest = s.codigosRestantes ?? 0;
+    const disp = s.dispositivosAtivos ?? 0;
+    const avisoCodigos = rest === 0
+      ? 'Nenhum código de recuperação restante: gere novos para não perder o acesso.'
+      : rest <= 2
+        ? `Resta${rest === 1 ? '' : 'm'} ${rest} código${rest === 1 ? '' : 's'} de recuperação: gere novos para não perder o acesso.`
+        : `Códigos de recuperação: ${rest} de 8 · ${disp === 0 ? 'nenhum navegador confiável' : `${disp} navegador${disp === 1 ? ' confiável' : 'es confiáveis'}`}.`;
+    return el('div', { class: 'cartao' },
+      el('div', { class: 'linha' }, el('strong', {}, 'Segurança da conta'), el('span', { class: 'mfa-status ativa' }, 'Ativa')),
+      el('p', { class: rest <= 2 ? 'erro' : 'fraco' }, avisoCodigos),
+      rest <= 2 && disp > 0 ? el('p', { class: 'fraco' }, `${disp} navegador${disp === 1 ? ' confiável ativo' : 'es confiáveis ativos'}.`) : null,
+      el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.abrirSeguranca() }, 'Gerenciar segurança')));
+  }
   function fichaDePerfil() {
     const p = perfil, m = J.mundo, eu = !quem; if (!p) return [el('p', { class: 'fraco' }, 'Procurando…')];
     const e = J.eu, niveis = Object.entries(p.niveis), [melhor, topo] = niveis.reduce((a, b) => (b[1] > a[1] ? b : a)), t = TITULOS.find(q => topo >= q[0])[1];
@@ -561,7 +600,7 @@ export function criarPaineis(J) {
       el('h3', {}, 'História'), el('div', { class: 'numeros' }, num1(abates.reduce((s, q) => s + q[1], 0), 'criaturas vencidas'), num1(p.historia.missoes, 'missões'), num1(p.historia.contratos, 'contratos'), num1(p.historia.coletados, 'itens reunidos'), num1(p.historia.mortes, 'quedas')),
       abates.length ? el('p', {}, `Mais enfrentou: ${abates.slice(0, 3).map(([k, n]) => `${m.criaturas[k]?.nome ?? k} (${num(n)})`).join(', ')}.`) : null,
       el('p', { class: 'fraco' }, `No vale desde ${data(p.criado)}.${p.historia.desde - p.criado > 86_400_000 ? ` Os números da história contam a partir de ${data(p.historia.desde)}.` : ''}`),
-      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), el('div', {}, el('button', { onclick: () => J.trocarSenha() }, 'Trocar senha')), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), el('div', {}, el('button', { class: 'fino', onclick: () => J.excluirConta() }, 'Excluir minha conta'))] : []),
+      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), cartaoSeguranca(), el('div', {}, el('button', { onclick: () => J.trocarSenha() }, 'Trocar senha')), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), el('div', {}, el('button', { class: 'fino', onclick: () => J.excluirConta() }, 'Excluir minha conta'))] : []),
     ];
   }
 
@@ -819,7 +858,17 @@ export function criarPaineis(J) {
           : q.pronta ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(id)]) }, e ? 'Entregar' : 'Concluir')
           : !chefe && e.tipo !== 'dizer' && el('button', { class: 'fino', onclick: () => plano(e.tipo === 'visitar' || e.tipo === 'escutar' ? [{ acao: 'ir', alvo: e.alvo }] : e.tipo === 'desafio' ? [{ acao: 'desafio', alvo: e.alvo }] : [...cumprir({ ...e, feito: q.feito }), ...(e.tipo === 'entregar' ? [entregarEm(id)] : [])]) }, 'Mandar o Eco')));
   }
-  const gerarChave = async () => { try { J.chaveNova = (await J.api('/api/chave')).chave; J.temChave = true; desenhar(true); } catch (x) { J.avisar(x.message, 'ruim'); } };
+  const gerarChave = async () => {
+    try {
+      const r = await garantirStepUp(
+        () => J.api('/api/chave'),
+        { motivo: 'Confirme o código do autenticador para gerar a chave do agente.' },
+      );
+      J.chaveNova = r.chave; J.temChave = true; desenhar(true);
+    } catch (x) {
+      if (!x.canceladoStepUp) J.avisar(x.message, 'ruim');
+    }
+  };
   function cartaoDeRevanche(r, comLugar) {
     const d = J.mundo.desafios[r.id], c = J.mundo.criaturas[r.id];
     return el('div', { class: 'cartao' },
