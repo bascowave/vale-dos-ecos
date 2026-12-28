@@ -175,7 +175,8 @@ type EstadoPlano struct {
 	Breve        bool                `json:"breve,omitempty"`
 	// FeitoAntes é quanto o passo já tinha feito quando o fôlego mudou: o ritmo medido conta dali.
 	FeitoAntes int `json:"feitoAntes,omitempty"`
-	// Pendencias são os passos que seguiram sem fazer tudo, por índice. O fim do plano as repete.
+	// Pendencias são os passos que seguiram sem fazer tudo, por índice. O fim do plano as repete; as de contrato
+	// passam antes por pendenciasAoFim, que troca a foto do passo pela situação de agora.
 	Pendencias map[int]string `json:"pendencias,omitempty"`
 	// Guardados é o que o próprio plano levou ao cofre sem um passo pedir: conta para o depositar com quantidade.
 	Guardados map[string]int `json:"guardados,omitempty"`
@@ -190,10 +191,54 @@ func (e *EstadoPlano) anotarPendencia(texto string) {
 	e.Pendencias[e.Indice] = texto
 }
 
-func (e *EstadoPlano) pendencias() []string {
+const nadaEntregue = "nada foi entregue: "
+
+var numeroDeContrato = regexp.MustCompile(`contrato #(\d+)`)
+
+// pendenciasAoFim lista o que o plano deixou por fazer. O texto anotado num passo de contrato envelhece: outro passo,
+// ou uma ordem breve no meio, pode completar o contrato. Por isso dele só valem os números; a situação sai da lista
+// de contratos, uma vez por contrato, e o que não está mais em andamento não aparece.
+func (m *Mundo) pendenciasAoFim(p *Jogador, e *EstadoPlano) []string {
+	citados := map[int][]int64{} // passo → contratos que a anotação dele cita
+	dono := map[int64]int{}      // contrato → passo que fala por ele: o último parcial ou, sem parcial, o último em massa
+	for i, passo := range e.Plano.Passos {
+		if passo.Acao != "entregar_parcial" && passo.Acao != "entregar_contratos" {
+			continue
+		}
+		for _, n := range numeroDeContrato.FindAllStringSubmatch(e.Pendencias[i], -1) {
+			id, _ := strconv.ParseInt(n[1], 10, 64)
+			citados[i] = append(citados[i], id)
+			if antes, ok := dono[id]; !ok || passo.Acao == "entregar_parcial" || e.Plano.Passos[antes].Acao != "entregar_parcial" {
+				dono[id] = i
+			}
+		}
+	}
 	out := []string{}
-	for i := range e.Plano.Passos {
-		if s := e.Pendencias[i]; s != "" {
+	for i, passo := range e.Plano.Passos {
+		s := e.Pendencias[i]
+		if len(citados[i]) > 0 {
+			partes := []string{}
+			for _, id := range citados[i] {
+				x := contratoAceito(p.D.Contratos, id)
+				if x == nil || dono[id] != i {
+					continue
+				}
+				if passo.Acao == "entregar_parcial" {
+					partes = append(partes, parcialEmAberto(*x))
+				} else {
+					partes = append(partes, m.Contratos.situacao(p, *x))
+				}
+			}
+			if len(partes) == 0 {
+				continue
+			}
+			prefixo := ""
+			if strings.HasPrefix(s, nadaEntregue) {
+				prefixo = nadaEntregue
+			}
+			s = prefixo + juntar(partes, ", ") + "."
+		}
+		if s != "" {
 			out = append(out, fmt.Sprintf("passo %d, %s", i+1, s))
 		}
 	}
