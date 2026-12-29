@@ -1,14 +1,14 @@
 // Excluir a conta: a janela aberta no Perfil e a página /excluir-conta, para quem não tem o jogo instalado.
 import { el } from './dom.js';
 import { criarCampoCodigo, cuidarDaSenha, pedir } from './sessao.js';
-import { concluirSocial, iconeGoogle, iniciarGoogle, lerRetornoSocial, provedores } from './social.js';
+import { concluirSocial, iconeApple, iconeGoogle, iniciarSocial, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
 const quando = ms => new Date(ms).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 function mostrarDesativada(lugar, apagaEm, { aoFechar, aoExcluir, modoSocial = false } = {}) {
   const titulo = el('h2', { tabIndex: -1 }, 'Conta desativada');
   const voltaTexto = modoSocial
-    ? 'Mudou de ideia? Até lá, entre no jogo de novo com a mesma conta Google: a exclusão é cancelada e seu personagem volta como estava.'
+    ? 'Mudou de ideia? Até lá, entre no jogo de novo com a mesma conta: a exclusão é cancelada e seu personagem volta como estava.'
     : 'Mudou de ideia? Até lá, entre no jogo com o mesmo nome e senha: a exclusão é cancelada e seu personagem volta como estava.';
   lugar.replaceChildren(
     titulo,
@@ -121,8 +121,8 @@ export function abrirDesafioExclusaoMfa({ desafio, nome = '', aoExcluir }) {
   });
 }
 
-/** Explica, pede a senha (ou Google / confirmação de nome + MFA quando ativo) e troca pela data final. */
-function montar({ nome = '', temSenha = true, googleAtivo = false, temGoogle = false, aoExcluir, aoFechar }) {
+/** Explica, pede a senha (ou Google/Apple / confirmação de nome + MFA quando ativo) e troca pela data final. */
+function montar({ nome = '', temSenha = true, googleAtivo = false, temGoogle = false, appleAtivo = false, temApple = false, aoExcluir, aoFechar }) {
   const lugar = el('div', { class: 'exclusao' });
   const erro = el('p', { id: 'ex-erro', class: 'erro', role: 'alert' });
   const avisosBase = [
@@ -133,35 +133,47 @@ function montar({ nome = '', temSenha = true, googleAtivo = false, temGoogle = f
   ];
 
   let ocupado = false;
+  const botaoExcluirSocial = (provedor, origem, alvoErro) => {
+    const nomeProv = nomeProvedor(provedor);
+    let armado = false, armadoEm = 0, timer = 0;
+    const rotulo = el('span', {}, `Excluir com ${nomeProv}`);
+    const icone = provedor === 'apple' ? iconeApple() : iconeGoogle();
+    const btn = el('button', {
+      type: 'button',
+      class: 'btn-social',
+      onclick: async () => {
+        if (ocupado) return;
+        alvoErro.textContent = '';
+        if (!armado) {
+          armado = true; armadoEm = performance.now(); btn.classList.add('certeza'); rotulo.textContent = 'Confirmar?';
+          clearTimeout(timer);
+          timer = setTimeout(() => { armado = false; btn.classList.remove('certeza'); rotulo.textContent = `Excluir com ${nomeProv}`; }, 4000);
+          return;
+        }
+        if (performance.now() - armadoEm < 350) return;
+        clearTimeout(timer); ocupado = true; btn.disabled = true; rotulo.textContent = `Abrindo ${nomeProv}…`;
+        try { await iniciarSocial(provedor, { acao: 'excluir', origem }); }
+        catch (x) { ocupado = false; armado = false; btn.classList.remove('certeza'); btn.disabled = false; rotulo.textContent = `Excluir com ${nomeProv}`; alvoErro.textContent = x.message; }
+      },
+    }, icone, rotulo);
+    return btn;
+  };
+
   // Conta autenticada dentro do jogo SEM senha local
   if (nome && !temSenha) {
-    if (googleAtivo && temGoogle) {
-      let armado = false, armadoEm = 0, timer = 0;
-      const rotulo = el('span', {}, 'Excluir com Google');
-      const btnGoogle = el('button', {
-        type: 'button',
-        class: 'btn-social',
-        onclick: async () => {
-          if (ocupado) return;
-          if (!armado) {
-            armado = true; armadoEm = performance.now(); btnGoogle.classList.add('certeza'); rotulo.textContent = 'Confirmar?';
-            clearTimeout(timer);
-            timer = setTimeout(() => { armado = false; btnGoogle.classList.remove('certeza'); rotulo.textContent = 'Excluir com Google'; }, 4000);
-            return;
-          }
-          if (performance.now() - armadoEm < 350) return;
-          clearTimeout(timer); ocupado = true; btnGoogle.disabled = true; rotulo.textContent = 'Abrindo Google…'; erro.textContent = '';
-          try { await iniciarGoogle({ acao: 'excluir', origem: 'jogo' }); }
-          catch (x) { ocupado = false; armado = false; btnGoogle.classList.remove('certeza'); btnGoogle.disabled = false; rotulo.textContent = 'Excluir com Google'; erro.textContent = x.message; }
-        },
-      }, iconeGoogle(), rotulo);
+    const provs = [];
+    if (googleAtivo && temGoogle) provs.push('google');
+    if (appleAtivo && temApple) provs.push('apple');
+    if (provs.length > 0) {
+      const botoesProv = provs.map(p => botaoExcluirSocial(p, 'jogo', erro));
+      const nomesProv = provs.map(nomeProvedor).join(' ou ');
       const bloco = el('div', { class: 'exclusao' },
         ...avisosBase,
-        el('p', {}, `Sua conta ${nome} não usa senha local. Confirme entrando novamente na sua conta Google para desativar o personagem.`),
+        el('p', {}, `Sua conta ${nome} não usa senha local. Confirme entrando novamente na sua conta ${nomesProv} para desativar o personagem.`),
         erro,
-        el('div', { class: 'botoes' }, btnGoogle, aoFechar && el('button', { type: 'button', onclick: () => { if (!ocupado) aoFechar(); } }, 'Cancelar')));
+        el('div', { class: 'botoes' }, ...botoesProv, aoFechar && el('button', { type: 'button', onclick: () => { if (!ocupado) aoFechar(); } }, 'Cancelar')));
       lugar.append(bloco);
-      return { lugar, foco: btnGoogle, erro, ocupado: () => ocupado };
+      return { lugar, foco: botoesProv[0], erro, ocupado: () => ocupado };
     }
 
     // Fallback seguro quando conta não tem senha e o provedor social está desligado
@@ -251,33 +263,18 @@ function montar({ nome = '', temSenha = true, googleAtivo = false, temGoogle = f
   cSenha.addEventListener('input', () => cSenha.removeAttribute('aria-invalid'));
   cuidarDaSenha(cSenha, olho, caps); lugar.append(form, socialWrap);
 
-  // Na página pública /excluir-conta, oferece também exclusão para quem entra pelo Google
+  // Na página pública /excluir-conta, oferece também exclusão para quem entra pelo Google ou Apple
   if (!nome) {
     provedores().then(p => {
-      if (!p.google) return;
-      let armado = false, armadoEm = 0, indo = false, timer = 0;
+      const provs = [];
+      if (p.google) provs.push('google');
+      if (p.apple) provs.push('apple');
+      if (!provs.length) return;
       const errSocial = el('p', { class: 'erro', role: 'alert' });
       const divOu = el('div', { class: 'divisor-ou', ariaHidden: 'true' }, el('span', {}, 'ou'));
-      const rotulo = el('span', {}, 'Excluir com Google');
-      const btn = el('button', {
-        type: 'button',
-        class: 'btn-social',
-        onclick: async () => {
-          if (indo) return;
-          errSocial.textContent = '';
-          if (!armado) {
-            armado = true; armadoEm = performance.now(); btn.classList.add('certeza'); rotulo.textContent = 'Confirmar?';
-            clearTimeout(timer);
-            timer = setTimeout(() => { armado = false; btn.classList.remove('certeza'); rotulo.textContent = 'Excluir com Google'; }, 4000);
-            return;
-          }
-          if (performance.now() - armadoEm < 350) return;
-          clearTimeout(timer); indo = true; btn.disabled = true; rotulo.textContent = 'Abrindo Google…';
-          try { await iniciarGoogle({ acao: 'excluir', origem: 'excluir' }); }
-          catch (x) { indo = false; armado = false; btn.disabled = false; btn.classList.remove('certeza'); rotulo.textContent = 'Excluir com Google'; errSocial.textContent = x.message; }
-        },
-      }, iconeGoogle(), rotulo);
-      socialWrap.replaceChildren(divOu, el('p', { class: 'fraco' }, 'Entrou com Google e não tem senha local? Confirme diretamente na sua conta Google.'), btn, errSocial);
+      const botoes = provs.map(prov => botaoExcluirSocial(prov, 'excluir', errSocial));
+      const nomesProv = provs.map(nomeProvedor).join(' ou ');
+      socialWrap.replaceChildren(divOu, el('p', { class: 'fraco' }, `Entrou com ${nomesProv} e não tem senha local? Confirme diretamente na sua conta externa.`), ...botoes, errSocial);
       socialWrap.hidden = false;
     });
   }
@@ -296,10 +293,10 @@ function montar({ nome = '', temSenha = true, googleAtivo = false, temGoogle = f
   };
 }
 
-export function abrirExclusao({ nome, temSenha = true, googleAtivo = false, temGoogle = false, aoExcluir }) {
+export function abrirExclusao({ nome, temSenha = true, googleAtivo = false, temGoogle = false, appleAtivo = false, temApple = false, aoExcluir }) {
   const focoAntes = document.activeElement;
   const d = el('dialog', { id: 'excluir', ariaLabel: 'Excluir minha conta' });
-  const { lugar, foco, ocupado } = montar({ nome, temSenha, googleAtivo, temGoogle, aoExcluir, aoFechar: () => d.close() });
+  const { lugar, foco, ocupado } = montar({ nome, temSenha, googleAtivo, temGoogle, appleAtivo, temApple, aoExcluir, aoFechar: () => d.close() });
   d.append(lugar);
   d.addEventListener('cancel', ev => { if (ocupado()) ev.preventDefault(); });
   d.addEventListener('close', () => { d.remove(); if (focoAntes && focoAntes !== document.body && focoAntes.isConnected) focoAntes.focus({ preventScroll: true }); });

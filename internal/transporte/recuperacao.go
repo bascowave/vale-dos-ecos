@@ -132,7 +132,7 @@ func (s *Servidor) apiEmailConfirmar(w http.ResponseWriter, req *http.Request) {
 		erroJSON(w, 400, "Link de confirmação inválido.")
 		return
 	}
-	_, email, err := s.banco.ConfirmarVerificacaoEmail(tok)
+	conta, email, err := s.banco.ConfirmarVerificacaoEmail(tok)
 	if errors.Is(err, jogo.ErrTokenRecuperacaoInvalid) {
 		erroJSON(w, 410, "Este link venceu ou já foi usado. Peça um novo em Perfil → Conta.")
 		return
@@ -145,6 +145,7 @@ func (s *Servidor) apiEmailConfirmar(w http.ResponseWriter, req *http.Request) {
 		erroJSON(w, 500, "Erro interno.")
 		return
 	}
+	s.registrarSeguranca(conta, jogo.EventoEmailVerificado, s.rotuloDispositivo(req))
 	responderJSON(w, 200, map[string]any{"ok": true, "email": email})
 }
 
@@ -328,6 +329,7 @@ func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Reques
 	s.rede.EncerrarSessoesDaConta(conta, "")
 	s.porNome.Esquecer(strings.ToLower(nome))
 	s.porNome.Esquecer("senha|" + strconv.FormatInt(conta, 10))
+	s.registrarSeguranca(conta, jogo.EventoSenhaRecuperada, s.rotuloDispositivo(req))
 	if origem == "propria" && s.cookies.LerConfianca(req) != "" {
 		adicionarCookies(w, s.cookies.ApagarConfianca(req))
 	}

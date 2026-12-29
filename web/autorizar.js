@@ -2,7 +2,7 @@
 import { el } from './dom.js';
 import { garantirStepUp } from './seguranca.js';
 import { ligarAcesso, pedir, trocarAntigo } from './sessao.js';
-import { blocoGoogle, concluirSocial, iniciarGoogle, lerRetornoSocial, provedores } from './social.js';
+import { blocoSocial, concluirSocial, iniciarApple, iniciarGoogle, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
 const $ = s => document.querySelector(s), pedido = new URLSearchParams(location.search).get('pedido') ?? '';
 // "Usar outro personagem" vale só para este pedido: o token fica nesta variável, a sessão do jogo não muda e ele é encerrado no fim.
@@ -54,10 +54,14 @@ const resetarAcesso = ligarAcesso(
 const socialBox = $('#acesso-social');
 if (socialBox) {
   provedores().then(p => {
-    if (!p.google) return;
-    socialBox.replaceChildren(...blocoGoogle({
-      texto: 'Entrar com Google',
-      aoClicar: () => iniciarGoogle({ acao: 'autorizar', pedido, outro }),
+    if (!p.google && !p.apple) return;
+    socialBox.replaceChildren(...blocoSocial({
+      google: p.google,
+      apple: p.apple,
+      textoGoogle: 'Entrar com Google',
+      textoApple: 'Entrar com Apple',
+      aoGoogle: () => iniciarGoogle({ acao: 'autorizar', pedido, outro }),
+      aoApple: () => iniciarApple({ acao: 'autorizar', pedido, outro }),
       aoErro: x => { $('#acesso-erro').textContent = x.message; },
     }));
     socialBox.hidden = false;
@@ -81,7 +85,7 @@ if (ret?.erro) {
     } else if (r.estado === 'cadastro') {
       mostrar('porta');
       $('#acesso-erro').replaceChildren(
-        'Essa conta Google ainda não tem personagem no vale. ',
+        `Essa conta ${nomeProvedor(r.provedor)} ainda não tem personagem no vale. `,
         el('a', { href: '/' }, 'Crie seu personagem primeiro'),
         ' e depois volte ao aplicativo.',
       );

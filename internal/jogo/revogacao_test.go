@@ -111,4 +111,59 @@ func TestRevogacaoDuranteLeituraNaoFicaNoCache(t *testing.T) {
 			t.Fatal("a sessão apagada continuou valendo pelo cache")
 		}
 	})
+
+	t.Run("sessão revogada por id público", func(t *testing.T) {
+		token, err := b.CriarSessaoDetalhada(conta, 0, "Chrome · Linux", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessoes, err := b.ListarSessoesAtivas(conta, token, 0)
+		if err != nil || len(sessoes) == 0 {
+			t.Fatalf("ListarSessoesAtivas: %v len=%d", err, len(sessoes))
+		}
+		var idPub string
+		for _, s := range sessoes {
+			if s.Atual {
+				idPub = s.ID
+				break
+			}
+		}
+		if idPub == "" {
+			t.Fatal("sessão atual sem id público")
+		}
+		b.sessoesCache.Delete(resumo(token))
+		noMeio(func() {
+			if _, _, ok, err := b.RevogarSessaoPorID(conta, idPub); err != nil || !ok {
+				t.Errorf("RevogarSessaoPorID: ok=%v err=%v", ok, err)
+			}
+		})
+		b.ContaDaSessao(token)
+		if _, ok := b.ContaDaSessao(token); ok {
+			t.Fatal("a sessão revogada por id público continuou valendo pelo cache")
+		}
+	})
+
+	t.Run("outras sessões revogadas durante leitura", func(t *testing.T) {
+		atual, err := b.CriarSessaoDetalhada(conta, 0, "Firefox · Linux", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		outra, err := b.CriarSessaoDetalhada(conta, 0, "Safari · iPhone", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.sessoesCache.Delete(resumo(outra))
+		noMeio(func() {
+			if _, err := b.RevogarOutrasSessoes(conta, atual); err != nil {
+				t.Error(err)
+			}
+		})
+		b.ContaDaSessao(outra)
+		if _, ok := b.ContaDaSessao(outra); ok {
+			t.Fatal("a outra sessão revogada continuou valendo pelo cache")
+		}
+		if c, ok := b.ContaDaSessao(atual); !ok || c != conta {
+			t.Fatalf("a sessão atual deveria continuar válida: %d %v", c, ok)
+		}
+	})
 }

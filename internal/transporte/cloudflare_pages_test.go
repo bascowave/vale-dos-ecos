@@ -59,6 +59,8 @@ func TestContratoCloudflarePages(t *testing.T) {
 	for _, trecho := range []string{
 		"X-Content-Type-Options: nosniff",
 		"Referrer-Policy: no-referrer",
+		"X-Frame-Options: DENY",
+		"Permissions-Policy: camera=(), microphone=(), geolocation=()",
 		"Content-Security-Policy: " + csp,
 		"! Cache-Control",
 		"Cache-Control: public, max-age=604800",

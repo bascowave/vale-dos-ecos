@@ -106,7 +106,11 @@ var esquemaPostgres = []string{
 		token TEXT PRIMARY KEY,
 		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
 		expira BIGINT NOT NULL,
-		mfa_em BIGINT
+		mfa_em BIGINT,
+		id_publico TEXT NOT NULL DEFAULT '',
+		rotulo TEXT NOT NULL DEFAULT '',
+		criado BIGINT NOT NULL DEFAULT 0,
+		ultimo_uso BIGINT NOT NULL DEFAULT 0
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessoes_conta ON sessoes (conta)`,
 	`CREATE INDEX IF NOT EXISTS idx_sessoes_expira ON sessoes (expira)`,
@@ -132,10 +136,20 @@ var esquemaPostgres = []string{
 		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
 		criado BIGINT NOT NULL,
 		expira BIGINT NOT NULL,
-		usado_em BIGINT NOT NULL
+		usado_em BIGINT NOT NULL,
+		id_publico TEXT NOT NULL DEFAULT '',
+		rotulo TEXT NOT NULL DEFAULT ''
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta ON mfa_dispositivos (conta)`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_expira ON mfa_dispositivos (expira)`,
+	`CREATE TABLE IF NOT EXISTS eventos_seguranca (
+		id BIGSERIAL PRIMARY KEY,
+		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL,
+		detalhe TEXT NOT NULL DEFAULT '',
+		criado BIGINT NOT NULL
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_eventos_seguranca_conta ON eventos_seguranca (conta, criado DESC, id DESC)`,
 	`CREATE TABLE IF NOT EXISTS chaves (
 		conta BIGINT PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
 		chave TEXT NOT NULL UNIQUE,
@@ -376,6 +390,9 @@ func (b *Banco) prepararPostgres(ctx context.Context) error {
 		return err
 	}
 	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirDispositivosESeguranca(ctx); err != nil {
 		return err
 	}
 

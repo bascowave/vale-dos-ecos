@@ -128,6 +128,7 @@ type Banco struct {
 	txOwner          atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
 	txMu             sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
 	sessoesCache     sync.Map      // hash(token) -> sessaoCacheEntry
+	sessoesToque     sync.Map      // hash(token) -> int64 último toque de ultimo_uso (throttle 5 min)
 	chavesCache      sync.Map      // hash(chave) -> int64 (conta)
 	oauthAcessoCache sync.Map      // hash(token) -> TokenOAuthRow (somente tipo "acesso")
 	revogacoes       atomic.Uint64 // sobe a cada revogação; ver guardarNoCache
@@ -331,7 +332,7 @@ var esquema = []string{
 		id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE COLLATE NOCASE,
 		senha TEXT NOT NULL, sal TEXT NOT NULL, criado INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS sessoes (
-		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL, mfa_em INTEGER)`,
+		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL, mfa_em INTEGER, id_publico TEXT NOT NULL DEFAULT '', rotulo TEXT NOT NULL DEFAULT '', criado INTEGER NOT NULL DEFAULT 0, ultimo_uso INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE TABLE IF NOT EXISTS mfa_totp (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
 		segredo TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 0, ultimo_passo INTEGER NOT NULL DEFAULT -1,
@@ -345,9 +346,15 @@ var esquema = []string{
 	`CREATE TABLE IF NOT EXISTS mfa_dispositivos (
 		token TEXT PRIMARY KEY,
 		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
-		criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER NOT NULL)`,
+		criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER NOT NULL,
+		id_publico TEXT NOT NULL DEFAULT '', rotulo TEXT NOT NULL DEFAULT '')`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta ON mfa_dispositivos (conta)`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_expira ON mfa_dispositivos (expira)`,
+	`CREATE TABLE IF NOT EXISTS eventos_seguranca (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL, detalhe TEXT NOT NULL DEFAULT '', criado INTEGER NOT NULL)`,
+	`CREATE INDEX IF NOT EXISTS idx_eventos_seguranca_conta ON eventos_seguranca (conta, criado DESC, id DESC)`,
 	`CREATE TABLE IF NOT EXISTS chaves (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE, chave TEXT NOT NULL UNIQUE, criado INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS oauth_clientes (
@@ -465,6 +472,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 		return err
 	}
 	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirDispositivosESeguranca(ctx); err != nil {
 		return err
 	}
 	if !b.manterScrypt {
@@ -1058,33 +1068,7 @@ func (b *Banco) CriarSessao(conta int64) (string, error) {
 // CriarSessaoComMFA cria uma sessão de 30 dias registrando opcionalmente o instante (ms)
 // em que o segundo fator foi verificado (mfaEm <= 0 grava NULL).
 func (b *Banco) CriarSessaoComMFA(conta, mfaEm int64) (string, error) {
-	token, err := tokenAleatorio(32)
-	if err != nil {
-		return "", err
-	}
-	now := agora()
-	expira := now + DiasSessao*msPorDia
-	hash := resumo(token)
-	var mfaArg any
-	var mfaGuardado int64
-	if mfaEm > 0 {
-		mfaArg = mfaEm
-		mfaGuardado = mfaEm
-	}
-	versao := b.revogacoes.Load()
-	travou := b.travaSQLite()
-	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
-		b.destravaSQLite(travou)
-		return "", fmt.Errorf("banco: criar sessão: %w", err)
-	}
-	if _, err := b.exec(`INSERT INTO sessoes (token, conta, expira, mfa_em) VALUES (?, ?, ?, ?)`,
-		hash, conta, expira, mfaArg); err != nil {
-		b.destravaSQLite(travou)
-		return "", fmt.Errorf("banco: criar sessão: %w", err)
-	}
-	b.destravaSQLite(travou)
-	b.guardarNoCache(&b.sessoesCache, hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado}, versao)
-	return token, nil
+	return b.CriarSessaoDetalhada(conta, mfaEm, "", 0)
 }
 
 // guardarNoCache guarda no cache de autenticação algo lido do banco quando b.revogacoes valia versao.
@@ -1104,6 +1088,7 @@ func (b *Banco) guardarNoCache(cache *sync.Map, hash string, valor any, versao u
 func (b *Banco) evictSessao(hash string) {
 	b.revogacoes.Add(1)
 	b.sessoesCache.Delete(hash)
+	b.sessoesToque.Delete(hash)
 }
 
 func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool) {
@@ -1192,6 +1177,7 @@ func (b *Banco) evictSessoesDaConta(conta int64) {
 	b.sessoesCache.Range(func(k, v any) bool {
 		if e, ok := v.(sessaoCacheEntry); ok && e.conta == conta {
 			b.sessoesCache.Delete(k)
+			b.sessoesToque.Delete(k)
 		}
 		return true
 	})

@@ -523,7 +523,8 @@ func (oa *OAuth) derrubar(autorizacao int64) {
 func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 	nao := func(texto string) error { return recusaOAuth{codigo: "invalid_grant", texto: texto} }
 	cliente := q.Get("client_id")
-	if _, ok := oa.banco.ClienteOAuth(cliente); !ok {
+	cli, ok := oa.banco.ClienteOAuth(cliente)
+	if !ok {
 		return nil, recusaOAuth{codigo: "invalid_client", texto: "Aplicativo desconhecido."}
 	}
 	if _, hasRec := q["resource"]; hasRec && q.Get("resource") != oa.Recurso {
@@ -565,7 +566,9 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 		}
 		c.autorizacao = &authID
 		escopos := append([]string(nil), c.escopos...)
+		contaAuth := c.conta
 		oa.mu.Unlock()
+		_ = oa.banco.RegistrarEventoSeguranca(contaAuth, jogo.EventoOAuthAutorizado, cli.Nome, oa.agora())
 		return oa.emitir(authID, escopos, escopos)
 
 	case "refresh_token":
@@ -665,6 +668,7 @@ func (oa *OAuth) Desconectar(conta, id int64) bool {
 	for _, a := range oa.banco.Autorizacoes(conta) {
 		if a.ID == id {
 			oa.derrubar(id)
+			_ = oa.banco.RegistrarEventoSeguranca(conta, jogo.EventoOAuthRevogado, a.Nome, oa.agora())
 			return true
 		}
 	}
@@ -678,6 +682,8 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		w.Header().Set("cache-control", "no-store")
 		w.Header().Set("pragma", "no-cache")
 		w.Header().Set("x-content-type-options", "nosniff")
+		w.Header().Set("referrer-policy", "no-referrer")
+		w.Header().Set("x-frame-options", "DENY")
 		w.WriteHeader(status)
 		b, _ := json.Marshal(corpo)
 		_, _ = w.Write(b)

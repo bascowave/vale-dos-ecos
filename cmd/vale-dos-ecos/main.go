@@ -224,6 +224,18 @@ func main() {
 		os.Exit(1)
 	}
 
+	cfgApple := transporte.ConfigApple{
+		ClientID:      os.Getenv("APPLE_CLIENT_ID"),
+		TeamID:        os.Getenv("APPLE_TEAM_ID"),
+		KeyID:         os.Getenv("APPLE_KEY_ID"),
+		PrivateKeyPEM: os.Getenv("APPLE_PRIVATE_KEY"),
+	}
+	cliApple, err := transporte.NewClienteApple(cfgApple)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	cfg := transporte.Config{
 		Host:         host,
 		Porta:        porta,
@@ -240,6 +252,7 @@ func main() {
 			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
 			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
 		},
+		ClienteApple:  cliApple,
 		EnviadorEmail: envEmail,
 	}
 	srv := transporte.NewServidor(mundo, banco, povo, cfg)

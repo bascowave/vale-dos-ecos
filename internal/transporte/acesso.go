@@ -325,6 +325,21 @@ func (c *Cookies) ApagarOIDC(req *http.Request) string {
 	return c.EscreverOIDC(req, "", 0)
 }
 
+// EscreverOIDCCrossPost cria o cookie curto de transação OIDC para callbacks cross-site via POST
+// (ex.: Sign in with Apple com response_mode=form_post). Em HTTPS usa SameSite=None; Secure para
+// que o navegador envie o cookie no POST vindo de appleid.apple.com; em HTTP local cai para SameSite=Lax.
+func (c *Cookies) EscreverOIDCCrossPost(req *http.Request, token string, segundos int) string {
+	if c.aberto(req) {
+		return c.EscreverOIDC(req, token, segundos)
+	}
+	return c.nomeOIDC(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=None; Secure"
+}
+
+// ApagarOIDCCrossPost remove o cookie temporário de transação OIDC cross-site POST.
+func (c *Cookies) ApagarOIDCCrossPost(req *http.Request) string {
+	return c.EscreverOIDCCrossPost(req, "", 0)
+}
+
 // Origem classifica a origem do pedido: "propria", "nenhuma", "sem_https" ou "outra".
 func (c *Cookies) Origem(req *http.Request, publica string) string {
 	vals := req.Header.Values("Origin")

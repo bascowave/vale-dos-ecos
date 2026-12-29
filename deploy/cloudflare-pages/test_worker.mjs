@@ -57,6 +57,7 @@ function testarRoteamentoEOrigem() {
     '/api/entrar',
     '/api/mfa/verificar',
     '/auth/google/callback',
+    '/auth/apple/callback',
     '/oauth/autorizar',
     '/.well-known/oauth-authorization-server',
     '/mcp',
@@ -170,6 +171,38 @@ async function testarWorkerFetch() {
       assert.equal(setCookies.length, 2, `esperado 2 Set-Cookie, obteve ${setCookies.length}`);
       assert.ok(setCookies.some(c => c.startsWith('__Host-vale=')));
       assert.ok(setCookies.some(c => c.startsWith('__Host-vale-confianca=')));
+    }
+
+    // 3b. POST /auth/apple/callback (form_post) preserva corpo form-urlencoded, Cookie e 303 See Other.
+    {
+      let capturado = null;
+      globalThis.fetch = async (url, init) => {
+        capturado = { url, init, corpo: await new Response(init.body).text() };
+        const h = new Headers();
+        h.set('location', '/#social=ticket-apple');
+        return new Response(null, { status: 303, headers: h });
+      };
+      const formBody = 'code=apple-code-1&state=apple-state-1';
+      const req = new Request('https://valedosecos.com/auth/apple/callback', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          cookie: '__Host-vale-oidc=tok-apple',
+          'cf-connecting-ip': '198.51.100.77',
+        },
+        body: formBody,
+      });
+      const res = await worker.fetch(req, {
+        BACKEND_ORIGIN: 'https://origem.valedosecos.com',
+        PROXY_SEGREDO: 'segredo-borda-muito-forte-1234',
+      });
+      assert.equal(capturado.url, 'https://origem.valedosecos.com/auth/apple/callback');
+      assert.equal(capturado.init.method, 'POST');
+      assert.equal(capturado.init.redirect, 'manual');
+      assert.equal(capturado.init.headers.get('cookie'), '__Host-vale-oidc=tok-apple');
+      assert.equal(capturado.corpo, formBody);
+      assert.equal(res.status, 303);
+      assert.equal(res.headers.get('location'), '/#social=ticket-apple');
     }
 
     // 4. Sem PROXY_SEGREDO no env, remove qualquer X-Vale-Client-IP/Segredo vindo do cliente.

@@ -111,6 +111,7 @@ type conexao struct {
 	// Estado de protocolo e sessão (protegido por stMu, Nível 3).
 	stMu                  sync.Mutex
 	sessao                string
+	sessaoHash            string
 	assiste               bool
 	helloFeito            bool
 	epoch                 uint16
@@ -432,6 +433,8 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCo
 						r.expulsar(c)
 					}
 					r.mundo.Destravar()
+				} else {
+					r.banco.TocarSessao(tok, r.srv.agoraMs())
 				}
 			}
 		}
@@ -476,6 +479,26 @@ func (r *Rede) EncerrarSessao(token string) {
 	for _, c := range alvos {
 		c.stMu.Lock()
 		bate := c.p != nil && c.sessao == token
+		c.stMu.Unlock()
+		if bate {
+			r.expulsar(c)
+		}
+	}
+}
+
+// EncerrarSessaoPorHash expulsa imediatamente todas as abas WebSocket da conta
+// que correspondem ao hash SHA-256 da sessão revogada.
+func (r *Rede) EncerrarSessaoPorHash(conta int64, hash string) {
+	if conta == 0 || hash == "" {
+		return
+	}
+	hashBytes := []byte(hash)
+	alvos := r.snapshotConexoes()
+	r.mundo.Travar()
+	defer r.mundo.Destravar()
+	for _, c := range alvos {
+		c.stMu.Lock()
+		bate := c.p != nil && c.p.D.ID == conta && jogo.Iguais([]byte(c.sessaoHash), hashBytes)
 		c.stMu.Unlock()
 		if bate {
 			r.expulsar(c)
@@ -1585,6 +1608,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 
 		c.stMu.Lock()
 		c.sessao = token
+		c.sessaoHash = jogo.Resumo(token)
 		c.assiste = false
 		c.visto = map[string]int{}
 		clear(c.entVistas)
@@ -1988,6 +2012,7 @@ func (r *Rede) sair(c *conexao) {
 	c.contaID.Store(0)
 	c.stMu.Lock()
 	c.sessao = ""
+	c.sessaoHash = ""
 	c.euInitEnviado = false
 	c.stMu.Unlock()
 }

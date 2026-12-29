@@ -1,8 +1,8 @@
 package transporte
 
-// Fluxo de login social (Google OIDC) compatível com __Host-vale SameSite=Strict:
-// estado PKCE+nonce preso a cookie temporário SameSite=Lax, callback redireciona via
-// 303 See Other com ticket único de 60 s no fragmento (#social=...) e conclusão same-origin.
+// Fluxo de login social (Google OIDC e Sign in with Apple) compatível com __Host-vale SameSite=Strict:
+// estado PKCE/nonce preso a cookie temporário (SameSite=Lax no Google GET; SameSite=None; Secure no Apple form_post),
+// callback redireciona via 303 See Other com ticket único de 60 s no fragmento (#social=...) e conclusão same-origin.
 
 import (
 	"errors"
@@ -48,7 +48,7 @@ type ticketSocial struct {
 	sujeito         string
 	email           string
 	emailVerificado bool
-	nomeGoogle      string
+	nomeSocial      string
 	ate             int64
 }
 
@@ -62,6 +62,7 @@ type cadastroSocial struct {
 // ControladorSocial mantém estados OIDC, handoff tickets de 60 s e tokens de cadastro social.
 type ControladorSocial struct {
 	google *ClienteGoogleOIDC
+	apple  *ClienteApple
 	base   string
 	agora  func() int64
 
@@ -73,9 +74,14 @@ type ControladorSocial struct {
 	once      sync.Once
 }
 
-// NewControladorSocial cria o controlador social com limpeza periódica a cada 60 s.
+// NewControladorSocial cria o controlador social com Google OIDC e limpeza periódica a cada 60 s.
 func NewControladorSocial(google *ClienteGoogleOIDC, base string, agoraFn func() int64) *ControladorSocial {
-	if google == nil || base == "" {
+	return NewControladorSocialProvedores(google, nil, base, agoraFn)
+}
+
+// NewControladorSocialProvedores cria o controlador social com Google OIDC e/ou Sign in with Apple.
+func NewControladorSocialProvedores(google *ClienteGoogleOIDC, apple *ClienteApple, base string, agoraFn func() int64) *ControladorSocial {
+	if (google == nil && apple == nil) || base == "" {
 		return nil
 	}
 	if agoraFn == nil {
@@ -83,6 +89,7 @@ func NewControladorSocial(google *ClienteGoogleOIDC, base string, agoraFn func()
 	}
 	c := &ControladorSocial{
 		google:    google,
+		apple:     apple,
 		base:      strings.TrimRight(base, "/"),
 		agora:     agoraFn,
 		estados:   map[string]*estadoOIDC{},
@@ -143,6 +150,11 @@ func (c *ControladorSocial) RedirectURI() string {
 	return c.base + "/auth/google/callback"
 }
 
+// RedirectURIApple devolve o callback público configurado para Sign in with Apple (form_post).
+func (c *ControladorSocial) RedirectURIApple() string {
+	return c.base + "/auth/apple/callback"
+}
+
 func (c *ControladorSocial) iniciarEstado(est *estadoOIDC) (state, challenge, cookieVal string, ok bool) {
 	verifier := jogo.NovoToken("", 32)
 	nonce := jogo.NovoToken("", 32)
@@ -162,7 +174,7 @@ func (c *ControladorSocial) iniciarEstado(est *estadoOIDC) (state, challenge, co
 	return state, jogo.DesafioPKCE(verifier), cookieVal, true
 }
 
-func (c *ControladorSocial) consumirEstado(state, cookieVal string) (*estadoOIDC, bool) {
+func (c *ControladorSocial) consumirEstado(state, cookieVal, provedor string) (*estadoOIDC, bool) {
 	if state == "" {
 		return nil, false
 	}
@@ -171,6 +183,9 @@ func (c *ControladorSocial) consumirEstado(state, cookieVal string) (*estadoOIDC
 	delete(c.estados, state)
 	c.mu.Unlock()
 	if est == nil || est.ate <= c.agora() {
+		return nil, false
+	}
+	if provedor != "" && est.provedor != provedor {
 		return nil, false
 	}
 	if cookieVal == "" || !jogo.Iguais([]byte(jogo.Resumo(cookieVal)), []byte(est.cookieHash)) {
@@ -280,8 +295,36 @@ func SugerirNomePersonagem(nomeGoogle, email string) string {
 	return ""
 }
 
-func (s *Servidor) socialAtivo() bool {
+func nomeProvedorSocial(provedor string) string {
+	switch provedor {
+	case "apple":
+		return "Apple"
+	default:
+		return "Google"
+	}
+}
+
+func (s *Servidor) googleAtivo() bool {
 	return s.social != nil && s.social.google != nil
+}
+
+func (s *Servidor) appleAtivo() bool {
+	return s.social != nil && s.social.apple != nil
+}
+
+func (s *Servidor) socialAtivo() bool {
+	return s.googleAtivo() || s.appleAtivo()
+}
+
+func (s *Servidor) provedorSocialAtivo(provedor string) bool {
+	switch provedor {
+	case "google":
+		return s.googleAtivo()
+	case "apple":
+		return s.appleAtivo()
+	default:
+		return false
+	}
 }
 
 func destinoRetornoSocial(est *estadoOIDC) string {
@@ -308,6 +351,7 @@ func (s *Servidor) handleGoogleCallback(w http.ResponseWriter, req *http.Request
 	w.Header().Set("cache-control", "no-store")
 	w.Header().Set("referrer-policy", "no-referrer")
 	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("x-frame-options", "DENY")
 	w.Header().Add("set-cookie", s.cookies.ApagarOIDC(req))
 
 	if req.Method != http.MethodGet {
@@ -315,7 +359,7 @@ func (s *Servidor) handleGoogleCallback(w http.ResponseWriter, req *http.Request
 		_, _ = w.Write([]byte("Método não permitido."))
 		return
 	}
-	if !s.socialAtivo() {
+	if !s.googleAtivo() {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("Não encontrado"))
 		return
@@ -325,7 +369,7 @@ func (s *Servidor) handleGoogleCallback(w http.ResponseWriter, req *http.Request
 		return
 	}
 	q := req.URL.Query()
-	est, ok := s.social.consumirEstado(q.Get("state"), s.cookies.LerOIDC(req))
+	est, ok := s.social.consumirEstado(q.Get("state"), s.cookies.LerOIDC(req), "google")
 	if !ok {
 		http.Redirect(w, req, "/#social_erro=sessao", http.StatusSeeOther)
 		return
@@ -358,7 +402,74 @@ func (s *Servidor) handleGoogleCallback(w http.ResponseWriter, req *http.Request
 		sujeito:         claims.Sujeito,
 		email:           claims.Email,
 		emailVerificado: claims.EmailVerificado,
-		nomeGoogle:      claims.Nome,
+		nomeSocial:      claims.Nome,
+	})
+	if !ok {
+		http.Redirect(w, req, dest+"#social_erro=limite", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, req, dest+"#social="+ticket, http.StatusSeeOther)
+}
+
+func (s *Servidor) handleAppleCallback(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("referrer-policy", "no-referrer")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("x-frame-options", "DENY")
+	w.Header().Add("set-cookie", s.cookies.ApagarOIDCCrossPost(req))
+
+	if req.Method != http.MethodPost {
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		_, _ = w.Write([]byte("Método não permitido."))
+		return
+	}
+	if !s.appleAtivo() {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte("Não encontrado"))
+		return
+	}
+	if s.excedeu(req, "social_cb", limiteSocial*2) {
+		http.Redirect(w, req, "/#social_erro=limite", http.StatusSeeOther)
+		return
+	}
+	cb, err := LerCallbackApple(req)
+	if err != nil {
+		http.Redirect(w, req, "/#social_erro=falha", http.StatusSeeOther)
+		return
+	}
+	est, ok := s.social.consumirEstado(cb.State, s.cookies.LerOIDC(req), "apple")
+	if !ok {
+		http.Redirect(w, req, "/#social_erro=sessao", http.StatusSeeOther)
+		return
+	}
+	dest := destinoRetornoSocial(est)
+	if cb.Error != "" {
+		cod := "falha"
+		if cb.Error == "user_cancelled_authorize" || cb.Error == "access_denied" {
+			cod = "cancelado"
+		}
+		http.Redirect(w, req, dest+"#social_erro="+cod, http.StatusSeeOther)
+		return
+	}
+	if cb.Code == "" {
+		http.Redirect(w, req, dest+"#social_erro=falha", http.StatusSeeOther)
+		return
+	}
+	claims, err := s.social.apple.TrocarEValidar(req.Context(), cb.Code, s.social.RedirectURIApple(), est.nonce, cb.Nome)
+	if err != nil {
+		http.Redirect(w, req, dest+"#social_erro=falha", http.StatusSeeOther)
+		return
+	}
+	ticket, ok := s.social.criarTicket(&ticketSocial{
+		provedor:        est.provedor,
+		acao:            est.acao,
+		contaAlvo:       est.contaAlvo,
+		pedidoOAuth:     est.pedidoOAuth,
+		outro:           est.outro,
+		sujeito:         claims.Sujeito,
+		email:           claims.Email,
+		emailVerificado: claims.EmailVerificado,
+		nomeSocial:      claims.Nome,
 	})
 	if !ok {
 		http.Redirect(w, req, dest+"#social_erro=limite", http.StatusSeeOther)
@@ -373,7 +484,7 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 		return
 	}
 	if !s.socialAtivo() {
-		erroJSON(w, 404, "Entrar com Google não está ligado neste servidor.")
+		erroJSON(w, 404, "Login social não está ligado neste servidor.")
 		return
 	}
 	if s.excedeu(req, "social", limiteSocial) {
@@ -393,8 +504,12 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 	if provedor == "" {
 		provedor = "google"
 	}
-	if provedor != "google" {
+	if !jogo.ProvedorSocialValido(provedor) {
 		erroJSON(w, 400, "Esse provedor não está disponível.")
+		return
+	}
+	if !s.provedorSocialAtivo(provedor) {
+		erroJSON(w, 404, "Entrar com "+nomeProvedorSocial(provedor)+" não está ligado neste servidor.")
 		return
 	}
 	acao, _ := j["acao"].(string)
@@ -421,7 +536,7 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 			erroJSON(w, 401, "Entre de novo.")
 			return
 		}
-		if !s.exigirStepUp(w, conta, sessTok, "Confirme o código do autenticador para conectar o Google.") {
+		if !s.exigirStepUp(w, conta, sessTok, "Confirme o código do autenticador para conectar sua conta "+nomeProvedorSocial(provedor)+".") {
 			return
 		}
 		contaAlvo = conta
@@ -449,9 +564,16 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 		erroJSON(w, 503, "Pedidos demais agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
 		return
 	}
-	urlAuth := s.social.google.URLAutorizacao(s.social.RedirectURI(), state, s.social.nonceDoEstado(state), challenge)
+	var urlAuth, setCookie string
+	if provedor == "apple" {
+		urlAuth = s.social.apple.URLAutorizacao(s.social.RedirectURIApple(), state, s.social.nonceDoEstado(state))
+		setCookie = s.cookies.EscreverOIDCCrossPost(req, cookieVal, int(prazoEstadoOIDC/1000))
+	} else {
+		urlAuth = s.social.google.URLAutorizacao(s.social.RedirectURI(), state, s.social.nonceDoEstado(state), challenge)
+		setCookie = s.cookies.EscreverOIDC(req, cookieVal, int(prazoEstadoOIDC/1000))
+	}
 	responderJSON(w, 200, map[string]string{"url": urlAuth}, map[string]string{
-		"set-cookie": s.cookies.EscreverOIDC(req, cookieVal, int(prazoEstadoOIDC/1000)),
+		"set-cookie": setCookie,
 	})
 }
 
@@ -470,7 +592,7 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 		return
 	}
 	if !s.socialAtivo() {
-		erroJSON(w, 404, "Entrar com Google não está ligado neste servidor.")
+		erroJSON(w, 404, "Login social não está ligado neste servidor.")
 		return
 	}
 	if s.excedeu(req, "social", limiteSocial) {
@@ -511,7 +633,7 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 				"cadastro":     cad,
 				"provedor":     tk.provedor,
 				"email":        tk.email,
-				"nomeSugerido": SugerirNomePersonagem(tk.nomeGoogle, tk.email),
+				"nomeSugerido": SugerirNomePersonagem(tk.nomeSocial, tk.email),
 			})
 			return
 		}
@@ -531,9 +653,12 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
+		if voltou {
+			s.registrarSeguranca(conta, jogo.EventoExclusaoCancelada, s.rotuloDispositivo(req))
+		}
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		if tk.acao == "autorizar" && tk.outro {
-			sessTok, err := s.banco.CriarSessao(conta)
+			sessTok, err := s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
 			if err != nil {
 				erroJSON(w, 500, "Erro interno.")
 				return
@@ -564,14 +689,16 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			erroJSON(w, 401, "Entre de novo para concluir o vínculo.")
 			return
 		}
+		nomeProv := nomeProvedorSocial(tk.provedor)
 		if err := s.banco.VincularIdentidadeSocial(contaAtual, tk.provedor, tk.sujeito, tk.email); err != nil {
 			if errors.Is(err, jogo.ErrIdentidadeJaVinculada) {
-				erroJSON(w, 409, "Essa conta Google já está ligada a outro personagem ou você já tem um Google conectado.")
+				erroJSON(w, 409, "Essa conta "+nomeProv+" já está ligada a outro personagem ou você já tem uma conta "+nomeProv+" conectada.")
 				return
 			}
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
+		s.registrarSeguranca(contaAtual, jogo.EventoSocialVinculado, nomeProv+" · "+s.rotuloDispositivo(req))
 		responderJSON(w, 200, map[string]any{
 			"estado":   "vinculado",
 			"provedor": tk.provedor,
@@ -580,17 +707,18 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 		return
 
 	case "excluir":
+		nomeProv := nomeProvedorSocial(tk.provedor)
 		conta, achou, err := s.banco.BuscarContaSocial(tk.provedor, tk.sujeito)
 		if err != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
 		if !achou {
-			erroJSON(w, 404, "Essa conta Google não está ligada a nenhum personagem do vale.")
+			erroJSON(w, 404, "Essa conta "+nomeProv+" não está ligada a nenhum personagem do vale.")
 			return
 		}
 		if tk.contaAlvo > 0 && conta != tk.contaAlvo {
-			erroJSON(w, 403, "A conta Google escolhida não pertence ao personagem conectado.")
+			erroJSON(w, 403, "A conta "+nomeProv+" escolhida não pertence ao personagem conectado.")
 			return
 		}
 		sessTok, daqui, temSessao := s.sessao(req)
@@ -630,6 +758,7 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			erroJSON(w, 500, "Não foi possível excluir a conta agora. Nada mudou; tente de novo.")
 			return
 		}
+		s.registrarSeguranca(conta, jogo.EventoExclusaoAgendada, nomeProv+" · "+s.rotuloDispositivo(req))
 		if temSessao && daqui == conta && origem == "propria" {
 			var conf string
 			if s.cookies.LerConfianca(req) != "" {
@@ -655,7 +784,7 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 		return
 	}
 	if !s.socialAtivo() {
-		erroJSON(w, 404, "Entrar com Google não está ligado neste servidor.")
+		erroJSON(w, 404, "Login social não está ligado neste servidor.")
 		return
 	}
 	if s.excedeu(req, "", s.cfg.LimiteContas) {
@@ -674,9 +803,10 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 	cadTok, _ := j["cadastro"].(string)
 	cad, ok := s.social.consultarCadastro(cadTok)
 	if !ok {
-		erroJSON(w, 410, "Este cadastro venceu. Entre com Google novamente.")
+		erroJSON(w, 410, "Este cadastro venceu. Tente entrar de novo.")
 		return
 	}
+	nomeProv := nomeProvedorSocial(cad.provedor)
 	nome, okNome := j["nome"].(string)
 	nome = strings.TrimSpace(nome)
 	if !okNome || !nomeConta.MatchString(nome) {
@@ -695,7 +825,7 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 	conta, criado, err := s.banco.CadastrarSocial(nome, cad.provedor, cad.sujeito, cad.email)
 	if errors.Is(err, jogo.ErrIdentidadeJaVinculada) {
 		s.social.consumirCadastro(cadTok)
-		erroJSON(w, 409, "Essa conta Google já tem um personagem no vale.")
+		erroJSON(w, 409, "Essa conta "+nomeProv+" já tem um personagem no vale.")
 		return
 	}
 	if err != nil {
@@ -703,7 +833,7 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 		return
 	}
 	if !criado {
-		// Não consome o token de cadastro: a pessoa pode escolher outro nome sem repetir o Google.
+		// Não consome o token de cadastro: a pessoa pode escolher outro nome sem repetir o login externo.
 		erroJSON(w, 409, "Esse nome já tem dono.")
 		return
 	}
@@ -725,7 +855,7 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 		responderJSON(w, 200, map[string]any{"nome": nomeDono, "voltou": false}, map[string]string{"set-cookie": setCookie})
 		return
 	}
-	token, err := s.banco.CriarSessao(conta)
+	token, err := s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
 	if err != nil {
 		erroJSON(w, 500, "Erro interno.")
 		return
@@ -734,9 +864,6 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 }
 
 func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request, token string, conta int64) {
-	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para desconectar o Google.") {
-		return
-	}
 	if s.excedeu(req, "social", limiteSocial) {
 		erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
 		return
@@ -753,6 +880,10 @@ func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request
 	provedor, _ := j["provedor"].(string)
 	if !jogo.ProvedorSocialValido(provedor) {
 		erroJSON(w, 400, "Provedor inválido.")
+		return
+	}
+	nomeProv := nomeProvedorSocial(provedor)
+	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para desconectar sua conta "+nomeProv+".") {
 		return
 	}
 	temSenha, errSenha := s.banco.ContaTemSenha(conta)
@@ -787,7 +918,7 @@ func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request
 	}
 	removeu, err := s.banco.DesvincularIdentidadeSocial(conta, provedor)
 	if errors.Is(err, jogo.ErrUltimoMetodoAcesso) {
-		erroJSON(w, 400, "Crie uma senha antes de desconectar o Google, para não perder o acesso à conta.")
+		erroJSON(w, 400, "Crie uma senha ou mantenha outro acesso conectado antes de desconectar a conta "+nomeProv+", para não perder o acesso à conta.")
 		return
 	}
 	if err != nil {
@@ -798,6 +929,7 @@ func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request
 		erroJSON(w, 404, "Esse provedor não está conectado nesta conta.")
 		return
 	}
+	s.registrarSeguranca(conta, jogo.EventoSocialDesvinculado, nomeProv+" · "+s.rotuloDispositivo(req))
 	responderJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -809,7 +941,8 @@ func (s *Servidor) apiContaAcesso(w http.ResponseWriter, conta int64) {
 	}
 	responderJSON(w, 200, map[string]any{
 		"temSenha":          est.TemSenha,
-		"googleAtivo":       s.socialAtivo(),
+		"googleAtivo":       s.googleAtivo(),
+		"appleAtivo":        s.appleAtivo(),
 		"emailAtivo":        s.emailAtivo(),
 		"email":             est.Email,
 		"emailVerificadoEm": est.EmailVerificadoEm,

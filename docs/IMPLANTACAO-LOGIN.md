@@ -2,7 +2,7 @@
 
 O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha nem entrar de novo. Chaves `eco_` e aplicativos conectados continuam valendo.
 
-**Banco:** ganha a coluna `contas.argon`, a coluna `sessoes.mfa_em`, as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`), as colunas de acesso social e e-mail (`contas.tem_senha`, `contas.email`, `contas.email_verificado_em`) e as tabelas `identidades_sociais` e `tokens_recuperacao`. Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
+**Banco:** ganha a coluna `contas.argon`, as colunas `sessoes.mfa_em`, `sessoes.id_publico`, `sessoes.rotulo`, `sessoes.criado`, `sessoes.ultimo_uso`, `mfa_dispositivos.id_publico`, `mfa_dispositivos.rotulo`, as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`), as colunas de acesso social e e-mail (`contas.tem_senha`, `contas.email`, `contas.email_verificado_em`), as tabelas `identidades_sociais` e `tokens_recuperacao`, e a trilha de segurança (`eventos_seguranca`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
 
 ## 1. Antes
 
@@ -36,6 +36,7 @@ go run ./cmd/copia-cifrada abrir pasta/vale-<data>.cofre conferencia.db
 - [ ] Recarregar mantém dentro; sair numa aba tira das outras.
 - [ ] Uma chave `eco_` antiga e um aplicativo já conectado respondem.
 - [ ] Com `MFA_ENCRYPTION_KEYS`/`MFA_ENCRYPTION_ACTIVE` definidos: ativar a verificação em duas etapas em Perfil → Conta → Segurança da conta, baixar os 8 códigos de recuperação, entrar novamente marcando "Confiar neste navegador por 30 dias" (`__Host-vale-confianca` com `Secure` e `HttpOnly`) e confirmar que ações sensíveis (troca de senha, consentimento OAuth, chave Eco e exclusão de conta) continuam pedindo o código de 6 dígitos quando passam 5 minutos.
+- [ ] Em Perfil → Conta → Gerenciar segurança: validar a aba **Aparelhos** (listagem de sessões ativas com "Este aparelho" no topo, desconexão individual derrubando a aba WebSocket na hora, "Sair de todos os outros" preservando chave Eco/apps OAuth e remoção individual de navegadores confiáveis) e a aba **Atividade** (registro dos eventos críticos em ordem decrescente).
 - [ ] TLS da borda: `openssl s_client -connect <site>:443 -tls1_3 -groups X25519MLKEM768 </dev/null` (OpenSSL 3.5 ou mais novo) conclui e mostra esse grupo. Confira também o trecho entre a borda e o servidor. Sem os dois, não diga que o transporte é pós-quântico.
 
 ## 4. Voltar atrás
@@ -124,9 +125,9 @@ MFA_ENCRYPTION_ACTIVE="v1"
 - **Somente a chave vazou (sem acesso ao banco):** execute imediatamente a rotação da seção 6.2 para uma nova chave (`v2`) e descarte a `v1` da configuração ativa.
 - **Chave e banco (ou dump) expostos juntos:** rotacione imediatamente para `v2`, revogue sessões e dispositivos confiáveis (`sessoes` e `mfa_dispositivos`) e oriente as contas afetadas a recadastrar o aplicativo autenticador (gerando novo segredo TOTP e novos códigos de recuperação).
 
-## 7. Login com Google e e-mail opcional de recuperação
+## 7. Login social (Google e Apple) e e-mail opcional de recuperação
 
-Os dois recursos são **opcionais** e ficam desligados automaticamente quando as variáveis de ambiente não estão preenchidas. Ambos exigem `URL_PUBLICA` configurada.
+Os recursos abaixo são **opcionais** e ficam desligados automaticamente quando as variáveis de ambiente não estão preenchidas. Todos exigem `URL_PUBLICA` configurada.
 
 ### 7.1 Google OIDC
 
@@ -171,3 +172,24 @@ EMAIL_SMTP_TLS="starttls"   # ou "tls" na porta 465
 
 - [ ] Em Perfil → Conta, adicionar ou remover e-mail exige step-up de MFA quando a conta tem verificação em duas etapas ativa, e envia o link `/recuperar#verificar=...` (validade 30 min, uso único).
 - [ ] Em `/recuperar`, pedir recuperação sempre responde de forma neutra; o link `/recuperar#redefinir=...` (validade 15 min, uso único) redefine a senha, derruba todas as sessões, WebSockets e navegadores confiáveis (`mfa_dispositivos`) abertos, mantendo o MFA ativo e preservando chaves `eco_` e aplicativos OAuth conectados.
+
+### 7.3 Sign in with Apple
+
+No portal Apple Developer (Certificates, Identifiers & Profiles › Identifiers › Services IDs):
+
+- **Domains and Subdomains:** domínio de `URL_PUBLICA` (ex.: `valedosecos.com`)
+- **Return URLs:** `<URL_PUBLICA>/auth/apple/callback` (a Apple envia o callback via `POST` `application/x-www-form-urlencoded`, `response_mode=form_post`)
+- Em **Keys**, crie uma chave com **Sign in with Apple** habilitado e baixe o arquivo `.p8` (PKCS#8 P-256).
+
+Defina em `deploy/.env` (todos os 4 obrigatórios para ativar; vazios mantêm o provedor desligado):
+
+```sh
+APPLE_CLIENT_ID="com.bascowave.valedosecos.web"
+APPLE_TEAM_ID="TEAM123456"
+APPLE_KEY_ID="KEY1234567"
+APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----" # ou base64 do arquivo .p8
+```
+
+- [ ] A tela de entrada (`/`), `/autorizar`, `/excluir-conta` e `Perfil → Conta` passam a exibir **Apple** ao lado de Google (quando ambos estiverem ligados) ou sozinho.
+- [ ] O cookie temporário `__Host-vale-oidc` usa `SameSite=None; Secure` no fluxo Apple para acompanhar o `POST` cross-site (`form_post`) e é apagado imediatamente no retorno `303 See Other`, enquanto a sessão `__Host-vale` permanece `SameSite=Strict`.
+- [ ] Contas criadas via Apple (inclusive com Private Email Relay) seguem o mesmo primeiro acesso, vínculo/desvínculo, MFA/step-up, rótulo de aparelho e trilha de segurança.

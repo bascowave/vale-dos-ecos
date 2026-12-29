@@ -1,29 +1,33 @@
-// Login social (Google OIDC), descoberta de provedores e cartão de acesso/recuperação em Perfil → Conta.
+// Login social (Google OIDC e Sign in with Apple), descoberta de provedores e cartão de acesso/recuperação em Perfil → Conta.
 // Todo DOM usa textContent/createElementNS (zero HTML dinâmico).
 import { el } from './dom.js';
 import { garantirStepUp } from './seguranca.js';
 import { cuidarDaSenha, pedir } from './sessao.js';
 
 const ERROS_SOCIAL = {
-  cancelado: 'Entrada com Google cancelada.',
+  cancelado: 'Entrada cancelada.',
   sessao: 'Este acesso expirou ou foi aberto em outra aba. Tente de novo.',
   limite: 'Muitas tentativas agora. Espere alguns minutos e tente de novo.',
-  falha: 'Não foi possível confirmar sua conta Google agora. Tente de novo.',
+  falha: 'Não foi possível confirmar sua conta externa agora. Tente de novo.',
 };
+
+export function nomeProvedor(provedor) {
+  return provedor === 'apple' ? 'Apple' : 'Google';
+}
 
 let cacheProvedores = null;
 
-/** Consulta quais métodos opcionais (Google, e-mail) estão ligados neste servidor. */
+/** Consulta quais métodos opcionais (Google, Apple, e-mail) estão ligados neste servidor. */
 export async function provedores(forcar = false) {
   if (cacheProvedores && !forcar) return cacheProvedores;
   try {
     const r = await fetch('/api/auth/provedores', { cache: 'no-store' });
-    if (!r.ok) return { google: false, email: false };
+    if (!r.ok) return { google: false, apple: false, email: false };
     const j = await r.json().catch(() => ({}));
-    cacheProvedores = { google: !!j.google, email: !!j.email };
+    cacheProvedores = { google: !!j.google, apple: !!j.apple, email: !!j.email };
     return cacheProvedores;
   } catch {
-    return { google: false, email: false };
+    return { google: false, apple: false, email: false };
   }
 }
 
@@ -40,13 +44,24 @@ export function lerRetornoSocial() {
   return { ticket, erro: '' };
 }
 
-/** Inicia o fluxo Google OIDC no servidor (com cookie SameSite=Lax temporário) e redireciona. */
-export async function iniciarGoogle({ acao = 'entrar', pedido = '', outro = false, origem = '' } = {}) {
-  const chamar = () => pedir('/api/auth/social/iniciar', { provedor: 'google', acao, pedido, outro, origem });
+/** Inicia o fluxo social (Google OIDC ou Sign in with Apple) no servidor e redireciona. */
+export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', outro = false, origem = '' } = {}) {
+  const nome = nomeProvedor(provedor);
+  const chamar = () => pedir('/api/auth/social/iniciar', { provedor, acao, pedido, outro, origem });
   const { url } = acao === 'vincular'
-    ? await garantirStepUp(chamar, { motivo: 'Confirme o código do autenticador para conectar o Google.' })
+    ? await garantirStepUp(chamar, { motivo: `Confirme o código do autenticador para conectar sua conta ${nome}.` })
     : await chamar();
   location.assign(url);
+}
+
+/** Inicia o fluxo Google OIDC no servidor (com cookie SameSite=Lax temporário) e redireciona. */
+export function iniciarGoogle(opcoes = {}) {
+  return iniciarSocial('google', opcoes);
+}
+
+/** Inicia o fluxo Sign in with Apple no servidor e redireciona. */
+export function iniciarApple(opcoes = {}) {
+  return iniciarSocial('apple', opcoes);
 }
 
 /** Consome o handoff ticket de 60 s na mesma origem para emitir __Host-vale (SameSite=Strict) ou concluir ação. */
@@ -76,6 +91,20 @@ export function iconeGoogle() {
   return el('span', { class: 'selo-google', ariaHidden: 'true' }, svg);
 }
 
+export function iconeApple() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('fill', 'currentColor');
+  p.setAttribute('d', 'M14.37 9.57c-.02-1.88 1.54-2.79 1.61-2.83-.88-1.29-2.25-1.46-2.73-1.48-1.15-.12-2.26.68-2.85.68-.6 0-1.5-.66-2.47-.64-1.27.02-2.45.74-3.1 1.88-1.33 2.31-.34 5.73.95 7.6.63.92 1.38 1.95 2.37 1.91.95-.04 1.31-.61 2.46-.61 1.15 0 1.48.61 2.48.59 1.03-.02 1.67-.93 2.29-1.85.73-1.06 1.03-2.09 1.04-2.14-.02-.01-2.03-.78-2.05-3.11zM12.48 3.92c.53-.64.88-1.52.78-2.41-.76.03-1.68.5-2.22 1.14-.48.56-.91 1.46-.79 2.33.85.07 1.71-.42 2.23-1.06z');
+  svg.append(p);
+  return el('span', { class: 'selo-apple', ariaHidden: 'true' }, svg);
+}
+
 /** Botão padrão para iniciar fluxo Google com estado de carregamento seguro. */
 export function botaoGoogle({ texto = 'Continuar com Google', classe = 'btn-social', aoClicar, aoErro } = {}) {
   let indo = false;
@@ -97,6 +126,27 @@ export function botaoGoogle({ texto = 'Continuar com Google', classe = 'btn-soci
   return btn;
 }
 
+/** Botão padrão para iniciar fluxo Apple com estado de carregamento seguro. */
+export function botaoApple({ texto = 'Continuar com Apple', classe = 'btn-social', aoClicar, aoErro } = {}) {
+  let indo = false;
+  const rotulo = el('span', {}, texto);
+  const btn = el('button', {
+    type: 'button',
+    class: classe,
+    onclick: async () => {
+      if (indo) return;
+      indo = true; btn.disabled = true; btn.setAttribute('aria-busy', 'true'); rotulo.textContent = 'Abrindo Apple…';
+      try {
+        await aoClicar();
+      } catch (x) {
+        indo = false; btn.disabled = false; btn.removeAttribute('aria-busy'); rotulo.textContent = texto;
+        if (!x?.canceladoStepUp) aoErro?.(x);
+      }
+    },
+  }, iconeApple(), rotulo);
+  return btn;
+}
+
 /** Divisor "ou" + botão Google para telas de login, /autorizar e /excluir-conta. */
 export function blocoGoogle({ texto = 'Continuar com Google', aoClicar, aoErro } = {}) {
   return [
@@ -105,13 +155,34 @@ export function blocoGoogle({ texto = 'Continuar com Google', aoClicar, aoErro }
   ];
 }
 
-/** Diálogo para desconectar o Google de uma conta que possui senha local (exige senha atual). */
-export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
+/** Divisor "ou" + botões dos provedores sociais ativos (Google e/ou Apple). */
+export function blocoSocial({
+  google = false,
+  apple = false,
+  textoGoogle = 'Continuar com Google',
+  textoApple = 'Continuar com Apple',
+  aoGoogle,
+  aoApple,
+  aoErro,
+} = {}) {
+  const botoes = [];
+  if (google) botoes.push(botaoGoogle({ texto: textoGoogle, aoClicar: aoGoogle, aoErro }));
+  if (apple) botoes.push(botaoApple({ texto: textoApple, aoClicar: aoApple, aoErro }));
+  if (!botoes.length) return [];
+  return [
+    el('div', { class: 'divisor-ou', ariaHidden: 'true' }, el('span', {}, 'ou')),
+    ...botoes,
+  ];
+}
+
+/** Diálogo para desconectar um provedor externo (Google ou Apple) de uma conta que possui senha local. */
+export function abrirDesvincularSocial({ provedor = 'google', nome = '', aoConcluir }) {
+  const rotuloProv = nomeProvedor(provedor);
   const inp = el('input', { id: 'ds-senha', name: 'current-password', type: 'password', autocomplete: 'current-password', required: true, maxLength: 200 });
   const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar');
   const caps = el('p', { class: 'fraco', role: 'status' });
   const erro = el('p', { class: 'erro', role: 'alert' });
-  const botao = el('button', { class: 'forte' }, 'Desconectar Google');
+  const botao = el('button', { class: 'forte' }, `Desconectar ${rotuloProv}`);
   const cancelar = el('button', { type: 'button', onclick: () => { if (!enviando) d.close(); } }, 'Cancelar');
   let enviando = false;
   inp.addEventListener('input', () => inp.removeAttribute('aria-invalid'));
@@ -125,8 +196,8 @@ export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
       form.setAttribute('aria-busy', 'true');
       try {
         await garantirStepUp(
-          () => pedir('/api/auth/social/desvincular', { provedor: 'google', senhaAtual: inp.value }),
-          { motivo: 'Confirme o código do autenticador para desconectar o Google.' },
+          () => pedir('/api/auth/social/desvincular', { provedor, senhaAtual: inp.value }),
+          { motivo: `Confirme o código do autenticador para desconectar sua conta ${rotuloProv}.` },
         );
         inp.value = ''; enviando = false; d.close(); aoConcluir?.();
         return;
@@ -137,11 +208,11 @@ export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
           inp.focus(); inp.select();
         }
       }
-      enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = 'Desconectar Google';
+      enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = `Desconectar ${rotuloProv}`;
       form.removeAttribute('aria-busy');
     },
   },
-  el('h2', {}, 'Desconectar Google'),
+  el('h2', {}, `Desconectar ${rotuloProv}`),
   el('p', {}, 'Você continuará entrando com seu nome e senha local. Informe a senha atual para confirmar.'),
   el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'ds-senha' }, 'Senha atual'), el('div', { class: 'com-olho' }, inp, olho), caps),
@@ -149,10 +220,14 @@ export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
   el('div', { class: 'botoes' }, botao, cancelar));
   cuidarDaSenha(inp, olho, caps);
   const abridor = document.activeElement;
-  const d = el('dialog', { id: 'desvincular-social', ariaLabel: 'Desconectar Google' }, form);
+  const d = el('dialog', { id: 'desvincular-social', ariaLabel: `Desconectar ${rotuloProv}` }, form);
   d.addEventListener('cancel', ev => { if (enviando) ev.preventDefault(); });
   d.addEventListener('close', () => { d.remove(); if (abridor?.isConnected) abridor.focus({ preventScroll: true }); });
   document.body.append(d); d.showModal(); inp.focus({ preventScroll: true });
+}
+
+export function abrirDesvincularGoogle({ nome = '', aoConcluir }) {
+  return abrirDesvincularSocial({ provedor: 'google', nome, aoConcluir });
 }
 
 /** Diálogo para adicionar ou trocar o e-mail opcional de recuperação (exige senha atual se houver senha local). */
@@ -287,56 +362,71 @@ export function cartaoAcessoConta({ nome, acesso, acessoErro = false, avisar, ao
   const temSenha = !!acesso.temSenha;
   const ids = acesso.identidades ?? [];
   const google = ids.find(i => i.provedor === 'google');
+  const apple = ids.find(i => i.provedor === 'apple');
+  const nomesLigados = ids.map(i => nomeProvedor(i.provedor));
+  const descSemSenha = nomesLigados.length
+    ? `Sem senha local (entrada via ${nomesLigados.join(' e ')}).`
+    : 'Sem senha local.';
   const itens = [];
 
   // 1. Senha local
   itens.push(el('div', { class: 'acesso-item' },
     el('div', { class: 'acesso-info' },
       el('strong', {}, 'Senha local'),
-      el('span', { class: 'fraco' }, temSenha ? 'Ativa nesta conta.' : 'Sem senha local (entrada pelo Google).')),
+      el('span', { class: 'fraco' }, temSenha ? 'Ativa nesta conta.' : descSemSenha)),
     el('button', { class: temSenha ? 'fino' : 'forte fino', onclick: () => aoTrocarSenha(!temSenha) }, temSenha ? 'Trocar senha' : 'Criar senha')));
 
-  // 2. Google
-  if (acesso.googleAtivo || google) {
+  const adicionarItemProvedor = (provedor, ativo, vinculo, criarBotao) => {
+    if (!ativo && !vinculo) return;
+    const rotuloProv = nomeProvedor(provedor);
     const unicoMetodo = !temSenha && ids.length <= 1;
-    const descGoogleId = 'acesso-google-desc';
-    let acaoGoogle;
-    if (google) {
+    const descId = `acesso-${provedor}-desc`;
+    let acao;
+    if (vinculo) {
       if (unicoMetodo) {
-        acaoGoogle = el('button', { class: 'fino', disabled: true, ariaDescribedby: descGoogleId }, 'Desconectar');
+        acao = el('button', { class: 'fino', disabled: true, ariaDescribedby: descId }, 'Desconectar');
       } else {
-        acaoGoogle = el('button', {
+        acao = el('button', {
           class: 'fino',
           onclick: () => {
             if (temSenha) {
-              abrirDesvincularGoogle({ nome, aoConcluir: () => { avisar('Conta Google desconectada.', 'bom'); aoAtualizar?.(); } });
+              abrirDesvincularSocial({ provedor, nome, aoConcluir: () => { avisar(`Conta ${rotuloProv} desconectada.`, 'bom'); aoAtualizar?.(); } });
             } else {
               garantirStepUp(
-                () => pedir('/api/auth/social/desvincular', { provedor: 'google' }),
-                { motivo: 'Confirme o código do autenticador para desconectar o Google.' },
+                () => pedir('/api/auth/social/desvincular', { provedor }),
+                { motivo: `Confirme o código do autenticador para desconectar sua conta ${rotuloProv}.` },
               )
-                .then(() => { avisar('Conta Google desconectada.', 'bom'); aoAtualizar?.(); })
+                .then(() => { avisar(`Conta ${rotuloProv} desconectada.`, 'bom'); aoAtualizar?.(); })
                 .catch(x => { if (!x?.canceladoStepUp) avisar(x.message, 'ruim'); });
             }
           },
         }, 'Desconectar');
       }
     } else {
-      acaoGoogle = botaoGoogle({
-        texto: 'Conectar Google',
-        classe: 'btn-social fino',
-        aoClicar: () => iniciarGoogle({ acao: 'vincular' }),
-        aoErro: x => avisar(x.message, 'ruim'),
-      });
+      acao = criarBotao();
     }
     itens.push(el('div', { class: 'acesso-item' },
       el('div', { class: 'acesso-info' },
-        el('strong', {}, 'Conta Google'),
-        el('span', { id: descGoogleId, class: 'fraco' }, google
-          ? (google.email ? `Conectada (${google.email}).` : 'Conectada.') + (unicoMetodo ? ' Crie uma senha antes de desconectar.' : '')
+        el('strong', {}, `Conta ${rotuloProv}`),
+        el('span', { id: descId, class: 'fraco' }, vinculo
+          ? (vinculo.email ? `Conectada (${vinculo.email}).` : 'Conectada.') + (unicoMetodo ? ' Crie uma senha antes de desconectar.' : '')
           : 'Conecte para entrar sem digitar a senha.')),
-      acaoGoogle));
-  }
+      acao));
+  };
+
+  // 2. Google e Apple
+  adicionarItemProvedor('google', acesso.googleAtivo, google, () => botaoGoogle({
+    texto: 'Conectar Google',
+    classe: 'btn-social fino',
+    aoClicar: () => iniciarGoogle({ acao: 'vincular' }),
+    aoErro: x => avisar(x.message, 'ruim'),
+  }));
+  adicionarItemProvedor('apple', acesso.appleAtivo, apple, () => botaoApple({
+    texto: 'Conectar Apple',
+    classe: 'btn-social fino',
+    aoClicar: () => iniciarApple({ acao: 'vincular' }),
+    aoErro: x => avisar(x.message, 'ruim'),
+  }));
 
   // 3. E-mail opcional de recuperação
   if (acesso.emailAtivo || acesso.email) {

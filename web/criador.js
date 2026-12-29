@@ -73,7 +73,8 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
   const erro = el('p', { id: 'registro-erro', class: 'erro', role: 'alert' });
   const ajustes = montarAjustes(rascunho?.a ?? sortear(), { aoMudar: () => mudou() }), mudou = () => aoMudar(ajustes.valor(), cNome.value.trim());
   const titulo = el('h2', { id: 'registro-titulo', tabIndex: -1 }), passos = el('ol', { class: 'progresso-conta' }, ['Visual', modoSocial ? 'Nome' : 'Nome e senha'].map(s => el('li', {}, s, el('span', { class: 'so-leitor', hidden: true }, ' (feito)'))));
-  const avisoGoogle = modoSocial ? el('p', { class: 'fraco social-aviso' }, social.email ? ['Conta Google: ', el('strong', {}, social.email), '. Se quiser, você pode criar uma senha depois em Perfil → Conta.'] : 'Você vai entrar pela sua conta Google. Se quiser, pode criar uma senha depois em Perfil → Conta.') : null;
+  const nomeProv = social?.provedor === 'apple' ? 'Apple' : 'Google';
+  const avisoSocial = modoSocial ? el('p', { class: 'fraco social-aviso' }, social.email ? [`Conta ${nomeProv}: `, el('strong', {}, social.email), '. Se quiser, você pode criar uma senha depois em Perfil → Conta.'] : `Você vai entrar pela sua conta ${nomeProv}. Se quiser, pode criar uma senha depois em Perfil → Conta.`) : null;
   const visual = el('fieldset', { ariaLabel: 'Visual' }, el('button', { type: 'button', class: 'sortear', onclick: ajustes.sortear }, 'Sortear visual'), ajustes.no);
   const conta = el('fieldset', { ariaLabel: modoSocial ? 'Nome do personagem' : 'Nome e senha' },
     el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-nome' }, 'Nome do personagem'), cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')),
@@ -105,7 +106,7 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
       }
     }
     enviando = false; voltar.disabled = false; if (feito) { if (cSenha) cSenha.value = ''; aoConcluir(quem); }
-  } }, passos, titulo, avisoGoogle, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
+  } }, passos, titulo, avisoSocial, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
   if (cSenha) cuidarDaSenha(cSenha, olho, caps);
   const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };
   const tecla = e => { if (e.key === 'Escape' && !feito && !enviando) voltar.click(); };

@@ -20,7 +20,7 @@ import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
 import { abrirTrocaSenha, ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 import { abrirSeguranca, garantirStepUp } from './seguranca.js';
-import { blocoGoogle, concluirSocial, iniciarGoogle, lerRetornoSocial, provedores } from './social.js';
+import { blocoSocial, concluirSocial, iniciarApple, iniciarGoogle, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
@@ -1092,9 +1092,10 @@ J.atualizarMfa = async () => {
   paineis.redesenhar('perfil');
   return J.mfa;
 };
-J.abrirSeguranca = () => abrirSeguranca({
+J.abrirSeguranca = abaInicial => abrirSeguranca({
   nome: J.nome,
   status: J.mfa,
+  abaInicial,
   aoMudar: async msg => {
     await J.atualizarMfa();
     if (msg) avisar(msg, 'bom');
@@ -1129,11 +1130,14 @@ J.trocarSenha = (semSenhaAtual = false) => abrirTrocaSenha({
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
 J.excluirConta = async () => {
   if (!J.acesso) await J.carregarAcesso(true);
+  const ids = J.acesso?.identidades ?? [];
   abrirExclusao({
     nome: J.nome,
     temSenha: J.acesso ? !!J.acesso.temSenha : true,
     googleAtivo: !!J.acesso?.googleAtivo,
-    temGoogle: !!(J.acesso?.identidades ?? []).some(i => i.provedor === 'google'),
+    temGoogle: ids.some(i => i.provedor === 'google'),
+    appleAtivo: !!J.acesso?.appleAtivo,
+    temApple: ids.some(i => i.provedor === 'apple'),
     aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); },
   });
 };
@@ -1223,12 +1227,12 @@ somMudo.addEventListener('click', () => {
 document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && !somPop.hidden) fecharSom(); });
 pintarSom();
-function abrirCadastroSocial({ cadastro, email, nomeSugerido }) {
+function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
   let antes = ''; $('#acesso-erro').textContent = '';
   registro = abrirRegistro({
     nome: nomeSugerido || '',
-    social: { cadastro, email: email || '' },
+    social: { cadastro, provedor: provedor || 'google', email: email || '' },
     criar: m => pedir('/api/auth/social/completar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
     aoVoltar: () => { registro = null; vitrine.provar(null); $('#criar').focus({ preventScroll: true }); },
@@ -1238,10 +1242,14 @@ function abrirCadastroSocial({ cadastro, email, nomeSugerido }) {
 async function iniciarPortalSocial() {
   provedores().then(p => {
     const box = $('#acesso-social');
-    if (box && p.google) {
-      box.replaceChildren(...blocoGoogle({
-        texto: 'Continuar com Google',
-        aoClicar: () => iniciarGoogle({ acao: 'entrar' }),
+    if (box && (p.google || p.apple)) {
+      box.replaceChildren(...blocoSocial({
+        google: p.google,
+        apple: p.apple,
+        textoGoogle: 'Continuar com Google',
+        textoApple: 'Continuar com Apple',
+        aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
+        aoApple: () => iniciarApple({ acao: 'entrar' }),
         aoErro: x => { $('#acesso-erro').textContent = x.message; },
       }));
       box.hidden = false;
@@ -1277,7 +1285,8 @@ async function iniciarPortalSocial() {
       setTimeout(() => abrirCadastroSocial(r), 50);
     } else if (r.estado === 'vinculado') {
       J.acesso = null;
-      setTimeout(() => { avisar('Conta Google conectada ao seu personagem.', 'bom'); J.carregarAcesso(true); }, 500);
+      const rotuloProv = nomeProvedor(r.provedor);
+      setTimeout(() => { avisar(`Conta ${rotuloProv} conectada ao seu personagem.`, 'bom'); J.carregarAcesso(true); }, 500);
     } else if (r.estado === 'excluido') {
       semSessao = true; guardarDentro(false); document.body.classList.add('fora');
       abrirConfirmacaoExclusao({ apagaEm: r.apagaEm });
