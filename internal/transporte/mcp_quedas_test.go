@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 )
@@ -44,6 +45,7 @@ func TestMCPPlanoNovoContaAQuedaNaoLida(t *testing.T) {
 	st.srv.mundo.Travar()
 	st.srv.mundo.Evento(st.srv.mundo.Entrar(conta), "morte", "Lobo Alfa derrubou você.")
 	st.srv.mundo.Destravar()
+	m.varrerExpirados(time.Now().UnixMilli() + 6*3_600_000) // seis horas sem consultar
 	if s := executar(); !strings.Contains(s, "Lobo Alfa derrubou você.") {
 		t.Fatalf("a queda se perdeu: %s", s)
 	}

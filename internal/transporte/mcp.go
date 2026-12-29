@@ -66,6 +66,7 @@ const (
 	mcpMaxPorMin        = 240
 	mcpJanelaRateMs     = 60_000
 	mcpTTLMs            = 5 * 60_000
+	mcpTTLCursorMs      = 7 * 24 * 3_600_000 // o que o agente já leu: ele pode voltar horas depois, com o plano rodando
 	mcpGzipMin          = 1024
 	mcpMaxReqDur        = 65 * time.Second
 	limiteMCPAuthFalhas = 60 // falhas 401 por IP a cada 10 min
@@ -102,7 +103,7 @@ type baldeChamadas struct {
 	vistoEm int64
 }
 
-// NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica (TTL 5 min).
+// NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica.
 func NewMcp(s *Servidor) *Mcp {
 	comEv := s.mundo.Eventos != nil
 	comMs := s.mundo.Masmorra != nil
@@ -187,7 +188,7 @@ func (m *Mcp) varrerExpirados(agora int64) {
 
 	m.srv.mundo.Travar()
 	for id, em := range m.cursoresEm {
-		if agora-em > mcpTTLMs {
+		if agora-em > mcpTTLCursorMs {
 			delete(m.cursores, id)
 			delete(m.cursoresEm, id)
 		}
