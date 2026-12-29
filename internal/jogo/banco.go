@@ -120,21 +120,23 @@ type Banco struct {
 	// quando houver mais de uma goroutine.
 	MSGravando float64
 
-	pg            bool
-	mu            sync.Mutex // protege medindo, MSGravando, emTx, antesSalvarFn e aoFechar
-	medindo       bool
-	emTx          bool
-	tx            *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
-	txOwner       atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
+	pg               bool
+	mu               sync.Mutex // protege medindo, MSGravando, emTx, antesSalvarFn e aoFechar
+	medindo          bool
+	emTx             bool
+	tx               *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
+	txOwner          atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
 	txMu             sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
 	sessoesCache     sync.Map      // hash(token) -> sessaoCacheEntry
 	chavesCache      sync.Map      // hash(chave) -> int64 (conta)
 	oauthAcessoCache sync.Map      // hash(token) -> TokenOAuthRow (somente tipo "acesso")
+	revogacoes       atomic.Uint64 // sobe a cada revogação; ver guardarNoCache
+	aposLerAcesso    func()        // gancho de teste: roda entre ler a credencial no banco e guardá-la no cache
 	manterScrypt     bool
-	antesSalvarFn func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
-	gravSeq       atomic.Uint64        // sequência monotônica de gravações de personagens
-	gravPorID     map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
-	aoFechar      []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
+	antesSalvarFn    func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
+	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
+	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
+	aoFechar         []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
 }
 
 func ehBancoMemoria(arquivo string) bool {
@@ -1069,6 +1071,7 @@ func (b *Banco) CriarSessaoComMFA(conta, mfaEm int64) (string, error) {
 		mfaArg = mfaEm
 		mfaGuardado = mfaEm
 	}
+	versao := b.revogacoes.Load()
 	travou := b.travaSQLite()
 	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
 		b.destravaSQLite(travou)
@@ -1080,8 +1083,27 @@ func (b *Banco) CriarSessaoComMFA(conta, mfaEm int64) (string, error) {
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	b.destravaSQLite(travou)
-	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado})
+	b.guardarNoCache(&b.sessoesCache, hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado}, versao)
 	return token, nil
+}
+
+// guardarNoCache guarda no cache de autenticação algo lido do banco quando b.revogacoes valia versao.
+// Se houve revogação desde então, a leitura pode ser de antes dela: a entrada sai, e a próxima consulta
+// volta ao banco. Quem revoga apaga no banco, sobe o contador e só então limpa o cache; assim, ou a
+// limpeza encontra esta entrada, ou a conferência daqui enxerga o contador novo.
+func (b *Banco) guardarNoCache(cache *sync.Map, hash string, valor any, versao uint64) {
+	if b.aposLerAcesso != nil {
+		b.aposLerAcesso()
+	}
+	cache.Store(hash, valor)
+	if b.revogacoes.Load() != versao {
+		cache.Delete(hash)
+	}
+}
+
+func (b *Banco) evictSessao(hash string) {
+	b.revogacoes.Add(1)
+	b.sessoesCache.Delete(hash)
 }
 
 func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool) {
@@ -1097,6 +1119,7 @@ func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool)
 		b.sessoesCache.Delete(hash)
 		return sessaoCacheEntry{}, false
 	}
+	versao := b.revogacoes.Load()
 	var conta, expira, mfaEm int64
 	err := b.comLeitura(func(db *sql.DB) error {
 		return db.QueryRowContext(context.Background(), b.q(`SELECT conta, expira, COALESCE(mfa_em, 0) FROM sessoes WHERE token = ? AND expira > ?`), hash, now).Scan(&conta, &expira, &mfaEm)
@@ -1105,7 +1128,7 @@ func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool)
 		return sessaoCacheEntry{}, false
 	}
 	entry := sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaEm}
-	b.sessoesCache.Store(hash, entry)
+	b.guardarNoCache(&b.sessoesCache, hash, entry, versao)
 	return entry, true
 }
 
@@ -1126,10 +1149,10 @@ func (b *Banco) MarcarSessaoMFA(token string, em int64) (bool, error) {
 	}
 	hash := resumo(token)
 	now := agora()
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	travou := b.travaSQLite()
 	res, err := b.exec(`UPDATE sessoes SET mfa_em = ? WHERE token = ? AND expira > ?`, em, hash, now)
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	b.destravaSQLite(travou)
 	if err != nil {
 		return false, fmt.Errorf("banco: marcar mfa na sessão: %w", err)
@@ -1165,6 +1188,7 @@ func (b *Banco) ContaDaSessaoRapida(token string) (int64, bool) {
 }
 
 func (b *Banco) evictSessoesDaConta(conta int64) {
+	b.revogacoes.Add(1)
 	b.sessoesCache.Range(func(k, v any) bool {
 		if e, ok := v.(sessaoCacheEntry); ok && e.conta == conta {
 			b.sessoesCache.Delete(k)
@@ -1176,10 +1200,10 @@ func (b *Banco) evictSessoesDaConta(conta int64) {
 // EncerrarSessao apaga a sessão do token e a remove sincronamente do cache em memória.
 func (b *Banco) EncerrarSessao(token string) error {
 	hash := resumo(token)
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	travou := b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, hash)
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	b.destravaSQLite(travou)
 	return err
 }
@@ -1239,6 +1263,7 @@ func (b *Banco) RemoverConta(conta int64) error {
 }
 
 func (b *Banco) evictChaveDaConta(conta int64) {
+	b.revogacoes.Add(1)
 	b.chavesCache.Range(func(k, v any) bool {
 		if id, ok := v.(int64); ok && id == conta {
 			b.chavesCache.Delete(k)
@@ -1248,6 +1273,7 @@ func (b *Banco) evictChaveDaConta(conta int64) {
 }
 
 func (b *Banco) evictOAuthDaAutorizacao(autorizacao int64) {
+	b.revogacoes.Add(1)
 	b.oauthAcessoCache.Range(func(k, v any) bool {
 		if r, ok := v.(TokenOAuthRow); ok && r.Autorizacao == autorizacao {
 			b.oauthAcessoCache.Delete(k)
@@ -1257,6 +1283,7 @@ func (b *Banco) evictOAuthDaAutorizacao(autorizacao int64) {
 }
 
 func (b *Banco) evictOAuthDaConta(conta int64) {
+	b.revogacoes.Add(1)
 	b.oauthAcessoCache.Range(func(k, v any) bool {
 		if r, ok := v.(TokenOAuthRow); ok && r.Conta == conta {
 			b.oauthAcessoCache.Delete(k)
@@ -1295,8 +1322,9 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 		b.evictChaveDaConta(conta)
 		return "", fmt.Errorf("banco: gerar chave: %w", err)
 	}
+	// A chave nova entra no cache só no primeiro uso, lida do banco: guardar aqui deixaria valendo a chave
+	// que perdeu, se duas gerações da mesma conta se cruzassem.
 	b.evictChaveDaConta(conta)
-	b.chavesCache.Store(hash, conta)
 	return chave, nil
 }
 
@@ -1331,6 +1359,7 @@ func (b *Banco) ContaDaChave(chave string) (int64, bool) {
 	if v, ok := b.chavesCache.Load(hash); ok {
 		return v.(int64), true
 	}
+	versao := b.revogacoes.Load()
 	var conta int64
 	err := b.comLeitura(func(db *sql.DB) error {
 		return db.QueryRowContext(context.Background(), b.q(`SELECT conta FROM chaves WHERE chave = ?`), hash).Scan(&conta)
@@ -1338,7 +1367,7 @@ func (b *Banco) ContaDaChave(chave string) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	b.chavesCache.Store(hash, conta)
+	b.guardarNoCache(&b.chavesCache, hash, conta, versao)
 	return conta, true
 }
 
@@ -1471,6 +1500,7 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 			r := v.(TokenOAuthRow)
 			return &r, true
 		}
+		versao := b.revogacoes.Load()
 		var r TokenOAuthRow
 		err := b.comLeitura(func(db *sql.DB) error {
 			return db.QueryRowContext(context.Background(), b.q(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`),
@@ -1479,7 +1509,7 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 		if err != nil {
 			return nil, false
 		}
-		b.oauthAcessoCache.Store(hash, r)
+		b.guardarNoCache(&b.oauthAcessoCache, hash, r, versao)
 		cp := r
 		return &cp, true
 	}
