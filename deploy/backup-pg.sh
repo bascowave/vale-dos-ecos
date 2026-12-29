@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# Backup diário compactado do PostgreSQL (pg_dump -Fc) com retenção 7 diários + 4 semanais
-# e envio opcional (opt-in) para Cloudflare R2 (compatível com S3 e Bucket Lock).
+# Backup diário compactado do PostgreSQL (pg_dump -Fc) com retenção 7 diários + 4 semanais,
+# criptografia assimétrica obrigatória por padrão (age) e envio opcional (opt-in) para Cloudflare R2.
 #
-# Uso (via Docker Compose na VPS):
-#   ./deploy/backup-pg.sh
+# Uso (via Docker Compose na VPS, criptografado com chave pública age):
+#   BACKUP_AGE_RECIPIENT="age1..." ./deploy/backup-pg.sh
 #
 # Uso (via DATABASE_URL direta, fora do Docker):
-#   DATABASE_URL="postgres://vale:senha@127.0.0.1:5432/vale?sslmode=disable" ./deploy/backup-pg.sh
+#   BACKUP_AGE_RECIPIENT="age1..." \
+#   DATABASE_URL="postgres://vale:senha@127.0.0.1:5432/vale?sslmode=disable" \
+#   ./deploy/backup-pg.sh
 #
-# Envio opcional para Cloudflare R2 (requer rclone ou aws CLI):
+# Envio opcional para Cloudflare R2 (requer age + rclone ou aws CLI; recusa envio sem cifra):
+#   BACKUP_AGE_RECIPIENT="age1..." \
 #   R2_BUCKET="<BUCKET>" \
 #   R2_ENDPOINT="https://<ACCOUNT_ID>.r2.cloudflarestorage.com" \
 #   R2_ACCESS_KEY_ID="<ACCESS_KEY_ID>" \
 #   R2_SECRET_ACCESS_KEY="<SECRET_ACCESS_KEY>" \
 #   ./deploy/backup-pg.sh
-#   # Opcional: BACKUP_AGE_RECIPIENT="age1..." cifra a cópia enviada ao R2 (age).
+#
+# Uso apenas local/dev sem criptografia (recusado quando R2_BUCKET está definida):
+#   BACKUP_SEM_CIFRA=1 ./deploy/backup-pg.sh
 #
 # Cron diário recomendado (03:15 UTC):
 #   15 3 * * * cd /opt/vale-dos-ecos && ./deploy/backup-pg.sh >> /var/log/vale-backup.log 2>&1
 
 set -euo pipefail
+umask 077
 
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/vale-dos-ecos}"
 COMPOSE_FILE="${COMPOSE_FILE:-deploy/docker-compose.vps.yml}"
@@ -29,6 +35,10 @@ PG_DB="${POSTGRES_DB:-vale}"
 RETENCAO_DIARIA="${RETENCAO_DIARIA:-7}"
 RETENCAO_SEMANAL="${RETENCAO_SEMANAL:-4}"
 
+# Criptografia ponta-a-ponta (obrigatória por padrão; apenas a chave pública age1... fica no servidor).
+BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
+BACKUP_SEM_CIFRA="${BACKUP_SEM_CIFRA:-0}"
+
 # Opções de envio off-site para Cloudflare R2 (desligado se R2_BUCKET estiver vazia).
 R2_BUCKET="${R2_BUCKET:-}"
 R2_ENDPOINT="${R2_ENDPOINT:-}"
@@ -36,7 +46,29 @@ R2_PREFIX="${R2_PREFIX:-postgres/${PG_DB}}"
 R2_REGION="${R2_REGION:-auto}"
 R2_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID:-}"
 R2_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY:-}"
-BACKUP_AGE_RECIPIENT="${BACKUP_AGE_RECIPIENT:-}"
+
+validar_cripto() {
+	if [[ "${BACKUP_SEM_CIFRA}" == "1" ]]; then
+		if [[ -n "${R2_BUCKET}" ]]; then
+			echo "Erro: BACKUP_SEM_CIFRA=1 não é permitido quando R2_BUCKET está definida (cópias off-site devem ser criptografadas)." >&2
+			exit 1
+		fi
+		echo "[$(date -u +%FT%TZ)] AVISO: backup local sem criptografia (BACKUP_SEM_CIFRA=1)." >&2
+		return 0
+	fi
+	if [[ -z "${BACKUP_AGE_RECIPIENT}" ]]; then
+		echo "Erro: BACKUP_AGE_RECIPIENT (chave pública age1...) é obrigatória. Use BACKUP_SEM_CIFRA=1 apenas em dev/local sem R2." >&2
+		exit 1
+	fi
+	if [[ "${BACKUP_AGE_RECIPIENT}" != age1* ]]; then
+		echo "Erro: BACKUP_AGE_RECIPIENT deve ser uma chave pública age válida (prefixo age1...)." >&2
+		exit 1
+	fi
+	if ! command -v age >/dev/null 2>&1; then
+		echo "Erro: utilitário 'age' não está instalado (necessário para criptografar os backups)." >&2
+		exit 1
+	fi
+}
 
 validar_r2() {
 	if [[ -z "${R2_BUCKET}" ]]; then
@@ -55,10 +87,6 @@ validar_r2() {
 	R2_PREFIX="${R2_PREFIX%/}"
 	if ! command -v rclone >/dev/null 2>&1 && ! command -v aws >/dev/null 2>&1; then
 		echo "Erro: R2_BUCKET definida, mas nem 'rclone' nem 'aws' estão instalados." >&2
-		exit 1
-	fi
-	if [[ -n "${BACKUP_AGE_RECIPIENT}" ]] && ! command -v age >/dev/null 2>&1; then
-		echo "Erro: BACKUP_AGE_RECIPIENT definida, mas 'age' não está instalado." >&2
 		exit 1
 	fi
 }
@@ -90,20 +118,23 @@ enviar_r2() {
 	echo "[$(date -u +%FT%TZ)] Backup enviado ao R2: s3://${R2_BUCKET}/${chave}"
 }
 
+validar_cripto
 validar_r2
 
 DAILY_DIR="${BACKUP_DIR}/daily"
 WEEKLY_DIR="${BACKUP_DIR}/weekly"
 mkdir -p "${DAILY_DIR}" "${WEEKLY_DIR}"
+chmod 700 "${BACKUP_DIR}" "${DAILY_DIR}" "${WEEKLY_DIR}"
 
 STAMP="$(date -u +%Y-%m-%d_%H%M%SZ)"
 DOW="$(date -u +%u)" # 7 = domingo
-TMP_FILE="${DAILY_DIR}/vale-${STAMP}.dump.tmp"
-FINAL_FILE="${DAILY_DIR}/vale-${STAMP}.dump"
+TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.XXXXXX.tmp")"
 AGE_TMP_FILE=""
 
 cleanup() {
-	rm -f "${TMP_FILE}"
+	if [[ -n "${TMP_FILE}" ]]; then
+		rm -f "${TMP_FILE}"
+	fi
 	if [[ -n "${AGE_TMP_FILE}" ]]; then
 		rm -f "${AGE_TMP_FILE}"
 	fi
@@ -113,7 +144,8 @@ trap cleanup EXIT
 echo "[$(date -u +%FT%TZ)] Iniciando backup PostgreSQL (${PG_DB})..."
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
-	pg_dump -Fc --no-owner --no-privileges --dbname="${DATABASE_URL}" > "${TMP_FILE}"
+	# Passa URI via variável de ambiente libpq para não expor senha em argv / ps.
+	PGDATABASE="${DATABASE_URL}" pg_dump -Fc --no-owner --no-privileges > "${TMP_FILE}"
 	pg_restore --list "${TMP_FILE}" > /dev/null
 else
 	COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
@@ -127,38 +159,55 @@ else
 fi
 
 chmod 600 "${TMP_FILE}"
-mv -f "${TMP_FILE}" "${FINAL_FILE}"
+
+if [[ "${BACKUP_SEM_CIFRA}" == "1" ]]; then
+	SUFIXO_EXT=".dump"
+	FINAL_FILE="${DAILY_DIR}/vale-${STAMP}${SUFIXO_EXT}"
+	mv -f "${TMP_FILE}" "${FINAL_FILE}"
+	TMP_FILE=""
+else
+	SUFIXO_EXT=".dump.age"
+	AGE_TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.XXXXXX.age.tmp")"
+	age -r "${BACKUP_AGE_RECIPIENT}" -o "${AGE_TMP_FILE}" "${TMP_FILE}"
+	chmod 600 "${AGE_TMP_FILE}"
+	rm -f "${TMP_FILE}"
+	TMP_FILE=""
+	FINAL_FILE="${DAILY_DIR}/vale-${STAMP}${SUFIXO_EXT}"
+	mv -f "${AGE_TMP_FILE}" "${FINAL_FILE}"
+	AGE_TMP_FILE=""
+fi
+
 SIZE="$(du -h "${FINAL_FILE}" | cut -f1)"
 echo "[$(date -u +%FT%TZ)] Backup diário verificado: ${FINAL_FILE} (${SIZE})"
 
 WEEKLY_FILE=""
 if [[ "${DOW}" == "7" ]]; then
-	WEEKLY_FILE="${WEEKLY_DIR}/vale-week-${STAMP}.dump"
+	WEEKLY_FILE="${WEEKLY_DIR}/vale-week-${STAMP}${SUFIXO_EXT}"
 	cp -p "${FINAL_FILE}" "${WEEKLY_FILE}"
 	echo "[$(date -u +%FT%TZ)] Cópia semanal salva: ${WEEKLY_FILE}"
 fi
 
 if [[ -n "${R2_BUCKET}" ]]; then
-	UPLOAD_FILE="${FINAL_FILE}"
-	SUFIXO_EXT=".dump"
-	if [[ -n "${BACKUP_AGE_RECIPIENT}" ]]; then
-		AGE_TMP_FILE="${DAILY_DIR}/vale-${STAMP}.dump.age.tmp"
-		age -r "${BACKUP_AGE_RECIPIENT}" -o "${AGE_TMP_FILE}" "${FINAL_FILE}"
-		chmod 600 "${AGE_TMP_FILE}"
-		UPLOAD_FILE="${AGE_TMP_FILE}"
-		SUFIXO_EXT=".dump.age"
-	fi
-	enviar_r2 "${UPLOAD_FILE}" "daily/vale-${STAMP}${SUFIXO_EXT}"
+	enviar_r2 "${FINAL_FILE}" "daily/vale-${STAMP}${SUFIXO_EXT}"
 	if [[ -n "${WEEKLY_FILE}" ]]; then
-		enviar_r2 "${UPLOAD_FILE}" "weekly/vale-week-${STAMP}${SUFIXO_EXT}"
+		enviar_r2 "${WEEKLY_FILE}" "weekly/vale-week-${STAMP}${SUFIXO_EXT}"
 	fi
 fi
 
-# Retenção segura para disco de 100 GB: mantém apenas os N arquivos mais recentes.
+# Retenção segura para disco de 100 GB: mantém apenas os N arquivos mais recentes (ordem UTC lexicográfica).
 podar() {
 	local dir="$1"
 	local manter="$2"
 	local i=0
+	local -a arquivos=()
+	local prev_nullglob
+	prev_nullglob="$(shopt -p nullglob || true)"
+	shopt -s nullglob
+	arquivos=("${dir}"/vale-*.dump.age "${dir}"/vale-*.dump)
+	eval "${prev_nullglob}"
+	if (( ${#arquivos[@]} == 0 )); then
+		return 0
+	fi
 	while IFS= read -r arq; do
 		[[ -z "${arq}" ]] && continue
 		i=$((i + 1))
@@ -166,7 +215,7 @@ podar() {
 			rm -f "${arq}"
 			echo "[$(date -u +%FT%TZ)] Removido backup antigo: ${arq}"
 		fi
-	done < <(ls -1t "${dir}"/*.dump 2>/dev/null || true)
+	done < <(LC_ALL=C printf '%s\n' "${arquivos[@]}" | sort -r)
 }
 
 podar "${DAILY_DIR}" "${RETENCAO_DIARIA}"
