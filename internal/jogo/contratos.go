@@ -357,6 +357,7 @@ func (c *Contratos) Quadro(p *Jogador, id string) *Quadro {
 // dia: cumprir, desistir ou subir de nível não traz outras no lugar. Só completa
 // vagas que ficaram em branco porque nenhum pedido cabia no nível.
 func (c *Contratos) Renovar(p *Jogador) {
+	c.sincronizarCota(p)
 	if p.D.Quadros == nil {
 		p.D.Contratos = []Contrato{} // contratos do sistema antigo: curtos demais para valer aqui
 	}
@@ -486,6 +487,51 @@ func (c *Contratos) sortear(p *Jogador, id string, tamanho int) *Contrato {
 	}
 }
 
+// ===== cota diária global ================================================
+
+func (c *Contratos) sincronizarCota(p *Jogador) {
+	ciclo := c.Ciclo()
+	if p.D.ContratosCiclo != ciclo {
+		mudou := p.D.ContratosHoje != 0 || p.D.ContratosGrandesHoje != 0
+		p.D.ContratosCiclo = ciclo
+		p.D.ContratosHoje = 0
+		p.D.ContratosGrandesHoje = 0
+		if mudou {
+			MarcarEuSujo(p, EuContratos)
+		}
+	}
+}
+
+// ConcluidosHoje devolve quantos contratos (total e grandes) o personagem já concluiu no ciclo atual.
+func (c *Contratos) ConcluidosHoje(p *Jogador) (total, grandes int) {
+	c.sincronizarCota(p)
+	return p.D.ContratosHoje, p.D.ContratosGrandesHoje
+}
+
+// RestamHoje devolve quantos contratos (total e grandes) ainda podem ser concluídos no ciclo atual.
+func (c *Contratos) RestamHoje(p *Jogador) (total, grandes int) {
+	t, g := c.ConcluidosHoje(p)
+	return maxInt(0, CONTRATOS_POR_DIA-t), maxInt(0, CONTRATOS_GRANDES_POR_DIA-g)
+}
+
+// travaCota explica por que este contrato não pode ser aceito ou concluído hoje, ou devolve "".
+func (c *Contratos) travaCota(p *Jogador, tamanho int, concluindo bool) string {
+	total, grandes := c.ConcluidosHoje(p)
+	if total >= CONTRATOS_POR_DIA {
+		if concluindo {
+			return fmt.Sprintf("Você já concluiu os %d contratos de hoje. Este contrato fica guardado para entregar amanhã, após as 3 h de Brasília.", CONTRATOS_POR_DIA)
+		}
+		return fmt.Sprintf("Você já concluiu os %d contratos de hoje. Novos contratos abrem às 3 h de Brasília.", CONTRATOS_POR_DIA)
+	}
+	if tamanho == 2 && grandes >= CONTRATOS_GRANDES_POR_DIA {
+		if concluindo {
+			return fmt.Sprintf("Você já concluiu os %d contratos de Trabalho de fôlego de hoje. Este contrato fica guardado para entregar amanhã, após as 3 h de Brasília.", CONTRATOS_GRANDES_POR_DIA)
+		}
+		return fmt.Sprintf("Você já concluiu os %d contratos de Trabalho de fôlego de hoje. Você ainda pode aceitar contratos menores ou esperar até as 3 h de Brasília.", CONTRATOS_GRANDES_POR_DIA)
+	}
+	return ""
+}
+
 // ===== escolhas do jogador ===============================================
 
 // Aceitar aceita um contrato do quadro.
@@ -497,6 +543,9 @@ func (c *Contratos) Aceitar(p *Jogador, id int64) Resultado {
 		}
 		if x.Aceito {
 			return Falha("Você já aceitou esse contrato.")
+		}
+		if trava := c.travaCota(p, x.Tamanho, false); trava != "" {
+			return Falha(trava)
 		}
 		ativos := 0
 		for _, q := range p.D.Contratos {
@@ -753,6 +802,10 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 		if x.Quadro != id || !c.Pronto(p, x) {
 			continue
 		}
+		if trava := c.travaCota(p, x.Tamanho, true); trava != "" {
+			w.Evento(p, "aviso", trava)
+			continue
+		}
 		if x.Tipo == "entregar" {
 			c.tomar(p, x.Alvo, x.Falta())
 		}
@@ -806,6 +859,9 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 
 // concluir tira o contrato da lista e paga por ele. Quem já saiu da lista não recebe de novo.
 func (c *Contratos) concluir(p *Jogador, x Contrato) bool {
+	if c.travaCota(p, x.Tamanho, true) != "" {
+		return false
+	}
 	idx := -1
 	for i := range p.D.Contratos {
 		if p.D.Contratos[i].ID == x.ID {
@@ -817,14 +873,33 @@ func (c *Contratos) concluir(p *Jogador, x Contrato) bool {
 		return false
 	}
 	p.D.Contratos = append(p.D.Contratos[:idx], p.D.Contratos[idx+1:]...)
+	c.sincronizarCota(p)
+	p.D.ContratosHoje++
+	if x.Tamanho == 2 {
+		p.D.ContratosGrandesHoje++
+	}
 	MarcarEuSujo(p, EuContratos)
 	w := c.mundo
-	w.GanharOuro(p, x.Ouro, "contratos")
-	w.GanharXp(p, x.Pericia, x.XP)
+	ouro, xp := x.Ouro, x.XP
+	fator := 1.0
+	if f := w.folego(p); f != nil {
+		// Ouro e experiência acompanham o fôlego do momento, sem bônus de descanso.
+		fator = f.rende()
+	}
+	if fator < 1 {
+		ouro = int64(w.parcial(float64(x.Ouro), fator))
+		xp = w.parcial(float64(x.XP), fator)
+	}
+	w.GanharOuro(p, ouro, "contratos")
+	w.GanharXp(p, x.Pericia, xp)
 	if p.D.Historia != nil {
 		p.D.Historia.Contratos++
 	}
-	w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido: +%d de ouro e +%d de experiência em %s.", x.Ouro, x.XP, PERICIAS[string(x.Pericia)]))
+	if fator < 1 {
+		w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido (fôlego em %d%%): +%d de ouro e +%d de experiência em %s.", jsRound(fator*100), ouro, xp, PERICIAS[string(x.Pericia)]))
+	} else {
+		w.Evento(p, "contrato", fmt.Sprintf("Contrato cumprido: +%d de ouro e +%d de experiência em %s.", ouro, xp, PERICIAS[string(x.Pericia)]))
+	}
 	if w.Feitos != nil {
 		w.Feitos.Contrato(p, x.Tamanho)
 	}
@@ -853,6 +928,11 @@ func (c *Contratos) EntregarParcial(p *Jogador, id int64) (levou int, completo b
 		return 0, false, erro
 	}
 	levou = c.Disponivel(p, *x)
+	if levou >= x.Falta() {
+		if trava := c.travaCota(p, x.Tamanho, true); trava != "" {
+			return 0, false, trava
+		}
+	}
 	if levou > 0 {
 		c.tomar(p, x.Alvo, levou)
 		x.Entregue += levou

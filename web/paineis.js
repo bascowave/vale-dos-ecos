@@ -32,7 +32,7 @@ export function criarPaineis(J) {
   let perfil = null, quem = null, rosto = ''; // perfil mostrado e de quem ele é (null: o próprio)
   let aberto = null, sel = null, abaEco = 'rotina', assinatura = '', ultimoPlano = '';
   // O formulário de rotina guarda a escolha entre redesenhos.
-  const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, pararSemFolego: false, consertar: true, encomendar: false, precos: {}, nome: '', guarda: { ligada: false, regiao: '', acima: 3, comida: 0, orcamento: 0 } };
+  const rot = { tipo: 'coletar', alvo: 'pinheiro', quantidade: 20, depois: 'depositar', repetir: true, semFolego: 'continuar', consertar: true, encomendar: false, precos: {}, nome: '', guarda: { ligada: false, regiao: '', acima: 3, comida: 0, orcamento: 0 } };
   const mk = { aba: 'itens', item: null, lado: 'compra', q: null, preco: null }; // o que está escolhido no mercado
   const rk = { aba: 'pericias', lista: 'geral', modo: '', dados: null, falhou: false, pedido: 0 };
   let quadro = null; // quadro aberto em Missões; null mostra as abas
@@ -645,7 +645,7 @@ export function criarPaineis(J) {
       else if (feito) passos.push({ acao: 'vender', item: feito }); else passos.push({ acao: rot.depois, ...(oficina ? { item: rot.alvo } : {}) });
       if (rot.consertar) passos.push({ acao: 'consertar' });
       const q = rot.guarda;
-      return { passos, repetir: rot.repetir ? 0 : 1, ...(rot.pararSemFolego && J.eu.folego ? { sem_folego: 'parar' } : {}), ...(q.ligada && !oficina ? { guarda: { acima_do_nivel: q.acima, comida_minima: q.comida, orcamento_comida: q.orcamento, ...(q.regiao ? { regioes: [q.regiao] } : {}) } } : {}) };
+      return { passos, repetir: rot.repetir ? 0 : 1, ...(rot.semFolego !== 'continuar' && J.eu.folego ? { sem_folego: rot.semFolego } : {}), ...(q.ligada && !oficina ? { guarda: { acima_do_nivel: q.acima, comida_minima: q.comida, orcamento_comida: q.orcamento, ...(q.regiao ? { regioes: [q.regiao] } : {}) } } : {}) };
     };
     const g = Object.entries(J.eu.grimorio), nomeSalvo = el('input', { placeholder: 'Nome para salvar', maxLength: 40, ariaLabel: 'Nome da rotina', value: rot.nome, oninput: ev => { rot.nome = ev.target.value; } });
     return [
@@ -663,7 +663,7 @@ export function criarPaineis(J) {
         !oficina && el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.guarda.ligada, onchange: ev => { rot.guarda.ligada = ev.target.checked; mudar(); } }), 'Jogar na defensiva: contornar e evitar criaturas fortes demais'),
         !oficina && rot.guarda.ligada && opcoesDaGuarda(),
         el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.repetir, onchange: ev => { rot.repetir = ev.target.checked; } }), 'Repetir até eu parar'),
-        J.eu.folego && el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: rot.pararSemFolego, onchange: ev => { rot.pararSemFolego = ev.target.checked; } }), 'Parar quando as horas cheias do dia acabarem, com tudo guardado no cofre'),
+        J.eu.folego && el('label', { class: 'campo' }, 'Quando o fôlego cair', selecao([['continuar', 'Continuar com rendimento menor'], ['parar', 'Guardar no cofre e parar após 6 h (100%)'], ['minimo', 'Guardar no cofre e parar após 10 h (5%)']], rot.semFolego, v => { rot.semFolego = v; })),
         el('div', { class: 'acoes' }, el('button', { class: 'eco', onclick: () => J.enviar({ t: 'plano', plano: montar() }) }, 'Começar'), nomeSalvo, el('button', { onclick: () => { const n = nomeSalvo.value.trim(); if (!n) return nomeSalvo.focus(); if (!J.enviar({ t: 'grimorio', op: 'salvar', nome: n, plano: { ...montar(), nome: n } })) return; nomeSalvo.blur(); nomeSalvo.value = rot.nome = ''; } }, 'Salvar'))),
       el('h3', {}, 'Grimório'), g.length ? g.map(([n, p]) => el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, n), el('div', { class: 'acoes' }, el('button', { class: 'fino', onclick: () => J.enviar({ t: 'plano', plano: { ...p, nome: n } }) }, 'Executar'), confirma('apagar ' + n, 'Apagar', () => J.enviar({ t: 'grimorio', op: 'apagar', nome: n }), { class: 'fino' }))), el('p', { class: 'fraco' }, `${p.passos.length} passo(s)${p.repetir === 0 ? ', sem fim' : p.repetir > 1 ? `, ${p.repetir} voltas` : ''}`))) : vazio('ui_eco', 'Nada salvo ainda. Planos que seu agente guardar também aparecem aqui.'),
     ];
@@ -791,7 +791,7 @@ export function criarPaineis(J) {
       ids.length ? ids.map(id => cartaoDeMissao(id, true)) : vazio('ui_contratos', 'Nenhuma missão em andamento.', 'Ver quadros', verQuadros),
       revs.length ? [el('h3', {}, 'Revanches marcadas'), ...revs.map(r => cartaoDeRevanche(r, true))] : null,
       novas.length ? el('p', { class: 'fraco' }, 'Esperando você em ', novas.flatMap((id, n) => [n ? ', ' : '', el('button', { class: 'nome', onclick: () => verQuadro(id) }, lugarDoQuadro(id).nome)]), '.') : null,
-      el('h3', {}, `Contratos (${cs.length} de ${J.mundo.maxAceitos})`),
+      el('h3', {}, `Contratos (${cs.length} de ${J.mundo.maxAceitos} · concluídos hoje: ${e.contratosHoje ?? 0}/${J.mundo.maxContratosDia ?? 6})`),
       cs.length ? cs.map(c => cartaoDeContrato(c, true)) : vazio('moeda', 'Nenhum contrato aceito. Nas caças, só contam os abates feitos depois de aceitar.', ids.length > 0 && 'Ver quadros', verQuadros),
       cartaoDaRota(),
       dicas.length ? el('div', { class: 'cartao' }, el('h3', {}, 'Dá para fazer agora'), dicas.map(d => el('p', {}, d))) : null,
@@ -819,8 +819,9 @@ export function criarPaineis(J) {
   $('#missao').addEventListener('click', ev => { soltar(ev); abaMissoes = 'andamento'; abrir('contratos'); });
   const grauEm = id => J.mundo.confianca.findLastIndex(c => J.eu.quadros[id].confianca >= c.pontos);
   function listaDeQuadros() {
+    const m = J.mundo, e = J.eu, maxC = m.maxContratosDia ?? 6, maxG = m.maxContratosGrandesDia ?? 2, maxR = m.maxRevanchesDia ?? 3;
     return [
-      el('p', { class: 'fraco' }, `Cada quadro tem uma história e até três contratos por dia. As ofertas trocam em ${tempoAte(J.eu.renova)}.`),
+      el('p', { class: 'fraco' }, `Cada quadro tem uma história e até três contratos por dia. Hoje: ${e.contratosHoje ?? 0}/${maxC} concluídos (${e.contratosGrandesHoje ?? 0}/${maxG} grandes) · ${e.revanchesHoje ?? 0}/${maxR} revanches premiadas. As ofertas trocam em ${tempoAte(e.renova)}.`),
       el('div', { class: 'lista-mercado' }, J.mundo.lugares.filter(l => l.id === 'vila' || l.vilarejo).map(l => {
         const prontos = prontosEm(l.id), n = ofertasDe(l.id).length, q = J.eu.quadros[l.id], revs = (q.revanches ?? []).filter(r => !r.vencida).length;
         const partes = [q.etapa !== null ? 'missão em andamento' : podeComecar(l.id) ? 'missão nova' : '', revs ? `${revs} ${revs === 1 ? 'revanche' : 'revanches'}` : '', n ? `${n} ${n === 1 ? 'contrato' : 'contratos'}` : ''].filter(Boolean);
@@ -882,12 +883,12 @@ export function criarPaineis(J) {
     }
   };
   function cartaoDeRevanche(r, comLugar) {
-    const d = J.mundo.desafios[r.id], c = J.mundo.criaturas[r.id];
+    const d = J.mundo.desafios[r.id], c = J.mundo.criaturas[r.id], maxR = J.mundo.maxRevanchesDia ?? 3, esgotou = !r.vencida && (J.eu.revanchesHoje ?? 0) >= maxR;
     return el('div', { class: 'cartao' },
-      el('div', { class: 'linha' }, el('strong', {}, `${c.nome}, nível ${c.nivel}`), el('span', { class: 'fraco' }, r.vencida ? 'vencida hoje' : r.ativa ? 'no mapa' : '1× por dia')),
+      el('div', { class: 'linha' }, el('strong', {}, `${c.nome}, nível ${c.nivel}`), el('span', { class: 'fraco' }, r.vencida ? 'vencida hoje' : esgotou ? `limite ${maxR}/dia` : r.ativa ? 'no mapa' : '1× por dia')),
       comLugar ? el('p', { class: 'fraco' }, `${lugarDoQuadro(d.lugar).nome} · ${lugarDoQuadro(r.quadro).nome}`) : el('p', { class: 'fraco' }, lugarDoQuadro(d.lugar).nome),
-      el('p', { class: 'fraco' }, r.vencida ? `Volta em ${tempoAte(J.eu.renova)}.` : `Leve ${d.comida}. Sorteio de itens do nível dele (gasta Fôlego).`),
-      !r.vencida && el('div', { class: 'acoes' },
+      el('p', { class: 'fraco' }, r.vencida || esgotou ? `Volta em ${tempoAte(J.eu.renova)}.` : `Leve ${d.comida}. Sorteio de itens do nível dele (gasta Fôlego).`),
+      !r.vencida && !esgotou && el('div', { class: 'acoes' },
         el('button', { class: 'fino' + (r.ativa ? '' : ' forte'), onclick: () => J.enviar({ t: 'revanche', alvo: r.id }) }, r.ativa ? 'Desmarcar' : 'Marcar no mapa'),
         el('button', { class: 'fino', onclick: () => plano([{ acao: 'desafio', alvo: r.id }]) }, 'Mandar o Eco')));
   }
@@ -898,12 +899,16 @@ export function criarPaineis(J) {
     return { ...c, entregue, disponivel, feito, pronto, minutos: pronto || feito !== c.feito ? null : c.minutos, parte: true };
   }
   function cartaoDeContrato(bruto, comLugar) {
-    const c = contaDoContrato(bruto), m = J.mundo, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id }), cheio = aceitos().length >= m.maxAceitos;
+    const c = contaDoContrato(bruto), m = J.mundo, e = J.eu, texto = m.vilarejos[c.quadro]?.pedidos.find(q => q.tipo === c.tipo && q.alvo === c.alvo)?.texto, op = o => () => J.enviar({ t: 'contrato', op: o, id: c.id });
+    const cheio = aceitos().length >= m.maxAceitos, cotaDia = (e.contratosHoje ?? 0) >= (m.maxContratosDia ?? 6), cotaGrande = c.tamanho === 2 && (e.contratosGrandesHoje ?? 0) >= (m.maxContratosGrandesDia ?? 2);
+    const bloqueado = cheio || cotaDia || cotaGrande;
+    const motivoBloq = cotaDia ? `Limite de ${m.maxContratosDia ?? 6} contratos por dia atingido` : cotaGrande ? `Limite de ${m.maxContratosGrandesDia ?? 2} grandes por dia atingido` : cheio ? 'Você já tem o máximo de contratos aceitos' : '';
+    const rotuloAceitar = cotaDia ? 'Limite do dia' : cotaGrande ? 'Limite grandes/dia' : cheio ? 'Limite de aceitos' : 'Aceitar';
     return el('div', { class: 'cartao' + (c.pronto ? ' pronto' : '') }, el('div', { class: 'linha' }, el('strong', {}, oQuePede(c)), el('span', { class: c.aceito ? '' : 'fraco' }, c.aceito ? (c.parte ? `${num(c.entregue)}/${num(c.quantidade)} entregues` : `${num(c.feito)}/${num(c.quantidade)}`) : m.tamanhos[c.tamanho])),
       comLugar && el('p', { class: 'fraco' }, `${m.tamanhos[c.tamanho]} · ${lugarDoQuadro(c.quadro).nome}`), texto && el('p', { class: 'pedido' }, `“${texto}”`), c.aceito && medida(c.parte ? c.entregue : c.feito, c.quantidade),
       c.parte && el('p', { class: 'fraco' }, `Entregue: ${num(c.entregue)}. Disponível com você: ${num(c.disponivel)}${c.disponivel ? ', ainda não entregue' : ''}.${c.pronto ? '' : ` Falta conseguir ${num(c.quantidade - c.feito)}.`}`),
       el('p', { class: 'fraco' }, `${num(c.ouro)} de ouro e ${num(c.xp)} de experiência em ${m.pericias[c.pericia]}`), !c.pronto && demora(c.minutos),
-      el('div', { class: 'acoes' }, !c.aceito ? el('button', { class: 'fino forte', disabled: cheio, title: cheio ? 'Você já tem o máximo de contratos aceitos' : '', onclick: op('aceitar') }, cheio ? 'Limite de aceitos' : 'Aceitar')
+      el('div', { class: 'acoes' }, !c.aceito ? el('button', { class: 'fino forte', disabled: bloqueado, title: motivoBloq, onclick: op('aceitar') }, rotuloAceitar)
         : [c.pronto ? el('button', { class: 'fino forte', onclick: () => plano([entregarEm(c.quadro)]) }, 'Entregar') : el('button', { class: 'fino', onclick: () => plano([...cumprir(c), entregarEm(c.quadro)]) }, 'Mandar o Eco'),
           !c.pronto && c.disponivel > 0 && el('button', { class: 'fino', title: 'Leva o que você tem e abre espaço. O pagamento sai inteiro quando completar', onclick: () => plano([{ acao: 'entregar_parcial', contrato: c.id }]) }, `Entregar parte (${num(c.disponivel)})`),
           confirma('desistir ' + c.id, c.entregue ? `Desistir e perder ${num(c.entregue)}` : 'Desistir', op('desistir'), { class: 'fino', title: c.entregue ? 'O que já foi entregue não volta, e o pedido também não volta hoje' : 'O pedido não volta hoje' })]));
@@ -936,9 +941,11 @@ export function criarPaineis(J) {
   }
   function mercado() {
     const d = J.mercado; if (!d) return [el('p', {}, 'Consultando preços…')];
+    const soma = Object.keys(J.mundo.pericias).reduce((s, k) => s + nv(k), 0), minM = J.mundo.mercadoSomaMinima ?? 12;
     return [
       falando?.servico !== 'mercadora' && abas([['itens', 'Negociar'], ['meus', `Meus anúncios (${d.minhas.length})`], ...falando ? [] : [['iara', 'Mercadora']]], mk.aba, id => { mk.aba = id; mk.item = null; desenhar(true); }),
       !d.perto && el('p', { class: 'fraco' }, 'Você está longe da vila: dá para ver os preços, mas só se negocia lá.'),
+      mk.aba !== 'iara' && soma < minM && el('p', { class: 'fraco' }, `O mercado entre jogadores libera com soma de níveis ${minM} (você está em ${soma}). Até lá, negocie com a Iara.`),
       ...{ itens: mk.item ? itemDoMercado : listaDoMercado, meus: meusAnuncios, iara: mercadora }[mk.aba](d),
     ];
   }

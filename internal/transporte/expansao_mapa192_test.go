@@ -32,7 +32,7 @@ func TestTransporteMapa192Nivel50AlforjesEMCP(t *testing.T) {
 	}
 
 	// 2. Esquema MCP anuncia x/y até 191 e acima_do_nivel até 50.
-	tools := ferramentasMCP(true, true, true)
+	tools := ferramentasMCP(true, true, true, true)
 	var achouPlano bool
 	for _, tool := range tools {
 		if tool["name"] != "executar_plano" {

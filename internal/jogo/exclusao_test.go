@@ -18,6 +18,7 @@ func excluirConta(t *testing.T, b *Banco) {
 		t.Fatal(r)
 	}
 	ana.D.Mochila["pao"], ana.D.Ouro = 10, 500
+	liberarMercado(ana)
 	if r := m.Mercado.Anunciar(ana, "pao", 4, 7); !r.Ok {
 		t.Fatal(r)
 	}

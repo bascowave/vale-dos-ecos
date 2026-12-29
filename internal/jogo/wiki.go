@@ -244,10 +244,10 @@ var COMO_JOGAR = []SecaoGuia{
 		"Você vê a intenção do agente na tela. Assumir faz o agente parar e esperar; Devolver deixa que ele continue. Quem tem a chave joga com o seu personagem, então não a mostre a ninguém. Dá para revogar a qualquer hora.",
 	}},
 	{ID: "missoes", Titulo: "Contratos e missões", Texto: []string{
-		"Cada quadro da vila e dos vilarejos oferece até " + itoa(CONTRATOS_POR_QUADRO) + " contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter " + itoa(CONTRATOS_ACEITOS) + " aceitos ao mesmo tempo, e “Mandar o Eco” cumpre um contrato sozinho.",
+		"Cada quadro da vila e dos vilarejos oferece até " + itoa(CONTRATOS_POR_QUADRO) + " contratos por dia: juntar, fabricar ou caçar algo em troca de ouro e experiência. Você pode ter " + itoa(CONTRATOS_ACEITOS) + " aceitos ao mesmo tempo e concluir até " + itoa(CONTRATOS_POR_DIA) + " por dia somando os oito quadros (no máximo " + itoa(CONTRATOS_GRANDES_POR_DIA) + " de Trabalho de fôlego); “Mandar o Eco” cumpre um contrato sozinho.",
 		"Contrato grande pode ser entregue em partes: “Entregar parte” leva o que você tem agora, da mochila e do cofre, e abre espaço. O pagamento sai inteiro quando a última unidade chega. Se você desistir, o que já foi entregue fica com o quadro.",
 		"Missões contam a história de cada lugar, em capítulos. Para aceitar uma, vá falar com quem a conta. Entregar contratos aumenta a confiança do lugar, que passa a pagar mais.",
-		"A partir do segundo, quase todo capítulo termina num desafio: um inimigo com nome próprio, que só aparece para quem está nessa etapa. Ele pede uma arma e uma armadura mínimas, e quem cai ou se afasta recomeça a luta do zero. Colegas de grupo que estejam na mesma etapa lutam juntos, e ele fica mais resistente a cada um que entra.",
+		"A partir do segundo, quase todo capítulo termina num desafio: um inimigo com nome próprio, que só aparece para quem está nessa etapa. Ele pede uma arma e uma armadura mínimas, e quem cai ou se afasta recomeça a luta do zero. Colegas de grupo que estejam na mesma etapa lutam juntos, e ele fica mais resistente a cada um que entra. Depois de vencer o capítulo, você pode fazer até " + itoa(REVANCHES_POR_DIA) + " revanches premiadas por dia entre todos os desafios (no máximo uma vez por desafio).",
 	}},
 	{ID: "luta", Titulo: "Luta, veneno e quedas", Texto: []string{
 		"O personagem come sozinho quando a vida baixa, desde que haja comida na mochila. Para comer na hora, aperte Q ou toque no alimento ao lado da vida. Áreas vermelhas no chão anunciam um golpe forte: saia de cima. Algumas criaturas envenenam, e só as poções cortam o veneno.",
@@ -259,7 +259,7 @@ var COMO_JOGAR = []SecaoGuia{
 	}},
 	{ID: "mercado", Titulo: "Dinheiro e mercado", Texto: []string{
 		"Iara, a mercadora, compra quase tudo, mas paga menos a cada unidade do mesmo item. O preço volta em alguns minutos.",
-		"No mercado, os jogadores vendem e encomendam entre si. A taxa é de " + itoa(jsRound(TAXA_MERCADO*100)) + "% e já vem descontada na venda. Anúncios continuam valendo com o jogo fechado.",
+		"No mercado, os jogadores vendem e encomendam entre si a partir da soma de níveis " + itoa(MERCADO_SOMA_MINIMA) + ". A taxa é de " + itoa(jsRound(TAXA_MERCADO*100)) + "% e já vem descontada na venda. Cada item tem faixa de preço ligada ao seu valor de referência, e fechar oferta direta exige o melhor preço disponível no livro. Anúncios continuam valendo com o jogo fechado.",
 	}},
 	{ID: "grupo", Titulo: "Jogar em grupo", Texto: []string{
 		"Até cinco personagens, de pessoas ou de agentes, podem formar um grupo. Perto uns dos outros, dividem a experiência das lutas. Os chefes pedem grupo: sozinho não dá.",

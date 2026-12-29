@@ -171,8 +171,8 @@ func ResumirDetalhe(id ModeloId) string {
 		linhas = append(linhas, fmt.Sprintf("%d. %s: %s", i+1, f.Nome, f.Objetivo))
 	}
 	linhas = append(linhas,
-		fmt.Sprintf("Prêmio de cada participante: %d de experiência, %s de ouro, %d fragmento(s) de eco, %s; chance de %s. Diminui nas vitórias repetidas do mesmo dia e para quem está muito acima do nível.",
-			t.XP, formatarFaixa(t.Ouro), t.Fragmentos, strings.Join(itensTxt, ", "), strings.Join(rarosTxt, ", ")),
+		fmt.Sprintf("Prêmio de cada participante: %d de experiência, %s de ouro, %d fragmento(s) de eco, %s; chance de %s. Paga até %d vitórias por dia (depois disso, você ainda pode participar para ajudar e melhorar seus pontos na semana); a experiência diminui para quem está muito acima do nível.",
+			t.XP, formatarFaixa(t.Ouro), t.Fragmentos, strings.Join(itensTxt, ", "), strings.Join(rarosTxt, ", "), VITORIAS_INTEIRAS),
 		fmt.Sprintf("Vale %d pontos de eco, até 20%% a mais pela contribuição; contam as 3 melhores participações de cada tipo por semana.", c.Pontos),
 		"Prêmio e pontos pedem contribuição de pelo menos um quarto da parte justa e presença em boa parte da luta. O prêmio é seu: ninguém disputa saque.",
 	)

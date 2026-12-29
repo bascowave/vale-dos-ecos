@@ -145,6 +145,7 @@ func TestNovidadesNPCProximidadeSanearIsolarEMercadoRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := m2.Entrar(id)
+	liberarMercado(v)
 	v.D.Ouro = 100
 	v.D.Mochila["madeira_pinho"] = 5
 	res := m2.Mercado.Anunciar(v, "madeira_pinho", 2, 10)

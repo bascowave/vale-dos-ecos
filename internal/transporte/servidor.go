@@ -37,24 +37,26 @@ import (
 
 // Config são os ajustes do servidor vindos do ambiente (main.go preenche).
 type Config struct {
-	Host            string                 // HOST, padrão 127.0.0.1
-	Porta           int                    // PORT, padrão 3737
-	CodigoFonte     string                 // CODIGO_FONTE, padrão o repositório no GitHub
-	Proxy           bool                   // PROXY=1: confia em X-Forwarded-For
-	ProxySegredo    string                 // PROXY_SEGREDO: segredo compartilhado para autenticar X-Vale-Client-IP vindo da borda
-	LimiteContas    int                    // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
-	URLPublica      string                 // URL_PUBLICA: endereço https público (liga OAuth)
-	OAuthHosts      []string               // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
-	HTTPNaRede      bool                   // HTTP_NA_REDE=1: só para rede de teste
-	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
-	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
-	CofreMFA        *jogo.Cofre            // opcional: cofre AES-256-GCM dos segredos TOTP (MFA_ENCRYPTION_*)
-	Agora           func() int64           // opcional (testes): relógio em ms usado por MFA/OAuth/step-up/social
-	Google          ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
-	Apple           ConfigApple            // APPLE_CLIENT_ID / APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY: Sign in with Apple
-	ClienteApple    *ClienteApple          // opcional (testes/main); sobrepõe Apple
-	Email           ConfigEmail            // EMAIL_REMETENTE + EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
-	EnviadorEmail   EnviadorEmail          // opcional (testes); sobrepõe Email
+	Host               string                 // HOST, padrão 127.0.0.1
+	Porta              int                    // PORT, padrão 3737
+	CodigoFonte        string                 // CODIGO_FONTE, padrão o repositório no GitHub
+	Proxy              bool                   // PROXY=1: confia em X-Forwarded-For
+	ProxySegredo       string                 // PROXY_SEGREDO: segredo compartilhado para autenticar X-Vale-Client-IP vindo da borda
+	LimiteContas       int                    // LIMITE_CONTAS, padrão 20 tentativas por IP a cada 10 min
+	LimiteCadastroHora int                    // LIMITE_CADASTRO_HORA, padrão 3 cadastros por IP por hora
+	LimiteCadastroDia  int                    // LIMITE_CADASTRO_DIA, padrão 5 cadastros por IP por dia
+	URLPublica         string                 // URL_PUBLICA: endereço https público (liga OAuth)
+	OAuthHosts         []string               // OAUTH_HOSTS: hosts extras aceitos no redirect_uri
+	HTTPNaRede         bool                   // HTTP_NA_REDE=1: só para rede de teste
+	HIBPAtivo          bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
+	VerificadorHIBP    VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
+	CofreMFA           *jogo.Cofre            // opcional: cofre AES-256-GCM dos segredos TOTP (MFA_ENCRYPTION_*)
+	Agora              func() int64           // opcional (testes): relógio em ms usado por MFA/OAuth/step-up/social
+	Google             ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
+	Apple              ConfigApple            // APPLE_CLIENT_ID / APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY: Sign in with Apple
+	ClienteApple       *ClienteApple          // opcional (testes/main); sobrepõe Apple
+	Email              ConfigEmail            // EMAIL_REMETENTE + EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
+	EnviadorEmail      EnviadorEmail          // opcional (testes); sobrepõe Email
 }
 
 const (
@@ -108,6 +110,8 @@ type Servidor struct {
 	// Limite de login/cadastro por IP e por personagem.
 	porIP      *Limitador
 	porNome    *Limitador
+	regHora    *Limitador
+	regDia     *Limitador
 	conhMu     sync.Mutex
 	conhecidos map[string]bool
 
@@ -139,6 +143,12 @@ func ehLocal(host string) bool {
 func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cfg Config) *Servidor {
 	if cfg.LimiteContas <= 0 {
 		cfg.LimiteContas = 20
+	}
+	if cfg.LimiteCadastroHora <= 0 {
+		cfg.LimiteCadastroHora = 3
+	}
+	if cfg.LimiteCadastroDia <= 0 {
+		cfg.LimiteCadastroDia = 5
 	}
 	local := ehLocal(cfg.Host)
 	urlPub := ""
@@ -186,6 +196,8 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		urlPublica: urlPub,
 		porIP:      NewLimitador(dezMinMs, nil),
 		porNome:    NewLimitador(dezMinMs, nil),
+		regHora:    NewLimitador(umaHoraMs, agoraFn),
+		regDia:     NewLimitador(umDiaMs, agoraFn),
 		conhecidos: map[string]bool{},
 		versao:     calcularVersao(m),
 	}
@@ -249,6 +261,12 @@ func (s *Servidor) Parar() {
 		}
 		if s.porNome != nil {
 			s.porNome.Parar()
+		}
+		if s.regHora != nil {
+			s.regHora.Parar()
+		}
+		if s.regDia != nil {
+			s.regDia.Parar()
 		}
 		if s.oauth != nil {
 			s.oauth.Parar()
@@ -1083,6 +1101,23 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				}
 				ap = a
 			}
+			ip := s.ipDe(req)
+			if !s.regHora.Reservar(ip, s.cfg.LimiteCadastroHora) {
+				erroJSON(w, 429, "Muitas contas criadas deste endereço na última hora. Espere um pouco para tentar de novo.", map[string]string{"retry-after": strconv.Itoa(s.regHora.EsperaSegundos(ip))})
+				return
+			}
+			if !s.regDia.Reservar(ip, s.cfg.LimiteCadastroDia) {
+				s.regHora.Devolver(ip)
+				erroJSON(w, 429, "Limite diário de contas criadas deste endereço atingido. Tente novamente amanhã.", map[string]string{"retry-after": strconv.Itoa(s.regDia.EsperaSegundos(ip))})
+				return
+			}
+			devolverCadastro := true
+			defer func() {
+				if devolverCadastro {
+					s.regHora.Devolver(ip)
+					s.regDia.Devolver(ip)
+				}
+			}()
 			conta, ok, aerr = s.banco.Cadastrar(nome, senha)
 			if errors.Is(aerr, jogo.ErrOcupado) {
 				erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
@@ -1096,6 +1131,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				erroJSON(w, 409, "Esse nome já tem dono.")
 				return
 			}
+			devolverCadastro = false
 			s.mundo.Travar()
 			if p := s.mundo.Entrar(conta, ap); p != nil {
 				_ = s.banco.Salvar(p.D.ID, p.D)
