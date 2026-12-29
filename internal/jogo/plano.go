@@ -23,11 +23,15 @@ var ACOES = []string{
 // ACOES_EVENTO só ficam visíveis aos agentes quando EVENTOS=1.
 var ACOES_EVENTO = []string{"evento", "trocar"}
 
-// TodasAcoes devolve ACOES seguidas de ACOES_EVENTO.
+// ACOES_MASMORRA só ficam visíveis aos agentes quando MASMORRAS=1.
+var ACOES_MASMORRA = []string{"masmorra"}
+
+// TodasAcoes devolve ACOES seguidas de ACOES_EVENTO e ACOES_MASMORRA.
 func TodasAcoes() []string {
-	out := make([]string, 0, len(ACOES)+len(ACOES_EVENTO))
+	out := make([]string, 0, len(ACOES)+len(ACOES_EVENTO)+len(ACOES_MASMORRA))
 	out = append(out, ACOES...)
 	out = append(out, ACOES_EVENTO...)
+	out = append(out, ACOES_MASMORRA...)
 	return out
 }
 
@@ -125,8 +129,10 @@ type Passo struct {
 	Preco      *int    `json:"preco,omitempty"`
 	X          *int    `json:"x,omitempty"`
 	Y          *int    `json:"y,omitempty"`
-	Segundos   *int    `json:"segundos,omitempty"`
-	Contrato   *int64  `json:"contrato,omitempty"` // só em entregar_parcial
+	Segundos    *int    `json:"segundos,omitempty"`
+	Contrato    *int64  `json:"contrato,omitempty"`    // só em entregar_parcial
+	Dificuldade *string `json:"dificuldade,omitempty"` // só em masmorra ("normal" | "dificil" | "pesadelo")
+	Time        *int    `json:"time,omitempty"`        // só em masmorra (1..5; padrão 3)
 }
 
 type Instintos struct {
@@ -182,6 +188,8 @@ type EstadoPlano struct {
 	Guardados map[string]int `json:"guardados,omitempty"`
 	// FugasSemComida conta as fugas seguidas sem comida na mochila e sem avançar o passo.
 	FugasSemComida int `json:"fugasSemComida,omitempty"`
+	// SalaMasmorra guarda a sala em curso durante um passo "masmorra".
+	SalaMasmorra uint32 `json:"salaMasmorra,omitempty"`
 }
 
 func (e *EstadoPlano) anotarPendencia(texto string) {
@@ -511,6 +519,41 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 			}
 			p.Alvo = ptrStr(id)
 			p.Item = nil
+		case "masmorra":
+			alvo := alvoTexto(p)
+			if alvo == "" && p.Item != nil {
+				alvo = *p.Item
+			}
+			q, ok := resolverMasmorra(alvo)
+			if !ok {
+				opcoes := make([]string, len(MASMORRAS))
+				for i, ms := range MASMORRAS {
+					opcoes[i] = ms.ID
+				}
+				erros = append(erros, fmt.Sprintf(`%s: masmorra "%s" não existe. Opções: %s.`, onde, alvo, strings.Join(opcoes, ", ")))
+				break
+			}
+			p.Alvo = ptrStr(q.ID)
+			p.Item = nil
+			difIdx := 0
+			if p.Dificuldade != nil && *p.Dificuldade != "" {
+				idx, found := resolverDificuldadeMasmorra(q, *p.Dificuldade)
+				if !found {
+					difs := make([]string, len(q.Dificuldades))
+					for i, d := range q.Dificuldades {
+						difs[i] = d.ID
+					}
+					erros = append(erros, fmt.Sprintf(`%s: dificuldade "%s" não existe. Opções: %s.`, onde, *p.Dificuldade, strings.Join(difs, ", ")))
+					break
+				}
+				difIdx = idx
+			}
+			p.Dificuldade = ptrStr(q.Dificuldades[difIdx].ID)
+			if p.Time == nil {
+				p.Time = ptrInt(COVIL_TIME)
+			} else if *p.Time < 1 || *p.Time > COVIL_MAXIMO {
+				erros = append(erros, fmt.Sprintf(`%s: "time" precisa ser entre 1 e %d.`, onde, COVIL_MAXIMO))
+			}
 		}
 		passos = append(passos, p)
 	}
@@ -700,6 +743,17 @@ func DescreverPasso(p Passo) string {
 			nome = tr.Nome
 		}
 		return "Trocar fragmentos: " + nome
+	case "masmorra":
+		nome := alvoTexto(p)
+		if q := masmorraDe(nome); q != nil {
+			nome = q.Nome
+			if p.Dificuldade != nil {
+				if idx, ok := resolverDificuldadeMasmorra(q, *p.Dificuldade); ok {
+					nome += " (" + q.Dificuldades[idx].Nome + ")"
+				}
+			}
+		}
+		return "Masmorra: " + nome
 	case "esperar":
 		return fmt.Sprintf("Esperar %ss", intTexto(p.Segundos))
 	}

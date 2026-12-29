@@ -100,11 +100,15 @@ type Recomendacao struct {
 
 // Planejamento é a saída completa do planejador.
 type Planejamento struct {
-	Vagas         int            `json:"vagas"`
-	Objetivos     []Objetivo     `json:"objetivos"`
-	Rota          Rota           `json:"rota"`
-	Aceitar       []Recomendacao `json:"aceitar"`
-	RotaSeAceitar *Rota          `json:"rota_se_aceitar"`
+	Vagas                  int            `json:"vagas"`
+	ContratosHoje          int            `json:"contratos_hoje"`
+	ContratosLimite        int            `json:"contratos_limite"`
+	ContratosGrandesHoje   int            `json:"contratos_grandes_hoje"`
+	ContratosGrandesLimite int            `json:"contratos_grandes_limite"`
+	Objetivos              []Objetivo     `json:"objetivos"`
+	Rota                   Rota           `json:"rota"`
+	Aceitar                []Recomendacao `json:"aceitar"`
+	RotaSeAceitar          *Rota          `json:"rota_se_aceitar"`
 }
 
 // ListarObjetivos devolve todas as missões e contratos atuais com estado e requisitos.
@@ -241,7 +245,14 @@ func ListarObjetivos(m *Mundo, p *Jogador) []Objetivo {
 			exige = 1
 		}
 		var motivo *string
-		if !c.Aceito && vagas < 1 {
+		travaCota := ""
+		if !c.Aceito {
+			travaCota = k.travaCota(p, c.Tamanho, false)
+		}
+		if travaCota != "" {
+			estado = "bloqueado"
+			motivo = ptrStr(travaCota)
+		} else if !c.Aceito && vagas < 1 {
 			motivo = ptrStr(fmt.Sprintf("Limite de %d contratos aceitos: entregue um ou desista antes.", CONTRATOS_ACEITOS))
 		}
 		var prox string
@@ -253,6 +264,8 @@ func ListarObjetivos(m *Mundo, p *Jogador) []Objetivo {
 			}
 		} else if c.Aceito {
 			prox = DescreverPedido(PedidoVisto{Tipo: c.Tipo, Alvo: c.Alvo, Quantidade: c.Quantidade - feito})
+		} else if travaCota != "" {
+			prox = travaCota
 		} else if vagas < 1 {
 			prox = "esperar uma vaga"
 		} else {
@@ -865,7 +878,12 @@ func Planejar(m *Mundo, p *Jogador) Planejamento {
 		rs := MontarRota(m, p, tudo)
 		rotaSeAceitar = &rs
 	}
-	return Planejamento{Vagas: vagas, Objetivos: objetivos, Rota: rota, Aceitar: aceitar, RotaSeAceitar: rotaSeAceitar}
+	conclHoje, grandesHoje := m.Contratos.ConcluidosHoje(p)
+	return Planejamento{
+		Vagas: vagas, ContratosHoje: conclHoje, ContratosLimite: CONTRATOS_POR_DIA,
+		ContratosGrandesHoje: grandesHoje, ContratosGrandesLimite: CONTRATOS_GRANDES_POR_DIA,
+		Objetivos: objetivos, Rota: rota, Aceitar: aceitar, RotaSeAceitar: rotaSeAceitar,
+	}
 }
 
 func passoCurtoJSON(s Passo) string {
@@ -923,7 +941,7 @@ func ResumirPlanejamento(j Planejamento) string {
 		}
 		return linhas
 	}
-	linhas := []string{fmt.Sprintf("Contratos aceitos: %d de %d. Missões não ocupam vaga.", CONTRATOS_ACEITOS-j.Vagas, CONTRATOS_ACEITOS)}
+	linhas := []string{fmt.Sprintf("Contratos aceitos: %d de %d; concluídos hoje: %d de %d (Trabalho de fôlego: %d de %d). Missões não ocupam vaga.", CONTRATOS_ACEITOS-j.Vagas, CONTRATOS_ACEITOS, j.ContratosHoje, j.ContratosLimite, j.ContratosGrandesHoje, j.ContratosGrandesLimite)}
 	rotulos := []struct{ estado, titulo string }{
 		{"pronto", "Prontos para entregar"},
 		{"aceito", "Em andamento"},

@@ -194,7 +194,14 @@ export function criarCovil(J, { avisar, calmo, cena, aoSom }) {
 
   // ----- cartão -----
   const nomeChefe = () => dados?.criaturas[sala?.chefe]?.nome ?? '';
-  const premioDe = q => (q.ouro ? `${q.ouro.toLocaleString('pt-BR')} de ouro` : q.recursos ? q.recursos : `uma peça de ${q.material}`);
+  const premioDe = q => {
+    if (q.chance_peca) {
+      const pct = Math.round(q.chance_peca * 100);
+      const alt = [q.recursos, q.ouro && `${q.ouro.toLocaleString('pt-BR')} de ouro`].filter(Boolean).join(' + ');
+      return `${pct}% peça de ${q.material} ou ${alt}`;
+    }
+    return q.ouro ? `${q.ouro.toLocaleString('pt-BR')} de ouro` : q.recursos ? q.recursos : `uma peça de ${q.material}`;
+  };
   const dificuldade = () => sala?.dificuldades?.[v?.dificuldade ?? 0];
   const op = (o, mais) => J.enviar({ t: 'covil', op: o, ...mais });
   // `prazo`, e não `ate`: as contagens com `ate` são dos eventos, que escreveriam por cima.

@@ -246,6 +246,9 @@ func prevDoPasso(m *Mundo, p *Jogador, e *EstadoPlano, i int, rel *relogio) Prev
 	if s.Acao == "desafio" {
 		return prevNada("a luta do desafio não tem tempo previsível")
 	}
+	if s.Acao == "masmorra" {
+		return prevNada("a luta da masmorra não tem tempo previsível")
+	}
 	if s.Acao == "evento" {
 		return prevNada("depende do horário e da luta do evento")
 	}
@@ -315,6 +318,9 @@ func prevAtual(m *Mundo, p *Jogador, e *EstadoPlano, rel *relogio) Previsao {
 	}
 	if s.Acao == "desafio" {
 		return prevNada("a luta do desafio não tem tempo previsível")
+	}
+	if s.Acao == "masmorra" {
+		return prevNada("a luta da masmorra não tem tempo previsível")
 	}
 	if s.Acao == "evento" {
 		if e.Ocorrencia != "" {

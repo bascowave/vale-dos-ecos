@@ -20,7 +20,7 @@ type PremioEvento struct {
 	Cheia      bool           `json:"cheia,omitempty"` // vitória cheia do dia (veja vitoria_cheia.go)
 }
 
-// VITORIAS_INTEIRAS é o limite de vitórias por dia e por evento que pagam prêmio inteiro.
+// VITORIAS_INTEIRAS é o limite de vitórias premiadas por dia e por evento.
 const VITORIAS_INTEIRAS = 3
 
 // DadosSorteioPremio fornece os parâmetros de sorteio de um prêmio.
@@ -32,13 +32,17 @@ type DadosSorteioPremio struct {
 }
 
 // SortearPremio sorteia uma única vez o prêmio de um participante.
+// Após VITORIAS_INTEIRAS no mesmo dia, o evento não paga mais prêmio (mantém apenas pontos e ajuda).
 func SortearPremio(m Modelo, d DadosSorteioPremio, sorte func() float64) PremioEvento {
-	t := m.Premio
-	cheio := d.VitoriasHoje < VITORIAS_INTEIRAS
-	q := d.Parte
-	if !cheio {
-		q *= 0.5
+	if d.VitoriasHoje >= VITORIAS_INTEIRAS {
+		return PremioEvento{
+			Nome:  m.Nome,
+			Modo:  d.Modo,
+			Itens: map[string]int{},
+		}
 	}
+	t := m.Premio
+	q := d.Parte
 	entre := func(f [2]int) float64 { return float64(f[0]) + sorte()*float64(f[1]-f[0]) }
 	acima := d.Nivel - m.Recomendado[1]
 	if acima < 0 {
@@ -51,7 +55,7 @@ func SortearPremio(m Modelo, d DadosSorteioPremio, sorte func() float64) PremioE
 			itens[k] = n
 		}
 	}
-	if cheio && d.Parte >= 1 {
+	if d.Parte >= 1 {
 		for _, r := range t.Raros {
 			if sorte() < r.Chance {
 				itens[r.Item]++
@@ -63,7 +67,7 @@ func SortearPremio(m Modelo, d DadosSorteioPremio, sorte func() float64) PremioE
 		fatorXP = 0.25
 	}
 	frag := 0
-	if d.Parte >= 1 && cheio {
+	if d.Parte >= 1 {
 		frag = t.Fragmentos
 	}
 	return PremioEvento{

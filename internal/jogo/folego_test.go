@@ -24,7 +24,7 @@ func TestFolegoFaixas(t *testing.T) {
 		gasto int64
 		rende float64
 		resta int64
-	}{{0, 1, 6 * horaMs}, {FOLEGO_CHEIO - 1, 1, 1}, {FOLEGO_CHEIO, 0.5, 4 * horaMs}, {FOLEGO_METADE - 1, 0.5, 1}, {FOLEGO_METADE, 0.1, 0}, {20 * horaMs, 0.1, 0}} {
+	}{{0, 1, 6 * horaMs}, {FOLEGO_CHEIO - 1, 1, 1}, {FOLEGO_CHEIO, 0.5, 4 * horaMs}, {FOLEGO_METADE - 1, 0.5, 1}, {FOLEGO_METADE, RENDE_MINIMO, 0}, {20 * horaMs, RENDE_MINIMO, 0}} {
 		f := Folego{Gasto: c.gasto}
 		if f.rende() != c.rende || f.resta() != c.resta {
 			t.Errorf("gasto %d: rende %v resta %d", c.gasto, f.rende(), f.resta())
@@ -118,7 +118,7 @@ func TestFolegoGastoAvisaEConsomeDescanso(t *testing.T) {
 	exigir(t, f.Descanso == antes, "sem horas cheias o descanso fica guardado")
 	f.Gasto = FOLEGO_METADE - 1
 	a.mundo.respirar(p, 400)
-	matchRE(t, ultimo(p, "folego"), "rendem 10%")
+	matchRE(t, ultimo(p, "folego"), "rendem 5%")
 }
 
 func TestFolegoParcialNaMedia(t *testing.T) {
@@ -195,7 +195,7 @@ func TestFolegoCacaReduzTudoMasOAbateConta(t *testing.T) {
 		nome         string
 		cheio, tenta float64
 	}{{"xp", float64(xp), float64(xp2)}, {"ouro", float64(ouro), float64(ouro2)}, {"itens", float64(itens), float64(itens2)}} {
-		if r := c.tenta / c.cheio; r < 0.06 || r > 0.14 {
+		if r := c.tenta / c.cheio; r < 0.025 || r > 0.085 {
 			t.Errorf("%s: %v de %v (%.3f)", c.nome, c.tenta, c.cheio, r)
 		}
 	}
@@ -369,10 +369,10 @@ func TestFolegoSemFolegoMinimo(t *testing.T) {
 	a.avancar(20)
 	exigir(t, p.D.Plano != nil && p.D.Plano.Situacao == "rodando", "não deveria parar ainda em 50%")
 
-	// Ao cruzar para 10% (FOLEGO_METADE), guarda tudo no cofre e encerra.
+	// Ao cruzar para 5% (FOLEGO_METADE), guarda tudo no cofre e encerra.
 	noFolego(a, p, FOLEGO_METADE-10_000, 0)
 	a.avancar(400, func() bool { return p.D.Plano == nil })
-	exigir(t, p.D.Plano == nil, "deveria ter parado ao chegar em 10%")
+	exigir(t, p.D.Plano == nil, "deveria ter parado ao chegar em 5%")
 	matchRE(t, ultimo(p, "plano_concluido"), "mínimo.*cofre")
 	item := RECURSOS["pinheiro"].Item
 	exigir(t, p.D.Mochila[item] == 0 && p.D.Cofre[item] > 0, p.D.Mochila, p.D.Cofre)

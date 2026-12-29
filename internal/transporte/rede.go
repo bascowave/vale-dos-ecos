@@ -678,6 +678,12 @@ func validarPassoJSON(p jogo.Passo) bool {
 	if p.Segundos != nil && (*p.Segundos < 1 || *p.Segundos > 43_200) {
 		return false
 	}
+	if p.Dificuldade != nil && utf8.RuneCountInString(*p.Dificuldade) > 30 {
+		return false
+	}
+	if p.Time != nil && (*p.Time < 1 || *p.Time > jogo.COVIL_MAXIMO) {
+		return false
+	}
 	return true
 }
 
@@ -1431,6 +1437,8 @@ func montarPayloadMundo(m *jogo.Mundo, versao string, incluirChaoBase64 bool) ma
 		"vilarejos": vilarejos, "trato": jogo.Trato,
 		"historias": historias, "desafios": m.Desafios.CatalogoDesafios(), "confianca": jogo.CONFIANCA, "alcanceConversa": jogo.AlcanceConversa,
 		"tamanhos": jogo.TAMANHOS, "maxAceitos": jogo.CONTRATOS_ACEITOS,
+		"maxContratosDia": jogo.CONTRATOS_POR_DIA, "maxContratosGrandesDia": jogo.CONTRATOS_GRANDES_POR_DIA,
+		"maxRevanchesDia": jogo.REVANCHES_POR_DIA, "mercadoSomaMinima": jogo.MERCADO_SOMA_MINIMA,
 		"itens": jogo.ITENS, "recursos": jogo.RECURSOS, "criaturas": jogo.CRIATURAS,
 		"receitas": jogo.RECEITAS, "pericias": jogo.PERICIAS,
 		"mochila":  map[string]any{"base": jogo.ESPACOS_MOCHILA, "alforje": jogo.ESPACOS_POR_ALFORJE, "precos": jogo.PRECO_ALFORJES},
@@ -2191,6 +2199,7 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 	if d.Primeiros != nil {
 		primeiros = *d.Primeiros
 	}
+	contratosHoje, contratosGrandesHoje := w.Contratos.ConcluidosHoje(p)
 	mm := map[string]any{
 		"t": tipo, "aparencia": d.Aparencia, "desgaste": mapaDesgaste(d),
 		"conserto": w.CustoConserto(p), "veneno": p.Veneno != nil, "venda": r.vendaDe(p),
@@ -2204,6 +2213,8 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 		"assumido":   p.Assumido, "pensamento": pensamento, "caido": p.RenasceEm > 0,
 		"fuga": p.Fuga, "chao": chao, "progresso": progresso, "alvo": alvo,
 		"contratos": r.contratosDe(p), "renova": int(math.Ceil(float64(renoEm) / 60_000)),
+		"contratosHoje": contratosHoje, "contratosGrandesHoje": contratosGrandesHoje,
+		"revanchesHoje": w.Desafios.RevanchesHoje(p),
 		"quadros": r.quadrosDe(p), "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
 	}
 	if f := jogo.DadosFolego(w, p); f != nil {
@@ -2239,9 +2250,13 @@ func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32, vendaPreCalc map
 	if cold&jogo.EuContratos != 0 {
 		mm["contratos"] = r.contratosDe(p)
 		mm["renova"] = int(math.Ceil(float64(w.Contratos.RenovaEm()) / 60_000))
+		ch, cgh := w.Contratos.ConcluidosHoje(p)
+		mm["contratosHoje"] = ch
+		mm["contratosGrandesHoje"] = cgh
 	}
 	if cold&jogo.EuQuadros != 0 {
 		mm["quadros"] = r.quadrosDe(p)
+		mm["revanchesHoje"] = w.Desafios.RevanchesHoje(p)
 	}
 	if cold&jogo.EuCofre != 0 {
 		mm["cofre"] = mapaInt(d.Cofre)

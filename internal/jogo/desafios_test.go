@@ -509,10 +509,10 @@ func TestRevancheSaqueProporcionalSemPisoEmFolegoBaixo(t *testing.T) {
 		}
 	}
 	if zerosMinimo == 0 {
-		t.Fatal("a 10% de fôlego, sortearSaqueRevanche não deveria impor piso mínimo de 1 item")
+		t.Fatal("a 5% de fôlego, sortearSaqueRevanche não deveria impor piso mínimo de 1 item")
 	}
 	razao := float64(somaMinimo) / float64(somaCheio)
-	if razao < 0.06 || razao > 0.14 {
-		t.Fatalf("saque a 10%% fora da proporção esperada (~0.10): cheio=%d minimo=%d razao=%.3f zeros=%d", somaCheio, somaMinimo, razao, zerosMinimo)
+	if razao < 0.025 || razao > 0.085 {
+		t.Fatalf("saque a 5%% fora da proporção esperada (~0.05): cheio=%d minimo=%d razao=%.3f zeros=%d", somaCheio, somaMinimo, razao, zerosMinimo)
 	}
 }

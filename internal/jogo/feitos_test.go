@@ -242,6 +242,7 @@ func TestFeitosColetaMochilaCheiaEOficio(t *testing.T) {
 	matchRE(t, ultimo(a, "conquista"), "Conquista comum: Cheiro de resina")
 	a.D.Mochila["madeira_pinho"] = 50
 	b.D.Ouro = 9999
+	liberarMercado(a, b)
 	porEntidade(w.mundo, a, w.mundo.Mapa.Nascimento.X, w.mundo.Mapa.Nascimento.Y)
 	porEntidade(w.mundo, b, w.mundo.Mapa.Nascimento.X, w.mundo.Mapa.Nascimento.Y)
 	o := w.mundo.Mercado.Anunciar(a, "madeira_pinho", 20, 10)

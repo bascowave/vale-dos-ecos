@@ -134,9 +134,12 @@ type DadosPersonagem struct {
 	Mochila         map[string]int     `json:"mochila"`
 	Cofre           map[string]int     `json:"cofre"`
 	Equipado        map[Slot]string    `json:"equipado"`
-	Contratos       []Contrato         `json:"contratos"`
-	ProximoContrato int64              `json:"proximoContrato"`
-	Quadros         map[string]*Quadro `json:"quadros,omitempty"`
+	Contratos            []Contrato         `json:"contratos"`
+	ProximoContrato      int64              `json:"proximoContrato"`
+	ContratosCiclo       int                `json:"contratosCiclo,omitempty"`       // ciclo de contratos das cotas diárias abaixo
+	ContratosHoje        int                `json:"contratosHoje,omitempty"`        // contratos concluídos no ciclo atual (máx. CONTRATOS_POR_DIA)
+	ContratosGrandesHoje int                `json:"contratosGrandesHoje,omitempty"` // contratos "Trabalho de fôlego" concluídos no ciclo atual
+	Quadros              map[string]*Quadro `json:"quadros,omitempty"`
 	Grimorio        map[string]Plano   `json:"grimorio"`
 	Plano           *EstadoPlano       `json:"plano"`
 	Interrompido    *EstadoPlano       `json:"interrompido,omitempty"`

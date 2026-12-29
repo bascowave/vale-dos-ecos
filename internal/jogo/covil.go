@@ -147,6 +147,7 @@ type Covil struct {
 	pedido      int
 	grupo       int64 // quem pode entrar depois; 0 é uma sala de uma pessoa só
 	bots        []*companheiro
+	pilotos     map[*Jogador]*companheiro // jogadores reais conduzidos pelo passo de plano "masmorra"
 
 	Sala   struct{ X, Y, L, A int }
 	Estado EstadoCovil
@@ -310,6 +311,7 @@ func novoCovil(mm *Masmorra, po *portaMasmorra, id uint32) *Covil {
 func (cv *Covil) limpar() {
 	cv.presos, cv.guardados = map[*Jogador]*CriaturaViva{}, map[*Jogador]*CriaturaViva{}
 	cv.partes = map[*Jogador]*PartesCovil{}
+	cv.pilotos = map[*Jogador]*companheiro{}
 	cv.casulos, cv.chao = nil, nil
 	cv.N, cv.Fase = 0, 0
 	cv.escorandoAt, cv.abertaAte, cv.casuloAte, cv.recomecaEm = 0, 0, 0, 0
@@ -340,7 +342,7 @@ func (cv *Covil) mudou() { cv.Versao++ }
 // receber põe o jogador na sala. Quem confere se ele pode entrar é a Masmorra.
 func (cv *Covil) receber(p *Jogador) {
 	m := cv.mundo
-	if p.D.Plano != nil {
+	if p.D.Plano != nil && !cv.masmorra.noPasso(p, cv.porta.modelo.ID) {
 		m.EncerrarPlano(p, "parado", "Rotina encerrada para entrar na masmorra.")
 	}
 	m.largar(p)
@@ -510,6 +512,7 @@ func (cv *Covil) embora(p *Jogador) {
 
 func (cv *Covil) retirar(p *Jogador) {
 	cv.livrar(p)
+	delete(cv.pilotos, p)
 	for i, q := range cv.dentro {
 		if q == p {
 			cv.dentro = append(cv.dentro[:i:i], cv.dentro[i+1:]...)
@@ -592,7 +595,7 @@ func (cv *Covil) Tick() {
 			if cv.Estado == CovilEspera {
 				cv.acertarTime()
 			}
-		} else if p.D.Plano != nil {
+		} else if p.D.Plano != nil && !cv.masmorra.noPasso(p, cv.porta.modelo.ID) {
 			m.EncerrarPlano(p, "parado", "Rotinas não funcionam dentro da masmorra.")
 		}
 	}
@@ -613,6 +616,18 @@ func (cv *Covil) Tick() {
 				r.jogar(cv)
 				m.passoJogador(r.p)
 			}
+		}
+		for _, p := range cv.pessoas() {
+			if cv.Estado != CovilLuta || p.RenasceEm != 0 || !cv.masmorra.noPasso(p, cv.porta.modelo.ID) {
+				delete(cv.pilotos, p)
+				continue
+			}
+			r := cv.pilotos[p]
+			if r == nil {
+				r = &companheiro{p: p, atento: companheiroAtento, viu: map[any]bool{}}
+				cv.pilotos[p] = r
+			}
+			r.jogar(cv)
 		}
 	default:
 		if t >= cv.recomecaEm {
@@ -653,6 +668,10 @@ func (cv *Covil) limparChao() {
 func (cv *Covil) encerrar(como EstadoCovil) {
 	m, c := cv.mundo, cv.Chefe
 	cv.Estado, cv.Fim, cv.recomecaEm = como, m.Agora, m.Agora+covilRecomeca
+	for p := range cv.pilotos {
+		p.Direcao, p.Foco = nil, nil
+	}
+	cv.pilotos = map[*Jogador]*companheiro{}
 	cv.limparChao()
 	c.Aviso, c.Alvo = nil, nil
 	delete(m.avisos, c)
@@ -660,6 +679,7 @@ func (cv *Covil) encerrar(como EstadoCovil) {
 	for p, q := range cv.partes {
 		q.Comeu = max(0, q.comida-cv.comida(p))
 	}
+	cv.masmorra.registrarEncerrada(cv.ID, como)
 	cv.masmorra.concluir(cv, como == CovilVitoria)
 	cv.mudou()
 }

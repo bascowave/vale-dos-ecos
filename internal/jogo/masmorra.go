@@ -71,9 +71,10 @@ type DificuldadeCovil struct {
 	Chefe    int                   // nível que a tela mostra na chefe
 	Material string                // de que são as peças, para a tela
 	sufixo   string                // o mesmo, nos nomes dos itens
-	XP       float64               // experiência da vitória
-	Ouro     int64                 // ouro da vitória, no lugar da peça
-	Recursos []QuantiaDeItem       // recursos da vitória, no lugar da peça
+	XP         float64               // experiência da vitória
+	ChancePeca float64               // se > 0, chance de sortear peça de equipamento (senão entrega Ouro + Recursos)
+	Ouro       int64                 // ouro da vitória, no lugar da peça (ou alternativo quando ChancePeca > 0)
+	Recursos   []QuantiaDeItem       // recursos da vitória, no lugar da peça (ou alternativo quando ChancePeca > 0)
 	Vida     float64               // quanto multiplica a vida da chefe e dos casulos
 	Ataque   [COVIL_MAXIMO]float64 // ataque da chefe por tamanho do time
 	Ritmo    float64               // quanto encurta a espera entre raízes e entre casulos
@@ -103,6 +104,7 @@ var DIFICULDADES_COVIL = []DificuldadeCovil{
 	{ID: "dificil", Nome: "Difícil", Nivel: 24, Chefe: 28, Material: "prata-lua", sufixo: "lua", XP: 6000,
 		Vida: 1.7, Ataque: [COVIL_MAXIMO]float64{65, 88, 108, 108, 108}, Ritmo: 0.85, Raizes: 1},
 	{ID: "pesadelo", Nome: "Pesadelo", Nivel: 34, Chefe: 38, Material: "estelita", sufixo: "estelar", XP: 12000,
+		ChancePeca: 0.5, Ouro: 1000, Recursos: []QuantiaDeItem{{"barra_estelar", 4}},
 		Vida: 2.5, Ataque: [COVIL_MAXIMO]float64{112, 152, 188, 188, 188}, Ritmo: 0.7, Raizes: 1},
 }
 
@@ -145,11 +147,13 @@ type Masmorra struct {
 	Portas []*portaMasmorra
 	Salas  map[uint32]*Covil
 
-	proxima uint32
-	proxBot int64
-	hoje    map[int64]premiosDoDia
-	aGravar []*fimDeSala
-	gravaEm int64
+	proxima    uint32
+	proxBot    int64
+	hoje       map[int64]premiosDoDia
+	encerradas map[uint32]EstadoCovil
+	encOrdem   []uint32
+	aGravar    []*fimDeSala
+	gravaEm    int64
 }
 
 type premiosDoDia struct {
@@ -194,7 +198,47 @@ func (m *Mapa) abrirMasmorras() []*portaMasmorra {
 
 // NewMasmorra monta as salas nas portas que abrirMasmorras deixou no mapa.
 func NewMasmorra(m *Mundo, portas []*portaMasmorra, teste bool) *Masmorra {
-	return &Masmorra{mundo: m, Teste: teste, Portas: portas, Salas: map[uint32]*Covil{}, hoje: map[int64]premiosDoDia{}}
+	return &Masmorra{
+		mundo: m, Teste: teste, Portas: portas, Salas: map[uint32]*Covil{},
+		hoje: map[int64]premiosDoDia{}, encerradas: map[uint32]EstadoCovil{},
+	}
+}
+
+func (mm *Masmorra) registrarEncerrada(id uint32, como EstadoCovil) {
+	if mm.encerradas == nil {
+		mm.encerradas = map[uint32]EstadoCovil{}
+	}
+	if _, ja := mm.encerradas[id]; !ja {
+		mm.encOrdem = append(mm.encOrdem, id)
+	}
+	mm.encerradas[id] = como
+	for len(mm.encOrdem) > 64 {
+		velha := mm.encOrdem[0]
+		mm.encOrdem = mm.encOrdem[1:]
+		delete(mm.encerradas, velha)
+	}
+}
+
+func (mm *Masmorra) portaPorID(id string) *portaMasmorra {
+	if mm == nil {
+		return nil
+	}
+	for _, po := range mm.Portas {
+		if po.modelo.ID == id {
+			return po
+		}
+	}
+	return nil
+}
+
+// noPasso diz se o jogador está executando agora o passo de plano "masmorra" para este modelo.
+func (mm *Masmorra) noPasso(p *Jogador, modeloID string) bool {
+	e := p.D.Plano
+	if e == nil || e.Situacao != "rodando" || e.Indice >= len(e.Plano.Passos) {
+		return false
+	}
+	s := e.Plano.Passos[e.Indice]
+	return s.Acao == "masmorra" && alvoTexto(s) == modeloID
 }
 
 // Saida é a entrada da masmorra em cujas salas a casa fica, ou nil se ela é do vale.
@@ -476,9 +520,32 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 		case mm.Restam(p.D.ID) == 0:
 			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 		default:
-			pr := PremioEvento{Nome: nome, Modo: maior, Ouro: d.Ouro, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+			pr := PremioEvento{Nome: nome, Modo: maior, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
 			switch {
+			case d.ChancePeca > 0:
+				if mm.mundo.sorte() < d.ChancePeca {
+					peca := mm.sortearPeca(d)
+					pr.Itens = map[string]int{peca: 1}
+					q.Premio = ITENS[peca].Nome + ", no cofre da vila"
+				} else {
+					pr.Ouro = d.Ouro
+					if len(d.Recursos) > 0 {
+						pr.Itens = map[string]int{}
+						for _, r := range d.Recursos {
+							pr.Itens[r.Item] = r.N
+						}
+					}
+					partes := []string{}
+					if len(d.Recursos) > 0 {
+						partes = append(partes, d.recursos()+" (no cofre)")
+					}
+					if d.Ouro > 0 {
+						partes = append(partes, fmt.Sprintf("%d de ouro", d.Ouro))
+					}
+					q.Premio = strings.Join(partes, " + ")
+				}
 			case d.Ouro > 0:
+				pr.Ouro = d.Ouro
 				q.Premio = fmt.Sprintf("%d de ouro", d.Ouro)
 			case len(d.Recursos) > 0:
 				pr.Itens = map[string]int{}
@@ -520,13 +587,14 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 
 // DificuldadeVista é o que a tela mostra de cada dificuldade.
 type DificuldadeVista struct {
-	Nome     string `json:"nome"`
-	Nivel    int    `json:"nivel"`
-	Chefe    int    `json:"chefe"`
-	Material string `json:"material"`
-	Ouro     int64  `json:"ouro,omitempty"`
-	Recursos string `json:"recursos,omitempty"`
-	XP       int    `json:"xp"`
+	Nome       string  `json:"nome"`
+	Nivel      int     `json:"nivel"`
+	Chefe      int     `json:"chefe"`
+	Material   string  `json:"material"`
+	ChancePeca float64 `json:"chance_peca,omitempty"`
+	Ouro       int64   `json:"ouro,omitempty"`
+	Recursos   string  `json:"recursos,omitempty"`
+	XP         int     `json:"xp"`
 }
 
 // PortaVista é uma masmorra nos dados estáticos, que vão uma vez só.
@@ -548,7 +616,7 @@ func (mm *Masmorra) VistaPortas() []PortaVista {
 		q := po.modelo
 		v := PortaVista{ID: q.ID, Nome: q.Nome, Artigo: q.Artigo, Chefe: q.Chefe, Sala: po.Sala, Entrada: po.Entrada, Fases: q.Fases}
 		for _, d := range q.Dificuldades {
-			v.Dificuldades = append(v.Dificuldades, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, Ouro: d.Ouro, Recursos: d.recursos(), XP: int(d.XP)})
+			v.Dificuldades = append(v.Dificuldades, DificuldadeVista{Nome: d.Nome, Nivel: d.Nivel, Chefe: d.Chefe, Material: d.Material, ChancePeca: d.ChancePeca, Ouro: d.Ouro, Recursos: d.recursos(), XP: int(d.XP)})
 		}
 		out = append(out, v)
 	}
@@ -620,4 +688,253 @@ func (mm *Masmorra) Vista(p *Jogador, compacta bool) any {
 		}
 	}
 	return v
+}
+
+// ===== leitura MCP e passo de plano =========================================
+
+func resolverMasmorra(texto string) (*ModeloMasmorra, bool) {
+	t := normalJS(texto)
+	if t == "" {
+		return nil, false
+	}
+	for _, q := range MASMORRAS {
+		if normalJS(q.ID) == t || normalJS(q.Nome) == t || normalJS(q.Tipo) == t {
+			return q, true
+		}
+	}
+	return nil, false
+}
+
+func resolverDificuldadeMasmorra(q *ModeloMasmorra, texto string) (int, bool) {
+	t := normalJS(texto)
+	if t == "" {
+		return 0, true
+	}
+	for i, d := range q.Dificuldades {
+		if normalJS(d.ID) == t || normalJS(d.Nome) == t {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// EntradaMasmorraSaida resume uma masmorra para observar (sem telégrafos nem estado interno de luta).
+type EntradaMasmorraSaida struct {
+	ID           string   `json:"id"`
+	Nome         string   `json:"nome"`
+	Entrada      Ponto    `json:"entrada"`
+	NivelMinimo  int      `json:"nivel_minimo"`
+	Dificuldades []string `json:"dificuldades"`
+	GrupoNaSala  []string `json:"grupo_na_sala,omitempty"`
+	GrupoLutando bool     `json:"grupo_lutando,omitempty"`
+}
+
+// MasmorrasSaida é o resumo estratégico das masmorras em observar (só quando MASMORRAS=1).
+type MasmorrasSaida struct {
+	PremiosRestantes int                    `json:"premios_restantes"`
+	PremiosLimite    int                    `json:"premios_limite"`
+	NaSala           string                 `json:"na_sala,omitempty"`
+	EstadoSala       string                 `json:"estado_sala,omitempty"`
+	DificuldadeSala  string                 `json:"dificuldade_sala,omitempty"`
+	Entradas         []EntradaMasmorraSaida `json:"entradas"`
+}
+
+// DadosMasmorras devolve o estado estratégico de masmorras para observar (nil quando desligado).
+func DadosMasmorras(m *Mundo, p *Jogador) *MasmorrasSaida {
+	mm := m.Masmorra
+	if mm == nil {
+		return nil
+	}
+	out := &MasmorrasSaida{
+		PremiosRestantes: mm.Restam(p.D.ID),
+		PremiosLimite:    PREMIOS_DE_MASMORRA,
+		Entradas:         make([]EntradaMasmorraSaida, 0, len(mm.Portas)),
+	}
+	if cv := mm.daVista(p); cv != nil {
+		out.NaSala = cv.porta.modelo.ID
+		out.EstadoSala = string(cv.Estado)
+		out.DificuldadeSala = cv.dif().ID
+	}
+	for _, po := range mm.Portas {
+		q := po.modelo
+		difs := make([]string, len(q.Dificuldades))
+		for i, d := range q.Dificuldades {
+			difs[i] = fmt.Sprintf("%s (nv %d)", d.ID, d.Nivel)
+		}
+		e := EntradaMasmorraSaida{
+			ID:           q.ID,
+			Nome:         q.Nome,
+			Entrada:      po.Entrada,
+			NivelMinimo:  q.Dificuldades[0].Nivel,
+			Dificuldades: difs,
+		}
+		if cv := mm.doGrupo(p, po); cv != nil {
+			e.GrupoLutando = cv.Estado == CovilLuta
+			for _, g := range cv.pessoas() {
+				e.GrupoNaSala = append(e.GrupoNaSala, g.D.Nome)
+			}
+		}
+		out.Entradas = append(out.Entradas, e)
+	}
+	return out
+}
+
+// LinhaDeMasmorras resume masmorras em texto curto para o observar do agente.
+func LinhaDeMasmorras(m *Mundo, p *Jogador) string {
+	d := DadosMasmorras(m, p)
+	if d == nil {
+		return ""
+	}
+	partes := make([]string, 0, len(d.Entradas))
+	for _, e := range d.Entradas {
+		s := fmt.Sprintf("%s (%s, x %d y %d, combate %d+)", e.ID, e.Nome, e.Entrada.X, e.Entrada.Y, e.NivelMinimo)
+		if len(e.GrupoNaSala) > 0 {
+			st := "na espera"
+			if e.GrupoLutando {
+				st = "lutando"
+			}
+			s += fmt.Sprintf(" [grupo %s: %s]", st, strings.Join(e.GrupoNaSala, ", "))
+		}
+		partes = append(partes, s)
+	}
+	extra := ""
+	if d.NaSala != "" {
+		extra = fmt.Sprintf(" Você está em %s (%s, %s).", d.NaSala, d.DificuldadeSala, d.EstadoSala)
+	}
+	return fmt.Sprintf("Masmorras (prêmios hoje: %d de %d restantes, 0 fôlego): %s.%s",
+		d.PremiosRestantes, d.PremiosLimite, strings.Join(partes, "; "), extra)
+}
+
+// passoMasmorra executa o passo de plano "masmorra": caminha até a entrada, entra na sala,
+// escolhe dificuldade/time se for o dono e luta conduzido pelo mesmo piloto dos companheiros.
+func (m *Mundo) passoMasmorra(p *Jogador, e *EstadoPlano, falhar func(string)) {
+	mm := m.Masmorra
+	if mm == nil {
+		falhar("as masmorras estão desligadas neste servidor.")
+		return
+	}
+	passo := e.Plano.Passos[e.Indice]
+	q := masmorraDe(alvoTexto(passo))
+	po := mm.portaPorID(alvoTexto(passo))
+	if q == nil || po == nil {
+		falhar("essa masmorra não existe.")
+		return
+	}
+	difIdx := 0
+	if passo.Dificuldade != nil {
+		if idx, ok := resolverDificuldadeMasmorra(q, *passo.Dificuldade); ok {
+			difIdx = idx
+		}
+	}
+	timePed := COVIL_TIME
+	if passo.Time != nil && *passo.Time >= 1 && *passo.Time <= COVIL_MAXIMO {
+		timePed = *passo.Time
+	}
+
+	if e.SalaMasmorra != 0 {
+		if cv := mm.Salas[e.SalaMasmorra]; cv != nil {
+			switch cv.Estado {
+			case CovilVitoria:
+				if cv.Dentro(p) {
+					cv.embora(p)
+				}
+				e.SalaMasmorra = 0
+				e.Avancou = true
+				m.proximoPasso(p)
+			case CovilDerrota:
+				if cv.Dentro(p) {
+					cv.embora(p)
+				}
+				e.SalaMasmorra = 0
+				falhar(fmt.Sprintf("o time caiu n%s %s.", q.Artigo, q.Nome))
+			case CovilEspera:
+				if !cv.Dentro(p) {
+					e.SalaMasmorra = 0
+					falhar("você saiu da sala antes da luta começar.")
+					return
+				}
+				if cv.dono(p) {
+					if cv.Dificuldade != difIdx {
+						if r := cv.EscolherDificuldade(p, difIdx); !r.Ok {
+							cv.embora(p)
+							e.SalaMasmorra = 0
+							falhar(r.Erro)
+							return
+						}
+					}
+					nTime := max(timePed, len(cv.pessoas()))
+					if cv.pedido != nTime {
+						if r := cv.EscolherTime(p, nTime); !r.Ok {
+							cv.embora(p)
+							e.SalaMasmorra = 0
+							falhar(r.Erro)
+							return
+						}
+					}
+					if r := cv.Comecar(p); !r.Ok {
+						cv.embora(p)
+						e.SalaMasmorra = 0
+						falhar(r.Erro)
+						return
+					}
+				} else {
+					p.EsperaAte = m.Agora + 300
+				}
+			case CovilLuta:
+				// Dentro da sala quem pilota é cv.Tick via companheiro; se caiu e já voltou à entrada, aguarda o fim do time.
+				if !cv.Dentro(p) {
+					p.EsperaAte = m.Agora + 400
+				}
+			}
+			return
+		}
+		como, ok := mm.encerradas[e.SalaMasmorra]
+		e.SalaMasmorra = 0
+		if ok && como == CovilVitoria {
+			e.Avancou = true
+			m.proximoPasso(p)
+			return
+		}
+		falhar(fmt.Sprintf("a luta n%s %s terminou sem vitória.", q.Artigo, q.Nome))
+		return
+	}
+
+	if p.SalaID != SalaMundo {
+		if cv := m.salaDe(p); cv != nil && cv.porta == po {
+			e.SalaMasmorra = cv.ID
+			return
+		}
+		falhar("saia da sala atual antes de entrar em outra masmorra.")
+		return
+	}
+	if !mm.Teste && !temComida(p) {
+		falhar(fmt.Sprintf("sem comida na mochila, entrar n%s %s não tem como dar certo.", q.Artigo, q.Nome))
+		return
+	}
+	if !mm.Teste {
+		switch m.aproximar(p, po.Entrada.X, po.Entrada.Y, pertoDaEntrada) {
+		case "impossivel":
+			falhar("não há caminho até a entrada da masmorra.")
+			return
+		case "indo":
+			return
+		}
+	}
+	if p.Agressor == nil && p.D.Vida < 0.95*float64(m.VidaMaxima(p)) {
+		p.EsperaAte = m.Agora + 500
+		return
+	}
+	if p.CombateEm != 0 && m.Agora-p.CombateEm < calmaParaEntrar {
+		p.EsperaAte = p.CombateEm + calmaParaEntrar
+		return
+	}
+	if cv := mm.doGrupo(p, po); cv != nil && cv.Estado == CovilLuta {
+		p.EsperaAte = m.Agora + 1000
+		return
+	}
+	if r := mm.Entrar(p, q.ID); !r.Ok {
+		falhar(r.Erro)
+		return
+	}
+	e.SalaMasmorra = p.SalaID
 }

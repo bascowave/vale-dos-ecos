@@ -4368,6 +4368,9 @@ func (m *Mundo) instintos(p *Jogador) bool {
 	i := p.D.Instintos
 	max := m.VidaMaxima(p)
 	comeu, antes := m.curar(p)
+	if p.SalaID != SalaMundo {
+		return false
+	}
 	if i.Esquivar && len(m.avisos) > 0 && m.esquivar(p) {
 		return true
 	}
@@ -4544,6 +4547,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.FeitoAntes = 0
 	e.SemAlvoDesde = nil
 	e.Ocorrencia = ""
+	e.SalaMasmorra = 0
 	e.Indice++
 	e.Feito = 0
 	e.FugasSemComida = 0
@@ -5299,6 +5303,9 @@ func (m *Mundo) conduzir(p *Jogador) {
 		return
 	case "desafio":
 		m.passoDesafio(p, e, falhar)
+		return
+	case "masmorra":
+		m.passoMasmorra(p, e, falhar)
 		return
 	case "evento":
 		m.passoEvento(p, e, falhar)

@@ -124,6 +124,8 @@ func main() {
 	}
 	moradores := envInt("MORADORES", 10)
 	limiteContas := envInt("LIMITE_CONTAS", 20)
+	limiteCadastroHora := envInt("LIMITE_CADASTRO_HORA", 3)
+	limiteCadastroDia := envInt("LIMITE_CADASTRO_DIA", 5)
 	codigoFonte := os.Getenv("CODIGO_FONTE")
 	if codigoFonte == "" {
 		codigoFonte = "https://github.com/bascowave/vale-dos-ecos"
@@ -237,17 +239,19 @@ func main() {
 	}
 
 	cfg := transporte.Config{
-		Host:         host,
-		Porta:        porta,
-		CodigoFonte:  codigoFonte,
-		Proxy:        os.Getenv("PROXY") == "1",
-		ProxySegredo: proxySegredo,
-		LimiteContas: limiteContas,
-		URLPublica:   os.Getenv("URL_PUBLICA"),
-		OAuthHosts:   oauthHosts,
-		HTTPNaRede:   os.Getenv("HTTP_NA_REDE") == "1",
-		HIBPAtivo:    envBoolPadrao("HIBP_ATIVO", true),
-		CofreMFA: cofreMFA,
+		Host:               host,
+		Porta:              porta,
+		CodigoFonte:        codigoFonte,
+		Proxy:              os.Getenv("PROXY") == "1",
+		ProxySegredo:       proxySegredo,
+		LimiteContas:       limiteContas,
+		LimiteCadastroHora: limiteCadastroHora,
+		LimiteCadastroDia:  limiteCadastroDia,
+		URLPublica:         os.Getenv("URL_PUBLICA"),
+		OAuthHosts:         oauthHosts,
+		HTTPNaRede:         os.Getenv("HTTP_NA_REDE") == "1",
+		HIBPAtivo:          envBoolPadrao("HIBP_ATIVO", true),
+		CofreMFA:           cofreMFA,
 		Google: transporte.ConfigGoogle{
 			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
 			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),

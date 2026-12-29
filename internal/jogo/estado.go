@@ -76,6 +76,7 @@ type ObservarSaida struct {
 	EmAndamento  []Objetivo                  `json:"em_andamento"`
 	Eventos      []EventoSaida               `json:"eventos"`
 	Folego       *FolegoSaida                `json:"folego,omitempty"`
+	Masmorras    *MasmorrasSaida             `json:"masmorras,omitempty"`
 }
 
 // GanhoAguardarSaida inclui abates e mortes além de xp/itens/ouro.
@@ -220,6 +221,7 @@ func DadosObservar(m *Mundo, p *Jogador, cursor int64) ObservarSaida {
 		EmAndamento:  emAndamento,
 		Eventos:      DadosEventos(evs, cursor),
 		Folego:       DadosFolego(m, p),
+		Masmorras:    DadosMasmorras(m, p),
 	}
 }
 

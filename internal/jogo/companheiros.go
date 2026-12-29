@@ -61,6 +61,19 @@ func (r *companheiro) percebe(m *Mundo, chave any, chance float64) bool {
 	return v
 }
 
+func (r *companheiro) mover(m *Mundo, x, y int) {
+	if ehBot(r.p.D.ID) {
+		m.Mover(r.p, x, y)
+		return
+	}
+	dx, dy := sinal(x), sinal(y)
+	if dx == 0 && dy == 0 {
+		r.p.Direcao = nil
+		return
+	}
+	r.p.Direcao = &Direcao{X: dx, Y: dy}
+}
+
 func (r *companheiro) fugir(m *Mundo, x, y int) {
 	melhor, nota := [2]int{}, -1.0
 	for dx := -1; dx <= 1; dx++ {
@@ -77,22 +90,26 @@ func (r *companheiro) fugir(m *Mundo, x, y int) {
 			}
 		}
 	}
-	m.Mover(r.p, melhor[0], melhor[1])
+	r.mover(m, melhor[0], melhor[1])
 }
 
 func (r *companheiro) mirar(m *Mundo, id string) {
 	if r.p.Direcao != nil {
-		m.Mover(r.p, 0, 0)
+		r.mover(m, 0, 0)
 	}
 	if r.p.Foco == nil || r.p.Foco.ID != id {
-		m.Mirar(r.p, id)
+		if ehBot(r.p.D.ID) {
+			m.Mirar(r.p, id)
+		} else {
+			r.p.Foco = &Foco{Tipo: "atacar", ID: id}
+		}
 	}
 }
 
 // rumo anda em linha reta até a casa e para nela: a sala não tem obstáculos.
 func (r *companheiro) rumo(m *Mundo, x, y int) {
 	r.p.Foco, r.p.Rota = nil, nil
-	m.Mover(r.p, x-r.p.X, y-r.p.Y)
+	r.mover(m, x-r.p.X, y-r.p.Y)
 }
 
 // desviar tira o companheiro do chão marcado e da pancada. Devolve as casas que ele viu em perigo e se já agiu.
@@ -121,7 +138,7 @@ func (r *companheiro) desviar(cv *Covil) (map[[2]int]bool, bool) {
 			p.Foco = nil
 			r.fugir(m, a.X, a.Y)
 		} else {
-			m.Mover(p, 0, 0)
+			r.mover(m, 0, 0)
 		}
 		return perigo, true
 	}
@@ -135,7 +152,7 @@ func (r *companheiro) avancar(cv *Covil, perigo map[[2]int]bool) {
 		for q := range perigo {
 			if cheb(q[0], q[1], p.X, p.Y) <= 1 {
 				p.Foco = nil
-				m.Mover(p, 0, 0)
+				r.mover(m, 0, 0)
 				return
 			}
 		}
@@ -149,12 +166,16 @@ func (r *companheiro) jogar(cv *Covil) {
 	if !cv.Luta("", p) || p.RenasceEm != 0 {
 		return
 	}
-	if p.D.Vida < float64(m.VidaMaxima(p))*0.55 {
-		for _, k := range []string{"dourado_assado", "pocao_vida", "peixe_lua_assado"} {
-			if p.D.Mochila[k] > 0 {
-				m.Comer(p, k)
+	if ehBot(p.D.ID) {
+		if p.D.Vida < float64(m.VidaMaxima(p))*0.55 {
+			for _, k := range []string{"dourado_assado", "pocao_vida", "peixe_lua_assado"} {
+				if p.D.Mochila[k] > 0 {
+					m.Comer(p, k)
+				}
 			}
 		}
+	} else {
+		m.curar(p)
 	}
 	if m.Agora < r.espera {
 		return
@@ -189,7 +210,7 @@ func (r *companheiro) jogar(cv *Covil) {
 		}
 	}
 	if a := c.Aviso; a != nil && cheb(p.X, p.Y, a.X, a.Y) <= a.Raio+1 && r.viu[a.Desde] { // já fora: espera cair
-		m.Mover(p, 0, 0)
+		r.mover(m, 0, 0)
 		return
 	}
 	for _, q := range cv.dentro {
