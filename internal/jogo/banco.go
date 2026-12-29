@@ -392,6 +392,17 @@ var esquema = []string{
 	`CREATE TABLE IF NOT EXISTS relatos (
 		id INTEGER PRIMARY KEY, autor INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, jogador INTEGER REFERENCES contas(id) ON DELETE CASCADE,
 		tipo TEXT NOT NULL, gravidade TEXT NOT NULL, texto TEXT NOT NULL, contexto TEXT NOT NULL, criado INTEGER NOT NULL, resolvido INTEGER)`,
+	`CREATE TABLE IF NOT EXISTS identidades_sociais (
+		provedor TEXT NOT NULL, sujeito TEXT NOT NULL, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		email TEXT NOT NULL DEFAULT '', criado INTEGER NOT NULL, ultimo_uso INTEGER NOT NULL, PRIMARY KEY (provedor, sujeito))`,
+	`CREATE INDEX IF NOT EXISTS idx_identidades_sociais_conta ON identidades_sociais (conta)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_identidades_sociais_conta_provedor ON identidades_sociais (conta, provedor)`,
+	`CREATE TABLE IF NOT EXISTS tokens_recuperacao (
+		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL CHECK (tipo IN ('recuperar_senha', 'verificar_email')),
+		email TEXT NOT NULL, criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_conta ON tokens_recuperacao (conta, tipo)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_expira ON tokens_recuperacao (expira)`,
 }
 
 var indicesOfertas = []string{
@@ -449,6 +460,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 		return err
 	}
 	if err := b.garantirMFA(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
 		return err
 	}
 	if !b.manterScrypt {
@@ -947,16 +961,17 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		var id int64
 		var guardado, sal string
 		var argon sql.NullString
+		var temSenha bool
 		var antigas int
-		qConta := `SELECT id, senha, sal, argon FROM contas WHERE nome = ?`
+		qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
 		if b.pg {
-			qConta = `SELECT id, senha, sal, argon FROM contas WHERE LOWER(nome) = LOWER(?)`
+			qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
 		}
 		travou := b.travaSQLite()
-		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon)
+		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
 		b.destravaSQLite(travou)
-		existe := qErr == nil
+		existe := qErr == nil && temSenha
 		antiga := existe && !argon.Valid
 
 		velho := ""
@@ -1190,13 +1205,16 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 	}
 	b.evictSessoesDaConta(conta)
 	err = b.Transacao(func() error {
-		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
+		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ?, tem_senha = ? WHERE id = ?`, s.antiga, s.sal, s.argon, b.boolVal(true), conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: alterar senha: %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoRecuperarSenha); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		return nil

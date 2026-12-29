@@ -131,6 +131,10 @@ func (s *Servidor) responderErroMFA(w http.ResponseWriter, err error) {
 // entrarComMFA conduz o segundo passo do login em /api/entrar para contas com MFA ativo.
 // Navegador confiável (30 dias) pula o segundo fator apenas na entrada e cria sessão sem mfa_em.
 func (s *Servidor) entrarComMFA(w http.ResponseWriter, req *http.Request, conta int64, querCookie bool, origem string) {
+	s.entrarComMFAComEstado(w, req, conta, querCookie, origem, false)
+}
+
+func (s *Servidor) entrarComMFAComEstado(w http.ResponseWriter, req *http.Request, conta int64, querCookie bool, origem string, incluirEstado bool) {
 	podeConfiar := querCookie && origem == "propria"
 	now := s.agoraMs()
 
@@ -149,7 +153,11 @@ func (s *Servidor) entrarComMFA(w http.ResponseWriter, req *http.Request, conta 
 					return
 				}
 				adicionarCookies(w, setCookie)
-				responderJSON(w, http.StatusOK, map[string]any{"nome": nomeDono, "voltou": voltou})
+				resp := map[string]any{"nome": nomeDono, "voltou": voltou}
+				if incluirEstado {
+					resp["estado"] = "entrou"
+				}
+				responderJSON(w, http.StatusOK, resp)
 				return
 			}
 		}
@@ -169,13 +177,17 @@ func (s *Servidor) entrarComMFA(w http.ResponseWriter, req *http.Request, conta 
 		return
 	}
 	nomeDono, _ := s.banco.NomeDaConta(conta)
-	responderJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"mfa":              true,
 		"nome":             nomeDono,
 		"desafio":          desafio,
 		"podeConfiar":      podeConfiar,
 		"exclusaoPendente": s.banco.ExclusaoMarcada(conta),
-	})
+	}
+	if incluirEstado {
+		resp["estado"] = "mfa"
+	}
+	responderJSON(w, http.StatusOK, resp)
 }
 
 // verificarMFALogin conclui a etapa 2 de /api/entrar em POST /api/mfa/verificar.
@@ -380,6 +392,11 @@ func (s *Servidor) apiMFA(w http.ResponseWriter, req *http.Request, rota, token 
 				}
 			}
 		}
+		temSenha, errSenha := s.banco.ContaTemSenha(conta)
+		if errSenha != nil {
+			erroJSON(w, http.StatusInternalServerError, "Erro interno.")
+			return
+		}
 		responderJSON(w, http.StatusOK, map[string]any{
 			"disponivel":         s.cofreMFA != nil,
 			"ativo":              st.Ativo,
@@ -389,6 +406,7 @@ func (s *Servidor) apiMFA(w http.ResponseWriter, req *http.Request, rota, token 
 			"dispositivosAtivos": st.DispositivosAtivos,
 			"stepUpAtivo":        stepUpAtivo,
 			"stepUpRestaSeg":     stepUpRestaSeg,
+			"temSenha":           temSenha,
 		})
 
 	case "/api/mfa/iniciar":
@@ -479,10 +497,26 @@ func (s *Servidor) iniciarCadastroMFA(w http.ResponseWriter, req *http.Request, 
 		}
 		return
 	}
-	senhaAtual, _ := j["senhaAtual"].(string)
-	nomeDono, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual)
-	if !ok {
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
+	}
+	var nomeDono string
+	if temSenha {
+		senhaAtual, _ := j["senhaAtual"].(string)
+		var ok bool
+		nomeDono, ok = s.confirmarSenhaAtual(w, req, conta, senhaAtual)
+		if !ok {
+			return
+		}
+	} else {
+		var okNome bool
+		nomeDono, okNome = s.banco.NomeDaConta(conta)
+		if !okNome {
+			erroJSON(w, http.StatusUnauthorized, "Entre de novo.")
+			return
+		}
 	}
 	cad, err := s.banco.IniciarCadastroMFAEm(conta, nomeDono, jogo.TOTPIssuerPadrao, s.cofreMFA, s.agoraMs())
 	if err != nil {
@@ -622,9 +656,16 @@ func (s *Servidor) regenerarCodigosMFA(w http.ResponseWriter, req *http.Request,
 		}
 		return
 	}
-	senhaAtual, _ := j["senhaAtual"].(string)
-	if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
+	}
+	if temSenha {
+		senhaAtual, _ := j["senhaAtual"].(string)
+		if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
+			return
+		}
 	}
 	codigos, err := s.banco.RegenerarCodigosRecuperacao(conta, s.agoraMs())
 	if err != nil {
@@ -659,9 +700,16 @@ func (s *Servidor) desativarMFA(w http.ResponseWriter, req *http.Request, token 
 		}
 		return
 	}
-	senhaAtual, _ := j["senhaAtual"].(string)
-	if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
+	}
+	if temSenha {
+		senhaAtual, _ := j["senhaAtual"].(string)
+		if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
+			return
+		}
 	}
 	if err := s.banco.DesativarMFA(conta); err != nil {
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")

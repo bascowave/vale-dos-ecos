@@ -49,7 +49,10 @@ type Config struct {
 	HIBPAtivo       bool                   // HIBP_ATIVO=1: bloqueia senhas vazadas via API HIBP (k-anonymity)
 	VerificadorHIBP VerificadorSenhaVazada // opcional (testes); sobrepõe HIBPAtivo
 	CofreMFA        *jogo.Cofre            // opcional: cofre AES-256-GCM dos segredos TOTP (MFA_ENCRYPTION_*)
-	Agora           func() int64           // opcional (testes): relógio em ms usado por MFA/OAuth/step-up
+	Agora           func() int64           // opcional (testes): relógio em ms usado por MFA/OAuth/step-up/social
+	Google          ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
+	Email           ConfigEmail            // EMAIL_REMETENTE + EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
+	EnviadorEmail   EnviadorEmail          // opcional (testes); sobrepõe Email
 }
 
 const (
@@ -75,6 +78,8 @@ type Servidor struct {
 	rede       *Rede
 	mcp        *Mcp
 	oauth      *OAuth
+	social     *ControladorSocial
+	email      EnviadorEmail
 	hibp       VerificadorSenhaVazada
 	cofreMFA   *jogo.Cofre
 	mfa        *jogo.ControladorMFA
@@ -150,6 +155,16 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	} else if cfg.HIBPAtivo {
 		hibp = NewClienteHIBP()
 	}
+	var envEmail EnviadorEmail
+	if cfg.EnviadorEmail != nil {
+		envEmail = cfg.EnviadorEmail
+	} else {
+		e, err := NewEnviadorEmail(cfg.Email)
+		if err != nil {
+			panic(err)
+		}
+		envEmail = e
+	}
 	agoraFn := cfg.Agora
 	if agoraFn == nil {
 		agoraFn = func() int64 { return time.Now().UnixMilli() }
@@ -158,6 +173,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		mundo:      m,
 		banco:      banco,
 		moradores:  moradores,
+		email:      envEmail,
 		hibp:       hibp,
 		cofreMFA:   cfg.CofreMFA,
 		mfa:        jogo.NewControladorMFA(agoraFn),
@@ -186,6 +202,9 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 			},
 			Agora: agoraFn,
 		})
+		if cliGoogle := NewClienteGoogleOIDC(cfg.Google); cliGoogle != nil {
+			s.social = NewControladorSocial(cliGoogle, urlPub, agoraFn)
+		}
 	}
 	s.mcp = NewMcp(s)
 	s.rede = NewRede(s, m, banco, s.versao, s.cookies.Ler)
@@ -221,6 +240,9 @@ func (s *Servidor) Parar() {
 		if s.oauth != nil {
 			s.oauth.Parar()
 		}
+		if s.social != nil {
+			s.social.Parar()
+		}
 	})
 }
 
@@ -248,6 +270,8 @@ func montarPublicos() map[string]string {
 		"/autorizar":               "autorizar.html",
 		"/excluir-conta":           "excluir.html",
 		"/excluir.js":              "excluir.js",
+		"/recuperar":               "recuperar.html",
+		"/recuperar.js":            "recuperar.js",
 		"/moderacao":               "moderacao.html",
 		"/moderacao.js":            "moderacao.js",
 		"/moderacao.css":           "moderacao.css",
@@ -292,6 +316,7 @@ func montarPublicos() map[string]string {
 		"/autorizar.js":            "autorizar.js",
 		"/sessao.js":               "sessao.js",
 		"/seguranca.js":            "seguranca.js",
+		"/social.js":               "social.js",
 		"/arte/pessoa.bin":         "arte/pessoa.bin",
 		"/fontes/titulo-500.woff2": "fontes/titulo-500.woff2",
 		"/fontes/titulo-700.woff2": "fontes/titulo-700.woff2",
@@ -569,6 +594,9 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	switch {
+	case rota == "/auth/google/callback":
+		s.handleGoogleCallback(w, req)
+		return
 	case strings.HasPrefix(rota, "/api/"):
 		s.api(w, req, rota)
 		return
@@ -842,6 +870,26 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		responderJSON(w, 200, map[string]any{"linhas": linhas, "total": len(todos), "voce": voce})
 		return
 	}
+	if rota == "/api/auth/provedores" {
+		if req.Method != http.MethodGet && req.Method != http.MethodHead {
+			erroJSON(w, 405, "Método não permitido.")
+			return
+		}
+		responderJSON(w, 200, map[string]bool{
+			"google": s.socialAtivo(),
+			"email":  s.emailAtivo(),
+		})
+		return
+	}
+	if rota == "/api/conta/acesso" && req.Method == http.MethodGet {
+		_, conta, ok := s.sessao(req)
+		if !ok {
+			erroJSON(w, 401, "Entre de novo.")
+			return
+		}
+		s.apiContaAcesso(w, conta)
+		return
+	}
 	if rota == "/api/moderacao" {
 		_, conta, ok := s.sessao(req)
 		if !ok {
@@ -872,6 +920,30 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.verificarMFALogin(w, req, origem)
 		return
 	}
+	if rota == "/api/auth/social/iniciar" {
+		s.apiSocialIniciar(w, req, origem)
+		return
+	}
+	if rota == "/api/auth/social/concluir" {
+		s.apiSocialConcluir(w, req, origem)
+		return
+	}
+	if rota == "/api/auth/social/completar" {
+		s.apiSocialCompletar(w, req, origem)
+		return
+	}
+	if rota == "/api/conta/email/confirmar" {
+		s.apiEmailConfirmar(w, req)
+		return
+	}
+	if rota == "/api/recuperar/pedir" {
+		s.apiRecuperarPedir(w, req)
+		return
+	}
+	if rota == "/api/recuperar/redefinir" {
+		s.apiRecuperarRedefinir(w, req, origem)
+		return
+	}
 	if rota == "/api/registrar" || rota == "/api/entrar" || rota == "/api/conta/excluir" {
 		espere := func() {
 			erroJSON(w, 429, "Muitas tentativas. Espere alguns minutos.", map[string]string{"retry-after": "600"})
@@ -897,6 +969,42 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		}
 		nome, nomeStr := j["nome"].(string)
 		senha, senhaStr := j["senha"].(string)
+		confirmarNome, _ := j["confirmarNome"].(bool)
+		if rota == "/api/conta/excluir" && confirmarNome && (!senhaStr || senha == "") {
+			_, daqui, temSessao := s.sessao(req)
+			if !temSessao {
+				erroJSON(w, 401, "Entre de novo.")
+				return
+			}
+			temSenha, errSenha := s.banco.ContaTemSenha(daqui)
+			if errSenha != nil {
+				erroJSON(w, 500, "Erro interno.")
+				return
+			}
+			if temSenha {
+				erroJSON(w, 400, "Informe nome e senha.")
+				return
+			}
+			if s.socialAtivo() {
+				ids, err := s.banco.IdentidadesDaConta(daqui)
+				if err != nil {
+					erroJSON(w, 500, "Erro interno.")
+					return
+				}
+				if len(ids) > 0 {
+					erroJSON(w, 400, "Confirme a exclusão entrando com o Google.")
+					return
+				}
+			}
+			nomeDono, okNome := s.banco.NomeDaConta(daqui)
+			if !okNome || !nomeStr || !strings.EqualFold(strings.TrimSpace(nome), nomeDono) {
+				erroJSON(w, 400, "Digite exatamente o nome do personagem para confirmar.")
+				return
+			}
+			// Mesmo sem senha local, contas com MFA ativo exigem confirmação de segundo fator antes da exclusão.
+			s.excluirContaAposSenha(w, req, daqui, j, origem)
+			return
+		}
 		if !nomeStr || !senhaStr || utf8.RuneCountInString(senha) > 200 {
 			erroJSON(w, 400, "Informe nome e senha.")
 			return
@@ -1043,6 +1151,12 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		s.apiMFA(w, req, rota, token, conta, origem)
 	case rota == "/api/conta/senha":
 		s.trocarSenha(w, req, conta, token, origem)
+	case rota == "/api/auth/social/desvincular":
+		s.apiSocialDesvincular(w, req, token, conta)
+	case rota == "/api/conta/email/iniciar":
+		s.apiEmailIniciar(w, req, token, conta)
+	case rota == "/api/conta/email/remover":
+		s.apiEmailRemover(w, req, token, conta)
 	case rota == "/api/chave":
 		if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para gerar a chave do agente.") {
 			return
@@ -1158,10 +1272,18 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		}
 		return
 	}
+	temSenha, errSenha := s.banco.ContaTemSenha(conta)
+	if errSenha != nil {
+		erroJSON(w, 500, "Erro interno.")
+		return
+	}
 	senhaAtual, okAtual := j["senhaAtual"].(string)
 	novaSenha, okNova := j["novaSenha"].(string)
-	if !okAtual || !okNova || senhaAtual == "" || novaSenha == "" ||
-		utf8.RuneCountInString(senhaAtual) > 200 || utf8.RuneCountInString(novaSenha) > 200 {
+	if !okNova || novaSenha == "" || utf8.RuneCountInString(novaSenha) > 200 {
+		erroJSON(w, 400, "Informe a nova senha.")
+		return
+	}
+	if temSenha && (!okAtual || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200) {
 		erroJSON(w, 400, "Informe a senha atual e a nova senha.")
 		return
 	}
@@ -1174,7 +1296,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 400, ruim)
 		return
 	}
-	if novaSenha == senhaAtual {
+	if temSenha && novaSenha == senhaAtual {
 		erroJSON(w, 400, "A nova senha precisa ser diferente da atual.")
 		return
 	}
@@ -1182,18 +1304,20 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		erroJSON(w, 400, vazada)
 		return
 	}
-	idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
-	if errors.Is(aerr, jogo.ErrOcupado) {
-		erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
-		return
-	}
-	if aerr != nil {
-		erroJSON(w, 500, "Erro interno.")
-		return
-	}
-	if !okSenha || idConf != conta {
-		erroJSON(w, 401, "A senha atual não confere.")
-		return
+	if temSenha {
+		idConf, okSenha, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
+		if errors.Is(aerr, jogo.ErrOcupado) {
+			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
+			return
+		}
+		if aerr != nil {
+			erroJSON(w, 500, "Erro interno.")
+			return
+		}
+		if !okSenha || idConf != conta {
+			erroJSON(w, 401, "A senha atual não confere.")
+			return
+		}
 	}
 	mfaEmAtual, _ := s.banco.SessaoMFAEm(token)
 	if err := s.banco.AlterarSenha(conta, novaSenha); err != nil {
@@ -1222,10 +1346,10 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 			setConf = s.cookies.ApagarConfianca(req)
 		}
 		adicionarCookies(w, setCookie, setConf)
-		responderJSON(w, 200, map[string]any{"ok": true})
+		responderJSON(w, 200, map[string]any{"ok": true, "criada": !temSenha})
 		return
 	}
-	responderJSON(w, 200, map[string]any{"ok": true, "token": novoToken})
+	responderJSON(w, 200, map[string]any{"ok": true, "criada": !temSenha, "token": novoToken})
 }
 
 func (s *Servidor) verificarSenhaVazada(ctx context.Context, senha string) string {
@@ -1409,12 +1533,14 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		}
 	}()
 
-	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos.
+	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos;
+	// também limpa tokens de recuperação/verificação expirados.
 	apagar := time.NewTicker(10 * time.Minute)
 	go func() {
 		defer apagar.Stop()
 		for {
 			s.apagarContasVencidas()
+			s.banco.LimparTokensRecuperacao(s.agoraMs())
 			s.mfa.Limpar()
 			_ = s.banco.LimparDispositivosMFAExpirados(s.agoraMs())
 			_, _ = s.banco.LimparMFAPendentesExpirados(s.agoraMs())

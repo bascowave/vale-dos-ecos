@@ -9,6 +9,8 @@
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // HIBP_ATIVO (1|0, padrão 1; desliga a consulta de senhas vazadas em ambientes isolados),
 // MFA_ENCRYPTION_KEYS / MFA_ENCRYPTION_ACTIVE (cofre AES-256-GCM para segredos TOTP; opcional até ativar MFA),
+// GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (opcionais; ligam o login com Google OIDC),
+// EMAIL_REMETENTE e EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST (opcionais; ligam e-mail verificado e recuperação),
 // MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // MODERADORES (contas que enxergam o vale inteiro, separadas por vírgula),
@@ -206,6 +208,22 @@ func main() {
 	}
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 
+	cfgEmail := transporte.ConfigEmail{
+		Remetente:    os.Getenv("EMAIL_REMETENTE"),
+		ResendAPIKey: os.Getenv("EMAIL_RESEND_API_KEY"),
+		ResendURL:    os.Getenv("EMAIL_RESEND_URL"),
+		SMTPHost:     os.Getenv("EMAIL_SMTP_HOST"),
+		SMTPPort:     envInt("EMAIL_SMTP_PORT", 587),
+		SMTPUser:     os.Getenv("EMAIL_SMTP_USER"),
+		SMTPPass:     os.Getenv("EMAIL_SMTP_PASS"),
+		SMTPTLS:      os.Getenv("EMAIL_SMTP_TLS"),
+	}
+	envEmail, err := transporte.NewEnviadorEmail(cfgEmail)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	cfg := transporte.Config{
 		Host:         host,
 		Porta:        porta,
@@ -217,7 +235,12 @@ func main() {
 		OAuthHosts:   oauthHosts,
 		HTTPNaRede:   os.Getenv("HTTP_NA_REDE") == "1",
 		HIBPAtivo:    envBoolPadrao("HIBP_ATIVO", true),
-		CofreMFA:     cofreMFA,
+		CofreMFA: cofreMFA,
+		Google: transporte.ConfigGoogle{
+			ClientID:     os.Getenv("GOOGLE_CLIENT_ID"),
+			ClientSecret: os.Getenv("GOOGLE_CLIENT_SECRET"),
+		},
+		EnviadorEmail: envEmail,
 	}
 	srv := transporte.NewServidor(mundo, banco, povo, cfg)
 	if err := srv.RodarSinais(context.Background()); err != nil {

@@ -57,6 +57,10 @@ func sqliteCheio(t *testing.T, arq string) (ana, bia int64) {
 		ids = append(ids, id)
 	}
 	for _, s := range []string{
+		`UPDATE contas SET email = 'ana@exemplo.com', email_verificado_em = 15 WHERE id = 1`,
+		`UPDATE contas SET tem_senha = 0, argon = '!sem-senha!', sal = '' WHERE id = 2`,
+		`INSERT INTO identidades_sociais (provedor, sujeito, conta, email, criado, ultimo_uso) VALUES ('google', 'sub-google-bia', 2, 'bia@gmail.com', 16, 17)`,
+		`INSERT INTO tokens_recuperacao (token, conta, tipo, email, criado, expira, usado_em) VALUES ('hash-tok-rec', 1, 'recuperar_senha', 'ana@exemplo.com', 18, 9000000000000, NULL)`,
 		`INSERT INTO sessoes (token, conta, expira, mfa_em) VALUES ('tok', 1, 9000000000000, 1800000000000)`,
 		`INSERT INTO mfa_totp (conta, segredo, ativo, ultimo_passo, criado, ativado_em) VALUES (1, 'v1.v1.dek.dados', 1, 60000000, 10, 20), (2, 'v1.v1.dek2.dados2', 0, -1, 11, NULL)`,
 		`INSERT INTO mfa_codigos (id, conta, codigo, usado_em, criado) VALUES (55, 1, 'hash-rec-1', NULL, 20), (54, 1, 'hash-rec-2', 30, 20)`,

@@ -77,6 +77,17 @@ services:
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
       MODERADORES: "${MODERADORES:-}"
+      # Opcionais: login social Google OIDC (callback: ${URL_PUBLICA}/auth/google/callback)
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      # Opcionais: e-mail verificado e recuperação de senha (Resend HTTP ou SMTP TLS)
+      EMAIL_REMETENTE: "${EMAIL_REMETENTE:-}"
+      EMAIL_RESEND_API_KEY: "${EMAIL_RESEND_API_KEY:-}"
+      EMAIL_SMTP_HOST: "${EMAIL_SMTP_HOST:-}"
+      EMAIL_SMTP_PORT: "${EMAIL_SMTP_PORT:-587}"
+      EMAIL_SMTP_USER: "${EMAIL_SMTP_USER:-}"
+      EMAIL_SMTP_PASS: "${EMAIL_SMTP_PASS:-}"
+      EMAIL_SMTP_TLS: "${EMAIL_SMTP_TLS:-starttls}"
     networks:
       - vale_net
     logging: *default-logging

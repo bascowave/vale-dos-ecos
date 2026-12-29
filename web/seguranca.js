@@ -166,8 +166,8 @@ function telaCodigos({ nome, codigos, tituloTexto, avisoTexto, aoConcluir, trava
   return { bloco, foco: titulo };
 }
 
-function barraPassos(atual) {
-  const nomes = ['Senha', 'Aplicativo', 'Códigos'];
+function barraPassos(atual, temSenha = true) {
+  const nomes = [temSenha ? 'Senha' : 'Conta', 'Aplicativo', 'Códigos'];
   return el('ol', { class: 'progresso-conta', ariaLabel: 'Etapas da ativação' },
     nomes.map((n, i) => {
       const idx = i + 1;
@@ -210,12 +210,15 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
     return { inp, bloco };
   }
 
+  const contaTemSenha = () => st?.temSenha !== false;
+
   // ---- Fluxo de ativação (3 passos) ----
   function passo1Senha() {
     travarSaida(false);
-    const s = campoSenha('mfa-senha', 'Senha atual');
+    const temSenha = contaTemSenha();
+    const s = temSenha ? campoSenha('mfa-senha', 'Senha atual') : null;
     const erro = el('p', { id: 'mfa-p1-erro', class: 'erro', role: 'alert' });
-    s.inp.setAttribute('aria-describedby', 'mfa-p1-erro');
+    if (s) s.inp.setAttribute('aria-describedby', 'mfa-p1-erro');
     const btn = el('button', { class: 'forte' }, 'Continuar');
     const cancelar = el('button', { type: 'button', onclick: () => { if (!enviando) d.close(); } }, 'Cancelar');
     const form = el('form', {
@@ -227,19 +230,21 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
         enviando = true;
         erro.textContent = '';
         btn.disabled = cancelar.disabled = true;
-        btn.textContent = 'Verificando…';
+        btn.textContent = temSenha ? 'Verificando…' : 'Preparando…';
         form.setAttribute('aria-busy', 'true');
         try {
-          const cad = await pedir('/api/mfa/iniciar', { senhaAtual: s.inp.value });
-          s.inp.value = '';
+          const cad = await pedir('/api/mfa/iniciar', s ? { senhaAtual: s.inp.value } : {});
+          if (s) s.inp.value = '';
           enviando = false;
           passo2Aplicativo(cad);
           return;
         } catch (x) {
           erro.textContent = x.message;
-          s.inp.setAttribute('aria-invalid', 'true');
-          s.inp.focus();
-          s.inp.select();
+          if (s) {
+            s.inp.setAttribute('aria-invalid', 'true');
+            s.inp.focus();
+            s.inp.select();
+          }
         }
         enviando = false;
         btn.disabled = cancelar.disabled = false;
@@ -248,13 +253,14 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
       },
     },
     el('h2', {}, 'Ativar verificação em duas etapas'),
-    barraPassos(1),
+    barraPassos(1, temSenha),
     el('p', {}, 'Use um aplicativo autenticador no celular ou no computador (como Aegis, Ente Auth, 1Password, Bitwarden ou Google Authenticator).'),
-    el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
-    s.bloco,
+    !temSenha ? el('p', { class: 'fraco' }, 'Sua conta entra pelo Google (sem senha local). Depois de ativar, o código do autenticador também será pedido ao entrar com Google e em ações sensíveis.') : null,
+    temSenha ? el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }) : null,
+    s?.bloco,
     erro,
     el('div', { class: 'botoes' }, btn, cancelar));
-    mostrar(form, s.inp);
+    mostrar(form, s ? s.inp : btn);
   }
 
   function passo2Aplicativo(cad) {
@@ -334,7 +340,7 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
       },
     },
     el('h2', {}, 'Conecte o aplicativo'),
-    barraPassos(2),
+    barraPassos(2, contaTemSenha()),
     el('p', {}, 'Leia o QR Code no aplicativo autenticador e digite abaixo o código de 6 dígitos que aparecer.'),
     el('div', { class: 'mfa-qr' }, el('img', { src: cad.qrDataUri, width: 200, height: 200, alt: 'QR Code para cadastrar o aplicativo autenticador' })),
     el('details', { class: 'mfa-manual' },
@@ -363,7 +369,7 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
         aoMudar?.('Verificação em duas etapas ativada.');
       },
     });
-    bloco.insertBefore(barraPassos(3), bloco.children[1]);
+    bloco.insertBefore(barraPassos(3, contaTemSenha()), bloco.children[1]);
     mostrar(bloco, foco);
   }
 
@@ -380,9 +386,10 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
 
     function abrirAcaoComSenha({ modo }) {
       const ehDesativar = modo === 'desativar';
-      const s = campoSenha('mfa-acao-senha', 'Senha atual');
+      const temSenha = contaTemSenha();
+      const s = temSenha ? campoSenha('mfa-acao-senha', 'Senha atual') : null;
       const erro = el('p', { id: 'mfa-acao-erro', class: 'erro', role: 'alert' });
-      s.inp.setAttribute('aria-describedby', 'mfa-acao-erro');
+      if (s) s.inp.setAttribute('aria-describedby', 'mfa-acao-erro');
       const btnConfirmar = el('button', { class: ehDesativar ? 'certeza' : 'forte' }, ehDesativar ? 'Desativar verificação' : 'Gerar novos códigos');
       const btnVoltar = el('button', { type: 'button', onclick: () => { if (!enviando) areaAcao.replaceChildren(); } }, 'Cancelar');
 
@@ -397,24 +404,24 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
           btnConfirmar.disabled = btnVoltar.disabled = true;
           btnConfirmar.textContent = ehDesativar ? 'Desativando…' : 'Gerando…';
           form.setAttribute('aria-busy', 'true');
-          const senhaAtual = s.inp.value;
+          const corpo = s ? { senhaAtual: s.inp.value } : {};
           try {
             if (ehDesativar) {
               await garantirStepUp(
-                () => pedir('/api/mfa/desativar', { senhaAtual }),
+                () => pedir('/api/mfa/desativar', corpo),
                 { motivo: 'Confirme o código do autenticador para desativar a verificação em duas etapas.' },
               );
-              s.inp.value = '';
+              if (s) s.inp.value = '';
               enviando = false;
               d.close();
               aoMudar?.('Verificação em duas etapas desativada.');
               return;
             }
             const res = await garantirStepUp(
-              () => pedir('/api/mfa/codigos/regenerar', { senhaAtual }),
+              () => pedir('/api/mfa/codigos/regenerar', corpo),
               { motivo: 'Confirme o código do autenticador para gerar novos códigos de recuperação.' },
             );
-            s.inp.value = '';
+            if (s) s.inp.value = '';
             enviando = false;
             const { bloco, foco } = telaCodigos({
               nome,
@@ -433,9 +440,11 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
           } catch (x) {
             if (!x.canceladoStepUp) {
               erro.textContent = x.message;
-              s.inp.setAttribute('aria-invalid', 'true');
-              s.inp.focus();
-              s.inp.select();
+              if (s) {
+                s.inp.setAttribute('aria-invalid', 'true');
+                s.inp.focus();
+                s.inp.select();
+              }
             }
           }
           enviando = false;
@@ -446,14 +455,16 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
       },
       el('strong', {}, ehDesativar ? 'Confirmar desativação' : 'Confirmar novos códigos'),
       el('p', { class: 'fraco' }, ehDesativar
-        ? 'Sua conta voltará a pedir apenas nome e senha. Os códigos de recuperação e navegadores confiáveis serão apagados.'
+        ? (temSenha
+          ? 'Sua conta voltará a pedir apenas nome e senha. Os códigos de recuperação e navegadores confiáveis serão apagados.'
+          : 'Sua conta deixará de exigir o código do autenticador. Os códigos de recuperação e navegadores confiáveis serão apagados.')
         : 'Gerar novos códigos invalida imediatamente todos os anteriores.'),
-      el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
-      s.bloco,
+      temSenha ? el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }) : null,
+      s?.bloco,
       erro,
       el('div', { class: 'botoes' }, btnConfirmar, btnVoltar));
       areaAcao.replaceChildren(form);
-      s.inp.focus({ preventScroll: true });
+      (s ? s.inp : btnConfirmar).focus({ preventScroll: true });
     }
 
     let confirmarRevogar = false, timerRevogar = 0;
@@ -525,7 +536,7 @@ export function abrirSeguranca({ nome = '', status = null, aoMudar } = {}) {
         el('div', { class: 'botoes' }, btnRevogar)),
       el('div', { class: 'mfa-secao' },
         el('strong', {}, 'Desativar verificação'),
-        el('p', { class: 'fraco' }, 'Exige sua senha atual e um código de verificação recente.'),
+        el('p', { class: 'fraco' }, contaTemSenha() ? 'Exige sua senha atual e um código de verificação recente.' : 'Exige um código de verificação recente.'),
         el('div', { class: 'botoes' }, el('button', { type: 'button', onclick: () => abrirAcaoComSenha({ modo: 'desativar' }) }, 'Desativar verificação'))),
       areaAcao,
       erroGeral,
