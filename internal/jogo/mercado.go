@@ -56,11 +56,10 @@ func NewMercado(mundo *Mundo, banco *Banco) *Mercado {
 	return &Mercado{mundo: mundo, banco: banco}
 }
 
-// Aberto é quanto o personagem já tem aberto deste item, de um dos lados.
-func (m *Mercado) Aberto(p *Jogador, lado Lado, item string) int64 {
+func (m *Mercado) abertoErr(p *Jogador, lado Lado, item string) (int64, error) {
 	ofertas, err := m.banco.OfertasDe(p.D.ID)
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	var s int64
 	for _, o := range ofertas {
@@ -68,35 +67,72 @@ func (m *Mercado) Aberto(p *Jogador, lado Lado, item string) int64 {
 			s += o.Quantidade
 		}
 	}
+	return s, nil
+}
+
+// Aberto é quanto o personagem já tem aberto deste item, de um dos lados.
+func (m *Mercado) Aberto(p *Jogador, lado Lado, item string) int64 {
+	s, err := m.abertoErr(p, lado, item)
+	if err != nil {
+		return 0
+	}
 	return s
 }
 
-// PodeComprar é quanto ainda pode comprar deste item agora: respeita tanto a janela de 4 h
-// quanto o teto diário (desde 06:00 UTC), contando as encomendas abertas.
-func (m *Mercado) PodeComprar(p *Jogador, item string) int {
-	aberto := m.Aberto(p, LadoCompra, item)
-	comprado4h, _ := m.banco.CompradoDesde(p.D.ID, item, m.mundo.Agora-JANELA_COMPRA)
+func (m *Mercado) podeComprarErr(p *Jogador, item string) (int, error) {
+	aberto, err := m.abertoErr(p, LadoCompra, item)
+	if err != nil {
+		return 0, err
+	}
+	comprado4h, err := m.banco.CompradoDesde(p.D.ID, item, m.mundo.Agora-JANELA_COMPRA)
+	if err != nil {
+		return 0, err
+	}
 	v4h := int64(LimiteDeCompra(item)) - comprado4h - aberto
-	compradoDia, _ := m.banco.CompradoDesde(p.D.ID, item, InicioDoDia(m.mundo.Agora)-1)
+	compradoDia, err := m.banco.CompradoDesde(p.D.ID, item, InicioDoDia(m.mundo.Agora)-1)
+	if err != nil {
+		return 0, err
+	}
 	vDia := int64(LimiteDeCompraDiario(item)) - compradoDia - aberto
 	v := v4h
 	if vDia < v {
 		v = vDia
 	}
 	if v < 0 {
-		return 0
+		return 0, nil
 	}
-	return int(v)
+	return int(v), nil
 }
 
-// EspacoNoCofre é quanto ainda cabe no cofre, descontadas as compras abertas.
-func (m *Mercado) EspacoNoCofre(p *Jogador) int64 {
+// PodeComprar é quanto ainda pode comprar deste item agora: respeita tanto a janela de 4 h
+// quanto o teto diário (desde 06:00 UTC), contando as encomendas abertas.
+func (m *Mercado) PodeComprar(p *Jogador, item string) int {
+	v, err := m.podeComprarErr(p, item)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+func (m *Mercado) espacoNoCofreErr(p *Jogador) (int64, error) {
 	s := int64(ESPACOS_COFRE - Contar(p.D.Cofre))
-	ofertas, _ := m.banco.OfertasDe(p.D.ID)
+	ofertas, err := m.banco.OfertasDe(p.D.ID)
+	if err != nil {
+		return 0, err
+	}
 	for _, o := range ofertas {
 		if o.Lado == LadoCompra {
 			s -= o.Quantidade
 		}
+	}
+	return s, nil
+}
+
+// EspacoNoCofre é quanto ainda cabe no cofre, descontadas as compras abertas.
+func (m *Mercado) EspacoNoCofre(p *Jogador) int64 {
+	s, err := m.espacoNoCofreErr(p)
+	if err != nil {
+		return 0
 	}
 	return s
 }
@@ -132,11 +168,18 @@ func (m *Mercado) conferir(p *Jogador, item string, quantidade, preco int) strin
 }
 
 func (m *Mercado) barrarCompra(p *Jogador, item string, n int) string {
-	pode := m.PodeComprar(p, item)
+	pode, err := m.podeComprarErr(p, item)
+	if err != nil {
+		return "Erro ao consultar o mercado no banco."
+	}
 	if int64(n) > int64(pode) {
 		return fmt.Sprintf("O limite é de %d× %s a cada 4 horas (e %d por dia), contando as encomendas abertas; agora você pode comprar %d.", LimiteDeCompra(item), ITENS[item].Nome, LimiteDeCompraDiario(item), pode)
 	}
-	if int64(n) > m.EspacoNoCofre(p) {
+	espaco, err := m.espacoNoCofreErr(p)
+	if err != nil {
+		return "Erro ao consultar o mercado no banco."
+	}
+	if int64(n) > espaco {
 		return "Seu cofre está cheio."
 	}
 	return ""
@@ -170,13 +213,25 @@ func (m *Mercado) Encomendar(p *Jogador, item string, quantidade, preco int) Res
 }
 
 func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco int) Resultado {
-	outros, _ := m.banco.Contrapartes(lado, item, int64(preco), p.D.ID)
+	outrosBruto, err := m.banco.Contrapartes(lado, item, int64(preco), p.D.ID)
+	if err != nil {
+		return Falha("Erro ao consultar o mercado no banco.")
+	}
+	outros := make([]Oferta, 0, len(outrosBruto))
+	for _, o := range outrosBruto {
+		if o.Vence > m.mundo.Agora {
+			outros = append(outros, o)
+		}
+	}
 	nome := ITENS[item].Nome
 	var soma int64
 	for _, o := range outros {
 		soma += o.Quantidade
 	}
-	minhas, _ := m.banco.OfertasDe(p.D.ID)
+	minhas, err := m.banco.OfertasDe(p.D.ID)
+	if err != nil {
+		return Falha("Erro ao consultar o mercado no banco.")
+	}
 	if soma < int64(quantidade) && len(minhas) >= MAX_ANUNCIOS {
 		return Falha(fmt.Sprintf("Limite de %d anúncios e encomendas abertos por personagem.", MAX_ANUNCIOS))
 	}
@@ -186,7 +241,7 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 	for _, o := range outros {
 		contas = append(contas, o.Dono)
 	}
-	err := m.atomico(contas, func() error {
+	err = m.atomico(contas, func() error {
 		for _, o := range outros {
 			n := int64(f.Aberto)
 			if o.Quantidade < n {
@@ -195,7 +250,11 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 			if n == 0 {
 				break
 			}
-			f.Ouro += m.negociar(p, o, int(n))
+			ouroNeg, err := m.negociar(p, o, int(n))
+			if err != nil {
+				return err
+			}
+			f.Ouro += ouroNeg
 			f.Feito += int(n)
 			f.Aberto -= int(n)
 		}
@@ -206,7 +265,9 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 			m.entregarDe(p, item, f.Aberto)
 		} else {
 			fica := int64(f.Aberto) * int64(preco)
-			m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -fica, Retem: fica})
+			if err := m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -fica, Retem: fica}); err != nil {
+				return err
+			}
 		}
 		id, err := m.banco.CriarOferta(lado, p.D.ID, item, int64(f.Aberto), int64(preco), m.mundo.Agora, m.mundo.Agora+PRAZO_ANUNCIO)
 		if err != nil {
@@ -292,8 +353,9 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 	}
 	var ouro int64
 	if err := m.atomico([]int64{p.D.ID, o.Dono}, func() error {
-		ouro = m.negociar(p, o, int(n))
-		return nil
+		var err error
+		ouro, err = m.negociar(p, o, int(n))
+		return err
 	}); err != nil {
 		return Falha("Erro ao concluir o negócio no banco.")
 	}
@@ -311,8 +373,7 @@ func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
 		return Falha("Essa oferta não é sua ou não existe mais.")
 	}
 	if err := m.atomico([]int64{o.Dono}, func() error {
-		m.devolver(o, "")
-		return nil
+		return m.devolver(o, "")
 	}); err != nil {
 		return Falha("Erro ao cancelar a oferta no banco.")
 	}
@@ -329,7 +390,10 @@ func (m *Mercado) Tick() {
 		return
 	}
 	m.vencerEm = m.mundo.Agora + 30_000
-	vencidas, _ := m.banco.Vencidas(m.mundo.Agora)
+	vencidas, err := m.banco.Vencidas(m.mundo.Agora)
+	if err != nil {
+		return
+	}
 	for _, o := range vencidas {
 		oQue := fmt.Sprintf("%d× %s", o.Quantidade, ITENS[o.Item].Nome)
 		aviso := fmt.Sprintf("Seu anúncio de %s venceu; os itens voltaram para o cofre.", oQue)
@@ -337,8 +401,7 @@ func (m *Mercado) Tick() {
 			aviso = fmt.Sprintf("Sua encomenda de %s venceu; %d de ouro voltaram para você.", oQue, o.Quantidade*o.Preco)
 		}
 		_ = m.atomico([]int64{o.Dono}, func() error {
-			m.devolver(o, aviso)
-			return nil
+			return m.devolver(o, aviso)
 		})
 	}
 	if len(vencidas) > 0 {
@@ -493,37 +556,50 @@ func (m *Mercado) entregarDe(p *Jogador, item string, n int) {
 	MarcarEuSujo(p, EuInv|EuCofre)
 }
 
-func (m *Mercado) devolver(o Oferta, aviso string) {
-	_ = m.banco.BaixarOferta(o.ID, o.Quantidade)
-	if o.Lado == LadoVenda {
-		m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: int(o.Quantidade), Devolucao: true, Aviso: aviso})
-	} else {
-		m.mundo.Lancar(o.Dono, Lancamento{Ouro: o.Quantidade * o.Preco, Retem: -o.Quantidade * o.Preco, Aviso: aviso})
+func (m *Mercado) devolver(o Oferta, aviso string) error {
+	if err := m.banco.BaixarOferta(o.ID, o.Quantidade); err != nil {
+		return err
 	}
+	if o.Lado == LadoVenda {
+		return m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: int(o.Quantidade), Devolucao: true, Aviso: aviso})
+	}
+	return m.mundo.Lancar(o.Dono, Lancamento{Ouro: o.Quantidade * o.Preco, Retem: -o.Quantidade * o.Preco, Aviso: aviso})
 }
 
 // negociar é um negócio de n unidades entre p e a oferta o. Devolve o ouro que p
 // pagou ou recebeu. Só dentro de uma transação.
-func (m *Mercado) negociar(p *Jogador, o Oferta, n int) int64 {
+func (m *Mercado) negociar(p *Jogador, o Oferta, n int) (int64, error) {
 	total := int64(n) * o.Preco
 	recebe := total - int64(math.Ceil(float64(total)*TAXA_MERCADO))
 	m.mundo.MedirOuro(nil, "taxa_mercado", recebe-total)
 	oQue := fmt.Sprintf("%d× %s", n, ITENS[o.Item].Nome)
 	vendi := o.Lado == LadoCompra
-	_ = m.banco.BaixarOferta(o.ID, int64(n))
+	if err := m.banco.BaixarOferta(o.ID, int64(n)); err != nil {
+		return 0, err
+	}
 	comprador := p.D.ID
 	if vendi {
 		comprador = o.Dono
 	}
-	_ = m.banco.RegistrarNegocio(o.Item, int64(n), o.Preco, comprador, m.mundo.Agora)
+	if err := m.banco.RegistrarNegocio(o.Item, int64(n), o.Preco, comprador, m.mundo.Agora); err != nil {
+		return 0, err
+	}
 	if vendi {
 		m.entregarDe(p, o.Item, n)
 		m.mundo.naSessao(p, func(s *Sessao) { mais(&s.Vendidos, o.Item, n) })
-		m.mundo.Lancar(p.D.ID, Lancamento{Ouro: recebe})
-		m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: n, Retem: -total, Aviso: fmt.Sprintf("Encomenda atendida por %s: %s a %d cada, no seu cofre.", p.D.Nome, oQue, o.Preco)})
-		return recebe
+		if err := m.mundo.Lancar(p.D.ID, Lancamento{Ouro: recebe}); err != nil {
+			return 0, err
+		}
+		if err := m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: n, Retem: -total, Aviso: fmt.Sprintf("Encomenda atendida por %s: %s a %d cada, no seu cofre.", p.D.Nome, oQue, o.Preco)}); err != nil {
+			return 0, err
+		}
+		return recebe, nil
 	}
-	m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -total, Item: o.Item, N: n})
-	m.mundo.Lancar(o.Dono, Lancamento{Ouro: recebe, Vendeu: o.Item, Vendidos: n, Aviso: fmt.Sprintf("%s comprou %s: +%d de ouro (taxa já descontada).", p.D.Nome, oQue, recebe)})
-	return total
+	if err := m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -total, Item: o.Item, N: n}); err != nil {
+		return 0, err
+	}
+	if err := m.mundo.Lancar(o.Dono, Lancamento{Ouro: recebe, Vendeu: o.Item, Vendidos: n, Aviso: fmt.Sprintf("%s comprou %s: +%d de ouro (taxa já descontada).", p.D.Nome, oQue, recebe)}); err != nil {
+		return 0, err
+	}
+	return total, nil
 }

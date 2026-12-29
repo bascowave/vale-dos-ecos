@@ -185,3 +185,64 @@ func TestMercadoResumoEHistorico(t *testing.T) {
 	_ = w.mundo.Mercado.Resumo()
 	_ = item
 }
+
+func TestMercadoIgnoraOfertaVencida(t *testing.T) {
+	w := novoMundo(t)
+	ana := w.jogador("Ana")
+	bia := w.jogador("Bia")
+	liberarMercado(ana, bia)
+	w.mundo.Travar()
+	defer w.mundo.Destravar()
+
+	ana.D.Mochila["pao"] = 5
+	bia.D.Ouro = 100
+	if _, err := w.banco.CriarOferta(LadoVenda, ana.D.ID, "pao", 2, 10, w.mundo.Agora-10_000, w.mundo.Agora-1); err != nil {
+		t.Fatalf("criar oferta vencida: %v", err)
+	}
+	r := w.mundo.Mercado.Encomendar(bia, "pao", 2, 10)
+	if !r.Ok {
+		t.Fatalf("encomendar: %+v", r)
+	}
+	f := r.Valor.(Fechado)
+	if f.Feito != 0 || f.Aberto != 2 {
+		t.Fatalf("oferta vencida não deveria casar: %+v", f)
+	}
+}
+
+func TestMercadoCancelarRollbackSemDuplicar(t *testing.T) {
+	w := novoMundo(t)
+	ana := w.jogador("Ana")
+	liberarMercado(ana)
+	w.mundo.Travar()
+	defer w.mundo.Destravar()
+
+	ana.D.Mochila["pao"] = 10
+	r := w.mundo.Mercado.Anunciar(ana, "pao", 4, 7)
+	if !r.Ok {
+		t.Fatalf("anunciar: %+v", r)
+	}
+	id := *r.Valor.(Fechado).ID
+	cofreAntes := ana.D.Cofre["pao"]
+	ouroAntes := ana.D.Ouro
+
+	// Força falha de banco ao salvar durante devolver dentro de Atomico.
+	if err := w.mundo.Atomico([]int64{ana.D.ID}, func() error {
+		o, ok := w.banco.Oferta(id)
+		if !ok {
+			t.Fatal("oferta deveria existir")
+		}
+		// Remove oferta via query direta e dispara erro ao salvar conta inexistente.
+		if err := w.mundo.Mercado.devolver(o, ""); err != nil {
+			return err
+		}
+		return w.mundo.Lancar(999999, Lancamento{Ouro: 5})
+	}); err == nil {
+		t.Fatal("Atomico deveria falhar e desfazer")
+	}
+	if ana.D.Cofre["pao"] != cofreAntes || ana.D.Ouro != ouroAntes {
+		t.Fatalf("rollback falhou: cofre=%d (era %d), ouro=%d (era %d)", ana.D.Cofre["pao"], cofreAntes, ana.D.Ouro, ouroAntes)
+	}
+	if _, ok := w.banco.Oferta(id); !ok {
+		t.Fatal("oferta deveria continuar ativa após rollback")
+	}
+}

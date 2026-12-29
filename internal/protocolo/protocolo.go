@@ -1381,11 +1381,41 @@ func DecodificarCabecalho(buf []byte) (Cabecalho, int, error) {
 	return cab, 6, nil
 }
 
+func opcodeValido(op uint8) bool {
+	switch op {
+	case OpHelloC, OpHelloS, OpTick, OpKeyframe, OpResync, OpVisibility, OpViewport, OpJSONCold:
+		return true
+	}
+	return false
+}
+
+func opcodeClienteValido(op uint8) bool {
+	switch op {
+	case OpHelloC, OpResync, OpVisibility, OpViewport, OpJSONCold:
+		return true
+	}
+	return false
+}
+
+func capSeguro(n, resto, minBytes int) int {
+	if n <= 0 || resto <= 0 || minBytes <= 0 {
+		return 0
+	}
+	max := resto / minBytes
+	if n < max {
+		return n
+	}
+	return max
+}
+
 // DecodificarFrame decodifica qualquer frame VEP-v2 com validação estrita de limites.
 func DecodificarFrame(buf []byte) (*FrameDecodificado, error) {
 	cab, off, err := DecodificarCabecalho(buf)
 	if err != nil {
 		return nil, err
+	}
+	if !opcodeValido(cab.Opcode) {
+		return nil, ErrOpcode
 	}
 	payload := buf[off:]
 	if cab.Comp {
@@ -1394,6 +1424,30 @@ func DecodificarFrame(buf []byte) (*FrameDecodificado, error) {
 			return nil, err
 		}
 	}
+	return decodificarPayload(cab, payload)
+}
+
+// DecodificarFrameCliente aceita apenas opcodes C->S, recusa compressão vinda do cliente
+// e aplica o limite de tamanho de payload antes da decodificação.
+func DecodificarFrameCliente(buf []byte, maxPayload int) (*FrameDecodificado, error) {
+	cab, off, err := DecodificarCabecalho(buf)
+	if err != nil {
+		return nil, err
+	}
+	if !opcodeClienteValido(cab.Opcode) {
+		return nil, ErrOpcode
+	}
+	if cab.Comp {
+		return nil, ErrLimite
+	}
+	payload := buf[off:]
+	if maxPayload > 0 && len(payload) > maxPayload {
+		return nil, ErrLimite
+	}
+	return decodificarPayload(cab, payload)
+}
+
+func decodificarPayload(cab Cabecalho, payload []byte) (*FrameDecodificado, error) {
 	res := &FrameDecodificado{Cab: cab}
 	switch cab.Opcode {
 	case OpHelloC:
@@ -1475,10 +1529,18 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 		}
 		tf.RoomID = rid
 	}
+	var vistos uint16
 	for l.resto() > 0 {
 		secID, err := l.u8()
 		if err != nil {
 			return nil, err
+		}
+		if secID >= 1 && secID <= 15 {
+			bit := uint16(1) << secID
+			if vistos&bit != 0 {
+				return nil, ErrOpcode
+			}
+			vistos |= bit
 		}
 		secLen64, err := l.uvarint()
 		if err != nil {
@@ -1498,13 +1560,13 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			ids := make([]uint32, n)
+			ids := make([]uint32, 0, capSeguro(n, sl.resto(), 1))
 			for i := 0; i < n; i++ {
 				id, err := sl.uvarint32()
 				if err != nil {
 					return nil, err
 				}
-				ids[i] = id
+				ids = append(ids, id)
 			}
 			tf.Removes = ids
 
@@ -1513,7 +1575,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			metas := make([]PlayerMeta, n)
+			metas := make([]PlayerMeta, 0, capSeguro(n, sl.resto(), 16))
 			for i := 0; i < n; i++ {
 				id, err := sl.uvarint32()
 				if err != nil {
@@ -1557,7 +1619,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				if err != nil {
 					return nil, err
 				}
-				metas[i] = PlayerMeta{
+				metas = append(metas, PlayerMeta{
 					ID:           id,
 					LookVer:      lv,
 					Nome:         nome,
@@ -1568,7 +1630,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 					NivelCombate: nivel,
 					VidaMax:      vidaMax,
 					Controle:     ctrl,
-				}
+				})
 			}
 			tf.PlayerMetas = metas
 
@@ -1577,7 +1639,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			spawns := make([]Spawn, n)
+			spawns := make([]Spawn, 0, capSeguro(n, sl.resto(), 7))
 			for i := 0; i < n; i++ {
 				kind, err := sl.u8()
 				if err != nil {
@@ -1646,7 +1708,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				default:
 					return nil, fmt.Errorf("protocolo: spawn kind desconhecido %d", kind)
 				}
-				spawns[i] = sp
+				spawns = append(spawns, sp)
 			}
 			tf.Spawns = spawns
 
@@ -1655,7 +1717,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			deltas := make([]Delta, n)
+			deltas := make([]Delta, 0, capSeguro(n, sl.resto(), 2))
 			for i := 0; i < n; i++ {
 				var d Delta
 				if d.ID, err = sl.uvarint32(); err != nil {
@@ -1717,7 +1779,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 					}
 					d.Ext = clonar(ext)
 				}
-				deltas[i] = d
+				deltas = append(deltas, d)
 			}
 			tf.Deltas = deltas
 
@@ -1726,7 +1788,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			fxs := make([]FX, n)
+			fxs := make([]FX, 0, capSeguro(n, sl.resto(), 2))
 			for i := 0; i < n; i++ {
 				tipo, err := sl.u8()
 				if err != nil {
@@ -1958,7 +2020,7 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				default:
 					return nil, fmt.Errorf("protocolo: fx tipo desconhecido %d", tipo)
 				}
-				fxs[i] = fx
+				fxs = append(fxs, fx)
 			}
 			tf.FX = fxs
 
@@ -1997,14 +2059,16 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				if err != nil {
 					return nil, err
 				}
-				eh.XP = make([]XPDelta, n)
+				eh.XP = make([]XPDelta, 0, capSeguro(n, sl.resto(), 2))
 				for i := 0; i < n; i++ {
-					if eh.XP[i].PericiaIdx, err = sl.u8(); err != nil {
+					var x XPDelta
+					if x.PericiaIdx, err = sl.u8(); err != nil {
 						return nil, err
 					}
-					if eh.XP[i].Val, err = sl.uvarint(); err != nil {
+					if x.Val, err = sl.uvarint(); err != nil {
 						return nil, err
 					}
+					eh.XP = append(eh.XP, x)
 				}
 			}
 			if m&EuInv != 0 {
@@ -2012,14 +2076,16 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				if err != nil {
 					return nil, err
 				}
-				eh.Inv = make([]InvDelta, n)
+				eh.Inv = make([]InvDelta, 0, capSeguro(n, sl.resto(), 3))
 				for i := 0; i < n; i++ {
-					if eh.Inv[i].ItemIdx, err = sl.u16(); err != nil {
+					var iv InvDelta
+					if iv.ItemIdx, err = sl.u16(); err != nil {
 						return nil, err
 					}
-					if eh.Inv[i].Qtd, err = sl.uvarint32(); err != nil {
+					if iv.Qtd, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
+					eh.Inv = append(eh.Inv, iv)
 				}
 			}
 			if m&EuDesgaste != 0 {
@@ -2027,14 +2093,16 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				if err != nil {
 					return nil, err
 				}
-				eh.Desgaste = make([]DesgasteDelta, n)
+				eh.Desgaste = make([]DesgasteDelta, 0, capSeguro(n, sl.resto(), 4))
 				for i := 0; i < n; i++ {
-					if eh.Desgaste[i].ItemIdx, err = sl.u16(); err != nil {
+					var dg DesgasteDelta
+					if dg.ItemIdx, err = sl.u16(); err != nil {
 						return nil, err
 					}
-					if eh.Desgaste[i].Val100, err = sl.u16(); err != nil {
+					if dg.Val100, err = sl.u16(); err != nil {
 						return nil, err
 					}
+					eh.Desgaste = append(eh.Desgaste, dg)
 				}
 			}
 			if m&EuChao != 0 {
@@ -2042,26 +2110,28 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 				if err != nil {
 					return nil, err
 				}
-				eh.Chao = make([]ChaoItem, n)
+				eh.Chao = make([]ChaoItem, 0, capSeguro(n, sl.resto(), 8))
 				for i := 0; i < n; i++ {
-					if eh.Chao[i].ID, err = sl.uvarint32(); err != nil {
+					var chao ChaoItem
+					if chao.ID, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
-					if eh.Chao[i].X, err = sl.u8(); err != nil {
+					if chao.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
-					if eh.Chao[i].Y, err = sl.u8(); err != nil {
+					if chao.Y, err = sl.u8(); err != nil {
 						return nil, err
 					}
-					if eh.Chao[i].ItemIdx, err = sl.u16(); err != nil {
+					if chao.ItemIdx, err = sl.u16(); err != nil {
 						return nil, err
 					}
-					if eh.Chao[i].N, err = sl.uvarint32(); err != nil {
+					if chao.N, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
-					if eh.Chao[i].Resta, err = sl.uvarint32(); err != nil {
+					if chao.Resta, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
+					eh.Chao = append(eh.Chao, chao)
 				}
 			}
 			if m&EuAlvo != 0 {
@@ -2107,34 +2177,36 @@ func decodificarTick(cab Cabecalho, payload []byte) (*TickFrame, error) {
 			if err != nil {
 				return nil, err
 			}
-			ms := make([]GrupoMembroVital, n)
+			ms := make([]GrupoMembroVital, 0, capSeguro(n, sl.resto(), 3))
 			for i := 0; i < n; i++ {
-				if ms[i].ID, err = sl.uvarint32(); err != nil {
+				var gm GrupoMembroVital
+				if gm.ID, err = sl.uvarint32(); err != nil {
 					return nil, err
 				}
-				if ms[i].Ctrl, err = sl.u8(); err != nil {
+				if gm.Ctrl, err = sl.u8(); err != nil {
 					return nil, err
 				}
-				if ms[i].Flags, err = sl.u8(); err != nil {
+				if gm.Flags, err = sl.u8(); err != nil {
 					return nil, err
 				}
-				if ms[i].Flags&GrupoHasStats != 0 {
-					if ms[i].Vida, err = sl.uvarint32(); err != nil {
+				if gm.Flags&GrupoHasStats != 0 {
+					if gm.Vida, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
-					if ms[i].VidaMax, err = sl.uvarint32(); err != nil {
+					if gm.VidaMax, err = sl.uvarint32(); err != nil {
 						return nil, err
 					}
-					if ms[i].Nivel, err = sl.u8(); err != nil {
+					if gm.Nivel, err = sl.u8(); err != nil {
 						return nil, err
 					}
-					if ms[i].X, err = sl.u8(); err != nil {
+					if gm.X, err = sl.u8(); err != nil {
 						return nil, err
 					}
-					if ms[i].Y, err = sl.u8(); err != nil {
+					if gm.Y, err = sl.u8(); err != nil {
 						return nil, err
 					}
 				}
+				ms = append(ms, gm)
 			}
 			tf.GrupoVitals = ms
 			tf.HasGrupoVitals = true

@@ -64,6 +64,7 @@ var versoesMCP = map[string]bool{
 const (
 	mcpMaxLote          = 10
 	mcpMaxPorMin        = 240
+	mcpMaxErrosPorMin   = 60
 	mcpJanelaRateMs     = 60_000
 	mcpTTLMs            = 5 * 60_000
 	mcpTTLCursorMs      = 7 * 24 * 3_600_000 // o que o agente já leu: ele pode voltar horas depois, com o plano rodando
@@ -90,8 +91,9 @@ type Mcp struct {
 	cursores           map[int64]int64 // último evento já entregue a cada personagem (sob a trava do mundo)
 	cursoresEm         map[int64]int64 // timestamp da última consulta do cursor (sob a trava do mundo)
 	baldes             map[int64]*baldeChamadas
+	erros              map[int64]*baldeChamadas
 	aguardando         map[int64]bool // no máximo 1 aguardar simultâneo por conta (protegido por mu)
-	mu                 sync.Mutex     // protege baldes e aguardando (lido fora da trava do mundo)
+	mu                 sync.Mutex     // protege baldes, erros e aguardando (lido fora da trava do mundo)
 	toolsListSemFolego json.RawMessage
 	toolsListComFolego json.RawMessage
 	toolsModSemFolego  json.RawMessage // o mesmo catálogo, com a ferramenta moderar
@@ -117,6 +119,7 @@ func NewMcp(s *Servidor) *Mcp {
 		cursores:           map[int64]int64{},
 		cursoresEm:         map[int64]int64{},
 		baldes:             map[int64]*baldeChamadas{},
+		erros:              map[int64]*baldeChamadas{},
 		aguardando:         map[int64]bool{},
 		toolsListSemFolego: toolsSem,
 		toolsListComFolego: toolsCom,
@@ -138,15 +141,21 @@ func NewMcp(s *Servidor) *Mcp {
 	return m
 }
 
-// consumirTaxa aplica limite de janela deslizante exata (mcpMaxPorMin chamadas em quaisquer 60 s).
-func (m *Mcp) consumirTaxa(conta int64, custo int, agora int64) (bool, int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	b := m.baldes[conta]
-	if b == nil {
-		b = &baldeChamadas{tempos: make([]int64, 0, 16), vistoEm: agora}
-		m.baldes[conta] = b
+func retryBalde(b *baldeChamadas, agora int64) int {
+	retry := 30
+	if len(b.tempos) > 0 {
+		faltamMs := b.tempos[0] + mcpJanelaRateMs - agora
+		retry = int(math.Ceil(float64(faltamMs) / 1000))
+		if retry < 1 {
+			retry = 1
+		} else if retry > 60 {
+			retry = 60
+		}
 	}
+	return retry
+}
+
+func podarBalde(b *baldeChamadas, agora int64) {
 	corte := agora - mcpJanelaRateMs
 	ini := 0
 	for ini < len(b.tempos) && b.tempos[ini] <= corte {
@@ -158,18 +167,19 @@ func (m *Mcp) consumirTaxa(conta int64, custo int, agora int64) (bool, int) {
 		b.tempos = b.tempos[:rest]
 	}
 	b.vistoEm = agora
-	if len(b.tempos)+custo > mcpMaxPorMin {
-		retry := 30
-		if len(b.tempos) > 0 {
-			faltamMs := b.tempos[0] + mcpJanelaRateMs - agora
-			retry = int(math.Ceil(float64(faltamMs) / 1000))
-			if retry < 1 {
-				retry = 1
-			} else if retry > 60 {
-				retry = 60
-			}
-		}
-		return false, retry
+}
+
+func (m *Mcp) consumirNoMapa(mapa map[int64]*baldeChamadas, limite int, conta int64, custo int, agora int64) (bool, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b := mapa[conta]
+	if b == nil {
+		b = &baldeChamadas{tempos: make([]int64, 0, 16), vistoEm: agora}
+		mapa[conta] = b
+	}
+	podarBalde(b, agora)
+	if len(b.tempos)+custo > limite {
+		return false, retryBalde(b, agora)
 	}
 	for i := 0; i < custo; i++ {
 		b.tempos = append(b.tempos, agora)
@@ -177,11 +187,45 @@ func (m *Mcp) consumirTaxa(conta int64, custo int, agora int64) (bool, int) {
 	return true, 0
 }
 
+// consumirTaxa aplica limite de janela deslizante exata (mcpMaxPorMin chamadas em quaisquer 60 s).
+func (m *Mcp) consumirTaxa(conta int64, custo int, agora int64) (bool, int) {
+	return m.consumirNoMapa(m.baldes, mcpMaxPorMin, conta, custo, agora)
+}
+
+// consumirErro aplica limite separado para pedidos malformados sem poluir o balde de chamadas válidas.
+func (m *Mcp) consumirErro(conta int64, agora int64) (bool, int) {
+	return m.consumirNoMapa(m.erros, mcpMaxErrosPorMin, conta, 1, agora)
+}
+
+// taxaEsgotada verifica se a conta já atingiu o teto de chamadas válidas ou de pedidos inválidos sem cobrar ficha.
+func (m *Mcp) taxaEsgotada(conta int64, agora int64) (bool, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if b := m.baldes[conta]; b != nil {
+		podarBalde(b, agora)
+		if len(b.tempos) >= mcpMaxPorMin {
+			return true, retryBalde(b, agora)
+		}
+	}
+	if b := m.erros[conta]; b != nil {
+		podarBalde(b, agora)
+		if len(b.tempos) >= mcpMaxErrosPorMin {
+			return true, retryBalde(b, agora)
+		}
+	}
+	return false, 0
+}
+
 func (m *Mcp) varrerExpirados(agora int64) {
 	m.mu.Lock()
 	for id, b := range m.baldes {
 		if agora-b.vistoEm > mcpTTLMs {
 			delete(m.baldes, id)
+		}
+	}
+	for id, b := range m.erros {
+		if agora-b.vistoEm > mcpTTLMs {
+			delete(m.erros, id)
 		}
 	}
 	m.mu.Unlock()
@@ -250,33 +294,43 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		negar(http.StatusUnauthorized, "Chave de agente ausente ou inválida. Gere uma no painel \"Eco\" do jogo e envie em Authorization: Bearer <chave>.", map[string]string{"www-authenticate": www})
 		return
 	}
+	agora := m.srv.agoraMs()
+	if esgotado, retrySeg := m.taxaEsgotada(conta, agora); esgotado {
+		negar(http.StatusTooManyRequests, "Chamadas demais por minuto. Use planos maiores e aguardar.", map[string]string{"retry-after": strconv.Itoa(retrySeg)})
+		return
+	}
+	negarMalformado := func(msg string) {
+		if permitido, retrySeg := m.consumirErro(conta, agora); !permitido {
+			negar(http.StatusTooManyRequests, "Muitos pedidos inválidos por minuto.", map[string]string{"retry-after": strconv.Itoa(retrySeg)})
+			return
+		}
+		negar(http.StatusBadRequest, msg, nil)
+	}
 	corpo, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 1<<20))
 	if err != nil {
-		negar(http.StatusBadRequest, "Corpo ilegível.", nil)
+		negarMalformado("Corpo ilegível.")
 		return
 	}
 	var unico any
 	if err := json.Unmarshal(corpo, &unico); err != nil {
-		negar(http.StatusBadRequest, "JSON inválido.", nil)
+		negarMalformado("JSON inválido.")
 		return
 	}
 	var msgs []any
 	if arr, ok := unico.([]any); ok {
 		if len(arr) == 0 {
-			negar(http.StatusBadRequest, "Lote vazio.", nil)
+			negarMalformado("Lote vazio.")
 			return
 		}
 		if len(arr) > mcpMaxLote {
-			negar(http.StatusBadRequest, fmt.Sprintf("Lote excede o limite de %d pedidos.", mcpMaxLote), nil)
+			negarMalformado(fmt.Sprintf("Lote excede o limite de %d pedidos.", mcpMaxLote))
 			return
 		}
 		msgs = arr
 	} else {
 		msgs = []any{unico}
 	}
-	custo := len(msgs)
-	agora := m.srv.agoraMs()
-	if permitido, retrySeg := m.consumirTaxa(conta, custo, agora); !permitido {
+	if permitido, retrySeg := m.consumirTaxa(conta, len(msgs), agora); !permitido {
 		negar(http.StatusTooManyRequests, "Chamadas demais por minuto. Use planos maiores e aguardar.", map[string]string{"retry-after": strconv.Itoa(retrySeg)})
 		return
 	}

@@ -24,9 +24,10 @@ var loopbackHosts = map[string]bool{
 }
 
 const (
-	dezMinMs  int64 = 600_000
-	umaHoraMs int64 = 3_600_000
-	umDiaMs   int64 = 86_400_000
+	dezMinMs             int64 = 600_000
+	umaHoraMs            int64 = 3_600_000
+	umDiaMs              int64 = 86_400_000
+	maxEntradasLimitador       = 50_000
 )
 
 // Limitador conta tentativas por chave dentro de uma janela deslizante simples.
@@ -91,6 +92,16 @@ func (l *Limitador) Excedeu(chave string, limite int) bool {
 	defer l.mu.Unlock()
 	now := l.agora()
 	t := l.contas[chave]
+	if t == nil && len(l.contas) >= maxEntradasLimitador {
+		for k, v := range l.contas {
+			if now-v.em >= l.janela {
+				delete(l.contas, k)
+			}
+		}
+		if len(l.contas) >= maxEntradasLimitador {
+			return true
+		}
+	}
 	if t == nil || now-t.em >= l.janela {
 		t = &tentativa{n: 0, em: now}
 		l.contas[chave] = t

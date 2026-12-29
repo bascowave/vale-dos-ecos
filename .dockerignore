@@ -3,3 +3,12 @@ dados
 docs
 divulgacao
 arte
+deploy
+dist
+**/.env*
+*.db*
+*.sqlite*
+*.cofre
+*.dump*
+*.key
+*.pem

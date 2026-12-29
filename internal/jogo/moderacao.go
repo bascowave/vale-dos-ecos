@@ -103,7 +103,7 @@ func NewModeracao(m *Mundo, nomes []string) (*Moderacao, []string) {
 		if n = strings.TrimSpace(n); n == "" {
 			continue
 		}
-		if id, ok := m.Banco.ContaPorNome(n); ok {
+		if id, ok := m.Banco.ContaPorNome(n); ok && !m.Banco.ExclusaoMarcada(id) {
 			md.contas[id] = true
 		} else {
 			faltam = append(faltam, n)
@@ -115,6 +115,16 @@ func NewModeracao(m *Mundo, nomes []string) (*Moderacao, []string) {
 
 // Tem diz se a conta é de moderador. O mapa não muda depois da partida, então não precisa da trava.
 func (md *Moderacao) Tem(conta int64) bool { return md != nil && md.contas[conta] }
+
+// removerConta limpa o estado em memória de uma conta excluída definitivamente (m.mu já tomado).
+func (md *Moderacao) removerConta(conta int64) {
+	if md == nil {
+		return
+	}
+	delete(md.contas, conta)
+	delete(md.amostras, conta)
+	delete(md.falhas, conta)
+}
 
 func (md *Moderacao) ouvir(f Fala) {
 	if f.Grupo != nil {
