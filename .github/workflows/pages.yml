@@ -1,0 +1,88 @@
+name: Cloudflare Pages
+
+on:
+  workflow_run:
+    workflows: ["Testes"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: cloudflare-pages-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'bascowave/vale-dos-ecos' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validar worker e pacote do Cloudflare Pages
+        run: node deploy/cloudflare-pages/test_worker.mjs
+
+      - name: Montar pacote Cloudflare Pages
+        run: node deploy/cloudflare-pages/montar.mjs dist/cloudflare-pages
+
+      - name: Acionar deploy do backend Go no Dokploy (Webhook)
+        env:
+          DOKPLOY_DEPLOY_WEBHOOK: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK }}
+        run: |
+          if [ -z "$DOKPLOY_DEPLOY_WEBHOOK" ]; then
+            echo "::error::Secret DOKPLOY_DEPLOY_WEBHOOK ausente."
+            exit 1
+          fi
+          status=$(curl -sS -o /tmp/dokploy.json -w "%{http_code}" --max-time 20 \
+            -X POST -H "Content-Type: application/json" -d '{}' "$DOKPLOY_DEPLOY_WEBHOOK")
+          cat /tmp/dokploy.json
+          echo ""
+          if [ "$status" != "200" ]; then
+            echo "::error::Webhook do Dokploy retornou HTTP $status"
+            exit 1
+          fi
+
+      # Só publica o site quando a origem já serve a mesma versão; se o build do Dokploy falhar, para aqui.
+      - name: Aguardar a origem servir esta versão
+        run: node deploy/cloudflare-pages/conferir_origem.mjs dist/cloudflare-pages https://origem.valedosecos.com 720
+
+      - name: Publicar no Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist/cloudflare-pages --project-name=vale-dos-ecos --branch=main
+
+      - name: Validar rotas públicas em produção (valedosecos.com)
+        run: |
+          for rota in "/" "/api/estado" "/wiki" "/excluir-conta" "/arte/pessoa.bin"; do
+            ok=0
+            for tentativa in $(seq 1 10); do
+              code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 15 "https://valedosecos.com${rota}" || echo "000")
+              echo "[$tentativa] GET https://valedosecos.com${rota} -> HTTP ${code}"
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              sleep 3
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::Falha na validação pós-deploy em ${rota} (último HTTP ${code})"
+              exit 1
+            fi
+          done
