@@ -45,9 +45,11 @@ export function lerRetornoSocial() {
 }
 
 /** Inicia o fluxo social (Google OIDC ou Sign in with Apple) no servidor e redireciona. */
-export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', outro = false, origem = '' } = {}) {
+export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', outro = false, origem = '', senhaAtual = '' } = {}) {
   const nome = nomeProvedor(provedor);
-  const chamar = () => pedir('/api/auth/social/iniciar', { provedor, acao, pedido, outro, origem });
+  const body = { provedor, acao, pedido, outro, origem };
+  if (senhaAtual) body.senhaAtual = senhaAtual;
+  const chamar = () => pedir('/api/auth/social/iniciar', body);
   const { url } = acao === 'vincular'
     ? await garantirStepUp(chamar, { motivo: `Confirme o código do autenticador para conectar sua conta ${nome}.` })
     : await chamar();
@@ -173,6 +175,55 @@ export function blocoSocial({
     el('div', { class: 'divisor-ou', ariaHidden: 'true' }, el('span', {}, 'ou')),
     ...botoes,
   ];
+}
+
+/** Diálogo para conectar um provedor externo (Google ou Apple) a uma conta que possui senha local. */
+export function abrirVincularSocial({ provedor = 'google', nome = '' }) {
+  const rotuloProv = nomeProvedor(provedor);
+  const inp = el('input', { id: 'vs-senha', name: 'current-password', type: 'password', autocomplete: 'current-password', required: true, maxLength: 200 });
+  const olho = el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar');
+  const caps = el('p', { class: 'fraco', role: 'status' });
+  const erro = el('p', { class: 'erro', role: 'alert' });
+  const botao = el('button', { class: 'forte' }, `Conectar ${rotuloProv}`);
+  const cancelar = el('button', { type: 'button', onclick: () => { if (!enviando) d.close(); } }, 'Cancelar');
+  let enviando = false;
+  inp.addEventListener('input', () => inp.removeAttribute('aria-invalid'));
+  const form = el('form', {
+    class: 'exclusao',
+    method: 'post',
+    onsubmit: async ev => {
+      ev.preventDefault();
+      if (enviando) return;
+      enviando = true; erro.textContent = ''; botao.disabled = cancelar.disabled = true; botao.textContent = `Abrindo ${rotuloProv}…`;
+      form.setAttribute('aria-busy', 'true');
+      try {
+        const senhaAtual = inp.value;
+        await iniciarSocial(provedor, { acao: 'vincular', senhaAtual });
+        inp.value = ''; enviando = false; d.close();
+        return;
+      } catch (x) {
+        if (!x?.canceladoStepUp) {
+          erro.textContent = x.message;
+          inp.setAttribute('aria-invalid', 'true');
+          inp.focus(); inp.select();
+        }
+      }
+      enviando = false; botao.disabled = cancelar.disabled = false; botao.textContent = `Conectar ${rotuloProv}`;
+      form.removeAttribute('aria-busy');
+    },
+  },
+  el('h2', {}, `Conectar ${rotuloProv}`),
+  el('p', {}, `Informe sua senha atual para conectar sua conta ${rotuloProv} a este personagem.`),
+  el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
+  el('div', { class: 'entrada' }, el('label', { htmlFor: 'vs-senha' }, 'Senha atual'), el('div', { class: 'com-olho' }, inp, olho), caps),
+  erro,
+  el('div', { class: 'botoes' }, botao, cancelar));
+  cuidarDaSenha(inp, olho, caps);
+  const abridor = document.activeElement;
+  const d = el('dialog', { id: 'vincular-social', ariaLabel: `Conectar ${rotuloProv}` }, form);
+  d.addEventListener('cancel', ev => { if (enviando) ev.preventDefault(); });
+  d.addEventListener('close', () => { d.remove(); if (abridor?.isConnected) abridor.focus({ preventScroll: true }); });
+  document.body.append(d); d.showModal(); inp.focus({ preventScroll: true });
 }
 
 /** Diálogo para desconectar um provedor externo (Google ou Apple) de uma conta que possui senha local. */
@@ -415,18 +466,30 @@ export function cartaoAcessoConta({ nome, acesso, acessoErro = false, avisar, ao
   };
 
   // 2. Google e Apple
-  adicionarItemProvedor('google', acesso.googleAtivo, google, () => botaoGoogle({
-    texto: 'Conectar Google',
-    classe: 'btn-social fino',
-    aoClicar: () => iniciarGoogle({ acao: 'vincular' }),
-    aoErro: x => avisar(x.message, 'ruim'),
-  }));
-  adicionarItemProvedor('apple', acesso.appleAtivo, apple, () => botaoApple({
-    texto: 'Conectar Apple',
-    classe: 'btn-social fino',
-    aoClicar: () => iniciarApple({ acao: 'vincular' }),
-    aoErro: x => avisar(x.message, 'ruim'),
-  }));
+  adicionarItemProvedor('google', acesso.googleAtivo, google, () => (temSenha
+    ? el('button', {
+      type: 'button',
+      class: 'btn-social fino',
+      onclick: () => abrirVincularSocial({ provedor: 'google', nome }),
+    }, iconeGoogle(), el('span', {}, 'Conectar Google'))
+    : botaoGoogle({
+      texto: 'Conectar Google',
+      classe: 'btn-social fino',
+      aoClicar: () => iniciarGoogle({ acao: 'vincular' }),
+      aoErro: x => avisar(x.message, 'ruim'),
+    })));
+  adicionarItemProvedor('apple', acesso.appleAtivo, apple, () => (temSenha
+    ? el('button', {
+      type: 'button',
+      class: 'btn-social fino',
+      onclick: () => abrirVincularSocial({ provedor: 'apple', nome }),
+    }, iconeApple(), el('span', {}, 'Conectar Apple'))
+    : botaoApple({
+      texto: 'Conectar Apple',
+      classe: 'btn-social fino',
+      aoClicar: () => iniciarApple({ acao: 'vincular' }),
+      aoErro: x => avisar(x.message, 'ruim'),
+    })));
 
   // 3. E-mail opcional de recuperação
   if (acesso.emailAtivo || acesso.email) {

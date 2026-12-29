@@ -20,26 +20,30 @@ import (
 
 // EscoposOAuth são as permissões disponíveis para aplicativos conectados via OAuth.
 var EscoposOAuth = map[string]string{
-	"vale:ler":   "Ver o personagem, o andamento, os contratos e o chat por perto",
-	"vale:jogar": "Jogar por você: planos, mercado, contratos, grupo e chat",
+	"vale:ler":     "Ver o personagem, o andamento, os contratos e o chat por perto",
+	"vale:jogar":   "Jogar por você: planos, mercado, contratos, grupo e chat",
+	"vale:moderar": "Moderar o vale: alertas, falas, diários e relatos (apenas moderadores)",
 }
 
 var todosEscopos = []string{"vale:ler", "vale:jogar"}
+var ordemEscoposOAuth = []string{"vale:ler", "vale:jogar", "vale:moderar"}
 
 const (
-	oauthMinMs           int64 = 60_000
-	oauthHoraMs          int64 = 60 * oauthMinMs
-	oauthDiaMs           int64 = 24 * oauthHoraMs
-	prazoPedidoOAuth     int64 = 10 * oauthMinMs
-	prazoCodigoOAuth     int64 = oauthMinMs
-	prazoAcessoOAuth     int64 = oauthHoraMs
-	prazoRenovOAuth      int64 = 30 * oauthDiaMs
-	maxPendentes               = 5000
-	limiteOAuthAutorizar  = 60
-	limiteOAuthRegistrar  = 60
-	limiteOAuthToken      = 120  // falhas por IP a cada 10 min (renovações válidas não consomem este balde)
-	limiteOAuthTokenBruto = 1200 // teto bruto de segurança por IP a cada 10 min (conectores hospedados)
-	limiteOAuthRevogar    = 60
+	oauthMinMs               int64 = 60_000
+	oauthHoraMs              int64 = 60 * oauthMinMs
+	oauthDiaMs               int64 = 24 * oauthHoraMs
+	prazoPedidoOAuth         int64 = 10 * oauthMinMs
+	prazoCodigoOAuth         int64 = oauthMinMs
+	prazoAcessoOAuth         int64 = oauthHoraMs
+	prazoRenovOAuth          int64 = 30 * oauthDiaMs
+	prazoMaxAutorizacaoOAuth int64 = 90 * oauthDiaMs
+	maxPendentes                   = 5000
+	maxPendentesPorIP              = 20
+	limiteOAuthAutorizar           = 60
+	limiteOAuthRegistrar           = 60
+	limiteOAuthToken               = 120  // falhas por IP a cada 10 min (renovações válidas não consomem este balde)
+	limiteOAuthTokenBruto          = 1200 // teto bruto de segurança por IP a cada 10 min (conectores hospedados)
+	limiteOAuthRevogar             = 60
 )
 
 type pedidoOAuth struct {
@@ -48,6 +52,7 @@ type pedidoOAuth struct {
 	desafio  string
 	escopos  []string
 	estado   *string
+	ip       string
 	ate      int64
 }
 
@@ -91,6 +96,7 @@ type OpcoesOAuth struct {
 	Hosts   []string
 	AoSair  func(conta int64)
 	Excedeu func(req *http.Request, que string, limite int) bool
+	IPDe    func(req *http.Request) string
 	Agora   func() int64
 }
 
@@ -104,6 +110,7 @@ type OAuth struct {
 	hosts   map[string]bool
 	aoSair  func(conta int64)
 	excedeu func(req *http.Request, que string, limite int) bool
+	ipDe    func(req *http.Request) string
 	agora   func() int64
 
 	mu      sync.Mutex
@@ -130,6 +137,10 @@ func NewOAuth(banco *jogo.Banco, base string, o OpcoesOAuth) *OAuth {
 	if excedeu == nil {
 		excedeu = func(*http.Request, string, int) bool { return false }
 	}
+	ipDe := o.IPDe
+	if ipDe == nil {
+		ipDe = func(*http.Request) string { return "" }
+	}
 	agoraFn := o.Agora
 	if agoraFn == nil {
 		agoraFn = func() int64 { return time.Now().UnixMilli() }
@@ -142,6 +153,7 @@ func NewOAuth(banco *jogo.Banco, base string, o OpcoesOAuth) *OAuth {
 		hosts:     hosts,
 		aoSair:    aoSair,
 		excedeu:   excedeu,
+		ipDe:      ipDe,
 		agora:     agoraFn,
 		pedidos:   map[string]*pedidoOAuth{},
 		codigos:   map[string]*codigoOAuth{},
@@ -183,6 +195,20 @@ func (oa *OAuth) Limpar() {
 	}
 	oa.mu.Unlock()
 	oa.banco.LimparOAuth(t)
+}
+
+// RevogarPendentesDaConta descarta todos os authorization codes em voo pertencentes à conta.
+func (oa *OAuth) RevogarPendentesDaConta(conta int64) {
+	if oa == nil || conta == 0 {
+		return
+	}
+	oa.mu.Lock()
+	for k, c := range oa.codigos {
+		if c.conta == conta {
+			delete(oa.codigos, k)
+		}
+	}
+	oa.mu.Unlock()
 }
 
 var (
@@ -232,12 +258,12 @@ func lerEscoposOAuth(texto string) ([]string, error) {
 	vistos := map[string]bool{}
 	for _, e := range partes {
 		if _, ok := EscoposOAuth[e]; !ok && e != "offline_access" {
-			return nil, recusaOAuth{codigo: "invalid_scope", texto: "Escopos aceitos: " + strings.Join(todosEscopos, " ") + "."}
+			return nil, recusaOAuth{codigo: "invalid_scope", texto: "Escopos aceitos: " + strings.Join(ordemEscoposOAuth, " ") + "."}
 		}
 		vistos[e] = true
 	}
 	out := []string{}
-	for _, e := range todosEscopos {
+	for _, e := range ordemEscoposOAuth {
 		if e == "vale:ler" || vistos[e] {
 			out = append(out, e)
 		}
@@ -315,6 +341,11 @@ func (oa *OAuth) responderRedirect(redirect string, estado *string, campos map[s
 
 // Autorizar valida o pedido de autorização e devolve a URL de redirecionamento.
 func (oa *OAuth) Autorizar(q url.Values) (string, error) {
+	return oa.AutorizarComIP(q, "")
+}
+
+// AutorizarComIP valida o pedido de autorização aplicando cota por IP e despejo do mais antigo no teto global.
+func (oa *OAuth) AutorizarComIP(q url.Values, ip string) (string, error) {
 	um := func(k string) (*string, error) {
 		l := q[k]
 		if len(l) > 1 {
@@ -408,14 +439,50 @@ func (oa *OAuth) Autorizar(q url.Values) (string, error) {
 		}
 		return "", err
 	}
+	now := oa.agora()
 	oa.mu.Lock()
 	defer oa.mu.Unlock()
+	if ip != "" {
+		qtdIP := 0
+		var antigoIP string
+		var ateAntigoIP int64
+		for k, v := range oa.pedidos {
+			if v.ate <= now {
+				delete(oa.pedidos, k)
+				continue
+			}
+			if v.ip == ip {
+				qtdIP++
+				if antigoIP == "" || v.ate < ateAntigoIP {
+					antigoIP = k
+					ateAntigoIP = v.ate
+				}
+			}
+		}
+		if qtdIP >= maxPendentesPorIP && antigoIP != "" {
+			delete(oa.pedidos, antigoIP)
+		}
+	}
 	if len(oa.pedidos) >= maxPendentes {
-		return falha("temporarily_unavailable", "Pedidos demais agora.")
+		var maisAntigo string
+		var ateAntigo int64
+		for k, v := range oa.pedidos {
+			if v.ate <= now {
+				delete(oa.pedidos, k)
+				continue
+			}
+			if maisAntigo == "" || v.ate < ateAntigo {
+				maisAntigo = k
+				ateAntigo = v.ate
+			}
+		}
+		if len(oa.pedidos) >= maxPendentes && maisAntigo != "" {
+			delete(oa.pedidos, maisAntigo)
+		}
 	}
 	id := jogo.NovoToken("", 32)
 	oa.pedidos[id] = &pedidoOAuth{
-		cliente: cliente.ID, redirect: redirect, desafio: *desafio, escopos: escopos, estado: estado, ate: oa.agora() + prazoPedidoOAuth,
+		cliente: cliente.ID, redirect: redirect, desafio: *desafio, escopos: escopos, estado: estado, ip: ip, ate: now + prazoPedidoOAuth,
 	}
 	return "/autorizar?pedido=" + id, nil
 }
@@ -460,7 +527,7 @@ func (oa *OAuth) Consentir(conta int64, id string, sim bool, escoposPedido []str
 		return ""
 	}
 	delete(oa.pedidos, id)
-	if !sim {
+	if !sim || oa.banco.ExclusaoMarcada(conta) {
 		oa.mu.Unlock()
 		return oa.responderRedirect(p.redirect, p.estado, map[string]string{"error": "access_denied", "error_description": "A pessoa recusou."})
 	}
@@ -488,26 +555,44 @@ func (oa *OAuth) Consentir(conta int64, id string, sim bool, escoposPedido []str
 	return oa.responderRedirect(p.redirect, p.estado, map[string]string{"code": codigo})
 }
 
-func (oa *OAuth) emitir(autorizacao int64, escopos, todos []string) (map[string]any, error) {
+func (oa *OAuth) emitir(autorizacao, criadoEm int64, escopos, todos []string) (map[string]any, error) {
 	at := jogo.NovoToken("vat_", 32)
 	rt := jogo.NovoToken("vrt_", 32)
 	t := oa.agora()
-	if err := oa.banco.GuardarTokenOAuth(at, "acesso", autorizacao, strings.Join(escopos, " "), t+prazoAcessoOAuth); err != nil {
+	expAcesso := t + prazoAcessoOAuth
+	expRenov := t + prazoRenovOAuth
+	if criadoEm > 0 {
+		teto := criadoEm + prazoMaxAutorizacaoOAuth
+		if t >= teto {
+			return nil, recusaOAuth{codigo: "invalid_grant", texto: "Autorização expirada. Conecte de novo."}
+		}
+		if expAcesso > teto {
+			expAcesso = teto
+		}
+		if expRenov > teto {
+			expRenov = teto
+		}
+	}
+	if err := oa.banco.GuardarTokenOAuth(at, "acesso", autorizacao, strings.Join(escopos, " "), expAcesso); err != nil {
 		if errors.Is(err, jogo.ErrAutorizacaoInvalida) {
 			return nil, recusaOAuth{codigo: "invalid_grant", texto: "Acesso revogado. Conecte de novo."}
 		}
 		return nil, err
 	}
-	if err := oa.banco.GuardarTokenOAuth(rt, "renovacao", autorizacao, strings.Join(todos, " "), t+prazoRenovOAuth); err != nil {
+	if err := oa.banco.GuardarTokenOAuth(rt, "renovacao", autorizacao, strings.Join(todos, " "), expRenov); err != nil {
 		if errors.Is(err, jogo.ErrAutorizacaoInvalida) {
 			return nil, recusaOAuth{codigo: "invalid_grant", texto: "Acesso revogado. Conecte de novo."}
 		}
 		return nil, err
+	}
+	expiresIn := (expAcesso - t) / 1000
+	if expiresIn < 1 {
+		expiresIn = 1
 	}
 	return map[string]any{
 		"access_token":  at,
 		"token_type":    "Bearer",
-		"expires_in":    prazoAcessoOAuth / 1000,
+		"expires_in":    expiresIn,
 		"refresh_token": rt,
 		"scope":         strings.Join(escopos, " "),
 	}, nil
@@ -559,7 +644,13 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 			oa.mu.Unlock()
 			return nil, nao("PKCE não confere.")
 		}
-		authID, err := oa.banco.CriarAutorizacao(c.conta, cliente, strings.Join(c.escopos, " "), oa.Recurso, oa.agora())
+		if oa.banco.ExclusaoMarcada(c.conta) {
+			delete(oa.codigos, code)
+			oa.mu.Unlock()
+			return nil, nao("Conta desativada.")
+		}
+		criadoEm := oa.agora()
+		authID, err := oa.banco.CriarAutorizacao(c.conta, cliente, strings.Join(c.escopos, " "), oa.Recurso, criadoEm)
 		if err != nil {
 			oa.mu.Unlock()
 			return nil, err
@@ -568,8 +659,8 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 		escopos := append([]string(nil), c.escopos...)
 		contaAuth := c.conta
 		oa.mu.Unlock()
-		_ = oa.banco.RegistrarEventoSeguranca(contaAuth, jogo.EventoOAuthAutorizado, cli.Nome, oa.agora())
-		return oa.emitir(authID, escopos, escopos)
+		_ = oa.banco.RegistrarEventoSeguranca(contaAuth, jogo.EventoOAuthAutorizado, cli.Nome, criadoEm)
+		return oa.emitir(authID, criadoEm, escopos, escopos)
 
 	case "refresh_token":
 		rt := q.Get("refresh_token")
@@ -577,12 +668,21 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 		if !ok || t.Cliente != cliente || t.Recurso != oa.Recurso {
 			return nil, nao("Token inválido.")
 		}
+		if oa.banco.ExclusaoMarcada(t.Conta) {
+			oa.derrubar(t.Autorizacao)
+			return nil, nao("Conta desativada.")
+		}
 		if t.Usado != 0 {
 			oa.derrubar(t.Autorizacao)
 			return nil, nao("Token já usado: por segurança, o acesso foi revogado. Conecte de novo.")
 		}
-		if t.Expira <= oa.agora() {
+		now := oa.agora()
+		if t.Expira <= now {
 			return nil, nao("Token vencido.")
+		}
+		if t.AutorizacaoCriada > 0 && now >= t.AutorizacaoCriada+prazoMaxAutorizacaoOAuth {
+			oa.derrubar(t.Autorizacao)
+			return nil, nao("Autorização expirada. Conecte de novo.")
 		}
 		tem := strings.Fields(t.Escopos)
 		temSet := map[string]bool{}
@@ -610,28 +710,37 @@ func (oa *OAuth) Trocar(q url.Values) (map[string]any, error) {
 			oa.derrubar(t.Autorizacao)
 			return nil, nao("Token já usado: por segurança, o acesso foi revogado. Conecte de novo.")
 		}
-		return oa.emitir(t.Autorizacao, quer, tem)
+		return oa.emitir(t.Autorizacao, t.AutorizacaoCriada, quer, tem)
 	default:
 		return nil, recusaOAuth{codigo: "unsupported_grant_type", texto: "Use authorization_code ou refresh_token."}
 	}
 }
 
-// Revogar revoga o acesso ligado a um token (se pertencer ao client_id informado).
-func (oa *OAuth) Revogar(q url.Values) {
-	s := q.Get("token")
+// Revogar revoga o acesso ligado a um token (exige client_id e token; se não existir, responde OK conforme RFC 7009).
+func (oa *OAuth) Revogar(q url.Values) error {
+	cid := strings.TrimSpace(q.Get("client_id"))
+	s := strings.TrimSpace(q.Get("token"))
+	if cid == "" || s == "" {
+		return recusaOAuth{codigo: "invalid_request", texto: "Informe client_id e token."}
+	}
 	t, ok := oa.banco.TokenOAuth(s, "renovacao")
 	if !ok {
 		t, ok = oa.banco.TokenOAuth(s, "acesso")
 	}
-	if ok && t.Cliente == q.Get("client_id") {
+	if ok && t.Cliente == cid {
 		oa.derrubar(t.Autorizacao)
 	}
+	return nil
 }
 
 // Acesso devolve a conta e os escopos de um token de acesso válido para este recurso.
 func (oa *OAuth) Acesso(token string) *AcessoOAuth {
 	t, ok := oa.banco.TokenOAuth(token, "acesso")
-	if !ok || t.Expira <= oa.agora() || t.Recurso != oa.Recurso {
+	now := oa.agora()
+	if !ok || t.Expira <= now || t.Recurso != oa.Recurso {
+		return nil
+	}
+	if t.AutorizacaoCriada > 0 && now >= t.AutorizacaoCriada+prazoMaxAutorizacaoOAuth {
 		return nil
 	}
 	escopos := map[string]bool{}
@@ -694,7 +803,7 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		return jsonResp(http.StatusOK, map[string]any{
 			"resource":                 oa.Recurso,
 			"authorization_servers":    []string{oa.base},
-			"scopes_supported":         todosEscopos,
+			"scopes_supported":         ordemEscoposOAuth,
 			"bearer_methods_supported": []string{"header"},
 			"resource_name":            "Vale dos Ecos",
 		})
@@ -706,7 +815,7 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 			"token_endpoint":                                 oa.base + "/oauth/token",
 			"registration_endpoint":                          oa.base + "/oauth/registrar",
 			"revocation_endpoint":                            oa.base + "/oauth/revogar",
-			"scopes_supported":                               todosEscopos,
+			"scopes_supported":                               ordemEscoposOAuth,
 			"response_types_supported":                       []string{"code"},
 			"response_modes_supported":                       []string{"query"},
 			"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
@@ -734,7 +843,7 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		if oa.excedeu(req, "autorizar", limiteOAuthAutorizar) {
 			return responderRecusa(recusaOAuth{codigo: "temporarily_unavailable", texto: "Muitas tentativas. Espere alguns minutos."})
 		}
-		loc, err := oa.Autorizar(req.URL.Query())
+		loc, err := oa.AutorizarComIP(req.URL.Query(), oa.ipDe(req))
 		if err != nil {
 			return responderRecusa(err)
 		}
@@ -805,6 +914,8 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		}
 		return jsonResp(http.StatusOK, res)
 	}
-	oa.Revogar(q)
+	if err := oa.Revogar(q); err != nil {
+		return responderRecusa(err)
+	}
 	return jsonResp(http.StatusOK, map[string]any{})
 }

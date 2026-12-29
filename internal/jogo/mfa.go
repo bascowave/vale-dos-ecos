@@ -883,9 +883,16 @@ type DesafioMFA struct {
 	concluido bool
 }
 
+const (
+	MFAMaxDesafiosPorConta = 3
+	MFAMaxDesafiosGlobal   = 5000
+	MFAMaxEmCursoConta     = 2
+)
+
 type falhasContaMFA struct {
-	n  int
-	em int64
+	n       int
+	em      int64
+	emCurso int
 }
 
 // ControladorMFA gerencia desafios temporários (5 min, máx. 5 tentativas por desafio)
@@ -917,7 +924,12 @@ func (c *ControladorMFA) limparTravado(now int64) {
 	}
 	for conta, f := range c.falhas {
 		if now-f.em >= MFAJanelaFalhasMs {
-			delete(c.falhas, conta)
+			if f.emCurso == 0 {
+				delete(c.falhas, conta)
+			} else {
+				f.n = 0
+				f.em = now
+			}
 		}
 	}
 }
@@ -927,6 +939,23 @@ func (c *ControladorMFA) Limpar() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.limparTravado(c.agora())
+}
+
+// RevogarDesafiosDaConta invalida todos os desafios MFA pendentes de uma conta.
+func (c *ControladorMFA) RevogarDesafiosDaConta(conta int64) {
+	if c == nil || conta == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for h, d := range c.desafios {
+		if d.Conta == conta {
+			d.concluido = true
+			if d.emCurso == 0 {
+				delete(c.desafios, h)
+			}
+		}
+	}
 }
 
 // ContaBloqueada indica se a conta atingiu o limite de 10 falhas de MFA nos últimos 10 minutos.
@@ -942,10 +971,28 @@ func (c *ControladorMFA) contaBloqueadaTravado(conta, now int64) bool {
 		return false
 	}
 	if now-f.em >= MFAJanelaFalhasMs {
-		delete(c.falhas, conta)
-		return false
+		if f.emCurso == 0 {
+			delete(c.falhas, conta)
+			return false
+		}
+		f.n = 0
+		f.em = now
 	}
-	return f.n >= MFAMaxFalhasConta
+	return f.n+f.emCurso >= MFAMaxFalhasConta
+}
+
+func (c *ControladorMFA) obterFalhasTravado(conta, now int64) *falhasContaMFA {
+	f := c.falhas[conta]
+	if f == nil {
+		f = &falhasContaMFA{n: 0, em: now}
+		c.falhas[conta] = f
+		return f
+	}
+	if now-f.em >= MFAJanelaFalhasMs {
+		f.n = 0
+		f.em = now
+	}
+	return f
 }
 
 // RegistrarFalhaConta soma uma falha para a conta e informa se ela passou a ficar bloqueada.
@@ -956,11 +1003,7 @@ func (c *ControladorMFA) RegistrarFalhaConta(conta int64) bool {
 }
 
 func (c *ControladorMFA) registrarFalhaContaTravado(conta, now int64) bool {
-	f := c.falhas[conta]
-	if f == nil || now-f.em >= MFAJanelaFalhasMs {
-		f = &falhasContaMFA{n: 0, em: now}
-		c.falhas[conta] = f
-	}
+	f := c.obterFalhasTravado(conta, now)
 	f.n++
 	return f.n >= MFAMaxFalhasConta
 }
@@ -969,10 +1012,62 @@ func (c *ControladorMFA) registrarFalhaContaTravado(conta, now int64) bool {
 func (c *ControladorMFA) LimparFalhasConta(conta int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.falhas, conta)
+	if f := c.falhas[conta]; f != nil {
+		f.n = 0
+		if f.emCurso == 0 {
+			delete(c.falhas, conta)
+		}
+	}
+}
+
+// ExecutarValidacaoConta reserva atomicamente uma vaga de validação MFA para a conta
+// (fechando TOCTOU de MFAMaxFalhasConta e limitando concorrência em voo), executa validar
+// fora do lock e atualiza o contador de falhas conforme o resultado.
+func (c *ControladorMFA) ExecutarValidacaoConta(conta int64, validar func() error) error {
+	if conta == 0 || validar == nil {
+		return ErrMFACodigoInvalido
+	}
+	c.mu.Lock()
+	now := c.agora()
+	c.limparTravado(now)
+	f := c.obterFalhasTravado(conta, now)
+	if f.n+f.emCurso >= MFAMaxFalhasConta || f.emCurso >= MFAMaxEmCursoConta {
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, conta)
+		}
+		c.mu.Unlock()
+		return ErrMFAMuitasTentativas
+	}
+	f.emCurso++
+	c.mu.Unlock()
+
+	err := validar()
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	nowFim := c.agora()
+	f.emCurso--
+	if err == nil {
+		f.n = 0
+		if f.emCurso == 0 {
+			delete(c.falhas, conta)
+		}
+		return nil
+	}
+	if errors.Is(err, ErrMFACodigoInvalido) || errors.Is(err, ErrMFACodigoReutilizado) {
+		if c.registrarFalhaContaTravado(conta, nowFim) {
+			return ErrMFAMuitasTentativas
+		}
+		return err
+	}
+	if f.n == 0 && f.emCurso == 0 {
+		delete(c.falhas, conta)
+	}
+	return err
 }
 
 // CriarDesafio emite um token opaco (32 bytes base64url) válido por 5 minutos para o desafio informado.
+// Respeita o teto de desafios por conta (despejando o mais antigo inativo) e o teto global.
 func (c *ControladorMFA) CriarDesafio(d DesafioMFA) (string, error) {
 	token, err := tokenAleatorio(32)
 	if err != nil {
@@ -984,6 +1079,41 @@ func (c *ControladorMFA) CriarDesafio(d DesafioMFA) (string, error) {
 	c.limparTravado(now)
 	if c.contaBloqueadaTravado(d.Conta, now) {
 		return "", ErrMFAMuitasTentativas
+	}
+	// Teto por conta: mantém no máximo MFAMaxDesafiosPorConta ativos, despejando o mais antigo sem emCurso.
+	qtdConta := 0
+	var maisAntigoConta string
+	var criadoAntigoConta int64
+	for h, ex := range c.desafios {
+		if ex.Conta != d.Conta {
+			continue
+		}
+		qtdConta++
+		if ex.emCurso == 0 && (maisAntigoConta == "" || ex.CriadoEm < criadoAntigoConta) {
+			maisAntigoConta = h
+			criadoAntigoConta = ex.CriadoEm
+		}
+	}
+	if qtdConta >= MFAMaxDesafiosPorConta {
+		if maisAntigoConta == "" {
+			return "", ErrMFAMuitasTentativas
+		}
+		delete(c.desafios, maisAntigoConta)
+	}
+	// Teto global: evita crescimento ilimitado de memória.
+	if len(c.desafios) >= MFAMaxDesafiosGlobal {
+		var maisAntigo string
+		var criadoAntigo int64
+		for h, ex := range c.desafios {
+			if ex.emCurso == 0 && (maisAntigo == "" || ex.CriadoEm < criadoAntigo) {
+				maisAntigo = h
+				criadoAntigo = ex.CriadoEm
+			}
+		}
+		if maisAntigo == "" {
+			return "", ErrMFAMuitasTentativas
+		}
+		delete(c.desafios, maisAntigo)
 	}
 	copia := d
 	copia.CriadoEm = now
@@ -1036,7 +1166,11 @@ func (c *ControladorMFA) ExecutarDesafio(token string, validar func(DesafioMFA) 
 		c.mu.Unlock()
 		return DesafioMFA{}, ErrMFADesafioInvalido
 	}
-	if c.contaBloqueadaTravado(d.Conta, now) {
+	f := c.obterFalhasTravado(d.Conta, now)
+	if f.n+f.emCurso >= MFAMaxFalhasConta || f.emCurso >= MFAMaxEmCursoConta {
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, d.Conta)
+		}
 		c.mu.Unlock()
 		return DesafioMFA{}, ErrMFAMuitasTentativas
 	}
@@ -1044,11 +1178,15 @@ func (c *ControladorMFA) ExecutarDesafio(token string, validar func(DesafioMFA) 
 		if d.emCurso == 0 {
 			delete(c.desafios, h)
 		}
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, d.Conta)
+		}
 		c.mu.Unlock()
 		return DesafioMFA{}, ErrMFAMuitasTentativas
 	}
 	d.Tentativas++
 	d.emCurso++
+	f.emCurso++
 	esgotou := d.Tentativas >= MFAMaxTentativasDesafio
 	copia := *d
 	c.mu.Unlock()
@@ -1059,15 +1197,22 @@ func (c *ControladorMFA) ExecutarDesafio(token string, validar func(DesafioMFA) 
 	defer c.mu.Unlock()
 	nowFim := c.agora()
 	d.emCurso--
+	f.emCurso--
 	if err == nil {
 		if d.concluido {
 			if d.emCurso == 0 {
 				delete(c.desafios, h)
 			}
+			if f.n == 0 && f.emCurso == 0 {
+				delete(c.falhas, copia.Conta)
+			}
 			return DesafioMFA{}, ErrMFADesafioInvalido
 		}
 		d.concluido = true
-		delete(c.falhas, copia.Conta)
+		f.n = 0
+		if f.emCurso == 0 {
+			delete(c.falhas, copia.Conta)
+		}
 		if d.emCurso == 0 {
 			delete(c.desafios, h)
 		}
@@ -1076,6 +1221,9 @@ func (c *ControladorMFA) ExecutarDesafio(token string, validar func(DesafioMFA) 
 	if d.concluido {
 		if d.emCurso == 0 {
 			delete(c.desafios, h)
+		}
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, copia.Conta)
 		}
 		return DesafioMFA{}, ErrMFADesafioInvalido
 	}

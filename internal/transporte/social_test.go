@@ -235,16 +235,22 @@ func TestGoogleOIDCFluxoCompletoCadastroLoginVinculoEExclusao(t *testing.T) {
 		t.Fatalf("ticket expirado deveria dar 410, deu %d", rExp.StatusCode)
 	}
 
-	// 6. Vincular Google a conta tradicional existente + bloqueio de session swap.
+	// 6. Vincular Google a conta tradicional existente exige senhaAtual + bloqueio de session swap.
 	rTrad, _ := st.req("POST", "/api/entrar", map[string]any{"nome": "Joao", "senha": "frase tradicional segura", "cookie": true}, map[string]string{"Origin": org})
 	cookieTrad := strings.SplitN(rTrad.Header.Get("Set-Cookie"), ";", 2)[0]
 
-	ticketVinc, _ := executarGoogle("vincular", nil, cookieTrad, "sub-trad-99", "trad@gmail.com", "Joao Trad")
+	if rSemSenha, _ := st.req("POST", "/api/auth/social/iniciar", map[string]any{"provedor": "google", "acao": "vincular"}, map[string]string{"Origin": org, "Cookie": cookieTrad}); rSemSenha.StatusCode != 400 {
+		t.Fatalf("vincular sem senhaAtual em conta com senha deveria dar 400, deu %d", rSemSenha.StatusCode)
+	}
+	if rSenhaErr, _ := st.req("POST", "/api/auth/social/iniciar", map[string]any{"provedor": "google", "acao": "vincular", "senhaAtual": "errada errada"}, map[string]string{"Origin": org, "Cookie": cookieTrad}); rSenhaErr.StatusCode != 401 {
+		t.Fatalf("vincular com senhaAtual errada deveria dar 401, deu %d", rSenhaErr.StatusCode)
+	}
+	ticketVinc, _ := executarGoogle("vincular", map[string]any{"senhaAtual": "frase tradicional segura"}, cookieTrad, "sub-trad-99", "trad@gmail.com", "Joao Trad")
 	// Sem sessão (ou com outra sessão) não pode concluir o vínculo.
 	if rSwap, _ := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": ticketVinc}, map[string]string{"Origin": org}); rSwap.StatusCode != 401 {
 		t.Fatalf("vincular sem sessão deveria dar 401, deu %d", rSwap.StatusCode)
 	}
-	ticketVinc2, _ := executarGoogle("vincular", nil, cookieTrad, "sub-trad-99", "trad@gmail.com", "Joao Trad")
+	ticketVinc2, _ := executarGoogle("vincular", map[string]any{"senhaAtual": "frase tradicional segura"}, cookieTrad, "sub-trad-99", "trad@gmail.com", "Joao Trad")
 	rVOk, bVOk := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": ticketVinc2}, map[string]string{"Origin": org, "Cookie": cookieTrad})
 	if rVOk.StatusCode != 200 {
 		t.Fatalf("vincular Google: %d %s", rVOk.StatusCode, bVOk)

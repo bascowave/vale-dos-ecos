@@ -1100,6 +1100,83 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	return p
 }
 
+// JogadorLeitura devolve o jogador já online no mundo (sem alterar presença) ou carrega
+// uma visão somente leitura da ficha sem materializar o personagem em m.Jogadores nem gravar no banco.
+// Deve ser chamado sob m.Travar().
+func (m *Mundo) JogadorLeitura(conta int64) (*Jogador, bool) {
+	if ja, ok := m.Jogadores[conta]; ok {
+		return ja, true
+	}
+	if m.Banco.ExclusaoMarcada(conta) {
+		return nil, false
+	}
+	d, err := m.Banco.CarregarPersonagem(conta)
+	if err != nil {
+		return nil, false
+	}
+	if d == nil {
+		nome, ok := m.Banco.NomeDaConta(conta)
+		if !ok {
+			return nil, false
+		}
+		xp := map[Pericia]int{}
+		for k := range PERICIAS {
+			xp[Pericia(k)] = 0
+		}
+		d = &DadosPersonagem{
+			ID:              conta,
+			Nome:            nome,
+			X:               m.Mapa.Nascimento.X,
+			Y:               m.Mapa.Nascimento.Y,
+			Vida:            48,
+			Ouro:            15,
+			Aparencia:       AparenciaDe(uint32(conta)),
+			Criado:          m.Agora,
+			XP:              xp,
+			Mochila:         map[string]int{"pao": 3},
+			Cofre:           map[string]int{},
+			Equipado:        map[Slot]string{SlotArma: "espada_treino"},
+			Contratos:       []Contrato{},
+			ProximoContrato: 1,
+			Grimorio:        map[string]Plano{},
+			Instintos:       InstintosPadrao,
+			AgentePermitido: true,
+			UltimaPresenca:  m.Agora,
+			Primeiros:       &[]string{},
+		}
+	}
+	sanear(d)
+	acertarCurva(d)
+	d.Aparencia = LerAparencia(d.Aparencia)
+	if d.Historia == nil {
+		d.Historia = &HistoriaDeVida{Balanco: *novoBalanco(m.Agora)}
+	}
+	d.Instintos = juntarInstintos(InstintosPadrao, d.Instintos)
+	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
+		d.X = m.Mapa.Nascimento.X
+		d.Y = m.Mapa.Nascimento.Y
+	} else if e := m.Masmorra.Saida(d.X, d.Y); e != nil {
+		d.X, d.Y = e.X, e.Y
+	}
+	p := &Jogador{
+		Corpo:    m.corpo("j"+strconv.FormatInt(conta, 10), d.X, d.Y),
+		D:        d,
+		Evitar:   map[string]int64{},
+		Eventos:  []Evento{},
+		Relogio:  m.Agora,
+		Balanco:  novoBalanco(m.Agora),
+		Recentes: []Plano{},
+	}
+	p.Classe = "j"
+	if d.Vida <= 0 {
+		d.Vida = float64(m.VidaMaxima(p))
+	}
+	if m.Grupos != nil {
+		p.grupoID = m.Grupos.GrupoID(conta)
+	}
+	return p, false
+}
+
 // Personalizar troca o visual ou a frase do perfil. Não interrompe o que o personagem está fazendo.
 func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
 	if z.Aparencia != nil {

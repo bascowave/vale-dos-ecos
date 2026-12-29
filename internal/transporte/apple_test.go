@@ -438,13 +438,17 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 		t.Fatalf("cookie Apple HTTPS inesperado: %q", ckAppleProd)
 	}
 
-	rodarApple := func(acao, cookieSess, sub, email, nomeUser string) (string, string) {
+	rodarApple := func(acao string, extra map[string]any, cookieSess, sub, email, nomeUser string) (string, string) {
 		t.Helper()
 		hdr := map[string]string{"Origin": org, "User-Agent": uaSafari}
 		if cookieSess != "" {
 			hdr["Cookie"] = cookieSess
 		}
-		rIni, bIni := st.req("POST", "/api/auth/social/iniciar", map[string]any{"provedor": "apple", "acao": acao}, hdr)
+		corpo := map[string]any{"provedor": "apple", "acao": acao}
+		for k, v := range extra {
+			corpo[k] = v
+		}
+		rIni, bIni := st.req("POST", "/api/auth/social/iniciar", corpo, hdr)
 		if rIni.StatusCode != 200 {
 			t.Fatalf("iniciar apple (%s): %d %s", acao, rIni.StatusCode, bIni)
 		}
@@ -522,7 +526,7 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	}
 
 	// 5. Primeiro acesso com Apple -> cadastro (Private Email Relay) -> completar com rótulo de sessão.
-	tkCad, _ := rodarApple("entrar", "", "apple-sub-1", "alice@privaterelay.appleid.com", "Alice")
+	tkCad, _ := rodarApple("entrar", nil, "", "apple-sub-1", "alice@privaterelay.appleid.com", "Alice")
 	rConc, bConc := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": tkCad}, map[string]string{"Origin": org, "User-Agent": uaSafari})
 	var mConc map[string]any
 	_ = json.Unmarshal(bConc, &mConc)
@@ -559,8 +563,11 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	sessBeto := cookiePorPrefixo(rReg, "vale_0=")
 	hdrBeto := map[string]string{"Origin": org, "Cookie": sessBeto, "User-Agent": uaSafari}
 
-	// Vincula Apple à conta BetoTrilha.
-	tkVinc, _ := rodarApple("vincular", sessBeto, "apple-sub-beto", "beto@privaterelay.appleid.com", "")
+	// Vincula Apple à conta BetoTrilha (exige senhaAtual quando a conta possui senha local).
+	if rSemSenha, _ := st.req("POST", "/api/auth/social/iniciar", map[string]any{"provedor": "apple", "acao": "vincular"}, hdrBeto); rSemSenha.StatusCode != 400 {
+		t.Fatalf("vincular Apple sem senhaAtual deveria falhar com 400, obtido %d", rSemSenha.StatusCode)
+	}
+	tkVinc, _ := rodarApple("vincular", map[string]any{"senhaAtual": "frase forte da trilha"}, sessBeto, "apple-sub-beto", "beto@privaterelay.appleid.com", "")
 	rVinc, bVinc := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": tkVinc}, hdrBeto)
 	if rVinc.StatusCode != 200 || !strings.Contains(string(bVinc), `"provedor":"apple"`) {
 		t.Fatalf("vincular Apple: %d %s", rVinc.StatusCode, bVinc)
@@ -580,6 +587,7 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	}
 
 	// Cadastra e confirma e-mail de recuperação.
+	antesVer := envEmail.total()
 	rEmIni, bEmIni := st.req("POST", "/api/conta/email/iniciar", map[string]any{
 		"email":      "beto@exemplo.com",
 		"senhaAtual": "frase forte da trilha",
@@ -587,10 +595,7 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	if rEmIni.StatusCode != 200 {
 		t.Fatalf("email iniciar: %d %s", rEmIni.StatusCode, bEmIni)
 	}
-	msgVer, okMsg := envEmail.ultimo()
-	if !okMsg {
-		t.Fatal("esperava envio de e-mail de verificação")
-	}
+	msgVer := envEmail.esperarNovo(t, antesVer)
 	tokVer := extrairTokenDoLink(msgVer.Texto, "#verificar=")
 	rEmConf, bEmConf := st.req("POST", "/api/conta/email/confirmar", map[string]any{"token": tokVer}, map[string]string{"Origin": org, "User-Agent": uaSafari})
 	if rEmConf.StatusCode != 200 {
@@ -598,11 +603,12 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	}
 
 	// Recupera senha por e-mail.
+	antesRec := envEmail.total()
 	rRecPed, _ := st.req("POST", "/api/recuperar/pedir", map[string]any{"identificador": "beto@exemplo.com"}, map[string]string{"Origin": org})
 	if rRecPed.StatusCode != 200 {
 		t.Fatalf("recuperar pedir: %d", rRecPed.StatusCode)
 	}
-	msgRec, _ := envEmail.ultimo()
+	msgRec := envEmail.esperarNovo(t, antesRec)
 	tokRec := extrairTokenDoLink(msgRec.Texto, "#redefinir=")
 	rRecRed, bRecRed := st.req("POST", "/api/recuperar/redefinir", map[string]any{
 		"token":     tokRec,
@@ -642,12 +648,12 @@ func TestAppleFluxoCompletoTrilhaERotuloSessao(t *testing.T) {
 	}
 
 	// 7. Exclusão e cancelamento de exclusão via login Apple também gravam na trilha e dão rótulo à sessão.
-	tkExc, _ := rodarApple("excluir", sessAlice, "apple-sub-1", "alice@privaterelay.appleid.com", "")
+	tkExc, _ := rodarApple("excluir", nil, sessAlice, "apple-sub-1", "alice@privaterelay.appleid.com", "")
 	rExc, bExc := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": tkExc}, hdrAlice)
 	if rExc.StatusCode != 200 || !strings.Contains(string(bExc), `"estado":"excluido"`) {
 		t.Fatalf("excluir via Apple: %d %s", rExc.StatusCode, bExc)
 	}
-	tkVolta, _ := rodarApple("entrar", "", "apple-sub-1", "alice@privaterelay.appleid.com", "")
+	tkVolta, _ := rodarApple("entrar", nil, "", "apple-sub-1", "alice@privaterelay.appleid.com", "")
 	rVolta, bVolta := st.req("POST", "/api/auth/social/concluir", map[string]any{"ticket": tkVolta}, map[string]string{"Origin": org, "User-Agent": uaSafari})
 	if rVolta.StatusCode != 200 || !strings.Contains(string(bVolta), `"voltou":true`) {
 		t.Fatalf("voltar via Apple: %d %s", rVolta.StatusCode, bVolta)

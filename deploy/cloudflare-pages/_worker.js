@@ -79,6 +79,8 @@ export function montarPedidoOrigem(request, env) {
 
   const headers = new Headers(request.headers);
   headers.delete('host');
+  headers.delete('x-forwarded-for');
+  headers.delete('x-real-ip');
   headers.delete(HEADER_PROXY_IP);
   headers.delete(HEADER_PROXY_SEGREDO);
 

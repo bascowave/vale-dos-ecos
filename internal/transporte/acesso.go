@@ -219,14 +219,33 @@ func segredoProxyConfere(recebido, esperado string) bool {
 	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
 }
 
+func extrairIPDeXFF(valores []string) (string, bool) {
+	for i := len(valores) - 1; i >= 0; i-- {
+		partes := strings.Split(valores[i], ",")
+		for j := len(partes) - 1; j >= 0; j-- {
+			cand := strings.TrimSpace(partes[j])
+			if cand == "" {
+				continue
+			}
+			if addr, err := netip.ParseAddr(cand); err == nil {
+				return RedeDoIP(addr.WithZone("").Unmap().String()), true
+			}
+			// O valor mais próximo do proxy reverso não é um IP válido: não recua para IPs enviados pelo cliente.
+			return "", false
+		}
+	}
+	return "", false
+}
+
 // IPDe extrai o IP (ou /64 no IPv6) da requisição.
 func IPDe(req *http.Request, atrasDeProxy bool) string {
 	return IPDeBorda(req, atrasDeProxy, "")
 }
 
-// IPDeBorda extrai o IP (ou /64 no IPv6) da requisição. Quando segredoProxy está definido e
-// X-Vale-Proxy-Segredo confere em tempo constante (sem duplicatas), confia em X-Vale-Client-IP
-// desde que seja um endereço IP válido; caso contrário, cai no comportamento padrão de PROXY/RemoteAddr.
+// IPDeBorda extrai o IP (ou /64 no IPv6) da requisição. Quando segredoProxy está definido,
+// entra em modo estrito de borda: confia em X-Vale-Client-IP apenas quando X-Vale-Proxy-Segredo
+// confere em tempo constante (sem duplicatas) e nunca cai em X-Forwarded-For (vai direto para RemoteAddr).
+// Sem segredoProxy e com atrasDeProxy=true, lê o último endereço IP válido de X-Forwarded-For (multi-header).
 func IPDeBorda(req *http.Request, atrasDeProxy bool, segredoProxy string) string {
 	if segredoProxy != "" {
 		segs := req.Header.Values(HeaderProxySegredo)
@@ -238,13 +257,9 @@ func IPDeBorda(req *http.Request, atrasDeProxy bool, segredoProxy string) string
 				}
 			}
 		}
-	}
-	if atrasDeProxy {
-		if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
-			partes := strings.Split(xff, ",")
-			if ult := strings.TrimSpace(partes[len(partes)-1]); ult != "" {
-				return RedeDoIP(ult)
-			}
+	} else if atrasDeProxy {
+		if ip, ok := extrairIPDeXFF(req.Header.Values("X-Forwarded-For")); ok {
+			return ip
 		}
 	}
 	host := req.RemoteAddr
@@ -267,8 +282,9 @@ func hostSemPorta(req *http.Request) string {
 
 // Cookies gerencia o cookie de sessão (__Host-vale em produção, vale_<porta> em localhost/rede de teste).
 type Cookies struct {
-	porta      int
-	httpNaRede bool
+	porta       int
+	httpNaRede  bool
+	forcarHTTPS bool
 }
 
 // NewCookies cria o gerenciador de cookies.
@@ -276,8 +292,21 @@ func NewCookies(porta int, httpNaRede bool) *Cookies {
 	return &Cookies{porta: porta, httpNaRede: httpNaRede}
 }
 
+// NewCookiesSeguros cria o gerenciador de cookies travando __Host- e Secure em produção
+// (quando URL_PUBLICA é https ou o servidor escuta fora de loopback sem HTTP_NA_REDE=1),
+// impedindo que um cabeçalho Host: localhost degrade a segurança do cookie.
+func NewCookiesSeguros(porta int, httpNaRede, forcarHTTPS bool) *Cookies {
+	return &Cookies{porta: porta, httpNaRede: httpNaRede, forcarHTTPS: forcarHTTPS && !httpNaRede}
+}
+
 func (c *Cookies) aberto(req *http.Request) bool {
-	return c.httpNaRede || loopbackHosts[hostSemPorta(req)]
+	if c.httpNaRede {
+		return true
+	}
+	if c.forcarHTTPS {
+		return false
+	}
+	return loopbackHosts[hostSemPorta(req)]
 }
 
 func (c *Cookies) nome(req *http.Request) string {

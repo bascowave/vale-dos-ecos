@@ -123,6 +123,17 @@ type Servidor struct {
 	// Cache do ranking de eventos (10 s por filtro).
 	rankEvMu sync.Mutex
 	rankEv   map[string]cacheRankingEv
+
+	// Fila assíncrona limitada para envio de e-mails (elimina oráculo de timing em recuperação/verificação).
+	emailMu      sync.Mutex
+	emailFila    chan tarefaEmail
+	emailFechado bool
+	emailWG      sync.WaitGroup
+}
+
+type tarefaEmail struct {
+	msg  MensagemEmail
+	tipo string
 }
 
 type cacheRankingEv struct {
@@ -181,6 +192,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	if agoraFn == nil {
 		agoraFn = func() int64 { return time.Now().UnixMilli() }
 	}
+	forcarHTTPS := strings.HasPrefix(urlPub, "https://") || (!local && !cfg.HTTPNaRede)
 	s := &Servidor{
 		mundo:      m,
 		banco:      banco,
@@ -192,7 +204,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		agoraFn:    agoraFn,
 		parar:      make(chan struct{}),
 		cfg:        cfg,
-		cookies:    NewCookies(cfg.Porta, cfg.HTTPNaRede),
+		cookies:    NewCookiesSeguros(cfg.Porta, cfg.HTTPNaRede, forcarHTTPS),
 		urlPublica: urlPub,
 		porIP:      NewLimitador(dezMinMs, nil),
 		porNome:    NewLimitador(dezMinMs, nil),
@@ -200,6 +212,11 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		regDia:     NewLimitador(umDiaMs, agoraFn),
 		conhecidos: map[string]bool{},
 		versao:     calcularVersao(m),
+	}
+	if envEmail != nil {
+		s.emailFila = make(chan tarefaEmail, 128)
+		s.emailWG.Add(1)
+		go s.lacoEmails()
 	}
 	if urlPub != "" {
 		s.oauth = NewOAuth(banco, urlPub, OpcoesOAuth{
@@ -210,9 +227,15 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 					s.mundo.DispensarAgente(p)
 				}
 				s.mundo.Destravar()
+				if s.mcp != nil {
+					s.mcp.AcordarConta(conta)
+				}
 			},
 			Excedeu: func(req *http.Request, que string, limite int) bool {
 				return s.excedeu(req, que, limite)
+			},
+			IPDe: func(req *http.Request) string {
+				return s.ipDe(req)
 			},
 			Agora: agoraFn,
 		})
@@ -256,6 +279,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 func (s *Servidor) Parar() {
 	s.pararOnce.Do(func() {
 		close(s.parar)
+		s.pararEmails()
 		if s.porIP != nil {
 			s.porIP.Parar()
 		}
@@ -275,6 +299,56 @@ func (s *Servidor) Parar() {
 			s.social.Parar()
 		}
 	})
+}
+
+func (s *Servidor) lacoEmails() {
+	defer s.emailWG.Done()
+	for t := range s.emailFila {
+		ctxEnv, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if err := s.email.Enviar(ctxEnv, t.msg); err != nil {
+			fmt.Fprintf(os.Stderr, "Erro ao enviar e-mail de %s: %v\n", t.tipo, err)
+		}
+		cancel()
+	}
+}
+
+func (s *Servidor) enfileirarEmail(msg MensagemEmail, tipo string) {
+	if s.email == nil {
+		return
+	}
+	s.emailMu.Lock()
+	if s.emailFechado || s.emailFila == nil {
+		s.emailMu.Unlock()
+		return
+	}
+	select {
+	case s.emailFila <- tarefaEmail{msg: msg, tipo: tipo}:
+	default:
+		fmt.Fprintf(os.Stderr, "Fila de e-mail lotada; descartando envio de %s\n", tipo)
+	}
+	s.emailMu.Unlock()
+}
+
+func (s *Servidor) pararEmails() {
+	s.emailMu.Lock()
+	if !s.emailFechado && s.emailFila != nil {
+		s.emailFechado = true
+		close(s.emailFila)
+	}
+	s.emailMu.Unlock()
+}
+
+func (s *Servidor) aguardarEmails(prazo time.Duration) {
+	s.pararEmails()
+	feito := make(chan struct{})
+	go func() {
+		s.emailWG.Wait()
+		close(feito)
+	}()
+	select {
+	case <-feito:
+	case <-time.After(prazo):
+	}
 }
 
 // ===== estáticos ==========================================================
@@ -708,11 +782,15 @@ func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
 	return s.porIP.Excedeu(que+"|"+s.ipDe(req), limite)
 }
 
+func chaveLoginNome(nome string) string {
+	return "login|" + strings.ToLower(nome)
+}
+
 func (s *Servidor) travado(nome, lugar string) bool {
 	s.conhMu.Lock()
 	conhecido := s.conhecidos[lugar]
 	s.conhMu.Unlock()
-	return !conhecido && s.porNome.Excedeu(nome, limiteNome)
+	return !conhecido && s.porNome.Excedeu(chaveLoginNome(nome), limiteNome)
 }
 
 func (s *Servidor) acertou(nome, lugar string) {
@@ -722,7 +800,7 @@ func (s *Servidor) acertou(nome, lugar string) {
 	}
 	s.conhecidos[lugar] = true
 	s.conhMu.Unlock()
-	s.porNome.Esquecer(nome)
+	s.porNome.Esquecer(chaveLoginNome(nome))
 }
 
 func (s *Servidor) derrubarSessao(token string) {
@@ -1263,6 +1341,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
+		s.mcp.AcordarConta(conta)
 		s.registrarSeguranca(conta, jogo.EventoChaveEcoCriada, s.rotuloDispositivo(req))
 		responderJSON(w, 200, map[string]string{"chave": chave})
 	case rota == "/api/chave/revogar":
@@ -1283,6 +1362,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			s.mundo.DispensarAgente(p)
 		}
 		s.mundo.Destravar()
+		s.mcp.AcordarConta(conta)
 		responderJSON(w, 200, map[string]bool{"ok": true})
 	case strings.HasPrefix(rota, "/api/oauth/"):
 		if s.oauth == nil {
@@ -1439,7 +1519,20 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		return
 	}
 	s.porNome.Esquecer(chaveConta)
-	s.porNome.Esquecer(strings.ToLower(nomeDono))
+	s.porNome.Esquecer(chaveLoginNome(nomeDono))
+	s.mfa.RevogarDesafiosDaConta(conta)
+	if s.oauth != nil {
+		s.oauth.RevogarPendentesDaConta(conta)
+	}
+	if revogarAgentes, _ := j["revogarAgentes"].(bool); revogarAgentes {
+		_ = s.banco.RevogarAgentesDaConta(conta)
+		s.mundo.Travar()
+		if p := s.mundo.Jogadores[conta]; p != nil {
+			s.mundo.DispensarAgente(p)
+		}
+		s.mundo.Destravar()
+		s.mcp.AcordarConta(conta)
+	}
 	s.registrarSeguranca(conta, jogo.EventoSenhaAlterada, s.rotuloDispositivo(req))
 
 	novoToken, err := s.banco.CriarSessaoDetalhada(conta, mfaEmAtual, s.rotuloDispositivo(req), s.agoraMs())
@@ -1581,14 +1674,17 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	}
 
 	// Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.
+	var bgWG sync.WaitGroup
 	medidor := jogo.NewMedidor(jogo.TICK, nil)
 	proximo := time.Now().UnixMilli()
 	laco := time.NewTicker(jogo.TICK / 2 * time.Millisecond)
+	bgWG.Add(1)
 	go func() {
+		defer bgWG.Done()
+		defer laco.Stop()
 		for {
 			select {
 			case <-s.parar:
-				laco.Stop()
 				return
 			case <-laco.C:
 			}
@@ -1623,11 +1719,13 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 
 	// Moradores pensam a cada 2 s.
 	pensar := time.NewTicker(2 * time.Second)
+	bgWG.Add(1)
 	go func() {
+		defer bgWG.Done()
+		defer pensar.Stop()
 		for {
 			select {
 			case <-s.parar:
-				pensar.Stop()
 				return
 			case <-pensar.C:
 			}
@@ -1647,7 +1745,9 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	// Contas com o prazo de exclusão vencido somem na subida e depois a cada 10 minutos;
 	// também limpa tokens de recuperação/verificação expirados.
 	apagar := time.NewTicker(10 * time.Minute)
+	bgWG.Add(1)
 	go func() {
+		defer bgWG.Done()
 		defer apagar.Stop()
 		for {
 			s.apagarContasVencidas()
@@ -1672,17 +1772,22 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 	case <-s.parar:
 	case e := <-erro:
 		if e != nil && !errors.Is(e, http.ErrServerClosed) {
+			s.Parar()
+			bgWG.Wait()
 			return e
 		}
 	}
-	// Encerrar: para os laços, fecha conexões e grava tudo.
+	// Encerrar na ordem segura: sinaliza parada (acorda aguardar e laços), drena HTTP em voo,
+	// fecha WebSockets, espera os laços de fundo e só então fecha mundo e banco.
 	s.Parar()
-	s.rede.Fechar()
-	s.mundo.Fechar()
-	_ = s.banco.Fechar()
-	ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = s.srv.Shutdown(ctx2)
+	s.rede.Fechar()
+	bgWG.Wait()
+	s.aguardarEmails(2 * time.Second)
+	s.mundo.Fechar()
+	_ = s.banco.Fechar()
 	return nil
 }
 

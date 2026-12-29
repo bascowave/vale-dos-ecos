@@ -138,6 +138,8 @@ type Banco struct {
 	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
 	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
 	aoFechar         []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
+	redefMu          sync.Mutex           // protege redefEmCurso
+	redefEmCurso     map[string]struct{}  // hashes de token recuperar_senha em voo (antes de NaVez)
 }
 
 func ehBancoMemoria(arquivo string) bool {
@@ -1215,6 +1217,10 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 	}
 	b.evictSessoesDaConta(conta)
 	err = b.Transacao(func() error {
+		if b.pg {
+			var existe int64
+			_ = b.queryRow(`SELECT id FROM contas WHERE id = ? FOR UPDATE`, conta).Scan(&existe)
+		}
 		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ?, tem_senha = ? WHERE id = ?`, s.antiga, s.sal, s.argon, b.boolVal(true), conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
@@ -1224,12 +1230,31 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
-		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoRecuperarSenha); err != nil {
+		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND usado_em IS NULL`, conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		return nil
 	})
 	b.evictSessoesDaConta(conta)
+	return err
+}
+
+// RevogarAgentesDaConta remove a chave de agente (eco_) e todas as autorizações/tokens OAuth da conta,
+// invalidando os caches em memória sincronamente.
+func (b *Banco) RevogarAgentesDaConta(conta int64) error {
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
+	err := b.Transacao(func() error {
+		if _, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: revogar agentes (chave): %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM oauth_autorizacoes WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: revogar agentes (oauth): %w", err)
+		}
+		return nil
+	})
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	return err
 }
 
@@ -1376,13 +1401,14 @@ type AutorizacaoOAuth struct {
 
 // TokenOAuthRow é o registro de um token de acesso ou renovação no banco.
 type TokenOAuthRow struct {
-	Autorizacao int64
-	Escopos     string
-	Expira      int64
-	Usado       int
-	Conta       int64
-	Cliente     string
-	Recurso     string
+	Autorizacao       int64
+	AutorizacaoCriada int64
+	Escopos           string
+	Expira            int64
+	Usado             int
+	Conta             int64
+	Cliente           string
+	Recurso           string
 }
 
 // CriarClienteOAuth registra um aplicativo público se não atingir o teto de 20.000.
@@ -1489,8 +1515,8 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 		versao := b.revogacoes.Load()
 		var r TokenOAuthRow
 		err := b.comLeitura(func(db *sql.DB) error {
-			return db.QueryRowContext(context.Background(), b.q(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`),
-				hash, tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
+			return db.QueryRowContext(context.Background(), b.q(`SELECT t.autorizacao, a.criado, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`),
+				hash, tipo).Scan(&r.Autorizacao, &r.AutorizacaoCriada, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
 		})
 		if err != nil {
 			return nil, false
@@ -1502,8 +1528,8 @@ func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	var r TokenOAuthRow
-	err := b.queryRow(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
-		hash, tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
+	err := b.queryRow(`SELECT t.autorizacao, a.criado, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
+		hash, tipo).Scan(&r.Autorizacao, &r.AutorizacaoCriada, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
 	if err != nil {
 		return nil, false
 	}
