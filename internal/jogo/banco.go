@@ -329,7 +329,6 @@ var esquema = []string{
 		senha TEXT NOT NULL, sal TEXT NOT NULL, criado INTEGER NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS sessoes (
 		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, expira INTEGER NOT NULL, mfa_em INTEGER, id_publico TEXT NOT NULL DEFAULT '', rotulo TEXT NOT NULL DEFAULT '', criado INTEGER NOT NULL DEFAULT 0, ultimo_uso INTEGER NOT NULL DEFAULT 0)`,
-	`CREATE INDEX IF NOT EXISTS idx_sessoes_conta_id_publico ON sessoes (conta, id_publico)`,
 	`CREATE TABLE IF NOT EXISTS mfa_totp (
 		conta INTEGER PRIMARY KEY REFERENCES contas(id) ON DELETE CASCADE,
 		segredo TEXT NOT NULL, ativo INTEGER NOT NULL DEFAULT 0, ultimo_passo INTEGER NOT NULL DEFAULT -1,
@@ -347,7 +346,6 @@ var esquema = []string{
 		id_publico TEXT NOT NULL DEFAULT '', rotulo TEXT NOT NULL DEFAULT '')`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta ON mfa_dispositivos (conta)`,
 	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_expira ON mfa_dispositivos (expira)`,
-	`CREATE INDEX IF NOT EXISTS idx_mfa_dispositivos_conta_id_publico ON mfa_dispositivos (conta, id_publico)`,
 	`CREATE TABLE IF NOT EXISTS eventos_seguranca (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
