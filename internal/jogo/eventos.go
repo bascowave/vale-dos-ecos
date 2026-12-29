@@ -45,6 +45,8 @@ type InscritoEvento struct {
 	Janelas  int     `json:"janelas"`
 	Janela   int     `json:"janela"`
 	GolpeEm  int64   `json:"golpeEm"`
+	// Quedas soma as quedas da ocorrência inteira. Mortes recomeça quando a luta recomeça, porque pesa no prêmio.
+	Quedas int `json:"quedas,omitempty"`
 }
 
 // PontoEvento é um mourão ou o Seu Nico defendido na Invasão do Prado.
@@ -445,6 +447,9 @@ func (ev *Eventos) carregar(l LinhaOcorrencia) {
 		}
 		if i.Objetivo == nil {
 			i.Objetivo = novoPorModo()
+		}
+		if i.Quedas < i.Mortes { // gravado antes de Quedas existir
+			i.Quedas = i.Mortes
 		}
 		o.Inscritos[i.Conta] = i
 	}
@@ -1232,6 +1237,7 @@ func (ev *Eventos) AoCair(p *Jogador) {
 		i := o.Inscritos[p.D.ID]
 		if o.Estado == EstadoEventoAtiva && i != nil && i.Contado && ev.dentro(o, p) {
 			i.Mortes++
+			i.Quedas++
 		}
 	}
 }
@@ -1498,8 +1504,32 @@ func (ev *Eventos) partes(o *Ocorrencia) map[int64]parteCalculada {
 }
 
 func (ev *Eventos) cancelar(o *Ocorrencia, motivo string) {
+	linhas := []func() error{}
+	for _, i := range o.Inscritos {
+		if !i.Saiu {
+			linhas = append(linhas, ev.linhaSemLuta(o, i))
+		}
+	}
+	if len(linhas) > 0 {
+		motivo += fmt.Sprintf(" Inscritos: %d.", len(linhas))
+	}
 	ev.avisar(o, fmt.Sprintf("%s foi cancelado. %s", MODELOS[o.Modelo].Nome, motivo), "ocorrencia")
-	ev.encerrar(o, EstadoEventoCancelada, motivo, nil, map[int64]ResultadoEvento{})
+	ev.encerrar(o, EstadoEventoCancelada, motivo, linhas, map[int64]ResultadoEvento{})
+}
+
+// linhaSemLuta guarda no histórico quem se inscreveu e não chegou ao fim da luta. Não vale ponto, prêmio nem
+// conquista: serve para a pessoa saber o que houve.
+func (ev *Eventos) linhaSemLuta(o *Ocorrencia, i *InscritoEvento) func() error {
+	l := LinhaParticipacao{Ocorrencia: o.ID, Conta: i.Conta, Nivel: i.Nivel, Modo: "misto", Modos: "{}", Mortes: i.Quedas}
+	if p := ev.mundo.Jogadores[i.Conta]; p != nil {
+		l.Modo = ev.modo(p)
+	}
+	return func() error {
+		if !ev.banco.ExisteConta(l.Conta) { // conta apagada depois da inscrição: não pode travar o fechamento
+			return nil
+		}
+		return ev.banco.RegistrarParticipacao(l)
+	}
 }
 
 func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
@@ -1520,6 +1550,9 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 
 	for _, i := range o.Inscritos {
 		if !i.Contado {
+			if i.Quedas > 0 && !i.Saiu { // caiu, a luta recomeçou e outros a terminaram
+				linhas = append(linhas, ev.linhaSemLuta(o, i))
+			}
 			continue
 		}
 		pc := partes[i.Conta]
@@ -1566,7 +1599,7 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 		}
 		resultados[i.Conta] = ResultadoEvento{
 			ID: o.ID, Modelo: m.ID, Nome: m.Nome, Estado: estado, Elegivel: elegivel,
-			Parte: pc.parte, Pontos: pontos, Modo: modo, Mortes: i.Mortes, Premio: premio, Motivo: mot,
+			Parte: pc.parte, Pontos: pontos, Modo: modo, Mortes: i.Quedas, Premio: premio, Motivo: mot,
 		}
 		ins := *i
 		elInt := 0
@@ -1578,7 +1611,7 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 			if err := ev.banco.RegistrarParticipacao(LinhaParticipacao{
 				Ocorrencia: o.ID, Conta: ins.Conta, Nivel: ins.Nivel, Contribuicao: pc.parte,
 				Desempenho: desempenho, Modo: string(modo), Modos: string(modosRaw),
-				Mortes: ins.Mortes, Elegivel: elInt, Pontos: pontos,
+				Mortes: ins.Quedas, Elegivel: elInt, Pontos: pontos,
 			}); err != nil {
 				return err
 			}

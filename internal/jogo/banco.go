@@ -2467,6 +2467,12 @@ func (b *Banco) ExisteOcorrencia(id string) bool {
 	return b.queryRow(`SELECT 1 FROM ocorrencias WHERE id = ?`, id).Scan(&um) == nil
 }
 
+// ExisteConta diz se a conta ainda existe.
+func (b *Banco) ExisteConta(conta int64) bool {
+	var um int
+	return b.queryRow(`SELECT 1 FROM contas WHERE id = ?`, conta).Scan(&um) == nil
+}
+
 // RegistrarParticipacao grava o resultado de uma conta numa ocorrência.
 func (b *Banco) RegistrarParticipacao(p LinhaParticipacao) error {
 	_, err := b.exec(`INSERT INTO participacoes (ocorrencia, conta, nivel, contribuicao, desempenho, modo, modos, mortes, elegivel, pontos)

@@ -188,6 +188,8 @@ type EstadoPlano struct {
 	Guardados map[string]int `json:"guardados,omitempty"`
 	// FugasSemComida conta as fugas seguidas sem comida na mochila e sem avançar o passo.
 	FugasSemComida int `json:"fugasSemComida,omitempty"`
+	// FugasNoEvento conta os recuos por vida baixa no passo "evento" em curso.
+	FugasNoEvento int `json:"fugasNoEvento,omitempty"`
 	// SalaMasmorra guarda a sala em curso durante um passo "masmorra".
 	SalaMasmorra uint32 `json:"salaMasmorra,omitempty"`
 }

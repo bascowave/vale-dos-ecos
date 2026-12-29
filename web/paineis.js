@@ -264,6 +264,7 @@ export function criarPaineis(J) {
       el('p', {}, `${g.passos_concluidos} de ${g.passos_total} ${g.passos_total === 1 ? 'passo concluído' : 'passos concluídos'}${g.passo?.quantidade ? `; no atual, ${num(g.passo.feito)} de ${num(g.passo.quantidade)}` : ''}. ${tempo(g.ativo_segundos)} de trabalho.`),
       g.situacao === 'pausado' ? el('p', { class: 'fraco' }, 'Em pausa: o tempo não conta.') : el('p', {}, `Falta neste passo: ${g.falta_passo ?? 'fechando a volta'}. No plano: ${g.falta_plano}.`),
       linhas.length ? el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Até agora'), el('th', {}, 'previsto'), el('th', {}, 'real'))), el('tbody', {}, linhas.slice(0, 10).map(([k, a, b]) => el('tr', {}, el('td', {}, k), el('td', {}, num(a)), el('td', {}, num(b)))))) : null,
+      g.ganho.consumido && el('p', { class: 'fraco' }, `Comida usada: ${Object.entries(g.ganho.consumido).map(([k, n]) => `${num(n)}× ${nome(k)}`).join(', ')}.`),
       el('details', {}, el('summary', { class: 'fraco' }, 'Como a previsão é feita'), g.ganho.premissas.map(t => el('p', { class: 'fraco' }, t))),
     ].filter(Boolean);
   }
@@ -1198,11 +1199,11 @@ export function criarPaineis(J) {
   const chat = m => { linha('#chat', m.grupo ? el('b', { class: 'gr' }, '[Grupo] ') : '', el('b', { class: m.agente ? 'ag' : '', title: m.agente ? 'Escrito por um agente de IA' : '' }, m.de + (m.agente ? ' (IA)' : '')), ': ' + m.texto); if (m.de !== J.nome && $('#chat').hidden && performance.now() - entrouEm > 1500) { naoLidas++; pintarConversa(); } };
   const diario = m => linha('#diario', el('time', {}, hora(m.em)), m.texto);
   function boasVindas(a) {
-    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp);
+    if (!a) return; const min = Math.round((Date.now() - a.desde) / 60000), itens = Object.entries(a.itens), xp = Object.entries(a.xp), comidos = Object.entries(a.comidos ?? {});
     for (const t of a.avisos ?? []) diario({ em: Date.now(), texto: t });
     if (!itens.length && !xp.length && !a.ouro && !a.mortes) { if (a.avisos?.length) J.avisar(a.avisos.at(-1)); return; }
     const dur = min < 60 ? min + ' min' : (min / 60).toFixed(1).replace('.', ',') + ' h';
-    let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
+    let gasto = ''; const p = [...itens.map(([k, n]) => `${n}× ${nome(k)}`), ...xp.map(([k, n]) => `${n} de experiência em ${J.mundo.pericias[k]}`)]; if (a.ouro > 0) p.push(`${a.ouro} de ouro`); if (a.ouro < 0) gasto = ` Gastou ${-a.ouro} de ouro.`; if (comidos.length) gasto += ` Comeu ${comidos.map(([k, n]) => `${n}× ${nome(k)}`).join(', ')}.`; if (a.mortes) p.push(`${a.mortes} queda(s)`);
     const t = `Enquanto você esteve fora (${dur}), ${p.length ? `seu Eco trouxe: ${p.join(', ')}` : 'seu Eco trabalhou'}.${gasto}`; diario({ em: Date.now(), texto: t });
     const r = [];
     if (itens.length === 1) r.push(`${num(itens[0][1])}× ${nome(itens[0][0])}`);

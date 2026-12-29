@@ -89,6 +89,9 @@ func rendeu(b *Balanco) string {
 		}
 		l = append(l, fmt.Sprintf("%s%d de ouro", sinal, b.Ouro))
 	}
+	for _, k := range chavesOrdenadas(b.Comidos) {
+		l = append(l, fmt.Sprintf("comeu %d× %s", b.Comidos[k], ITENS[k].Nome))
+	}
 	if len(l) == 0 {
 		return ""
 	}
@@ -2862,6 +2865,7 @@ func (m *Mundo) Comer(p *Jogador, item string) Resultado {
 		return Falha("Você está caído.")
 	}
 	m.TirarDe(p.D.Mochila, item, 1)
+	m.anotar(p, func(b *Balanco) { b.comeu(item, 1) })
 	p.ComerEm = m.Agora + RECARGA_COMIDA
 	p.D.Vida = math.Min(float64(m.VidaMaxima(p)), p.D.Vida+float64(i.Cura))
 	if i.Antidoto {
@@ -4390,11 +4394,13 @@ func (m *Mundo) instintos(p *Jogador) bool {
 		}
 	}
 	if !p.Fuga && p.D.Vida/float64(max)*100 < float64(i.FugirAbaixo) {
+		dano := m.danoProvavel(p, RECARGA_COMIDA)
 		p.Fuga = true
 		p.Foco = nil
 		p.Rota = nil
 		m.largar(p)
 		m.Evento(p, "fuga", "Vida baixa: recuando para a vila. "+m.motivoDaFuga(p, comeu, antes))
+		m.avisarCuraFraca(p, dano)
 		m.fugiuSemComida(p)
 	}
 	if p.Fuga {
@@ -4548,6 +4554,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.SemAlvoDesde = nil
 	e.Ocorrencia = ""
 	e.SalaMasmorra = 0
+	e.FugasNoEvento = 0
 	e.Indice++
 	e.Feito = 0
 	e.FugasSemComida = 0

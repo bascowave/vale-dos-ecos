@@ -69,6 +69,8 @@ type GanhoProgresso struct {
 	Previsto        Ganho    `json:"previsto"`
 	PrevistoEscopo  string   `json:"previsto_escopo"` // "plano" | "volta"
 	Premissas       []string `json:"premissas"`
+	// Consumido é a comida e as poções que o personagem usou durante o plano. Real não a desconta.
+	Consumido map[string]int `json:"consumido,omitempty"`
 }
 
 // ProgressoPlano é o estado completo do andamento do plano atual.
@@ -540,7 +542,11 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 		temposSeg[string(k)] = segDeMs(float64(v))
 	}
 	realG := novoGanho()
+	var consumido map[string]int
 	if e.Ganhos != nil {
+		if len(e.Ganhos.Comidos) > 0 {
+			consumido = copiaMapaInt(e.Ganhos.Comidos)
+		}
 		for k, v := range e.Ganhos.XP {
 			realG.XP[string(k)] = v
 		}
@@ -581,6 +587,7 @@ func CalcularProgresso(m *Mundo, p *Jogador) *ProgressoPlano {
 			Previsto:         arredondarGanho(previsto),
 			PrevistoEscopo:   escopo,
 			Premissas:        premissas,
+			Consumido:        consumido,
 		},
 	}
 }
@@ -687,12 +694,20 @@ func ResumirProgresso(g *ProgressoPlano) string {
 	if g.Voltas == nil || *g.Voltas != 1 {
 		voltaExtra = "; nesta volta: " + DizerPrevisao(g.PrevisaoVolta)
 	}
+	gasto := ""
+	if len(g.Ganho.Consumido) > 0 {
+		partes := []string{}
+		for _, k := range chavesOrdenadas(g.Ganho.Consumido) {
+			partes = append(partes, fmt.Sprintf("-%d %s", g.Ganho.Consumido[k], k))
+		}
+		gasto = " Comida usada: " + strings.Join(partes, ", ") + "."
+	}
 	return strings.Join([]string{
 		fmt.Sprintf("Andamento: %d/%d passos concluídos%s. Agora: %s. %s de trabalho (%s).",
 			g.PassosConcluidos, g.PassosTotal, passoTxt, g.Atividade, Duracao(g.AtivoSegundos), temposTxt),
 		fmt.Sprintf("Falta neste passo: %s. Falta no plano: %s%s.",
 			faltaPasso, DizerPrevisao(g.PrevisaoPlano), voltaExtra),
-		fmt.Sprintf("Ganho real: %s. Previsto até aqui (média de caça, sem vendas): %s.",
-			listaG(g.Ganho.Real), listaG(g.Ganho.PrevistoAteAgora)),
+		fmt.Sprintf("Ganho real: %s.%s Previsto até aqui (média de caça, sem vendas): %s.",
+			listaG(g.Ganho.Real), gasto, listaG(g.Ganho.PrevistoAteAgora)),
 	}, "\n")
 }

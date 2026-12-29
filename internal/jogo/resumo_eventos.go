@@ -302,6 +302,10 @@ func ResumirPessoalEventos(r PessoalEventos, agora int64) string {
 			if x.Motivo != "" {
 				motivo = " (" + strings.TrimSuffix(x.Motivo, ".") + ")"
 			}
+			if x.Estado == string(EstadoEventoCancelada) {
+				linhas = append(linhas, fmt.Sprintf("- %s, cancelada%s: sem pontos nem prêmio, %d queda(s). Id %s", x.Nome, motivo, x.Mortes, x.ID))
+				continue
+			}
 			linhas = append(linhas, fmt.Sprintf("- %s, %s%s: contribuição %d%% da parte justa, %d pontos, %s, %d queda(s)%s%s",
 				x.Nome, x.Estado, motivo, x.Contribuicao, x.Pontos, x.Modo, x.Mortes, premio, min))
 		}

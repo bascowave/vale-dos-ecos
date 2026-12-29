@@ -100,7 +100,7 @@ func TestDiarioDaCuraEDaFuga(t *testing.T) {
 	matchRE(t, ultimo(p, "fuga"), `Vida 78 de 240, limite 132; Pão da vila não bastou \(era 60\)\.`)
 	w, p = noLimite(t, 60, map[string]int{})
 	w.avancar(0.05)
-	matchRE(t, ultimo(p, "fuga"), `sem comida na mochila\.`)
+	matchRE(t, ultimo(p, "fuga"), `sem comida nem poção na mochila\.`)
 }
 
 // O veneno conta como dano até a próxima mordida, menos para quem come o antídoto.

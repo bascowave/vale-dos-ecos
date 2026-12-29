@@ -32,6 +32,15 @@ type Balanco struct {
 	Abates map[string]int  `json:"abates"`
 	Mortes int             `json:"mortes"`
 	Avisos []string        `json:"avisos,omitempty"`
+	// Comidos é o que foi comido ou bebido, separado de Itens: lá só entra o que se ganhou.
+	Comidos map[string]int `json:"comidos,omitempty"`
+}
+
+func (b *Balanco) comeu(item string, n int) {
+	if b.Comidos == nil {
+		b.Comidos = map[string]int{}
+	}
+	b.Comidos[item] += n
 }
 
 func novoBalanco(desde int64) *Balanco {
@@ -56,6 +65,9 @@ func (b *Balanco) juntar(outro *Balanco) {
 	b.Ouro += outro.Ouro
 	for k, v := range outro.Abates {
 		b.Abates[k] += v
+	}
+	for k, v := range outro.Comidos {
+		b.comeu(k, v)
 	}
 	b.Mortes += outro.Mortes
 	b.Avisos = append(b.Avisos, outro.Avisos...)
