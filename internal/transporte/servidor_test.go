@@ -251,6 +251,50 @@ func TestServidorIntegracao(t *testing.T) {
 		}
 	})
 
+	t.Run("privacidade e termos", func(t *testing.T) {
+		resp, indexHTML := st.req("GET", "/", nil, nil)
+		if resp.StatusCode != 200 || !strings.Contains(string(indexHTML), `href="/privacy"`) || !strings.Contains(string(indexHTML), `href="/terms"`) {
+			t.Fatalf("página inicial deve trazer links para /privacy e /terms (status=%d)", resp.StatusCode)
+		}
+		for _, tc := range []struct {
+			rota      string
+			canonical string
+			titulo    string
+			trecho    string
+		}{
+			{"/privacy", "https://valedosecos.com/privacy", "Política de Privacidade", "Google API Services User Data Policy"},
+			{"/terms", "https://valedosecos.com/terms", "Termos de Uso", "/privacy"},
+		} {
+			resp, b := st.req("GET", tc.rota, nil, nil)
+			if resp.StatusCode != 200 {
+				t.Fatalf("GET %s: %d", tc.rota, resp.StatusCode)
+			}
+			if !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+				t.Fatalf("%s content-type=%q", tc.rota, resp.Header.Get("Content-Type"))
+			}
+			if resp.Header.Get("X-Content-Type-Options") != "nosniff" || resp.Header.Get("Referrer-Policy") != "no-referrer" || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+				t.Fatalf("%s headers de segurança ausentes: %v", tc.rota, resp.Header)
+			}
+			corpo := string(b)
+			if strings.Contains(corpo, "noindex") {
+				t.Fatalf("%s não deve conter noindex", tc.rota)
+			}
+			for _, esperado := range []string{tc.canonical, tc.titulo, tc.trecho, `href="/legal.css"`} {
+				if !strings.Contains(corpo, esperado) {
+					t.Errorf("%s não contém %q", tc.rota, esperado)
+				}
+			}
+			respHead, bHead := st.req("HEAD", tc.rota, nil, nil)
+			if respHead.StatusCode != 200 || len(bHead) != 0 {
+				t.Fatalf("HEAD %s: status=%d len=%d", tc.rota, respHead.StatusCode, len(bHead))
+			}
+		}
+		respCSS, css := st.req("GET", "/legal.css", nil, nil)
+		if respCSS.StatusCode != 200 || !strings.HasPrefix(respCSS.Header.Get("Content-Type"), "text/css") || len(css) == 0 {
+			t.Fatalf("/legal.css: status=%d ct=%q len=%d", respCSS.StatusCode, respCSS.Header.Get("Content-Type"), len(css))
+		}
+	})
+
 	t.Run("aplicativo instalável", func(t *testing.T) {
 		resp, b := st.req("GET", "/app.webmanifest", nil, nil)
 		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/manifest+json" {

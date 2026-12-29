@@ -97,4 +97,34 @@ func TestContratoCloudflarePages(t *testing.T) {
 			t.Errorf("wiki.js ainda contém caminho relativo %s", proibido)
 		}
 	}
+
+	// 4. Páginas legais (/privacy e /terms) usam caminhos absolutos e têm links na página inicial.
+	indexHTML, err := os.ReadFile(filepath.Join(dirWeb, "index.html"))
+	if err != nil {
+		t.Fatalf("ler index.html: %v", err)
+	}
+	for _, link := range []string{`href="/privacy"`, `href="/terms"`} {
+		if !strings.Contains(string(indexHTML), link) {
+			t.Errorf("index.html deve apontar para %s", link)
+		}
+	}
+	for _, arq := range []string{"privacy.html", "terms.html"} {
+		raw, err := os.ReadFile(filepath.Join(dirWeb, arq))
+		if err != nil {
+			t.Fatalf("ler %s: %v", arq, err)
+		}
+		s := string(raw)
+		for _, proibido := range []string{`href="icone.svg"`, `href="legal.css"`, `href="privacy"`, `href="terms"`} {
+			if strings.Contains(s, proibido) {
+				t.Errorf("%s contém caminho relativo %s", arq, proibido)
+			}
+		}
+	}
+	legalCSS, err := os.ReadFile(filepath.Join(dirWeb, "legal.css"))
+	if err != nil {
+		t.Fatalf("ler legal.css: %v", err)
+	}
+	if strings.Contains(string(legalCSS), "url(fontes/") {
+		t.Error("legal.css ainda contém caminho relativo url(fontes/...)")
+	}
 }

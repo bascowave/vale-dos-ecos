@@ -27,6 +27,9 @@ async function testarMontagem() {
     assert.equal(existsSync(path.join(saida, 'index.html')), true, 'index.html ausente');
     assert.equal(existsSync(path.join(saida, 'wiki.html')), true, 'wiki.html ausente');
     assert.equal(existsSync(path.join(saida, 'autorizar.html')), true, 'autorizar.html ausente');
+    assert.equal(existsSync(path.join(saida, 'privacy.html')), true, 'privacy.html ausente');
+    assert.equal(existsSync(path.join(saida, 'terms.html')), true, 'terms.html ausente');
+    assert.equal(existsSync(path.join(saida, 'legal.css')), true, 'legal.css ausente');
     assert.equal(existsSync(path.join(saida, 'arte/pessoa.bin')), true, 'arte/pessoa.bin ausente');
     assert.equal(existsSync(path.join(saida, '_worker.js')), true, '_worker.js ausente');
     assert.equal(existsSync(path.join(saida, '_routes.json')), true, '_routes.json ausente');
@@ -78,6 +81,9 @@ function testarRoteamentoEOrigem() {
     '/excluir-conta',
     '/autorizar',
     '/recuperar',
+    '/privacy',
+    '/terms',
+    '/legal.css',
     '/jogo.js',
     '/arte/pessoa.bin',
     '/fontes/texto-400.woff2',

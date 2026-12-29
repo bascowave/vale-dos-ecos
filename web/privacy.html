@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Política de Privacidade · Vale dos Ecos</title>
+<meta name="description" content="Como o Vale dos Ecos coleta, usa, armazena, protege e exclui dados pessoais, incluindo login com Google, e-mail opcional e agentes de IA.">
+<link rel="canonical" href="https://valedosecos.com/privacy">
+<link rel="icon" href="/icone.svg">
+<meta name="theme-color" content="#2a1b33">
+<link rel="stylesheet" href="/legal.css">
+</head>
+<body>
+<header id="topo">
+  <a id="marca" href="/">Vale dos Ecos</a>
+  <nav id="nav" aria-label="Navegação">
+    <a href="/">Jogo</a>
+    <a href="/privacy" aria-current="page">Privacidade</a>
+    <a href="/terms">Termos de uso</a>
+    <a href="/wiki">Wiki</a>
+  </nav>
+</header>
+
+<main id="pagina">
+  <header class="abertura">
+    <h1>Política de Privacidade</h1>
+    <p>Esta política explica, em linguagem direta, quais dados o <strong>Vale dos Ecos</strong> (<code>https://valedosecos.com</code>) trata para manter sua conta e o mundo do jogo funcionando, como lidamos com dados vindos do login com Google e como você controla ou apaga suas informações.</p>
+    <p class="meta">Última atualização: 29 de dezembro de 2026 · Aplicável a <code>valedosecos.com</code></p>
+  </header>
+
+  <section class="quadro" aria-labelledby="resumo-titulo">
+    <h2 id="resumo-titulo">Resumo em poucas linhas</h2>
+    <ul>
+      <li>Coletamos apenas o estritamente necessário para autenticar sua conta, proteger o acesso e salvar o progresso do seu personagem.</li>
+      <li>Não exibimos anúncios, não vendemos dados pessoais e não usamos cookies de rastreamento ou marketing de terceiros.</li>
+      <li>Ao entrar com o Google, solicitamos apenas os dados básicos de autenticação (<code>openid</code>, <code>email</code> e <code>profile</code>) — nunca acessamos Gmail, Drive, Agenda ou Contatos, nem usamos dados do Google para treinar modelos de IA.</li>
+      <li>Você pode desvincular seu login social, remover seu e-mail opcional ou excluir toda a sua conta e seus dados a qualquer momento em <strong>Perfil → Conta</strong> ou em <a href="/excluir-conta">/excluir-conta</a>.</li>
+    </ul>
+  </section>
+
+  <nav class="indice" aria-label="Índice da política">
+    <strong>Conteúdo</strong>
+    <ol>
+      <li><a href="#escopo">Quem somos e alcance</a></li>
+      <li><a href="#dados">Dados tratados e finalidades</a></li>
+      <li><a href="#google">Login com Google e Uso Limitado</a></li>
+      <li><a href="#cookies">Cookies e armazenamento local</a></li>
+      <li><a href="#agentes">Agentes de IA (MCP) e OAuth</a></li>
+      <li><a href="#compartilhamento">Compartilhamento e infraestrutura</a></li>
+      <li><a href="#retencao">Segurança, backups e exclusão</a></li>
+      <li><a href="#direitos">Seus direitos (LGPD)</a></li>
+      <li><a href="#menores">Crianças e adolescentes</a></li>
+      <li><a href="#contato">Alterações e contato</a></li>
+    </ol>
+  </nav>
+
+  <section id="escopo" class="bloco">
+    <h2>1. Quem somos e alcance</h2>
+    <p>Esta Política de Privacidade aplica-se ao serviço online do <strong>Vale dos Ecos</strong> acessível em <code>https://valedosecos.com</code>, incluindo o cliente web do jogo, a wiki, as páginas de conta e autorização (<code>/autorizar</code>, <code>/recuperar</code>, <code>/excluir-conta</code>), as APIs HTTP/WebSocket e a interface MCP (<code>/mcp</code>) para agentes de IA.</p>
+    <p>O Vale dos Ecos é um projeto de software livre sob licença dupla (<a href="/codigo" target="_blank" rel="noopener">AGPL-3.0</a> e licença comercial), criado e mantido por <strong>bascowave</strong>. Caso você acesse uma instância independente hospedada por outra pessoa ou empresa em outro domínio, o tratamento de dados daquela instância é de responsabilidade do respectivo operador.</p>
+  </section>
+
+  <section id="dados" class="bloco">
+    <h2>2. Quais dados coletamos e para quê</h2>
+    <p>Você pode jogar escolhendo apenas um nome de personagem e uma senha, sem precisar informar nome civil, CPF, telefone ou endereço físico. Os dados tratados variam conforme os recursos de conta que você escolhe ativar:</p>
+    <div class="rolagem">
+      <table>
+        <thead>
+          <tr>
+            <th>Categoria</th>
+            <th>Dados tratados</th>
+            <th>Finalidade</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Conta e personagem</strong></td>
+            <td>Nome público do personagem, aparência, níveis, perícias, itens, equipamentos, cofre, missões, conquistas, eventos, rankings, grupo, anúncios no mercado, diário e falas no chat.</td>
+            <td>Executar a simulação do jogo, salvar seu progresso, exibir rankings/mercado e permitir a interação no mundo compartilhado.</td>
+          </tr>
+          <tr>
+            <td><strong>Autenticação e segurança</strong></td>
+            <td>Hash irreversível da senha local (Argon2id ou scrypt legado), segredo TOTP de verificação em duas etapas (cifrado em repouso com AES-256-GCM), códigos de recuperação em hash, tokens de sessão, chaves de agente (<code>eco_</code>) e tokens OAuth 2.1 em hash.</td>
+            <td>Autenticar sua entrada, proteger ações sensíveis e impedir acesso não autorizado à conta.</td>
+          </tr>
+          <tr>
+            <td><strong>Login social (opcional)</strong></td>
+            <td>Provedor (ex.: Google), identificador único da conta no provedor (<code>sub</code>), e-mail associado e datas de vínculo e último uso.</td>
+            <td>Permitir entrada sem senha local, vínculo de conta e confirmação de exclusão de conta social.</td>
+          </tr>
+          <tr>
+            <td><strong>E-mail de recuperação (opcional)</strong></td>
+            <td>Endereço de e-mail informado voluntariamente por você, data de verificação e tokens temporários de uso único para confirmação ou redefinição de senha.</td>
+            <td>Confirmar o endereço e enviar links de recuperação de acesso quando você solicitar em <code>/recuperar</code>.</td>
+          </tr>
+          <tr>
+            <td><strong>Proteção de rede e abuso</strong></td>
+            <td>Endereço IP (normalizado em bloco <code>/64</code> para IPv6) em memória por janelas curtas, além de registros técnicos operacionais e alertas de moderação.</td>
+            <td>Prevenir força bruta, cadastros automatizados, abuso de limites de taxa, trapaças e instabilidades no servidor.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <h3>Verificação anônima de senhas vazadas</h3>
+    <p>Ao criar ou alterar uma senha local, o servidor pode verificar se ela já apareceu em vazamentos públicos usando a API <em>Pwned Passwords</em> (Have I Been Pwned) com <em>k-anonymity</em>: apenas os <strong>5 primeiros caracteres</strong> do hash SHA-1 da senha são enviados na consulta, sem jamais transmitir sua senha completa, seu nome de personagem ou sua conta.</p>
+  </section>
+
+  <section id="google" class="bloco">
+    <h2>3. Login com Google e Uso Limitado</h2>
+    <p>Quando você escolhe entrar, criar um personagem, vincular sua conta ou confirmar uma exclusão usando <strong>Continuar com Google</strong>, aplicam-se estas garantias específicas aos dados recebidos do Google:</p>
+    <ul>
+      <li><strong>Dados acessados:</strong> solicitamos exclusivamente os escopos básicos e não sensíveis <code>openid</code>, <code>email</code> e <code>profile</code>. Recebemos, no <code>id_token</code> assinado pelo Google, o identificador estável da sua conta (<code>sub</code>), seu endereço de e-mail (e se está verificado) e o nome de exibição do perfil. Não pedimos nem temos acesso a Gmail, Google Drive, Agenda, Contatos, Fotos ou qualquer outro serviço da sua Conta Google.</li>
+      <li><strong>Como usamos:</strong> utilizamos esses dados somente para autenticar você no Vale dos Ecos, associar a Conta Google ao seu personagem, sugerir um nome inicial no criador de personagem (que você pode alterar livremente antes de confirmar) e validar solicitações de exclusão em contas sem senha local.</li>
+      <li><strong>Armazenamento e descarte:</strong> armazenamos no banco de dados apenas o identificador do provedor (<code>google</code>), o <code>sub</code>, o e-mail vinculado e os carimbos de data de criação e último acesso. O nome do perfil Google não é gravado em banco — serve apenas em memória durante a sugestão inicial. Não guardamos <code>access_token</code> nem <code>refresh_token</code> do Google; o <code>id_token</code> é validado criptograficamente no servidor e descartado logo após a verificação.</li>
+      <li><strong>Compartilhamento e vedação de uso em IA:</strong> não vendemos, alugamos nem compartilhamos dados de usuários do Google com terceiros para fins comerciais, publicidade ou perfilamento. <strong>Não utilizamos dados recebidos do Google para desenvolver, aprimorar ou treinar modelos generalizados de inteligência artificial ou aprendizado de máquina.</strong></li>
+      <li><strong>Conformidade com a política do Google:</strong> o uso e a transferência pelo Vale dos Ecos das informações recebidas das APIs do Google seguem integralmente a <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">Política de Dados de Usuário dos Serviços de API do Google</a> (<em>Google API Services User Data Policy</em>), incluindo os requisitos de <strong>Uso Limitado</strong> (<em>Limited Use</em>).</li>
+      <li><strong>Como desconectar:</strong> você pode desvincular o Google a qualquer momento em <strong>Perfil → Conta</strong> (desde que tenha uma senha local cadastrada), revogar o acesso diretamente na sua <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">Conta Google</a> ou excluir integralmente a conta em <a href="/excluir-conta">/excluir-conta</a>.</li>
+    </ul>
+  </section>
+
+  <section id="cookies" class="bloco">
+    <h2>4. Cookies e armazenamento no navegador</h2>
+    <p>O Vale dos Ecos utiliza <strong>apenas cookies essenciais</strong> de autenticação e segurança. Não utilizamos cookies de anúncios, pixels de conversão ou ferramentas de rastreamento de terceiros.</p>
+    <div class="rolagem">
+      <table>
+        <thead>
+          <tr>
+            <th>Cookie</th>
+            <th>Atributos</th>
+            <th>Prazo</th>
+            <th>Finalidade</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>__Host-vale</code></td>
+            <td><code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Strict</code></td>
+            <td>Até 30 dias</td>
+            <td>Mantém sua sessão ativa no navegador e na conexão em tempo real do jogo.</td>
+          </tr>
+          <tr>
+            <td><code>__Host-vale-confianca</code></td>
+            <td><code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Strict</code></td>
+            <td>Até 30 dias</td>
+            <td>Opcional: criado apenas se você tem MFA ativo e marca "Confiar neste navegador por 30 dias".</td>
+          </tr>
+          <tr>
+            <td><code>__Host-vale-oidc</code></td>
+            <td><code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code></td>
+            <td>Até 10 minutos</td>
+            <td>Temporário: protege o redirecionamento do login social contra falsificação de pedido (CSRF) e é apagado automaticamente no retorno.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Preferências locais da interface — como volume de música e efeitos sonoros — podem ser salvas apenas no armazenamento local do seu próprio navegador, sem envio a terceiros.</p>
+  </section>
+
+  <section id="agentes" class="bloco">
+    <h2>5. Agentes de IA (MCP) e aplicativos OAuth conectados</h2>
+    <p>No Vale dos Ecos, você pode optar por conectar um <span class="selo-eco">Eco</span> (agente de IA) ou aplicativo compatível ao seu personagem gerando uma chave <code>eco_</code> no painel <strong>Eco</strong> ou autorizando um aplicativo em <code>/autorizar</code> (OAuth 2.1 com PKCE).</p>
+    <ul>
+      <li>A integração só funciona quando você a autoriza explicitamente e fica limitada aos escopos aprovados (<code>vale:ler</code> para leitura e <code>vale:jogar</code> para ações no mundo).</li>
+      <li>Agentes e aplicativos conectados <strong>nunca recebem sua senha, seu segredo MFA, seus códigos de recuperação nem suas credenciais do Google</strong>.</li>
+      <li>Os dados de jogo trocados com um cliente ou modelo de IA terceiro escolhido por você (como Claude, ChatGPT, Cursor ou outro cliente MCP) passam a sujeitar-se também à política de privacidade daquele fornecedor.</li>
+      <li>Você pode revogar a chave do agente ou desconectar qualquer aplicativo OAuth a qualquer momento no painel <strong>Eco</strong>.</li>
+    </ul>
+  </section>
+
+  <section id="compartilhamento" class="bloco">
+    <h2>6. Compartilhamento e operadores de infraestrutura</h2>
+    <p>Não vendemos nem comercializamos dados pessoais. Compartilhamos informações apenas quando necessário para operar o jogo com segurança ou cumprir obrigação legal:</p>
+    <ul>
+      <li><strong>Infraestrutura técnica:</strong> borda de rede, DNS, TLS e proteção contra ataques DDoS (Cloudflare / Cloudflare Pages) e servidor de aplicação com banco de dados PostgreSQL em hospedagem dedicada.</li>
+      <li><strong>E-mail transacional (quando ativado):</strong> caso você cadastre um e-mail opcional de recuperação, o envio das mensagens de verificação ou redefinição de senha utiliza o provedor transacional configurado pelo servidor (API Resend ou servidor SMTP com TLS).</li>
+      <li><strong>Dados públicos no jogo:</strong> o nome do seu personagem, visual, nível, patente, conquistas, posição em rankings, anúncios no mercado e falas enviadas no chat público do vale ficam visíveis a outros jogadores no mundo.</li>
+      <li><strong>Moderação:</strong> moderadores autorizados do servidor podem inspecionar alertas técnicos, o chat público do vale, relatos e atividades recentes de jogabilidade para coibir abusos, trapaças e falhas técnicas.</li>
+      <li><strong>Obrigação legal:</strong> poderemos fornecer informações estritamente exigidas por ordem judicial ou determinação de autoridade competente.</li>
+    </ul>
+  </section>
+
+  <section id="retencao" class="bloco">
+    <h2>7. Segurança, backups, retenção e exclusão de dados</h2>
+    <p>Aplicamos medidas técnicas compatíveis com a natureza do serviço, incluindo transporte cifrado via HTTPS/TLS, hashes fortes de senha (Argon2id), cifragem autenticada (AES-256-GCM) para segredos MFA, cabeçalhos restritivos de segurança (CSP, <code>SameSite</code>, <code>HttpOnly</code>) e controle de taxa contra abuso.</p>
+    <h3>Prazo de retenção e como excluir sua conta</h3>
+    <p>Seus dados permanecem guardados enquanto sua conta estiver ativa. Você pode solicitar a exclusão completa a qualquer momento dentro do jogo em <strong>Perfil → Conta → Excluir conta</strong> ou pela página pública <a href="/excluir-conta">/excluir-conta</a> (sem precisar estar dentro do jogo).</p>
+    <ul>
+      <li><strong>Na hora do pedido:</strong> a conta é desativada imediatamente; seu personagem sai do vale e de eventual grupo, anúncios abertos no mercado são cancelados e todas as sessões, navegadores confiáveis, chave de agente (<code>eco_</code>), autorizações OAuth e links de recuperação são revogados na hora.</li>
+      <li><strong>Período de desistência (7 dias):</strong> você tem 7 dias para mudar de ideia — basta entrar novamente com sua senha ou conta Google vinculada para cancelar a exclusão.</li>
+      <li><strong>Exclusão definitiva:</strong> encerrado o prazo de 7 dias, a conta, o personagem, o e-mail, os vínculos sociais (incluindo dados do Google), o MFA, as conquistas e os demais registros ligados à conta são apagados definitivamente do banco de dados, e o nome do personagem volta a ficar livre.</li>
+      <li><strong>Histórico anonimizado e backups:</strong> registros passados de compras concluídas no mercado são desvinculados do identificador da conta para manter apenas estatísticas anônimas de preços. Cópias de segurança criptografadas usadas exclusivamente para recuperação de desastres expiram automaticamente na rotação periódica (até 30 dias entre backups diários e semanais).</li>
+    </ul>
+  </section>
+
+  <section id="direitos" class="bloco">
+    <h2>8. Seus direitos (LGPD)</h2>
+    <p>Nos termos da Lei Geral de Proteção de Dados Pessoais (Lei nº 13.709/2018 — LGPD), você tem direito a:</p>
+    <ul>
+      <li>confirmar a existência de tratamento e acessar os dados associados à sua conta;</li>
+      <li>corrigir dados incompletos, inexatos ou desatualizados (como seu e-mail de recuperação);</li>
+      <li>revogar consentimentos e desvincular o login social ou remover o e-mail opcional;</li>
+      <li>solicitar a eliminação da sua conta e dos dados pessoais vinculados;</li>
+      <li>obter informações claras sobre o compartilhamento técnico realizado para operar o serviço.</li>
+    </ul>
+    <p>A maior parte desses direitos pode ser exercida diretamente por você, sem intermediários, em <strong>Perfil → Conta</strong>, no painel <strong>Eco</strong> ou em <a href="/excluir-conta">/excluir-conta</a>.</p>
+  </section>
+
+  <section id="menores" class="bloco">
+    <h2>9. Crianças e adolescentes</h2>
+    <p>O Vale dos Ecos não é direcionado a crianças menores de 13 anos sem supervisão e consentimento específico dos pais ou responsáveis legais. Caso um responsável identifique que uma criança criou conta sem autorização, pode solicitar a remoção imediata pelos canais abaixo ou pela página <a href="/excluir-conta">/excluir-conta</a>.</p>
+  </section>
+
+  <section id="contato" class="bloco">
+    <h2>10. Alterações desta política e contato</h2>
+    <p>Podemos atualizar esta Política de Privacidade para refletir melhorias no jogo, novas opções de autenticação ou exigências legais. Sempre que houver atualização, a data no topo desta página será revista.</p>
+    <p>Para dúvidas sobre privacidade, solicitações relacionadas à LGPD ou reporte de falhas de segurança no projeto, utilize a página oficial em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">github.com/bascowave/vale-dos-ecos</a> (lembre-se de que issues são públicas: <strong>não escreva senhas, chaves ou dados pessoais sensíveis em relatórios públicos</strong>). Para encerramento imediato da conta, acesse <a href="/excluir-conta">/excluir-conta</a>.</p>
+  </section>
+</main>
+
+<footer class="creditos">
+  <p>Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia.</p>
+  <p><a href="/">Voltar ao jogo</a> · <a href="/terms">Termos de uso</a> · <a href="/excluir-conta">Excluir conta</a> · <a href="/wiki">Wiki</a></p>
+</footer>
+</body>
+</html>

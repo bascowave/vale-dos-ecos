@@ -130,9 +130,12 @@ Os dois recursos são **opcionais** e ficam desligados automaticamente quando as
 
 ### 7.1 Google OIDC
 
-No Google Cloud Console (APIs & Services › Credentials › OAuth 2.0 Client IDs, tipo *Web application*):
+No Google Cloud Console (Google Auth Platform › Branding e Clients › OAuth 2.0 Client IDs, tipo *Web application*):
 
-- **Authorized JavaScript origins:** `<URL_PUBLICA>` (ex.: `https://vale.exemplo.com`)
+- **Application home page:** `<URL_PUBLICA>` (ex.: `https://valedosecos.com`)
+- **Application privacy policy link:** `<URL_PUBLICA>/privacy`
+- **Application terms of service link:** `<URL_PUBLICA>/terms`
+- **Authorized JavaScript origins:** `<URL_PUBLICA>` (ex.: `https://valedosecos.com`)
 - **Authorized redirect URIs:** `<URL_PUBLICA>/auth/google/callback`
 
 Defina em `deploy/.env`:
