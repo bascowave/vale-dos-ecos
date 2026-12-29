@@ -139,10 +139,45 @@ func (m *Mundo) motivoDaFuga(p *Jogador, comeu string, antes float64) string {
 	case comeu != "":
 		return s + fmt.Sprintf("%s não bastou (era %.0f).", ITENS[comeu].Nome, antes)
 	case !temComida(p):
-		return s + "sem comida na mochila."
+		return s + "sem comida nem poção na mochila."
 	case m.Agora < p.ComerEm:
 		return s + strings.Replace(fmt.Sprintf("comida em recarga por %.1f s.", float64(p.ComerEm-m.Agora)/1000), ".", ",", 1)
 	default:
 		return s + "o Eco só come abaixo de " + itoa(p.D.Instintos.CurarAbaixo) + "%."
 	}
+}
+
+// avisarCuraFraca explica, a partir do segundo recuo do mesmo evento, que a comida levada não acompanha o dano. dano é o que
+// os inimigos tiravam entre uma mordida e outra quando a pessoa recuou.
+func (m *Mundo) avisarCuraFraca(p *Jogador, dano float64) {
+	e := p.D.Plano
+	if e == nil || e.Situacao != "rodando" || e.Indice >= len(e.Plano.Passos) || e.Plano.Passos[e.Indice].Acao != "evento" {
+		return
+	}
+	e.FugasNoEvento++
+	if e.FugasNoEvento < 2 || e.CuraFracaDita {
+		return
+	}
+	melhor := ""
+	for _, k := range ordemItens {
+		if p.D.Mochila[k] > 0 && ITENS[k].Cura > 0 && (melhor == "" || ITENS[k].Cura > ITENS[melhor].Cura) {
+			melhor = k
+		}
+	}
+	txt := fmt.Sprintf("Recuo nº %d neste evento: ", e.FugasNoEvento)
+	if melhor == "" {
+		txt += "não há comida nem poção na mochila."
+	} else {
+		if float64(ITENS[melhor].Cura) >= dano {
+			return // a cura acompanha: o recuo veio de outra coisa, como o limite de fuga alto
+		}
+		txt += fmt.Sprintf("cura insuficiente. A melhor da mochila, %s, cura %d.", ITENS[melhor].Nome, ITENS[melhor].Cura)
+	}
+	if dano > 0 {
+		txt += fmt.Sprintf(" O inimigo tira cerca de %.0f a cada %d s, o tempo entre uma mordida e outra: leve item de cura ≥ %.0f ou lute com mais gente.", dano, RECARGA_COMIDA/1000, math.Ceil(dano))
+	} else {
+		txt += " Leve comida ou poção antes de voltar."
+	}
+	e.CuraFracaDita = true
+	m.Evento(p, "aviso", txt)
 }

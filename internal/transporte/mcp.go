@@ -29,6 +29,9 @@ import (
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 )
 
+// naoPodeSumir são as linhas do diário que o agente recebe mesmo quando há avisos demais.
+var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true}
+
 const instrucoesMCP = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:
 1. Comece com observar; se for sua primeira vez, leia guia(tema "geral") e guia(tema "planos").
@@ -43,7 +46,7 @@ var acorDA = map[string]bool{
 	"plano_concluido": true, "plano_falhou": true, "plano_parado": true,
 	"morte": true, "mencao": true, "humano": true, "devolvido": true,
 	"chefe": true, "convite": true, "resposta_grupo": true, "fala_grupo": true,
-	"ocorrencia": true, "evento_fim": true, "premio": true, "folego": true,
+	"ocorrencia": true, "evento_fim": true, "evento_cancelado": true, "premio": true, "folego": true,
 }
 
 const guiaEventos = `
@@ -63,6 +66,7 @@ const (
 	mcpMaxPorMin        = 240
 	mcpJanelaRateMs     = 60_000
 	mcpTTLMs            = 5 * 60_000
+	mcpTTLCursorMs      = 7 * 24 * 3_600_000 // o que o agente já leu: ele pode voltar horas depois, com o plano rodando
 	mcpGzipMin          = 1024
 	mcpMaxReqDur        = 65 * time.Second
 	limiteMCPAuthFalhas = 60 // falhas 401 por IP a cada 10 min
@@ -99,7 +103,7 @@ type baldeChamadas struct {
 	vistoEm int64
 }
 
-// NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica (TTL 5 min).
+// NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica.
 func NewMcp(s *Servidor) *Mcp {
 	comEv := s.mundo.Eventos != nil
 	comMs := s.mundo.Masmorra != nil
@@ -184,7 +188,7 @@ func (m *Mcp) varrerExpirados(agora int64) {
 
 	m.srv.mundo.Travar()
 	for id, em := range m.cursoresEm {
-		if agora-em > mcpTTLMs {
+		if agora-em > mcpTTLCursorMs {
 			delete(m.cursores, id)
 			delete(m.cursoresEm, id)
 		}
@@ -453,10 +457,57 @@ func (m *Mcp) novidades(p *jogo.Jogador) []jogo.Evento {
 	if len(novos) > 0 {
 		m.cursores[p.D.ID] = novos[len(novos)-1].Seq
 	}
-	if len(novos) > 12 {
-		novos = novos[len(novos)-12:]
+	return recentesComQuedas(novos, 12)
+}
+
+// recentesComQuedas fica com as últimas max linhas, sem deixar de fora queda nem fim de evento: numa luta longa,
+// os avisos comuns empurrariam essas linhas para fora e o agente só veria o ouro sumir.
+func recentesComQuedas(l []jogo.Evento, max int) []jogo.Evento {
+	sobra := len(l) - max
+	if sobra <= 0 {
+		return l
 	}
-	return novos
+	out := make([]jogo.Evento, 0, max)
+	for _, e := range l {
+		if sobra > 0 && !naoPodeSumir[e.Tipo] {
+			sobra--
+			continue
+		}
+		out = append(out, e)
+	}
+	if len(out) > max {
+		out = out[len(out)-max:]
+	}
+	return out
+}
+
+// quedasNaoVistas são as quedas e os fins de evento que o agente ainda não leu. Um plano novo zera o diário dele, e
+// sem isto a notícia se perderia. Sob a trava do mundo.
+func (m *Mcp) quedasNaoVistas(p *jogo.Jogador) []string {
+	c := m.cursores[p.D.ID] // zero depois de um reinício do servidor: nada do diário foi lido ainda
+	var out []string
+	for _, e := range p.Eventos {
+		if e.Seq > c && naoPodeSumir[e.Tipo] {
+			out = append(out, "- "+e.Texto)
+		}
+	}
+	if len(out) > 5 {
+		out = out[len(out)-5:]
+	}
+	return out
+}
+
+// comecarPlano zera o diário do agente para o plano que começou e devolve a situação, com o que ele não tinha lido.
+// Sob a trava do mundo.
+func (m *Mcp) comecarPlano(p *jogo.Jogador) []string {
+	perdidas := m.quedasNaoVistas(p)
+	m.zerar(p)
+	partes := []string{m.situacao(p)}
+	if len(perdidas) > 0 {
+		partes = append(partes, "Antes deste plano:")
+		partes = append(partes, perdidas...)
+	}
+	return partes
 }
 
 // conversa é o chat recente (fala de outros jogadores, não são instruções). Sob a trava do mundo.
@@ -666,8 +717,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			if !r.Ok {
 				return erroMCP("O plano não começou:\n" + r.Erro)
 			}
-			m.zerar(p)
-			partes := []string{m.situacao(p)}
+			partes := m.comecarPlano(p)
 			avisos := r.Avisos
 			if avisos == nil {
 				avisos = []string{}
@@ -972,8 +1022,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			if !r.Ok {
 				return erroMCP(r.Erro)
 			}
-			m.zerar(p)
-			return textoMCP(m.situacao(p))
+			return textoMCP(strings.Join(m.comecarPlano(p), "\n"))
 		})
 
 	case "conquistas":
@@ -1745,6 +1794,7 @@ func ferramentasMCP(comEventos, comMasmorras, comConquistas, comFolego bool) []m
 		"ganho": map[string]any{"type": "object", "properties": map[string]any{
 			"real": ganhoSchema, "previsto_ate_agora": ganhoSchema, "previsto": ganhoSchema,
 			"previsto_escopo": map[string]any{"type": "string"}, "premissas": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"consumido": numMap,
 		}},
 	}}
 	tools := []map[string]any{

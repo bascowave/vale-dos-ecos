@@ -133,7 +133,7 @@ func Relatorio(arquivo string, dias int, agoraMs int64) (*RelatorioEventos, erro
 
 	paRows, err := db.Query(`SELECT p.ocorrencia, p.conta, p.nivel, p.modo, p.mortes, p.elegivel, c.nome
 		FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia JOIN contas c ON c.id = p.conta
-		WHERE o.fim IS NOT NULL AND o.inicio >= ?`, desde)
+		WHERE o.fim IS NOT NULL AND o.estado <> 'cancelada' AND (p.modos <> '{}' OR o.categoria = 'masmorra') AND o.inicio >= ?`, desde)
 	if err != nil {
 		return nil, err
 	}

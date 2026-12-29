@@ -452,6 +452,8 @@ func clonarBalanco(b *Balanco) *Balanco {
 		Abates: clonarMapaInt(b.Abates),
 		Mortes: b.Mortes,
 		Avisos: av,
+
+		Comidos: clonarMapaInt(b.Comidos),
 	}
 }
 

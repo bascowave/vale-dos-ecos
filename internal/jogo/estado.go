@@ -86,6 +86,8 @@ type GanhoAguardarSaida struct {
 	Ouro   int64          `json:"ouro"`
 	Abates map[string]int `json:"abates"`
 	Mortes int            `json:"mortes"`
+	// Comidos é a comida e as poções usadas no período; não é descontada de Itens.
+	Comidos map[string]int `json:"comidos,omitempty"`
 }
 
 // AguardarSaida é o structuredContent de aguardar.
@@ -239,6 +241,8 @@ func DadosAguardar(m *Mundo, p *Jogador, b *Balanco, desde int, novos []Evento) 
 			Ouro:   b.Ouro,
 			Abates: copiaMapaInt(b.Abates),
 			Mortes: b.Mortes,
+
+			Comidos: b.Comidos,
 		},
 		Eventos:       DadosEventos(novos, 0),
 		Vida:          int(math.Ceil(p.D.Vida)),
