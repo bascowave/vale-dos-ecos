@@ -758,7 +758,7 @@ func TestMCPLoteRateLimitEGzip(t *testing.T) {
 		t.Fatalf("lote de 5 resposta inesperada: %s", b)
 	}
 	st.srv.mcp.mu.Lock()
-	gasto := st.srv.mcp.baldes[conta].n
+	gasto := len(st.srv.mcp.baldes[conta].tempos)
 	st.srv.mcp.mu.Unlock()
 	if gasto != 5 {
 		t.Fatalf("lote de 5 deveria cobrar 5 fichas, cobrou %d", gasto)

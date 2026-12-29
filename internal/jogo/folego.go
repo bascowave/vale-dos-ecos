@@ -82,22 +82,34 @@ func (m *Mundo) folego(p *Jogador) *Folego {
 	return p.D.Folego
 }
 
+// criaturaGastaFolego diz se golpear ou lutar contra esta criatura consome fôlego do dia.
+func (m *Mundo) criaturaGastaFolego(p *Jogador, c *CriaturaViva, f *Folego) bool {
+	if c == nil || f == nil {
+		return false
+	}
+	if c.Evento != "" {
+		return m.Desafios != nil && m.Desafios.EhRevanche(c.Evento, p)
+	}
+	return !CRIATURAS[c.Tipo].Chefe || f.Vitorias >= VITORIAS_CHEIAS
+}
+
 // gastaFolego diz se o que o personagem faz agora conta como atividade.
 func (m *Mundo) gastaFolego(p *Jogador, f *Folego) bool {
+	if p.RenasceEm != 0 {
+		return false
+	}
 	switch m.Atividade(p) {
 	case AtividadeColetando, AtividadeFabricando:
 		return true
 	case AtividadeLutando:
 		c, ok := m.Entidades[p.Foco.ID].(*CriaturaViva)
-		if !ok {
-			return false
+		if ok && m.criaturaGastaFolego(p, c, f) {
+			return true
 		}
-		if c.Evento != "" {
-			return m.Desafios != nil && m.Desafios.EhRevanche(c.Evento, p)
-		}
-		return !CRIATURAS[c.Tipo].Chefe || f.Vitorias >= VITORIAS_CHEIAS
 	}
-	return false
+	// A janela do ciclo do golpe (GOLPE = 1,2 s) continua contando mesmo se o personagem
+	// der passos para longe durante a recarga, fechando kiting de fôlego via WebSocket.
+	return m.Agora < p.FolegoLutaAte
 }
 
 // respirar conta o tempo de atividade e avisa quando o rendimento muda.
@@ -176,20 +188,32 @@ func (m *Mundo) parcial(v, r float64) int {
 // veioItem decide se um item sai: com rendimento cheio, sempre.
 func (m *Mundo) veioItem(r Rendimento) bool { return r.Saque >= 1 || m.sorte() < r.Saque }
 
-// pararSemFolego cumpre o "sem_folego: parar": guarda tudo no cofre e encerra o plano. Devolve true
-// enquanto cuidar disso.
+// pararSemFolego cumpre "sem_folego: parar" (fim das horas cheias) e "sem_folego: minimo" (queda a 10%):
+// guarda tudo no cofre e encerra o plano. Devolve true enquanto cuidar disso.
 func (m *Mundo) pararSemFolego(p *Jogador, e *EstadoPlano, passo Passo) bool {
-	if e.Plano.SemFolego != "parar" || !acoesQueContam[passo.Acao] || p.Progresso != nil {
+	if (e.Plano.SemFolego != "parar" && e.Plano.SemFolego != "minimo") || !acoesQueContam[passo.Acao] || p.Progresso != nil {
 		return false
 	}
-	if f := m.folego(p); f == nil || f.rende() == 1 {
+	f := m.folego(p)
+	if f == nil {
 		return false
+	}
+	var texto string
+	if e.Plano.SemFolego == "parar" {
+		if f.rende() == 1 {
+			return false
+		}
+		texto = "As horas cheias de hoje acabaram e o plano parou, como pedido."
+	} else {
+		if f.rende() > RENDE_MINIMO {
+			return false
+		}
+		texto = "O fôlego de hoje chegou ao mínimo e o plano parou, como pedido."
 	}
 	leva := false
 	for k := range p.D.Mochila {
 		leva = leva || guardavel(k)
 	}
-	texto := "As horas cheias de hoje acabaram e o plano parou, como pedido."
 	if leva {
 		if !m.naEstrutura(p, "cofre", "") {
 			return true
@@ -205,10 +229,10 @@ func (m *Mundo) pararSemFolego(p *Jogador, e *EstadoPlano, passo Passo) bool {
 	return true
 }
 
-// ValidarSemFolego confere o que o plano faz quando as horas cheias acabam.
+// ValidarSemFolego confere o que o plano faz quando o fôlego cai.
 func ValidarSemFolego(s string) error {
-	if s != "" && s != "continuar" && s != "parar" {
-		return fmt.Errorf(`sem_folego precisa ser "continuar" ou "parar".`)
+	if s != "" && s != "continuar" && s != "parar" && s != "minimo" {
+		return fmt.Errorf(`sem_folego precisa ser "continuar", "parar" ou "minimo".`)
 	}
 	return nil
 }
@@ -291,7 +315,7 @@ func guiaFolego() string {
 }
 
 const guiaPlanosFolego = `
-- sem_folego (opcional, ao lado de repetir): "parar" guarda tudo no cofre e encerra o plano quando as horas cheias do dia acabam; "continuar", o padrão, segue com rendimento menor.`
+- sem_folego (opcional, ao lado de repetir): "parar" guarda tudo no cofre e encerra o plano quando as horas cheias (100%) acabam; "minimo" guarda e encerra quando o rendimento cai para o mínimo (10%, após 10 h); "continuar", o padrão, segue com rendimento menor.`
 
 // GuiaFolego é a seção da wiki.
 func GuiaFolego() SecaoGuia {

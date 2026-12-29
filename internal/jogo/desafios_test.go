@@ -487,3 +487,32 @@ func TestDesafiosComidaRecomendadaERevancheJogadorReal(t *testing.T) {
 		t.Logf("drop %-15s nv=%2d -> equipamento=%2d/200 (%.1f%%)", idBoss, db.Nivel, equip, float64(equip)/2)
 	}
 }
+
+func TestRevancheSaqueProporcionalSemPisoEmFolegoBaixo(t *testing.T) {
+	b, err := Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { b.Fechar() })
+	m := NewMundo(b, &OpcoesMundo{Agora: 1_800_000_000_000, Sorte: CriarSorteio(99), Folego: true})
+	d := DESAFIOS["vigia_da_neve"]
+
+	const n = 2000
+	somaCheio, somaMinimo, zerosMinimo := 0, 0, 0
+	for i := 0; i < n; i++ {
+		_, q1 := m.Desafios.sortearSaqueRevanche(d, 1.0)
+		somaCheio += q1
+		_, q01 := m.Desafios.sortearSaqueRevanche(d, RENDE_MINIMO)
+		somaMinimo += q01
+		if q01 == 0 {
+			zerosMinimo++
+		}
+	}
+	if zerosMinimo == 0 {
+		t.Fatal("a 10% de fôlego, sortearSaqueRevanche não deveria impor piso mínimo de 1 item")
+	}
+	razao := float64(somaMinimo) / float64(somaCheio)
+	if razao < 0.06 || razao > 0.14 {
+		t.Fatalf("saque a 10%% fora da proporção esperada (~0.10): cheio=%d minimo=%d razao=%.3f zeros=%d", somaCheio, somaMinimo, razao, zerosMinimo)
+	}
+}

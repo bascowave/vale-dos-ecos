@@ -335,10 +335,11 @@ type Jogador struct {
 	// Temporizadores
 	Dur       int
 	LivreEm   int64
-	GolpeEm   int64
-	ComerEm   int64
-	CombateEm int64
-	RenasceEm int64
+	GolpeEm       int64
+	ComerEm       int64
+	CombateEm     int64
+	FolegoLutaAte int64 // janela do ciclo do último golpe em criatura sujeita a fôlego (fecha kiting)
+	RenasceEm     int64
 	RegenEm   int64
 	Alvo      int64 // reservado
 

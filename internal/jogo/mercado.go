@@ -7,6 +7,7 @@ package jogo
 import (
 	"fmt"
 	"math"
+	"sync"
 )
 
 // Fechado é o que aconteceu ao anunciar ou encomendar: quanto já fechou na hora e o que ficou aberto.
@@ -36,9 +37,18 @@ type Mercado struct {
 	mundo *Mundo
 	banco *Banco
 
+	resumoMu   sync.Mutex
+	resumoGen  uint64
 	guardadoEm int64
 	guardado   map[string]ResumoItem
 	vencerEm   int64
+}
+
+func (m *Mercado) invalidarResumo() {
+	m.resumoMu.Lock()
+	m.resumoGen++
+	m.guardado = nil
+	m.resumoMu.Unlock()
 }
 
 // NewMercado monta o mercado sobre um mundo e um banco.
@@ -183,7 +193,7 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 	if err != nil {
 		return Falha("Erro ao registrar a oferta no banco.")
 	}
-	m.guardado = nil
+	m.invalidarResumo()
 	partes := ""
 	if f.Feito > 0 {
 		if lado == LadoVenda {
@@ -246,7 +256,7 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 	}); err != nil {
 		return Falha("Erro ao concluir o negócio no banco.")
 	}
-	m.guardado = nil
+	m.invalidarResumo()
 	if o.Lado == LadoCompra {
 		return Resultado{Ok: true, Valor: fmt.Sprintf("Vendeu %d× %s: +%d de ouro.", n, nome, ouro)}
 	}
@@ -265,7 +275,7 @@ func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
 	}); err != nil {
 		return Falha("Erro ao cancelar a oferta no banco.")
 	}
-	m.guardado = nil
+	m.invalidarResumo()
 	if o.Lado == LadoVenda {
 		return Resultado{Ok: true, Valor: "Anúncio cancelado; os itens voltaram para o cofre."}
 	}
@@ -291,7 +301,7 @@ func (m *Mercado) Tick() {
 		})
 	}
 	if len(vencidas) > 0 {
-		m.guardado = nil
+		m.invalidarResumo()
 	}
 	_ = m.banco.EsquecerNegocios(m.mundo.Agora - PRAZO_ANUNCIO)
 }
@@ -299,10 +309,27 @@ func (m *Mercado) Tick() {
 // Resumo é, por item: melhor preço de cada lado agora e o que foi negociado em 7 dias.
 // Só entram itens com movimento.
 func (m *Mercado) Resumo() map[string]ResumoItem {
-	agora := m.mundo.Agora
+	return m.resumoCom(m.mundo.Agora, m.banco.MelhoresPrecos, m.banco.Historico)
+}
+
+// ResumoSemTrava devolve o resumo cacheado de 60 s usando o pool somente leitura (fora de m.mu).
+func (m *Mercado) ResumoSemTrava(agora int64) map[string]ResumoItem {
+	return m.resumoCom(agora, m.banco.MelhoresPrecosRapido, m.banco.HistoricoRapido)
+}
+
+func (m *Mercado) resumoCom(
+	agora int64,
+	lerPrecos func() ([]Preco, error),
+	lerHistorico func(desde int64) ([]ResumoNegocio, error),
+) map[string]ResumoItem {
+	m.resumoMu.Lock()
 	if m.guardado != nil && agora-m.guardadoEm < 60_000 {
-		return m.guardado
+		g := m.guardado
+		m.resumoMu.Unlock()
+		return g
 	}
+	gen := m.resumoGen
+	m.resumoMu.Unlock()
 	r := map[string]ResumoItem{}
 	put := func(k string, f func(x *ResumoItem)) {
 		x, ok := r[k]
@@ -312,7 +339,7 @@ func (m *Mercado) Resumo() map[string]ResumoItem {
 		f(&x)
 		r[k] = x
 	}
-	precos, _ := m.banco.MelhoresPrecos()
+	precos, _ := lerPrecos()
 	for _, x := range precos {
 		preco := x.Preco
 		lado := x.Lado
@@ -322,7 +349,7 @@ func (m *Mercado) Resumo() map[string]ResumoItem {
 			put(x.Item, func(v *ResumoItem) { v.Compra = &preco })
 		}
 	}
-	historico, _ := m.banco.Historico(agora - PRAZO_ANUNCIO)
+	historico, _ := lerHistorico(agora - PRAZO_ANUNCIO)
 	for _, x := range historico {
 		ultimo := x.Ultimo
 		media := float64(jsRound(x.Media*10)) / 10
@@ -333,8 +360,12 @@ func (m *Mercado) Resumo() map[string]ResumoItem {
 			v.Volume = volume
 		})
 	}
-	m.guardado = r
-	m.guardadoEm = agora
+	m.resumoMu.Lock()
+	if m.resumoGen == gen {
+		m.guardado = r
+		m.guardadoEm = agora
+	}
+	m.resumoMu.Unlock()
 	return r
 }
 
