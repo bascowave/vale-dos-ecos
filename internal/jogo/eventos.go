@@ -1539,22 +1539,30 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 		}
 		pontos := 0
 		var premio *PremioEvento
+		semPremioDia := false
 		if elegivel && fracao > 0 {
 			pontos = PontosDe(m.Categoria, desempenho, fracao)
-			pr := SortearPremio(m, DadosSorteioPremio{
-				Nivel:        i.Nivel,
-				VitoriasHoje: ev.banco.VitoriasDesde(i.Conta, string(m.ID), dia),
-				Parte:        fracao,
-				Modo:         maior,
-			}, ev.sorte)
-			if p := ev.mundo.Jogadores[i.Conta]; venceu && p != nil && ev.mundo.temVitoriaCheia(p) {
-				pr.encher(m.ID, i.Nivel)
+			vitoriasHoje := ev.banco.VitoriasDesde(i.Conta, string(m.ID), dia)
+			if vitoriasHoje < VITORIAS_INTEIRAS {
+				pr := SortearPremio(m, DadosSorteioPremio{
+					Nivel:        i.Nivel,
+					VitoriasHoje: vitoriasHoje,
+					Parte:        fracao,
+					Modo:         maior,
+				}, ev.sorte)
+				if p := ev.mundo.Jogadores[i.Conta]; venceu && p != nil && ev.mundo.temVitoriaCheia(p) {
+					pr.encher(m.ID, i.Nivel)
+				}
+				premio = &pr
+			} else {
+				semPremioDia = true
 			}
-			premio = &pr
 		}
 		mot := motivo
 		if !elegivel {
 			mot = motivo + " Sua participação ficou abaixo do mínimo para prêmio e pontos."
+		} else if semPremioDia {
+			mot = motivo + fmt.Sprintf(" Os %d prêmios de %s de hoje já foram. Eles voltam às 3 h de Brasília.", VITORIAS_INTEIRAS, m.Nome)
 		}
 		resultados[i.Conta] = ResultadoEvento{
 			ID: o.ID, Modelo: m.ID, Nome: m.Nome, Estado: estado, Elegivel: elegivel,

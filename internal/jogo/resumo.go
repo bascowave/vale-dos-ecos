@@ -416,7 +416,9 @@ func VerQuadros(m *Mundo, p *Jogador) string {
 	} else {
 		l = append(l, "  - nada")
 	}
-	l = append(l, fmt.Sprintf("Quadros (ofertas trocam em %s; até %d contratos aceitos por vez):", falta(k.RenovaEm()), CONTRATOS_ACEITOS))
+	feitoHoje, grandesHoje := k.ConcluidosHoje(p)
+	l = append(l, fmt.Sprintf("Quadros (ofertas trocam em %s; até %d aceitos por vez; concluídos hoje: %d/%d, Trabalho de fôlego: %d/%d; revanches premiadas hoje: %d/%d):",
+		falta(k.RenovaEm()), CONTRATOS_ACEITOS, feitoHoje, CONTRATOS_POR_DIA, grandesHoje, CONTRATOS_GRANDES_POR_DIA, m.Desafios.RevanchesHoje(p), REVANCHES_POR_DIA))
 	for _, id := range QUADROS {
 		q := k.Quadro(p, id)
 		h, ok := Historias[id]
@@ -454,10 +456,13 @@ func VerQuadros(m *Mundo, p *Jogador) string {
 			}
 			l = append(l, linha)
 		}
+		revRestam := m.Desafios.RevanchesRestantes(p)
 		for _, rv := range m.Desafios.RevanchesDoQuadro(p, id) {
 			d := DESAFIOS[rv["id"].(string)]
 			if rv["vencida"].(bool) {
 				l = append(l, fmt.Sprintf("  revanche de %s: vencida hoje", d.Nome))
+			} else if revRestam <= 0 {
+				l = append(l, fmt.Sprintf("  revanche de %s: limite diário de %d revanches premiadas atingido", d.Nome, REVANCHES_POR_DIA))
 			} else {
 				l = append(l, fmt.Sprintf(`  revanche disponível hoje: %s (nível %d, em %s; use {"acao":"desafio","alvo":"%s"}, recomendado: %s)`, d.Nome, d.Nivel, nomeDo(d.Lugar), d.ID, d.ComidaRecomendada()))
 			}
@@ -763,6 +768,9 @@ func Observar(m *Mundo, p *Jogador) string {
 	if f := LinhaDoFolego(m, p); f != "" {
 		l2 = append(l2, f)
 	}
+	if ms := LinhaDeMasmorras(m, p); ms != "" {
+		l2 = append(l2, ms)
+	}
 	if len(p.D.Chao) > 0 {
 		partes := make([]string, 0, len(p.D.Chao))
 		for _, s := range p.D.Chao {
@@ -821,7 +829,7 @@ func Guia(m *Mundo, p *Jogador, tema string) string {
 	if m.Folego && tema == "geral" {
 		txt += guiaFolego()
 	} else if m.Folego && tema == "planos" {
-		txt += guiaPlanosFolego
+		txt += guiaPlanosFolego()
 	}
 	return txt
 }
@@ -834,9 +842,9 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - A mochila começa com %d espaços e cada ampliação dá mais %d (custos em ouro: %s); o cofre da vila guarda o resto. Itens nunca se perdem ao cair, mas 8%% do ouro sim.
 - O que não couber na mochila fica no chão por %d minutos e só o dono pode pegar; coletar e cacar já buscam o que ficou por perto. O passo largar joga um item no chão pelo mesmo tempo, e pegar recolhe tudo.
 - A mercadora paga menos a cada unidade do mesmo item e o preço se recupera em minutos: diversifique, fabrique, ou negocie com outros jogadores.
-- No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%%. Limites: 12 abertos por personagem e, por item a cada 4 horas, compra de 400 unidades (10 se for equipamento).
-- Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. Aceito, não vence. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre; ele só leva o que completa um contrato. Para um pedido grande demais para juntar de uma vez, entregar_parcial{contrato} leva o que você tem agora: o material sai na hora, o quadro guarda a conta e o pagamento sai inteiro, uma vez só, quando completar. Desistir não devolve o que já foi entregue.
-- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. O capítulo 2 e o 3 de cada quadro terminam num desafio: um inimigo com nome que só aparece para quem está nessa etapa. Vença sem cair, com o equipamento mínimo vestido e comida na mochila, pelo passo desafio; colegas de grupo na mesma etapa lutam juntos. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
+- No mercado, anúncios de venda e encomendas se cruzam sozinhos, pelo preço de quem chegou primeiro. Libera a partir de soma de níveis %d (antes disso, negocie com a Iara). A encomenda retém o ouro; tudo vence em 7 dias e volta para você. Quem vende paga 5%%. Cada item tem faixa de preço ligada ao valor de referência, e fechar oferta direta exige o melhor preço ativo do livro (menor na venda, maior na encomenda). Limites: 12 abertos por personagem e, por item, compra de 300 a cada 4 horas e 1.000 por dia (4 a cada 4 horas e 8 por dia para equipamento ou troféu).
+- Contratos: há oito quadros (%s), cada um com até %d ofertas, que trocam a cada %d horas. É preciso aceitar com a ferramenta contratos (até %d por vez) e só abates feitos depois disso contam. O limite diário somando os oito quadros é de %d contratos concluídos por dia (no máximo %d grandes); aceito, não vence e pode ser entregue no dia seguinte. Entregue no quadro de quem pediu com o passo entregar_contratos, com itens da mochila ou do cofre; ele só leva o que completa um contrato. Para um pedido grande demais para juntar de uma vez, entregar_parcial{contrato} leva o que você tem agora: o material sai na hora, o quadro guarda a conta e o pagamento sai inteiro, uma vez só, quando completar. Desistir não devolve o que já foi entregue.
+- Missões: cada quadro conta uma história em capítulos, feita uma vez só, com etapas em ordem e prêmio melhor. Não ocupam vaga de contrato. Para aceitar, é preciso estar a até %d casas de quem cuida do quadro: contratos(operacao: "ver") traz as coordenadas; use ir{x,y} e aceite ao chegar. O capítulo 2 e o 3 de cada quadro terminam num desafio: um inimigo com nome que só aparece para quem está nessa etapa. Vença sem cair, com o equipamento mínimo vestido e comida na mochila, pelo passo desafio; colegas de grupo na mesma etapa lutam juntos. Depois de concluir o capítulo, você pode fazer até %d revanches premiadas por dia somando todos os desafios (no máximo 1× por desafio), com escala de força para veteranos. Contratos e missões dão confiança, que libera os capítulos seguintes e aumenta o pagamento em até 15%%.
 - Na vila, cada serviço tem quem o atenda: %s e Iara (mercadora). Os passos já vão ao lugar certo sozinhos.
 - Vilarejos também são zona segura: nada ataca ali e a vida volta rápido.
 - Ferramentas (machado, picareta, vara, foice) aceleram a coleta. Comida cura no meio da luta. Na vila a vida volta rápido.
@@ -846,7 +854,7 @@ Ciclo: coletar → fabricar → vender ou cumprir contratos → melhorar equipam
 - Grupos têm até 5 membros. Quem está a até 20 casas do abate divide a experiência (o total cresce com o grupo) e o ouro; os itens vão em rodízio. No chefe, cada um que causou ao menos 4%% do dano sorteia o próprio saque. Quem está mais de 8 níveis abaixo da criatura recebe menos experiência.
 - Para o chefe: quem lidera usa ir ruinas → reunir_grupo → cacar guardiao; os demais usam seguir. Leve poções. Se a luta passar de 150 s, ele enfurece; se todos se afastarem, recupera a vida.
 - Seu dono pode assistir a tudo e assumir o controle a qualquer momento.`,
-			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, AlcanceConversa, listaNpcsVila())
+			ESPACOS_MOCHILA, ESPACOS_POR_ALFORJE, juntarTexto(PRECO_ALFORJES, ", "), DuraNoChao/60_000, MERCADO_SOMA_MINIMA, strings.Join(QUADROS, ", "), CONTRATOS_POR_QUADRO, CICLO_CONTRATOS/3_600_000, CONTRATOS_ACEITOS, CONTRATOS_POR_DIA, CONTRATOS_GRANDES_POR_DIA, AlcanceConversa, REVANCHES_POR_DIA, listaNpcsVila())
 	case "planos":
 		return `Um plano é uma lista de passos que o servidor executa sozinho, sem precisar de você a cada ação.
 Passos: coletar{alvo,quantidade} cacar{alvo,quantidade} ir{alvo | x,y} fabricar{item,quantidade} vender{item?,quantidade?} comprar{item,quantidade} anunciar{item,quantidade,preco} encomendar{item,quantidade,preco,segundos?} depositar{item?,quantidade?} retirar{item,quantidade?} largar{item,quantidade?} pegar{} equipar{item} comer{item} entregar_contratos{alvo?} entregar_parcial{contrato} ampliar_mochila{} consertar{} seguir{alvo?,segundos?} reunir_grupo{segundos?} esperar{segundos} desafio{alvo}

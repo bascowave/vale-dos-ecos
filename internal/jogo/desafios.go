@@ -24,6 +24,7 @@ const (
 	DESAFIO_FURIA         = 100_000 // depois disso ele bate muito mais forte
 	REVANCHE_MINUTOS      = 4.0     // minutos de caça equivalentes em ouro e experiência na revanche diária
 	REVANCHE_EQUIP_CHANCE = 0.12    // chance de equipamento ou ferramenta da faixa na revanche
+	REVANCHES_POR_DIA     = 3       // limite diário de revanches premiadas somando todos os desafios
 )
 
 // Desafio é o miniboss de um capítulo: um bicho conhecido do vale, com nome, lugar e nível próprios.
@@ -169,13 +170,15 @@ func (d Desafio) FaltaEquipamento(vestido map[Slot]string) string {
 
 // lutaDesafio é um desafio em curso.
 type lutaDesafio struct {
-	id      string // o que vai em CriaturaViva.Evento
-	d       Desafio
-	c       *CriaturaViva
-	ponto   Ponto
-	gente   map[int64]bool // quem está de pé na luta
-	fora    map[int64]bool // quem caiu ou se afastou: não volta a esta luta
-	golpeEm int64          // último golpe que ele levou
+	id       string // o que vai em CriaturaViva.Evento
+	d        Desafio
+	c        *CriaturaViva
+	ponto    Ponto
+	revanche bool           // true se a luta começou como revanche (escala para veteranos; aceita colegas que já venceram o capítulo)
+	premiada map[int64]bool // quem está lutando por prêmio de revanche hoje (e gasta fôlego)
+	gente    map[int64]bool // quem está de pé na luta
+	fora     map[int64]bool // quem caiu ou se afastou: não volta a esta luta
+	golpeEm  int64          // último golpe que ele levou
 }
 
 // Desafios conduz os minibosses das missões.
@@ -326,9 +329,29 @@ func (ds *Desafios) RevancheVencidaHoje(p *Jogador, id string) bool {
 	return p.D.Revanches != nil && p.D.Revanches[id] == ds.mundo.Contratos.Ciclo()
 }
 
-// RevancheDisponivel diz se o desafio pode ser enfrentado como revanche diária agora.
+// RevanchesHoje conta quantas revanches premiadas o personagem já venceu no ciclo atual.
+func (ds *Desafios) RevanchesHoje(p *Jogador) int {
+	if p.D.Revanches == nil {
+		return 0
+	}
+	ciclo := ds.mundo.Contratos.Ciclo()
+	n := 0
+	for _, c := range p.D.Revanches {
+		if c == ciclo {
+			n++
+		}
+	}
+	return n
+}
+
+// RevanchesRestantes informa quantas revanches premiadas ainda restam hoje.
+func (ds *Desafios) RevanchesRestantes(p *Jogador) int {
+	return maxInt(0, REVANCHES_POR_DIA-ds.RevanchesHoje(p))
+}
+
+// RevancheDisponivel diz se o desafio pode ser enfrentado como revanche diária premiada agora.
 func (ds *Desafios) RevancheDisponivel(p *Jogador, id string) bool {
-	return ds.CapituloVencido(p, id) && !ds.RevancheVencidaHoje(p, id)
+	return ds.CapituloVencido(p, id) && !ds.RevancheVencidaHoje(p, id) && ds.RevanchesHoje(p) < REVANCHES_POR_DIA
 }
 
 // PodeEnfrentar diz se o desafio é a etapa atual da missão ou uma revanche disponível hoje.
@@ -336,10 +359,26 @@ func (ds *Desafios) PodeEnfrentar(p *Jogador, id string) bool {
 	return ds.NaEtapa(p, id) || ds.RevancheDisponivel(p, id)
 }
 
-// EhRevanche diz se a luta ativa desta entidade conta como revanche para a pessoa.
+// EhRevanche diz se a luta ativa desta entidade conta como revanche premiada para a pessoa (gasta fôlego).
 func (ds *Desafios) EhRevanche(eventoID string, p *Jogador) bool {
 	l := ds.lutas[eventoID]
-	return l != nil && l.gente[p.D.ID] && !ds.NaEtapa(p, l.d.ID)
+	return l != nil && l.gente[p.D.ID] && l.premiada[p.D.ID]
+}
+
+// escalaVidaRevanche faz a vida da revanche acompanhar o dano de veteranos acima do nível do desafio.
+func escalaVidaRevanche(d Desafio, nivel int) float64 {
+	if nivel <= d.Nivel {
+		return 1
+	}
+	return ataqueDeReferencia(nivel) / ataqueDeReferencia(d.Nivel)
+}
+
+// escalaForcaRevanche faz o golpe recebido na revanche acompanhar a resistência de veteranos acima do nível do desafio.
+func escalaForcaRevanche(d Desafio, nivel int) float64 {
+	if nivel <= d.Nivel {
+		return 1
+	}
+	return aguentaDeReferencia(nivel) / aguentaDeReferencia(d.Nivel)
 }
 
 // AlternarRevanche marca ou desmarca uma revanche liberada para aparecer no mapa ao jogar à mão.
@@ -368,6 +407,9 @@ func (ds *Desafios) AlternarRevanche(p *Jogador, alvo string) Resultado {
 		delete(p.D.RevanchesAtivas, id)
 		texto = fmt.Sprintf("Revanche desmarcada: %s.", d.Nome)
 	} else {
+		if ds.RevanchesHoje(p) >= REVANCHES_POR_DIA {
+			return Falha(fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA))
+		}
 		p.D.RevanchesAtivas[id] = true
 		q := ds.Ponto(d)
 		texto = fmt.Sprintf("Revanche marcada no mapa: %s em %s (x %d, y %d).", d.Nome, nomeDo(d.Lugar), q.X, q.Y)
@@ -384,6 +426,7 @@ func (ds *Desafios) RevanchesDoQuadro(p *Jogador, quadro string) []map[string]an
 		return []map[string]any{}
 	}
 	limite := ds.mundo.Contratos.Quadro(p, quadro).Missao
+	restam := ds.RevanchesRestantes(p)
 	out := []map[string]any{}
 	for n, mi := range h.Missoes {
 		if n >= limite {
@@ -397,7 +440,7 @@ func (ds *Desafios) RevanchesDoQuadro(p *Jogador, quadro string) []map[string]an
 			out = append(out, map[string]any{
 				"id":      e.Alvo,
 				"vencida": vencida,
-				"ativa":   !vencida && p.D.RevanchesAtivas[e.Alvo],
+				"ativa":   !vencida && restam > 0 && p.D.RevanchesAtivas[e.Alvo],
 			})
 		}
 	}
@@ -435,15 +478,16 @@ func (ds *Desafios) doGrupo(l *lutaDesafio, p *Jogador) bool {
 }
 
 // recusa diz por que a pessoa não pode entrar nesta luta, ou "".
+// Em etapa de missão (!l.revanche), só entra quem está na mesma etapa (ninguém carrega capítulo de outro).
+// Em revanche (l.revanche), colegas de grupo que já concluíram o capítulo podem ajudar mesmo sem cota premiada.
 func (ds *Desafios) recusa(l *lutaDesafio, p *Jogador) string {
 	switch {
 	case l.gente[p.D.ID]:
 		return ""
-	case !ds.PodeEnfrentar(p, l.d.ID):
-		if ds.RevancheVencidaHoje(p, l.d.ID) {
-			return fmt.Sprintf("Você já venceu a revanche de %s hoje.", l.d.Nome)
-		}
+	case !l.revanche && !ds.NaEtapa(p, l.d.ID):
 		return fmt.Sprintf("%s é a missão de outra pessoa.", l.d.Nome)
+	case l.revanche && !ds.CapituloVencido(p, l.d.ID):
+		return fmt.Sprintf("%s é a revanche de outra pessoa.", l.d.Nome)
 	case l.fora[p.D.ID]:
 		return "Você já saiu desta luta. Espere ela terminar para tentar de novo."
 	case !ds.doGrupo(l, p):
@@ -457,27 +501,25 @@ func (ds *Desafios) entrar(l *lutaDesafio, p *Jogador) {
 		return
 	}
 	if len(l.gente)+len(l.fora) > 0 {
-		mais := math.Round(float64(CRIATURAS_DESAFIO[l.d.ID].Vida) * DESAFIO_POR_EXTRA)
+		escala := 1.0
+		if l.revanche {
+			escala = escalaVidaRevanche(l.d, ds.mundo.Nivel(p, PericiaCombate))
+		}
+		mais := math.Round(float64(CRIATURAS_DESAFIO[l.d.ID].Vida) * escala * DESAFIO_POR_EXTRA)
 		l.c.VidaMax += mais
 		l.c.Vida += mais
 		l.c.Mudou |= MudVida | MudMaxVidaLv
 		ds.mundo.mudou(l.c)
 	}
 	l.gente[p.D.ID] = true
+	if l.revanche && ds.RevancheDisponivel(p, l.d.ID) {
+		l.premiada[p.D.ID] = true
+	}
 }
 
 // Comecar faz o miniboss aparecer para a pessoa, ou a põe na luta que o grupo já começou ali.
 func (ds *Desafios) Comecar(p *Jogador, d Desafio) Resultado {
 	m := ds.mundo
-	if !ds.PodeEnfrentar(p, d.ID) {
-		if ds.RevancheVencidaHoje(p, d.ID) {
-			return Falha(fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
-		}
-		return Falha(fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
-	}
-	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
-		return Falha(nao)
-	}
 	if l := ds.lutaDe(p); l != nil {
 		if l.d.ID != d.ID {
 			return Falha(fmt.Sprintf("Termine primeiro a luta com %s.", l.d.Nome))
@@ -490,10 +532,30 @@ func (ds *Desafios) Comecar(p *Jogador, d Desafio) Resultado {
 			return Resultado{Ok: true}
 		}
 	}
+	if !ds.PodeEnfrentar(p, d.ID) {
+		if ds.RevancheVencidaHoje(p, d.ID) {
+			return Falha(fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
+		}
+		if ds.CapituloVencido(p, d.ID) && ds.RevanchesHoje(p) >= REVANCHES_POR_DIA {
+			return Falha(fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA))
+		}
+		return Falha(fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+	}
+	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
+		return Falha(nao)
+	}
+	revanche := !ds.NaEtapa(p, d.ID)
+	escala := 1.0
+	if revanche {
+		escala = escalaVidaRevanche(d, m.Nivel(p, PericiaCombate))
+	}
 	ds.seq++
 	q := ds.Ponto(d)
-	l := &lutaDesafio{id: EVENTO_DESAFIO + strconv.Itoa(ds.seq), d: d, ponto: q, gente: map[int64]bool{}, fora: map[int64]bool{}, golpeEm: m.Agora}
-	l.c = m.Surgir(d.ID, q.X, q.Y, l.id, float64(CRIATURAS_DESAFIO[d.ID].Vida))
+	l := &lutaDesafio{
+		id: EVENTO_DESAFIO + strconv.Itoa(ds.seq), d: d, ponto: q, revanche: revanche,
+		premiada: map[int64]bool{}, gente: map[int64]bool{}, fora: map[int64]bool{}, golpeEm: m.Agora,
+	}
+	l.c = m.Surgir(d.ID, q.X, q.Y, l.id, math.Round(float64(CRIATURAS_DESAFIO[d.ID].Vida)*escala))
 	ds.lutas[l.id] = l
 	ds.entrar(l, p)
 	m.Evento(p, "luta", fmt.Sprintf("%s apareceu. Vença sem cair e sem se afastar.", d.Nome))
@@ -563,12 +625,16 @@ func (ds *Desafios) NaLuta(id string, p *Jogador) bool {
 // AjustarGolpe não muda o golpe de quem luta.
 func (ds *Desafios) AjustarGolpe(_ *CriaturaViva, _ *Jogador, dano float64) float64 { return dano }
 
-// Forca cresce na fúria.
-func (ds *Desafios) Forca(c *CriaturaViva, _ *Jogador) float64 {
+// Forca cresce na fúria e, em revanches, acompanha a resistência de veteranos acima do nível do desafio.
+func (ds *Desafios) Forca(c *CriaturaViva, p *Jogador) float64 {
+	f := 1.0
 	if c.Furioso {
-		return CRIATURAS_DESAFIO[c.Tipo].Furia.Forca
+		f = CRIATURAS_DESAFIO[c.Tipo].Furia.Forca
 	}
-	return 1
+	if l := ds.lutas[c.Evento]; l != nil && l.revanche && p != nil {
+		f *= escalaForcaRevanche(l.d, ds.mundo.Nivel(p, PericiaCombate))
+	}
+	return f
 }
 
 // AoFerir registra o golpe e põe na luta quem veio seguindo o grupo.
@@ -606,8 +672,10 @@ func (ds *Desafios) AoAbater(c *CriaturaViva) {
 		if ds.NaEtapa(p, l.d.ID) {
 			m.Evento(p, "chefe", fmt.Sprintf("Você venceu %s!", l.d.Nome))
 			m.Contratos.Registrar(p, TipoDesafio, l.d.ID)
-		} else if ds.RevancheDisponivel(p, l.d.ID) {
+		} else if l.premiada[p.D.ID] && ds.RevancheDisponivel(p, l.d.ID) {
 			ds.premiarRevanche(p, l.d, c.X, c.Y)
+		} else if l.revanche {
+			m.Evento(p, "chefe", fmt.Sprintf("Você ajudou a vencer %s (sem prêmio: limite de %d revanches premiadas por dia ou já vencida hoje).", l.d.Nome, REVANCHES_POR_DIA))
 		}
 		if e := p.D.Plano; ds.noPasso(p, l.d.ID) {
 			e.Avancou = true
@@ -886,9 +954,12 @@ func (m *Mundo) passoDesafio(p *Jogador, e *EstadoPlano, falhar func(string)) {
 		return
 	}
 	if !ds.PodeEnfrentar(p, d.ID) {
-		if ds.RevancheVencidaHoje(p, d.ID) {
+		switch {
+		case ds.RevancheVencidaHoje(p, d.ID):
 			m.Evento(p, "aviso", fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
-		} else {
+		case ds.CapituloVencido(p, d.ID) && ds.RevanchesHoje(p) >= REVANCHES_POR_DIA:
+			m.Evento(p, "aviso", fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA))
+		default:
 			m.Evento(p, "aviso", fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
 		}
 		m.proximoPasso(p)

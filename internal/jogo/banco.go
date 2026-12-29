@@ -2184,6 +2184,28 @@ func (b *Banco) BaixarOferta(id, quantidade int64) error {
 	return nil
 }
 
+// MelhorPrecoOutro devolve o melhor preço ativo de outro dono no lado informado
+// (menor preço em LadoVenda; maior preço em LadoCompra), ignorando ofertas vencidas.
+func (b *Banco) MelhorPrecoOutro(lado Lado, item string, menos, agora int64) (int64, bool, error) {
+	if !ladoValido(lado) {
+		return 0, false, fmt.Errorf("banco: lado inválido %q", lado)
+	}
+	var query string
+	if lado == LadoVenda {
+		query = `SELECT MIN(preco) FROM ofertas WHERE lado = 'venda' AND item = ? AND vendedor <> ? AND vence > ?`
+	} else {
+		query = `SELECT MAX(preco) FROM ofertas WHERE lado = 'compra' AND item = ? AND vendedor <> ? AND vence > ?`
+	}
+	var preco sql.NullInt64
+	if err := b.queryRow(query, item, menos, agora).Scan(&preco); err != nil {
+		return 0, false, fmt.Errorf("banco: melhor preço outro: %w", err)
+	}
+	if !preco.Valid {
+		return 0, false, nil
+	}
+	return preco.Int64, true, nil
+}
+
 // MelhoresPrecos devolve, por item e lado, o menor preço de venda e o maior
 // preço de compra.
 func (b *Banco) MelhoresPrecos() ([]Preco, error) {

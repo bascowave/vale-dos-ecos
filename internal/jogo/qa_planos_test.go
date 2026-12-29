@@ -530,7 +530,7 @@ func TestPrevisaoContaAPerdaDeFolego(t *testing.T) {
 		return *previsaoInicial(t, a, p, coleta).Segundos
 	}
 	cheio, metade, minimo := prever(0), prever(FOLEGO_CHEIO), prever(FOLEGO_METADE)
-	if absInt(metade-2*cheio) > 2 || absInt(minimo-10*cheio) > 10 {
+	if absInt(metade-2*cheio) > 2 || absInt(minimo-20*cheio) > 20 {
 		t.Error("cheio, metade, mínimo:", cheio, metade, minimo)
 	}
 	// Acabar no meio do passo fica entre os dois: cem segundos cheios e o resto em dobro.

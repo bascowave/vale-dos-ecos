@@ -49,6 +49,9 @@ var acorDA = map[string]bool{
 const guiaEventos = `
 Eventos: evento{alvo,segundos?} inscreve você, espera abrir por até "segundos" (padrão 1200), vai até a área e luta até o fim, comendo e voltando se cair. trocar{alvo} leva um prêmio por fragmentos de eco na mercadora. A ferramenta eventos mostra horários, requisitos, ranking e resultados.`
 
+const guiaMasmorras = `
+Masmorras: masmorra{alvo,dificuldade?,time?} caminha até a entrada (covil_raizes, cofre_cinzas ou mina_congelada), entra na sala do grupo ou abre uma nova, ajusta dificuldade ("normal", "dificil" ou "pesadelo") e tamanho do time (1 a 5; bots completam o resto) se você abriu a sala e luta conduzido pelo piloto dos companheiros com o seu equipamento, desgaste, comida e instintos reais. Não gasta fôlego e paga até 2 prêmios por dia somando todas as masmorras; observar mostra entradas, prêmios restantes e salas do grupo.`
+
 const versaoMCP = "2025-06-18"
 
 var versoesMCP = map[string]bool{
@@ -99,11 +102,12 @@ type baldeChamadas struct {
 // NewMcp cria o handler MCP, pré-computa o catálogo tools/list e inicia a limpeza periódica (TTL 5 min).
 func NewMcp(s *Servidor) *Mcp {
 	comEv := s.mundo.Eventos != nil
+	comMs := s.mundo.Masmorra != nil
 	comConq := s.mundo.Feitos != nil && s.mundo.Feitos.Mostra()
-	toolsSem, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, false)})
-	toolsCom, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comConq, true)})
-	modSem, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comConq, false), ferramentaModerar())})
-	modCom, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comConq, true), ferramentaModerar())})
+	toolsSem, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comMs, comConq, false)})
+	toolsCom, _ := json.Marshal(map[string]any{"tools": ferramentasMCP(comEv, comMs, comConq, true)})
+	modSem, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comMs, comConq, false), ferramentaModerar())})
+	modCom, _ := json.Marshal(map[string]any{"tools": append(ferramentasMCP(comEv, comMs, comConq, true), ferramentaModerar())})
 	m := &Mcp{
 		srv:                s,
 		cursores:           map[int64]int64{},
@@ -617,6 +621,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		txt := jogo.Guia(mundo, eu(), tema)
 		if tema == "planos" && mundo.Eventos != nil {
 			txt += guiaEventos
+		}
+		if tema == "planos" && mundo.Masmorra != nil {
+			txt += guiaMasmorras
 		}
 		return textoMCP(txt)
 
@@ -1664,20 +1671,28 @@ func detalheDoEvento(m *jogo.Mundo, p *jogo.Jogador, id string) toolResult {
 }
 
 // ferramentasMCP é a lista de tools/list (inputSchema no formato JSON Schema).
-func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any {
+func ferramentasMCP(comEventos, comMasmorras, comConquistas, comFolego bool) []map[string]any {
 	metaLer := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler"}}}}
 	metaJogar := map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}}
-	acoes := jogo.ACOES
+	acoes := append([]string(nil), jogo.ACOES...)
 	alvoDesc := `coletar: id do recurso (ex. "pinheiro"). cacar: id da criatura (ex. "rato"). ir: id do lugar (ex. "vila"). seguir: nome de um membro do grupo; omita para seguir quem lidera. entregar_contratos: id do vilarejo do quadro; omita para o da vila (entrega contratos completos e etapas de missão; o que está pela metade só vai com entregar_parcial). desafio: id do inimigo que a etapa da missão mostra`
 	segDesc := "Duração em esperar; tempo máximo em reunir_grupo (padrão 60); em seguir, omita para acompanhar sem prazo; em encomendar, quanto esperar a entrega antes de seguir (padrão: não espera; até 43200). Nos demais, até 600"
 	if comEventos {
-		acoes = jogo.TodasAcoes()
+		acoes = append(acoes, jogo.ACOES_EVENTO...)
 		ids := make([]string, len(jogo.IDS_MODELOS))
 		for i, id := range jogo.IDS_MODELOS {
 			ids[i] = string(id)
 		}
 		alvoDesc += fmt.Sprintf(". evento: %s; o passo é a inscrição, espera abrir, vai até lá e luta até o fim. trocar: o que levar por fragmentos de eco (%s)", strings.Join(ids, " ou "), strings.Join(jogo.OrdemTrocas, ", "))
 		segDesc += ". Em evento, quanto esperar a abertura (padrão 1200; até 43200)"
+	}
+	if comMasmorras {
+		acoes = append(acoes, jogo.ACOES_MASMORRA...)
+		ids := make([]string, len(jogo.MASMORRAS))
+		for i, ms := range jogo.MASMORRAS {
+			ids[i] = ms.ID
+		}
+		alvoDesc += fmt.Sprintf(". masmorra: %s; caminha até a entrada, entra na sala e luta conduzido pelo piloto dos companheiros com seu equipamento e comida reais", strings.Join(ids, ", "))
 	}
 	passoProps := map[string]any{
 		"acao":       map[string]any{"type": "string", "enum": acoes, "description": "O que fazer neste passo"},
@@ -1689,6 +1704,10 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		"y":          map[string]any{"type": "integer", "minimum": 0, "maximum": jogo.MAPA_LADO - 1, "description": "Somente em ir: coordenada y"},
 		"segundos":   map[string]any{"type": "integer", "minimum": 1, "maximum": 43200, "description": segDesc},
 		"contrato":   map[string]any{"type": "integer", "minimum": 1, "description": "Somente em entregar_parcial, e obrigatório nele: número do contrato de entrega. Leva ao quadro dele tudo o que você tem do item, até completar; não paga nada antes disso e não volta se você desistir"},
+	}
+	if comMasmorras {
+		passoProps["dificuldade"] = map[string]any{"type": "string", "enum": []string{"normal", "dificil", "pesadelo"}, "default": "normal", "description": "Somente em masmorra: dificuldade da sala se você for quem a abriu"}
+		passoProps["time"] = map[string]any{"type": "integer", "minimum": 1, "maximum": jogo.COVIL_MAXIMO, "default": jogo.COVIL_TIME, "description": "Somente em masmorra: tamanho total do time (bots completam o que faltar)"}
 	}
 	passoSchema := map[string]any{"type": "object", "properties": passoProps, "required": []string{"acao"}}
 	guardaSchema := map[string]any{"type": "object", "properties": map[string]any{
@@ -1820,7 +1839,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		},
 		{
 			"name": "mercado", "title": "Mercado entre jogadores",
-			"description": "Compra e venda entre jogadores. listar resume os preços de todos os itens ou, com item, mostra as ofertas e o histórico dele; minhas mostra o que você tem aberto; anunciar põe itens à venda; encomendar pede para comprar e retém o ouro; fechar negocia direto com uma oferta pelo id (compra de um anúncio, vende para uma encomenda); cancelar devolve o que estava retido. Anúncios e encomendas compatíveis se cruzam na hora, pelo preço de quem chegou primeiro, e vencem em 7 dias. Para negociar é preciso estar na vila. Compras vão para o cofre; quem vende paga 5% de taxa. Em rotinas, use os passos anunciar e encomendar.",
+			"description": "Compra e venda entre jogadores (libera a partir da soma de níveis 12). listar resume os preços de todos os itens ou, com item, mostra as ofertas e o histórico dele; minhas mostra o que você tem aberto; anunciar põe itens à venda; encomendar pede para comprar e retém o ouro; fechar negocia direto com uma oferta pelo id exigindo o melhor preço ativo do livro (menor na venda, maior na encomenda); cancelar devolve o que estava retido. Cada item tem faixa de preço ligada ao valor de referência, e há limite de compra a cada 4 h e por dia (300/4 h e 1.000/dia para consumíveis e materiais; 4/4 h e 8/dia para equipamentos e troféus). Anúncios e encomendas compatíveis se cruzam na hora, pelo preço de quem chegou primeiro, e vencem em 7 dias. Para negociar é preciso estar na vila. Compras vão para o cofre; quem vende paga 5% de taxa. Em rotinas, use os passos anunciar e encomendar.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"operacao":       map[string]any{"type": "string", "enum": []string{"listar", "minhas", "anunciar", "encomendar", "fechar", "cancelar"}},
 				"item":           map[string]any{"type": "string", "maxLength": 40, "description": "Id do item: detalha em listar, obrigatório em anunciar e encomendar"},
@@ -1833,7 +1852,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		},
 		{
 			"name": "contratos", "title": "Contratos e missões",
-			"description": "Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro e só funciona perto da pessoa que cuida dele (ver mostra quem é e onde está; vá antes com o passo ir, usando x e y). Contratos dão para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos. ver separa o que já foi entregue do que está disponível com você: disponível ainda não conta para o quadro. Contrato grande pode ir em partes, com o passo entregar_parcial; desistir não devolve o que já foi entregue.",
+			"description": "Trabalho e história dos oito quadros do vale. ver mostra o que está em andamento, as ofertas do dia, a cota diária (até 6 contratos concluídos por dia somando os oito quadros, sendo no máximo 2 de Trabalho de fôlego; até 3 revanches premiadas por dia) e a missão de cada quadro; aceitar pega uma oferta pelo número (até 3 por vez); desistir devolve uma; aceitar_missao começa o capítulo da história de um quadro e só funciona perto da pessoa que cuida dele (ver mostra quem é e onde está; vá antes com o passo ir, usando x e y). Contratos dão para aceitar de qualquer lugar, mas a entrega é no quadro de quem pediu, com o passo entregar_contratos; ouro e experiência dos contratos acompanham o fôlego do momento (sem bônus de descanso), mantendo confiança e missões únicas em 100%. ver separa o que já foi entregue do que está disponível com você: disponível ainda não conta para o quadro. Contrato grande pode ir em partes, com o passo entregar_parcial; desistir não devolve o que já foi entregue.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{
 				"operacao": map[string]any{"type": "string", "enum": []string{"ver", "aceitar", "desistir", "aceitar_missao"}},
 				"contrato": map[string]any{"type": "integer", "description": "Número do contrato em aceitar e desistir"},
@@ -1909,6 +1928,21 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 			"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false},
 		})
 	}
+	if comMasmorras {
+		msOut := map[string]any{"type": "object", "properties": map[string]any{
+			"premios_restantes": map[string]any{"type": "number"},
+			"premios_limite":    map[string]any{"type": "number"},
+			"na_sala":           map[string]any{"type": "string"},
+			"estado_sala":       map[string]any{"type": "string"},
+			"dificuldade_sala":  map[string]any{"type": "string"},
+			"entradas":          map[string]any{"type": "array"},
+		}}
+		for _, t := range tools {
+			if t["name"] == "observar" {
+				t["outputSchema"].(map[string]any)["properties"].(map[string]any)["masmorras"] = msOut
+			}
+		}
+	}
 	if comFolego {
 		num := map[string]any{"type": "number"}
 		saida := map[string]any{"type": "object", "properties": map[string]any{
@@ -1917,7 +1951,7 @@ func ferramentasMCP(comEventos, comConquistas, comFolego bool) []map[string]any 
 		for _, t := range tools {
 			switch t["name"] {
 			case "conferir_plano", "executar_plano":
-				t["inputSchema"].(map[string]any)["properties"].(map[string]any)["sem_folego"] = map[string]any{"type": "string", "enum": []string{"continuar", "parar", "minimo"}, "default": "continuar", "description": "Quando o fôlego cai: parar guarda tudo no cofre e encerra ao acabar as horas cheias (100%); minimo guarda e encerra ao cair para o mínimo (10%, após 10 h); continuar segue com rendimento menor"}
+				t["inputSchema"].(map[string]any)["properties"].(map[string]any)["sem_folego"] = map[string]any{"type": "string", "enum": []string{"continuar", "parar", "minimo"}, "default": "continuar", "description": "Quando o fôlego cai: parar guarda tudo no cofre e encerra ao acabar as horas cheias (100%); minimo guarda e encerra ao cair para o mínimo (5%, após 10 h); continuar segue com rendimento menor"}
 			case "observar", "aguardar":
 				t["outputSchema"].(map[string]any)["properties"].(map[string]any)["folego"] = saida
 			}

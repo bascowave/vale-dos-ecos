@@ -403,22 +403,25 @@ func PatenteDaSoma(soma int) int {
 }
 
 const (
-	ESPACOS_MOCHILA      = 60 // unidades carregadas, antes das ampliações
-	ESPACOS_POR_ALFORJE  = 20
-	CICLO_CONTRATOS      = 24 * 3_600_000
-	HORA_DOS_QUADROS     = 6 * 3_600_000 // 6 h em UTC, 3 h da manhã em Brasília
-	CONTRATOS_POR_QUADRO = 3             // um de cada tamanho
-	CONTRATOS_ACEITOS    = 3             // em andamento ao mesmo tempo; aceito, não vence
-	DuraNoChao           int64 = 10 * 60_000 // o que não coube na mochila, ou foi largado, espera o dono este tempo
-	MaxNoChao                  = 20           // montes no chão por personagem
-	ESPACOS_COFRE              = 2000
-	PRAZO_ANUNCIO        = 7 * 86_400_000 // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período
-	MAX_ANUNCIOS         = 12             // abertos por personagem, somando vendas e encomendas
-	JANELA_COMPRA        = 4 * 3_600_000
-	CONSERTO             = 1    // consertar uma peça toda gasta custa esta fração do preço dela
-	DURA_GOLPES          = 3000 // golpes dados, recebidos ou coletas até a peça quebrar
-	DESGASTE_PESA        = 60   // % de desgaste a partir da qual a peça rende cada vez menos (metade, perto de quebrar)
-	DESGASTE_CRITICO     = 90   // % em que a peça está para quebrar: rotinas com o passo consertar largam tudo e vão à forja
+	ESPACOS_MOCHILA           = 60 // unidades carregadas, antes das ampliações
+	ESPACOS_POR_ALFORJE       = 20
+	CICLO_CONTRATOS           = 24 * 3_600_000
+	HORA_DOS_QUADROS          = 6 * 3_600_000 // 6 h em UTC, 3 h da manhã em Brasília
+	CONTRATOS_POR_QUADRO      = 3             // um de cada tamanho
+	CONTRATOS_ACEITOS         = 3             // em andamento ao mesmo tempo; aceito, não vence
+	CONTRATOS_POR_DIA         = 6             // concluídos por dia somando os 8 quadros
+	CONTRATOS_GRANDES_POR_DIA = 2             // destes, no máximo 2 de tamanho "Trabalho de fôlego"
+	MERCADO_SOMA_MINIMA       = 12            // soma mínima de níveis para anunciar, encomendar ou fechar no mercado
+	DuraNoChao                int64 = 10 * 60_000 // o que não coube na mochila, ou foi largado, espera o dono este tempo
+	MaxNoChao                       = 20           // montes no chão por personagem
+	ESPACOS_COFRE                   = 2000
+	PRAZO_ANUNCIO             = 7 * 86_400_000 // anúncios e encomendas vencem em 7 dias; o histórico de preços cobre o mesmo período
+	MAX_ANUNCIOS              = 12             // abertos por personagem, somando vendas e encomendas
+	JANELA_COMPRA             = 4 * 3_600_000
+	CONSERTO                  = 1    // consertar uma peça toda gasta custa esta fração do preço dela
+	DURA_GOLPES               = 3000 // golpes dados, recebidos ou coletas até a peça quebrar
+	DESGASTE_PESA             = 60   // % de desgaste a partir da qual a peça rende cada vez menos (metade, perto de quebrar)
+	DESGASTE_CRITICO          = 90   // % em que a peça está para quebrar: rotinas com o passo consertar largam tudo e vão à forja
 )
 
 // PRECO_ALFORJES: cada ampliação custa mais: é o principal ralo de ouro.
@@ -453,7 +456,77 @@ var CONFIANCA = []Confianca{
 func LimiteDeCompra(item string) int {
 	tipo := ITENS[item].Tipo
 	if tipo == "equipamento" || tipo == "trofeu" {
-		return 10
+		return 4
 	}
-	return 400
+	return 300
+}
+
+// LimiteDeCompraDiario é quanto cada um pode comprar de um item desde a virada do dia (06:00 UTC).
+func LimiteDeCompraDiario(item string) int {
+	tipo := ITENS[item].Tipo
+	if tipo == "equipamento" || tipo == "trofeu" {
+		return 8
+	}
+	return 1000
+}
+
+// valoresReferencia guarda o valor de referência pré-calculado de cada item do catálogo.
+var valoresReferencia = montarValoresReferencia()
+
+func montarValoresReferencia() map[string]int {
+	memo := make(map[string]int, len(ITENS))
+	visitando := make(map[string]bool)
+	var calc func(id string) int
+	calc = func(id string) int {
+		if v, ok := memo[id]; ok {
+			return v
+		}
+		it, ok := ITENS[id]
+		if !ok {
+			return 0
+		}
+		ref := it.Preco
+		if it.Loja > ref {
+			ref = it.Loja
+		}
+		if r, tem := RECEITAS[id]; tem && !visitando[id] {
+			visitando[id] = true
+			forja := r.Ouro
+			for ing, n := range r.Ingredientes {
+				forja += n * calc(ing)
+			}
+			delete(visitando, id)
+			if forja > ref {
+				ref = forja
+			}
+		}
+		memo[id] = ref
+		return ref
+	}
+	for _, id := range ordemItens {
+		calc(id)
+	}
+	return memo
+}
+
+// ValorReferencia devolve max(Preco, Loja, custo de forja) do item.
+func ValorReferencia(item string) int {
+	if v, ok := valoresReferencia[item]; ok {
+		return v
+	}
+	return ITENS[item].Preco
+}
+
+// FaixaDePreco devolve os limites [min, max] permitidos para anúncios e encomendas de um item.
+func FaixaDePreco(item string) (int, int) {
+	it := ITENS[item]
+	minP := it.Preco / 2
+	if minP < 1 {
+		minP = 1
+	}
+	maxP := 4 * ValorReferencia(item)
+	if maxP < 25 {
+		maxP = 25
+	}
+	return minP, maxP
 }

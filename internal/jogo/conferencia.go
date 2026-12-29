@@ -52,7 +52,7 @@ type faixa struct {
 }
 
 var passosViagem = map[string]bool{
-	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "entregar_parcial": true, "evento": true, "desafio": true,
+	"coletar": true, "cacar": true, "ir": true, "seguir": true, "entregar_contratos": true, "entregar_parcial": true, "evento": true, "desafio": true, "masmorra": true,
 }
 
 var itensDeCriatura = func() map[string]bool {
@@ -465,6 +465,19 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			for _, i := range ordemItens {
 				de(total, i).max = math.Inf(1)
 			}
+		case "masmorra":
+			if q := masmorraDe(alvoTexto(p)); q != nil {
+				difIdx := 0
+				if p.Dificuldade != nil {
+					if idx, ok := resolverDificuldadeMasmorra(q, *p.Dificuldade); ok {
+						difIdx = idx
+					}
+				}
+				df := q.Dificuldades[difIdx]
+				exigir(PericiaCombate, df.Nivel, fmt.Sprintf("%s (%s)", q.Nome, df.Nome))
+			}
+			xp[PericiaCombate].max = math.Inf(1)
+			ouroMax = math.Inf(1)
 		case "entregar_contratos":
 			if trab.tem() {
 				ouroMax = math.Inf(1)

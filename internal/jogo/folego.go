@@ -6,17 +6,18 @@ import (
 )
 
 // O fôlego é quanto da atividade do dia rende por inteiro. Ele é um só por personagem: pessoa, rotina e
-// agente gastam do mesmo. Só caçar, coletar e fabricar gastam. Contratos, missões e eventos pagam por
-// inteiro, porque já têm o próprio limite.
+// agente gastam do mesmo. Caçar, coletar e fabricar gastam fôlego. Missões da história e eventos não
+// sofrem redução de fôlego; já o ouro e a experiência dos contratos acompanham o fôlego do momento (sem
+// bônus de descanso), preservando a confiança e a contagem de abates em 100%.
 const (
 	horaMs int64 = 3_600_000
 
 	FOLEGO_CHEIO  = 6 * horaMs  // até aqui, no dia, tudo rende 100%
-	FOLEGO_METADE = 10 * horaMs // daqui até aqui, metade; depois, um décimo
+	FOLEGO_METADE = 10 * horaMs // daqui até aqui, metade; depois, 5%
 	DESCANSO_MAX  = 12 * horaMs
 
 	RENDE_METADE   = 0.5
-	RENDE_MINIMO   = 0.1
+	RENDE_MINIMO   = 0.05
 	BONUS_DESCANSO = 0.5 // só na experiência: ouro e itens não recebem, para não inflar a economia
 
 	// danoDeQuemLutou é a parte da vida do chefe que dá direito ao saque.
@@ -188,7 +189,7 @@ func (m *Mundo) parcial(v, r float64) int {
 // veioItem decide se um item sai: com rendimento cheio, sempre.
 func (m *Mundo) veioItem(r Rendimento) bool { return r.Saque >= 1 || m.sorte() < r.Saque }
 
-// pararSemFolego cumpre "sem_folego: parar" (fim das horas cheias) e "sem_folego: minimo" (queda a 10%):
+// pararSemFolego cumpre "sem_folego: parar" (fim das horas cheias) e "sem_folego: minimo" (queda a 5%):
 // guarda tudo no cofre e encerra o plano. Devolve true enquanto cuidar disso.
 func (m *Mundo) pararSemFolego(p *Jogador, e *EstadoPlano, passo Passo) bool {
 	if (e.Plano.SemFolego != "parar" && e.Plano.SemFolego != "minimo") || !acoesQueContam[passo.Acao] || p.Progresso != nil {
@@ -308,20 +309,23 @@ func LinhaDoFolego(m *Mundo, p *Jogador) string {
 func guiaFolego() string {
 	return fmt.Sprintf(`
 - Fôlego: a cada dia, as primeiras %d horas caçando, coletando ou fabricando rendem 100%%; as %d seguintes, %d%%; depois, %d%%. Vale para experiência, ouro e itens, e é um só para você, a rotina e o seu dono. Andar, negociar, conversar e esperar não gastam. Renova às 3 h de Brasília.
-- Sem horas cheias, nem toda coleta rende o item, e o passo coletar só conta as que renderam. A peça fabricada sai sempre inteira. Abates continuam valendo para contratos e missões, que pagam o prêmio inteiro, e o fôlego também não reduz os eventos.
+- Sem horas cheias, nem toda coleta rende o item, e o passo coletar só conta as que renderam. A peça fabricada sai sempre inteira. Abates continuam valendo para contratos e missões. Missões da história pagam sempre o prêmio inteiro; contratos pagam ouro e experiência conforme o fôlego do momento (sem bônus de descanso), mantendo confiança em 100%%, até %d contratos concluídos por dia (%d de Trabalho de fôlego) somando os 8 quadros. Eventos não sofrem redução de fôlego e pagam prêmio até %d vitórias por dia por evento.
 - Vitória cheia: as %d primeiras vitórias do dia, somando chefes do mapa e eventos, pagam de 30 a 60 minutos de caça no seu nível (nunca mais do que um nível), mesmo sem horas cheias, e lutar com o chefe não gasta fôlego. Depois, vale o prêmio comum. Em eventos, só vencer conta; no chefe, é preciso causar ao menos 4%% do dano. Veja quanto vale em eventos(operacao: "detalhe").
-- Horas cheias que sobram viram descanso (até %d horas), que dá %d%% a mais de experiência. Com rendimento baixo, prefira contratos, missões, eventos, mercado e fabricação.`,
-		FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_METADE*100), jsRound(RENDE_MINIMO*100), VITORIAS_CHEIAS, DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100))
+- Horas cheias que sobram viram descanso (até %d horas), que dá %d%% a mais de experiência. Com rendimento baixo, prefira missões, eventos, mercado e masmorras.`,
+		FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_METADE*100), jsRound(RENDE_MINIMO*100), CONTRATOS_POR_DIA, CONTRATOS_GRANDES_POR_DIA, VITORIAS_INTEIRAS, VITORIAS_CHEIAS, DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100))
 }
 
-const guiaPlanosFolego = `
-- sem_folego (opcional, ao lado de repetir): "parar" guarda tudo no cofre e encerra o plano quando as horas cheias (100%) acabam; "minimo" guarda e encerra quando o rendimento cai para o mínimo (10%, após 10 h); "continuar", o padrão, segue com rendimento menor.`
+func guiaPlanosFolego() string {
+	return fmt.Sprintf(`
+- sem_folego (opcional, ao lado de repetir): "parar" guarda tudo no cofre e encerra o plano quando as horas cheias (100%%) acabam; "minimo" guarda e encerra quando o rendimento cai para o mínimo (%d%%, após %d h); "continuar", o padrão, segue com rendimento menor.`,
+		jsRound(RENDE_MINIMO*100), FOLEGO_METADE/horaMs)
+}
 
 // GuiaFolego é a seção da wiki.
 func GuiaFolego() SecaoGuia {
 	return SecaoGuia{ID: "folego", Titulo: "Fôlego e descanso", Texto: []string{
 		fmt.Sprintf("Todo dia você tem %d horas cheias para caçar, coletar e fabricar. Depois delas, por %d horas a experiência, o ouro e os itens vêm pela metade, e então em %d%%. A peça fabricada sai sempre inteira. Andar, conversar e negociar não gastam, e tudo renova às 3 h da manhã de Brasília.", FOLEGO_CHEIO/horaMs, (FOLEGO_METADE-FOLEGO_CHEIO)/horaMs, jsRound(RENDE_MINIMO*100)),
-		fmt.Sprintf("As horas cheias que sobram viram descanso, até %d horas, e o descanso dá %d%% a mais de experiência. O fôlego não reduz contratos, missões nem eventos. Ele é do personagem: você, a rotina e o agente usam o mesmo.", DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100)),
+		fmt.Sprintf("As horas cheias que sobram viram descanso, até %d horas, e o descanso dá %d%% a mais de experiência. O fôlego não reduz missões da história, confiança de contratos nem eventos (que pagam prêmio até %d vitórias por dia por evento); já o ouro e a experiência dos contratos acompanham o fôlego do momento, sem bônus de descanso, com limite de %d contratos concluídos por dia (até %d grandes) somando os 8 quadros. Ele é do personagem: você, a rotina e o agente usam o mesmo.", DESCANSO_MAX/horaMs, jsRound(BONUS_DESCANSO*100), VITORIAS_INTEIRAS, CONTRATOS_POR_DIA, CONTRATOS_GRANDES_POR_DIA),
 		fmt.Sprintf("As %d primeiras vitórias do dia, somando chefes do mapa e eventos, são vitórias cheias: cada uma vale de 30 a 60 minutos de caça no seu nível, sem passar de um nível inteiro. Depois delas, vencer paga o prêmio comum.", VITORIAS_CHEIAS),
 		fmt.Sprintf("A partir do nível %d, cada nível pede 50%% a mais de experiência do que pedia antes. Quem já jogava teve a experiência convertida: ninguém perdeu nível nem o que já tinha andado até o próximo.", NIVEL_DO_CUSTO),
 	}}

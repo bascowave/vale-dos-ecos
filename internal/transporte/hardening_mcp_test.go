@@ -229,6 +229,7 @@ func TestMCPLeiturasForaDaTravaDoMundo(t *testing.T) {
 	// Cria uma oferta no mercado para testar mercado(listar), mercado(listar, item), mercado(minhas) e conferir_plano.
 	mundo.Travar()
 	p := mundo.Entrar(conta)
+	p.D.XP[jogo.PericiaCombate] = jogo.XpDoNivel(7)
 	p.D.Mochila["pao"] = 5
 	if r := mundo.Mercado.Anunciar(p, "pao", 2, 10); !r.Ok {
 		mundo.Destravar()

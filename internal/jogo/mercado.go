@@ -71,11 +71,18 @@ func (m *Mercado) Aberto(p *Jogador, lado Lado, item string) int64 {
 	return s
 }
 
-// PodeComprar é quanto ainda pode comprar deste item agora: o limite conta o que
-// comprou há pouco e o que já encomendou.
+// PodeComprar é quanto ainda pode comprar deste item agora: respeita tanto a janela de 4 h
+// quanto o teto diário (desde 06:00 UTC), contando as encomendas abertas.
 func (m *Mercado) PodeComprar(p *Jogador, item string) int {
-	comprado, _ := m.banco.CompradoDesde(p.D.ID, item, m.mundo.Agora-JANELA_COMPRA)
-	v := int64(LimiteDeCompra(item)) - comprado - m.Aberto(p, LadoCompra, item)
+	aberto := m.Aberto(p, LadoCompra, item)
+	comprado4h, _ := m.banco.CompradoDesde(p.D.ID, item, m.mundo.Agora-JANELA_COMPRA)
+	v4h := int64(LimiteDeCompra(item)) - comprado4h - aberto
+	compradoDia, _ := m.banco.CompradoDesde(p.D.ID, item, InicioDoDia(m.mundo.Agora)-1)
+	vDia := int64(LimiteDeCompraDiario(item)) - compradoDia - aberto
+	v := v4h
+	if vDia < v {
+		v = vDia
+	}
 	if v < 0 {
 		return 0
 	}
@@ -94,23 +101,40 @@ func (m *Mercado) EspacoNoCofre(p *Jogador) int64 {
 	return s
 }
 
+func (m *Mercado) podeNegociar(p *Jogador) string {
+	if m.mundo.Moradores[p.D.ID] {
+		return ""
+	}
+	if soma := SomaDosNiveis(p.D.XP); soma < MERCADO_SOMA_MINIMA {
+		return fmt.Sprintf("O mercado entre jogadores libera a partir de %d níveis somados (você está em %d). Até lá, negocie com a Iara.", MERCADO_SOMA_MINIMA, soma)
+	}
+	return ""
+}
+
 func (m *Mercado) conferir(p *Jogador, item string, quantidade, preco int) string {
 	if !m.mundo.Mapa.NaVila(p.X, p.Y) {
 		return LONGE
 	}
+	if e := m.podeNegociar(p); e != "" {
+		return e
+	}
 	if _, ok := ITENS[item]; !ok {
 		return fmt.Sprintf("Item \"%s\" não existe.", item)
 	}
-	if inteiroOk(quantidade, 2000) && inteiroOk(preco, 1_000_000) {
-		return ""
+	if !inteiroOk(quantidade, 2000) || !inteiroOk(preco, 1_000_000) {
+		return "Quantidade e preço precisam ser inteiros positivos."
 	}
-	return "Quantidade e preço precisam ser inteiros positivos."
+	minP, maxP := FaixaDePreco(item)
+	if preco < minP || preco > maxP {
+		return fmt.Sprintf("O preço de %s precisa ficar entre %d e %d de ouro.", ITENS[item].Nome, minP, maxP)
+	}
+	return ""
 }
 
 func (m *Mercado) barrarCompra(p *Jogador, item string, n int) string {
 	pode := m.PodeComprar(p, item)
 	if int64(n) > int64(pode) {
-		return fmt.Sprintf("O limite é de %d× %s a cada 4 horas, contando as encomendas abertas; agora você pode comprar %d.", LimiteDeCompra(item), ITENS[item].Nome, pode)
+		return fmt.Sprintf("O limite é de %d× %s a cada 4 horas (e %d por dia), contando as encomendas abertas; agora você pode comprar %d.", LimiteDeCompra(item), ITENS[item].Nome, LimiteDeCompraDiario(item), pode)
 	}
 	if int64(n) > m.EspacoNoCofre(p) {
 		return "Seu cofre está cheio."
@@ -217,9 +241,13 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 }
 
 // Fechar fecha negócio direto com um anúncio (compra) ou com uma encomenda (vende).
+// Exige fechar sempre pelo melhor preço ativo de outro dono no livro (evita pular ofertas para transferir ouro).
 func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 	if !m.mundo.Mapa.NaVila(p.X, p.Y) {
 		return Falha(LONGE)
+	}
+	if e := m.podeNegociar(p); e != "" {
+		return Falha(e)
 	}
 	o, ok := m.banco.Oferta(id)
 	if !ok || o.Vence <= m.mundo.Agora {
@@ -230,6 +258,18 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 	}
 	if o.Dono == p.D.ID {
 		return Falha("A oferta é sua; use cancelar.")
+	}
+	melhor, temMelhor, err := m.banco.MelhorPrecoOutro(o.Lado, o.Item, p.D.ID, m.mundo.Agora)
+	if err != nil {
+		return Falha("Erro ao consultar as ofertas do mercado.")
+	}
+	if temMelhor {
+		if o.Lado == LadoVenda && melhor < o.Preco {
+			return Falha(fmt.Sprintf("Há %s à venda mais barato (%d de ouro). Feche pelo menor preço disponível ou faça uma encomenda.", ITENS[o.Item].Nome, melhor))
+		}
+		if o.Lado == LadoCompra && melhor > o.Preco {
+			return Falha(fmt.Sprintf("Há encomenda pagando mais por %s (%d de ouro). Feche pelo maior preço disponível ou anuncie a venda.", ITENS[o.Item].Nome, melhor))
+		}
 	}
 	n := int64(quantidade)
 	if o.Quantidade < n {

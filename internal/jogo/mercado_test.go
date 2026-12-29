@@ -8,10 +8,17 @@ import (
 	"testing"
 )
 
+func liberarMercado(ps ...*Jogador) {
+	for _, p := range ps {
+		p.D.XP[PericiaCombate] = XpDoNivel(7) // soma >= 12 (MERCADO_SOMA_MINIMA)
+	}
+}
+
 func TestMercadoAnunciarEEncomendar(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
 	bia := w.jogador("Bia")
+	liberarMercado(ana, bia)
 	w.mundo.Travar()
 	defer w.mundo.Destravar()
 
@@ -58,6 +65,7 @@ func TestMercadoVendaNaHora(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
 	bia := w.jogador("Bia")
+	liberarMercado(ana, bia)
 	w.mundo.Travar()
 	defer w.mundo.Destravar()
 
@@ -96,6 +104,7 @@ func TestMercadoCancelar(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
 	bia := w.jogador("Bia")
+	liberarMercado(ana, bia)
 	w.mundo.Travar()
 	defer w.mundo.Destravar()
 
@@ -123,6 +132,7 @@ func TestMercadoCancelar(t *testing.T) {
 func TestMercadoLongeEValidacao(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
+	liberarMercado(ana)
 	w.mundo.Travar()
 	defer w.mundo.Destravar()
 
@@ -154,6 +164,7 @@ func TestMercadoResumoEHistorico(t *testing.T) {
 	w := novoMundo(t)
 	ana := w.jogador("Ana")
 	bia := w.jogador("Bia")
+	liberarMercado(ana, bia)
 	w.mundo.Travar()
 	defer w.mundo.Destravar()
 

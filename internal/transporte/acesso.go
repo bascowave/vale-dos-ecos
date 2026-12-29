@@ -23,7 +23,11 @@ var loopbackHosts = map[string]bool{
 	"::1":       true,
 }
 
-const dezMinMs int64 = 600_000
+const (
+	dezMinMs  int64 = 600_000
+	umaHoraMs int64 = 3_600_000
+	umDiaMs   int64 = 86_400_000
+)
 
 // Limitador conta tentativas por chave dentro de uma janela deslizante simples.
 type Limitador struct {
@@ -93,6 +97,56 @@ func (l *Limitador) Excedeu(chave string, limite int) bool {
 	}
 	t.n++
 	return t.n > limite
+}
+
+// Reservar tenta reservar uma vaga dentro da janela sem ultrapassar o limite.
+func (l *Limitador) Reservar(chave string, limite int) bool {
+	if limite <= 0 {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.agora()
+	t := l.contas[chave]
+	if t == nil || now-t.em >= l.janela {
+		t = &tentativa{n: 0, em: now}
+		l.contas[chave] = t
+	}
+	if t.n >= limite {
+		return false
+	}
+	t.n++
+	return true
+}
+
+// Devolver estorna uma vaga reservada quando a operação falha antes de concluir.
+func (l *Limitador) Devolver(chave string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.contas[chave]
+	if t == nil {
+		return
+	}
+	if t.n > 1 {
+		t.n--
+	} else {
+		delete(l.contas, chave)
+	}
+}
+
+// EsperaSegundos devolve quantos segundos faltam para a janela da chave expirar (mínimo 1).
+func (l *Limitador) EsperaSegundos(chave string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.contas[chave]
+	if t == nil {
+		return int(l.janela / 1000)
+	}
+	falta := l.janela - (l.agora() - t.em)
+	if falta <= 1000 {
+		return 1
+	}
+	return int((falta + 999) / 1000)
 }
 
 // Esquecer limpa o contador de uma chave.

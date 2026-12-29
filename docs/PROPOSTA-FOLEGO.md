@@ -19,7 +19,7 @@ Aumentar só as quantidades não resolve: a IA não se cansa, e o peso cai em qu
 |---|---|
 | Primeiras 6 horas | 100% |
 | Próximas 4 horas | 50% |
-| Depois de 10 horas | 10% |
+| Depois de 10 horas | 5% (ajustado em 28/12/2026; antes era 10%) |
 
 - **Gasta fôlego:** caçar, coletar e fabricar.
 - **Não gasta:** andar, conversar, negociar, usar o cofre e ficar parado.
@@ -38,9 +38,12 @@ O descanso substitui a ideia inicial de acumular horas cheias, que não ajudava 
 | Caça | experiência, ouro e chance de saque caem |
 | Coleta | a experiência cai, e nem toda coleta rende o item |
 | Fabricação | só a experiência cai; a peça sai inteira, para não destruir material |
-| Contratos e missões | prêmio inteiro, porque já são limitados |
+| Contratos | ouro e experiência acompanham o fôlego do momento (sem bônus de descanso); confiança e abates ficam em 100%; limite de 6 concluídos/dia somando os 8 quadros (até 2 grandes) |
+| Missões da história | prêmio inteiro (capítulos únicos) |
+| Revanches de desafios | gastam fôlego e seguem o rendimento (sem piso mínimo de 1 item); limite de 3 revanches premiadas/dia entre os 24 desafios, com escala de vida e ataque para veteranos |
 | Chefes do mapa | vitória cheia nas 2 primeiras do dia, que também não gastam fôlego; depois, seguem o fôlego |
-| Eventos | vitória cheia nas mesmas 2 do dia; depois, o prêmio comum de sempre |
+| Eventos (Lobo Alfa / Invasão) | vitória cheia nas mesmas 2 do dia; prêmio comum até a 3ª vitória do dia por evento; a partir da 4ª, 0 prêmio (participação livre para ajudar e melhorar pontos semanais) |
+| Masmorras (`MASMORRAS=1`) | 0 fôlego e 2 prêmios/dia independentes das vitórias cheias (dia vira às 06:00 UTC) |
 
 Abates continuam contando para missões e contratos, mesmo sem fôlego.
 
@@ -48,7 +51,7 @@ Abates continuam contando para missões e contratos, mesmo sem fôlego.
 
 - As regras estão em `internal/jogo/folego.go`, com os números no topo do arquivo.
 - Num plano, `coletar 40` quer dizer 40 itens. Sem horas cheias, ele continua até juntar os 40.
-- O plano aceita `sem_folego: "parar"`, que guarda tudo no cofre e encerra quando as horas cheias acabam. A mesma opção existe na rotina.
+- O plano aceita `sem_folego: "parar"` (guarda tudo no cofre e encerra quando as horas cheias acabam) e `sem_folego: "minimo"` (guarda e encerra quando o rendimento cai para o mínimo de 5%, após 10 h). As mesmas opções existem na rotina.
 - Moradores não têm fôlego, para não faltar oferta no mercado.
 - Fichas antigas começam com o dia cheio e sem descanso.
 - A previsão de ganho do plano ainda supõe rendimento cheio, e avisa isso.
@@ -228,3 +231,37 @@ Consultadas pelos resumos da busca, não pelas páginas completas.
 4. Missões mais difíceis e recursos intermediários.
 
 Os passos 1 a 3 devem ir ao ar juntos: o custo maior sozinho prejudica quem joga pouco.
+
+---
+
+## Atualização de balanceamento 24/7 (28/12/2026)
+
+Na auditoria de uso 24/7 por agentes MCP com `FOLEGO=1`, `EVENTOS=1` e `CONQUISTAS=1`, uma conta otimizada chegava a `15,34 h` equivalentes de caça nível 40 por dia (`~3,50×` um humano ativo de 2 h/dia e `~2,05×` um humano de 4 h/dia), somando atividades imunes ou fora de proporção ao fôlego. Em conjunto com o endurecimento técnico do PR #102 (`sem_folego: "minimo"`, evento `folego` no `aguardar`, fechamento de kiting de fôlego no combate e remoção do piso mínimo de 1 item na revanche), entrou o pacote de balanceamento abaixo com **0% de impacto negativo em humanos de 1–4 h/dia**:
+
+### Regras ajustadas
+
+1. **Piso pós-10 h reduzido para 5% (`RENDE_MINIMO = 0.05`):** mantendo agentes ativos livres sob o fôlego (sem trava rígida de 12 h), o grind residual das 14 h finais cai de `1,40 h` para `0,70 h` equivalentes/dia (`8,0 h → 8,70 h` em 24 h de grind puro). Quem quer encerrar ao bater o mínimo usa `sem_folego: "minimo"`.
+2. **Contratos diários (`CONTRATOS_POR_DIA = 6`, `CONTRATOS_GRANDES_POR_DIA = 2`):** cota global somando os 8 quadros (renova às 06:00 UTC / 03:00 BRT); contratos já aceitos ficam preservados para entrega no dia seguinte. Na conclusão, ouro e experiência escalam por `f.rende()` (sem `+50%` do descanso), mantendo confiança, contagem de abates e missões únicas da história em `100%`. Fabricação mantém a peça sempre `100%` inteira.
+3. **Lobo Alfa e eventos (`VITORIAS_INTEIRAS = 3`):** após a 3ª vitória diária por modelo de evento, `SortearPremio` e `Eventos.terminar` não geram prêmio (acaba o ramo infinito a 50% das ~19 repetições extras). O jogador pode continuar participando para ajudar colegas e melhorar suas 3 melhores marcas semanais de Pontos de Eco. Em `feitos.go`, a contagem de `evento:<modelo>` também fica limitada a `3/dia`, alinhada ao dia do jogo (`InicioDoDia`, 06:00 UTC).
+4. **Revanches de desafios (`REVANCHES_POR_DIA = 3` + escala de veterano):** limite diário de 3 revanches premiadas escolhidas livremente entre os 24 desafios (máx. 1× por desafio/dia). Em lutas de revanche (`!NaEtapa`), vida e dano recebido escalam acima do nível do desafio via `ataqueDeReferencia` e `aguentaDeReferencia`, evitando que nível 40 limpe desafios de nível 8–20 em poucos segundos. Colegas de grupo que já concluíram o capítulo podem ajudar numa revanche mesmo sem cota premiada (sem prêmio e sem gastar fôlego); etapas de missão da história continuam estritas a quem está na etapa (sem carregamento por veteranos).
+5. **Mercado e cadastros anti-transferência de ouro:**
+   - `Mercado.Fechar` exige o melhor preço ativo de outro dono no livro em ambos os lados (recusa comprar oferta mais cara havendo venda mais barata, e recusa vender para encomenda mais barata havendo compra mais alta).
+   - `conferir()` aplica faixa de preço por item: `[max(1, floor(0,5 × Preco)), max(25, 4 × ValorReferencia)]`, onde `ValorReferencia = max(Preco, Loja, custo de forja)`.
+   - `LimiteDeCompra` / `LimiteDeCompraDiario`: `300 / 4 h` e `1.000 / dia` para consumíveis e materiais; `4 / 4 h` e `8 / dia` para equipamentos e troféus.
+   - `MERCADO_SOMA_MINIMA = 12`: anunciar, encomendar e fechar no mercado entre jogadores liberam a partir da soma de níveis 12 (moradores isentos; consulta, cancelamento e Iara livres desde o início).
+   - `/api/registrar` ganha limites próprios por IP (`3/IP/hora` e `5/IP/dia`, com estorno em falhas antes de gravar), separados do limite de tentativas de login (`20/IP/10 min`).
+6. **Masmorras (`MASMORRAS=1`):**
+   - Mantém `PREMIOS_DE_MASMORRA = 2/dia` independentes das vitórias cheias e sem custo de fôlego, com dia alinhado a `InicioDoDia` (06:00 UTC) em `feitos.go`.
+   - **Covil das Raízes (Pesadelo):** 50% peça de estelita / 50% `4× barra_estelar + 1.000 ouro` (Normal e Difícil permanecem 100% peça).
+   - **Paridade MCP:** `observar` expõe entradas, níveis, prêmios restantes (`0..2`) e salas do grupo (sem telégrafos nem estado interno de luta); o passo de plano `masmorra{alvo, dificuldade?, time?}` caminha até a entrada, entra/cria a sala e luta conduzido pelo mesmo piloto dos companheiros (`350 ms`, `0,75` de atenção), usando o equipamento, desgaste, comida e instintos reais do personagem.
+
+### Impacto diário consolidado (horas equiv. de caça Nv 40, `136.000 XP/h`)
+
+| Perfil | Antes (`main`) | Depois (piso 5%) | Depois + Masmorras |
+|---|---:|---:|---:|
+| Agente 24/7 otimizado | `15,34 h` | **`11,59 h`** (`-24,4%`) | `11,77 h` |
+| Humano 2 h/dia ativo (descanso + 4 contr. + 1 VC + 2 rev.) | `4,38 h` | `4,38 h` (`0%`) | `4,56 h` |
+| Humano 4 h/dia ativo (descanso + 6 contr. + 2 VC + 3 rev.) | `7,48 h` | `7,48 h` (`0%`) | `7,66 h` |
+| Razão 24/7 ÷ Humano 2 h ativo | `3,50×` | **`2,65×`** | **`2,58×`** |
+| Razão 24/7 ÷ Humano 4 h ativo | `2,05×` | **`1,55×`** | **`1,54×`** |
+| Razão 24/7 ÷ Humano 6 h cheias | `1,68×` | **`1,27×`** | **`1,26×`** |

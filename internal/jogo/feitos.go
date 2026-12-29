@@ -229,7 +229,6 @@ const (
 	pertoDoChefe  = 12
 	tentarDeNovo  = int64(5000)
 	pausaDoRitmo  = int64(5 * 60_000)
-	msDiaFeitos   = int64(86_400_000)
 	ativoMsFeitos = int64(30 * 86_400_000)
 )
 
@@ -350,7 +349,11 @@ func ContarOcorrencias(l []ResultadoOcorrencia) map[string]Contador {
 		}
 		if o.Categoria != "masmorra" {
 			if o.Venceu {
-				somar("evento:" + o.Modelo)
+				dia := fmt.Sprintf("ev:%s|%d", o.Modelo, InicioDoDia(o.Em))
+				porDia[dia]++
+				if porDia[dia] <= VITORIAS_INTEIRAS {
+					somar("evento:" + o.Modelo)
+				}
 			}
 			continue
 		}
@@ -358,10 +361,7 @@ func ContarOcorrencias(l []ResultadoOcorrencia) map[string]Contador {
 		if !o.Venceu {
 			continue
 		}
-		dia := fmt.Sprintf("%s|%d", o.Modelo, o.Em/msDiaFeitos)
-		if o.Em < 0 && o.Em%msDiaFeitos != 0 {
-			dia = fmt.Sprintf("%s|%d", o.Modelo, o.Em/msDiaFeitos-1)
-		}
+		dia := fmt.Sprintf("ms:%s|%d", o.Modelo, InicioDoDia(o.Em))
 		porDia[dia]++
 		if porDia[dia] <= MASMORRAS_POR_DIA {
 			somar("masmorra:" + o.Modelo)
