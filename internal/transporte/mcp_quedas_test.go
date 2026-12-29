@@ -54,6 +54,14 @@ func TestMCPPlanoNovoContaAQuedaNaoLida(t *testing.T) {
 	}
 
 	st.srv.mundo.Travar()
+	delete(m.cursores, conta) // como depois de um reinício do servidor
+	st.srv.mundo.Evento(st.srv.mundo.Entrar(conta), "morte", "Urso derrubou você.")
+	st.srv.mundo.Destravar()
+	if s := executar(); !strings.Contains(s, "Urso derrubou você.") {
+		t.Fatalf("a queda depois do reinício se perdeu: %s", s)
+	}
+
+	st.srv.mundo.Travar()
 	p := st.srv.mundo.Entrar(conta)
 	p.D.Grimorio = map[string]jogo.Plano{"rotina": p.D.Plano.Plano}
 	st.srv.mundo.Evento(p, "evento_cancelado", "Lobo Alfa foi cancelado.")

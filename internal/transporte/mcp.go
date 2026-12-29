@@ -484,10 +484,7 @@ func recentesComQuedas(l []jogo.Evento, max int) []jogo.Evento {
 // quedasNaoVistas são as quedas e os fins de evento que o agente ainda não leu. Um plano novo zera o diário dele, e
 // sem isto a notícia se perderia. Sob a trava do mundo.
 func (m *Mcp) quedasNaoVistas(p *jogo.Jogador) []string {
-	c, leu := m.cursores[p.D.ID]
-	if !leu {
-		return nil
-	}
+	c := m.cursores[p.D.ID] // zero depois de um reinício do servidor: nada do diário foi lido ainda
 	var out []string
 	for _, e := range p.Eventos {
 		if e.Seq > c && naoPodeSumir[e.Tipo] {
@@ -507,7 +504,7 @@ func (m *Mcp) comecarPlano(p *jogo.Jogador) []string {
 	m.zerar(p)
 	partes := []string{m.situacao(p)}
 	if len(perdidas) > 0 {
-		partes = append(partes, "Antes deste plano, desde a sua última consulta:")
+		partes = append(partes, "Antes deste plano:")
 		partes = append(partes, perdidas...)
 	}
 	return partes
