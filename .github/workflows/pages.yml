@@ -23,7 +23,7 @@ jobs:
        (github.event.workflow_run.event == 'push' &&
         github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     environment: production
     steps:
       - uses: actions/checkout@v4
@@ -57,28 +57,9 @@ jobs:
             exit 1
           fi
 
-      - name: Aguardar backend Go atualizar e estabilizar na origem
-        run: |
-          echo "Aguardando build e recriação do container Go no Dokploy (60s)..."
-          sleep 60
-          ok=0
-          for tentativa in $(seq 1 30); do
-            code=$(curl -sS -o /tmp/estado.json -w "%{http_code}" --max-time 10 https://origem.valedosecos.com/api/estado || echo "000")
-            if [ "$code" = "200" ]; then
-              ok=$((ok + 1))
-              echo "[$tentativa] /api/estado HTTP 200 ($ok/3)"
-              if [ "$ok" -ge 3 ]; then
-                echo "Backend Go saudável em https://origem.valedosecos.com"
-                exit 0
-              fi
-            else
-              ok=0
-              echo "[$tentativa] /api/estado HTTP $code — aguardando..."
-            fi
-            sleep 3
-          done
-          echo "::error::Backend não estabilizou em https://origem.valedosecos.com/api/estado."
-          exit 1
+      # Só publica o site quando a origem já serve a mesma versão; se o build do Dokploy falhar, para aqui.
+      - name: Aguardar a origem servir esta versão
+        run: node deploy/cloudflare-pages/conferir_origem.mjs dist/cloudflare-pages https://origem.valedosecos.com 720
 
       - name: Publicar no Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
