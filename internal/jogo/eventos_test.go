@@ -115,11 +115,15 @@ func TestEventosLoboAlfaVitoriaEscalaEPassante(t *testing.T) {
 			}
 			ouroAntes[i] = p.D.Ouro
 			w.mundo.Premios.Pagar(p)
-		}
-		w.avancar(5)
-		for i, p := range g {
 			if p.D.Ouro != ouroAntes[i] {
 				t.Fatalf("pagar de novo mudou ouro: %d -> %d", ouroAntes[i], p.D.Ouro)
+			}
+		}
+		// Com o mundo andando, o ouro pode subir pela caça a um lobo comum; fragmento só vem do prêmio.
+		w.avancar(5)
+		for i, p := range g {
+			if p.D.Fragmentos != 1 {
+				t.Fatalf("n=%d i=%d: prêmio pago de novo, fragmentos=%d", tc.n, i, p.D.Fragmentos)
 			}
 		}
 		_ = w.banco.Fechar()
