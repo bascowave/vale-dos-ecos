@@ -148,31 +148,84 @@ func (b *Banco) UsarCurva(doFolego bool) (int, error) {
 		if err := linhas.Close(); err != nil {
 			return err
 		}
-		if len(novas) == 0 {
-			return nil
-		}
-		stmtP, err := b.prepare(ctx, `UPDATE personagens SET dados = ? WHERE id = ?`)
-		if err != nil {
-			return err
-		}
-		defer stmtP.Close()
-		stmtR, err := b.prepare(ctx, `INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
-			ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
-		if err != nil {
-			return err
-		}
-		defer stmtR.Close()
-		for _, f := range novas {
-			if _, err := stmtP.ExecContext(ctx, f.texto, f.id); err != nil {
+		if len(novas) > 0 {
+			stmtP, err := b.prepare(ctx, `UPDATE personagens SET dados = ? WHERE id = ?`)
+			if err != nil {
 				return err
 			}
-			if f.okResumo {
-				if _, err := stmtR.ExecContext(ctx, f.id, f.nome, f.soma, f.compacto, f.salvo); err != nil {
+			defer stmtP.Close()
+			stmtR, err := b.prepare(ctx, `INSERT INTO ranking_resumo (conta, nome, soma_niveis, dados_ranking, salvo) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT (conta) DO UPDATE SET nome = excluded.nome, soma_niveis = excluded.soma_niveis, dados_ranking = excluded.dados_ranking, salvo = excluded.salvo`)
+			if err != nil {
+				return err
+			}
+			defer stmtR.Close()
+			for _, f := range novas {
+				if _, err := stmtP.ExecContext(ctx, f.texto, f.id); err != nil {
+					return err
+				}
+				if f.okResumo {
+					if _, err := stmtR.ExecContext(ctx, f.id, f.nome, f.soma, f.compacto, f.salvo); err != nil {
+						return err
+					}
+				}
+			}
+			n = len(novas)
+		}
+		// Atualiza soma_niveis em ranking_resumo caso o teto de nível tenha mudado (ex.: 40 -> 50)
+		// para contas já na curva certa que acumularam XP além do teto anterior.
+		type resumoDesatualizado struct {
+			conta    int64
+			soma     int
+			compacto string
+		}
+		linhasR, err := b.query(`SELECT conta, soma_niveis, dados_ranking FROM ranking_resumo`)
+		if err != nil {
+			return err
+		}
+		var atualizar []resumoDesatualizado
+		for linhasR.Next() {
+			var conta int64
+			var somaSalva int
+			var raw string
+			if err := linhasR.Scan(&conta, &somaSalva, &raw); err != nil {
+				_ = linhasR.Close()
+				return err
+			}
+			var r resumoRankingJSON
+			if err := json.Unmarshal([]byte(raw), &r); err != nil || len(r.XP) == 0 {
+				continue
+			}
+			somaNova := somaDosNiveisNaCurva(r.XP, para)
+			if somaNova == somaSalva && r.SomaNiveis == somaNova {
+				continue
+			}
+			r.SomaNiveis = somaNova
+			buf, err := json.Marshal(r)
+			if err != nil {
+				continue
+			}
+			atualizar = append(atualizar, resumoDesatualizado{conta: conta, soma: somaNova, compacto: string(buf)})
+		}
+		if err := linhasR.Err(); err != nil {
+			_ = linhasR.Close()
+			return err
+		}
+		if err := linhasR.Close(); err != nil {
+			return err
+		}
+		if len(atualizar) > 0 {
+			stmtU, err := b.prepare(ctx, `UPDATE ranking_resumo SET soma_niveis = ?, dados_ranking = ? WHERE conta = ?`)
+			if err != nil {
+				return err
+			}
+			defer stmtU.Close()
+			for _, u := range atualizar {
+				if _, err := stmtU.ExecContext(ctx, u.soma, u.compacto, u.conta); err != nil {
 					return err
 				}
 			}
 		}
-		n = len(novas)
 		return nil
 	})
 	if err != nil {

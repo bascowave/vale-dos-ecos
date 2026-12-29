@@ -237,7 +237,7 @@ func TestServidorIntegracao(t *testing.T) {
 		if err := json.Unmarshal(b, &w); err != nil {
 			t.Fatal(err)
 		}
-		if w["lado"] != float64(160) {
+		if w["lado"] != float64(jogo.MAPA_LADO) {
 			t.Fatalf("lado: %v", w["lado"])
 		}
 		for _, k := range []string{"lugares", "itens", "criaturas", "receitas", "textos"} {

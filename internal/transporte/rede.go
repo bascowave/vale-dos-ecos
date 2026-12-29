@@ -646,10 +646,10 @@ func validarPassoJSON(p jogo.Passo) bool {
 	if p.Preco != nil && (*p.Preco < 1 || *p.Preco > 1_000_000) {
 		return false
 	}
-	if p.X != nil && (*p.X < 0 || *p.X > 159) {
+	if p.X != nil && (*p.X < 0 || *p.X >= jogo.MAPA_LADO) {
 		return false
 	}
-	if p.Y != nil && (*p.Y < 0 || *p.Y > 159) {
+	if p.Y != nil && (*p.Y < 0 || *p.Y >= jogo.MAPA_LADO) {
 		return false
 	}
 	if p.Segundos != nil && (*p.Segundos < 1 || *p.Segundos > 43_200) {
@@ -818,10 +818,10 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 			return nil, nil, false
 		}
 	case "ir":
-		if _, ok := inteiroMsg(m, "x", 0, 159); !ok {
+		if _, ok := inteiroMsg(m, "x", 0, jogo.MAPA_LADO-1); !ok {
 			return nil, nil, false
 		}
-		if _, ok := inteiroMsg(m, "y", 0, 159); !ok {
+		if _, ok := inteiroMsg(m, "y", 0, jogo.MAPA_LADO-1); !ok {
 			return nil, nil, false
 		}
 	case "alvo":

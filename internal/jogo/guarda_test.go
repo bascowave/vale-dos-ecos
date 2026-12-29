@@ -19,7 +19,7 @@ func TestGuardaPadroesEValidacao(t *testing.T) {
 	invalidas := []Guarda{
 		{Regioes: []string{}, AcimaDoNivel: 3, ComidaAlvo: 10, SemComida: "voltar"},
 		{Regioes: []string{"a", "b", "c", "d", "e", "f", "g"}, AcimaDoNivel: 3, ComidaAlvo: 10, SemComida: "voltar"},
-		{AcimaDoNivel: 41, ComidaAlvo: 10, SemComida: "voltar"},
+		{AcimaDoNivel: NIVEL_MAXIMO + 1, ComidaAlvo: 10, SemComida: "voltar"},
 		{AcimaDoNivel: 3, ComidaAlvo: 0, SemComida: "voltar"},
 		{AcimaDoNivel: 3, ComidaAlvo: 10, SemComida: "fugir"},
 	}

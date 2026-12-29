@@ -817,7 +817,12 @@ func (f *Feitos) Foto(contas []int64) func() {
 // Entrou marca o jogador para conferência no fim do tick.
 func (f *Feitos) Entrou(p *Jogador) {
 	if p.D.Feitos != nil {
-		IniciarFeitos(p.D, f.mundo.Agora)
+		df := IniciarFeitos(p.D, f.mundo.Agora)
+		lado := (f.mundo.Mapa.Lado + ladoQuadrante - 1) / ladoQuadrante
+		if novo, mudou := remaparQuadrantes(df.Quadrantes, lado); mudou {
+			df.Quadrantes = novo
+			MarcarDBSujo(p)
+		}
 	}
 	f.chegaram[p] = true
 }
@@ -894,6 +899,34 @@ func (f *Feitos) Permaneceu(p *Jogador) {
 	}
 }
 
+// remaparQuadrantes converte um mapa de bits hexadecimal 20×20 (mapa 160×160, 100 nibbles)
+// para a grade atual (ex.: 24×24 no mapa 192×192, 144 nibbles) sem deslocar nem perder quadrantes já visitados.
+func remaparQuadrantes(h string, ladoNovo int) (string, bool) {
+	const ladoAntigo = mapaLadoOriginal / ladoQuadrante
+	const nHexAntigo = (ladoAntigo*ladoAntigo + 3) / 4
+	if ladoNovo <= ladoAntigo || len(h) != nHexAntigo || !reHex.MatchString(h) {
+		return h, false
+	}
+	nHexNovo := (ladoNovo*ladoNovo + 3) / 4
+	nibbles := make([]byte, nHexNovo)
+	for qOld := 0; qOld < ladoAntigo*ladoAntigo; qOld++ {
+		dig, _ := strconv.ParseInt(h[qOld>>2:(qOld>>2)+1], 16, 64)
+		if int(dig)&(1<<(qOld&3)) == 0 {
+			continue
+		}
+		qx, qy := qOld%ladoAntigo, qOld/ladoAntigo
+		qNew := qy*ladoNovo + qx
+		nibbles[qNew>>2] |= 1 << (qNew & 3)
+	}
+	const hexChars = "0123456789abcdef"
+	var b strings.Builder
+	b.Grow(nHexNovo)
+	for _, nib := range nibbles {
+		b.WriteByte(hexChars[nib&0x0f])
+	}
+	return b.String(), true
+}
+
 // Pisou marca o quadrante 8x8 atual no mapa de bits hexadecimal do personagem.
 func (f *Feitos) Pisou(p *Jogador) {
 	lado := (f.mundo.Mapa.Lado + ladoQuadrante - 1) / ladoQuadrante
@@ -909,6 +942,11 @@ func (f *Feitos) Pisou(p *Jogador) {
 	}
 	nHex := (lado*lado + 3) / 4
 	h := df.Quadrantes
+	if novo, mudou := remaparQuadrantes(h, lado); mudou {
+		h = novo
+		df.Quadrantes = novo
+		MarcarDBSujo(p)
+	}
 	if h == "" || !reHex.MatchString(h) || len(h) < nHex {
 		var b strings.Builder
 		b.Grow(nHex)

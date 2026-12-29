@@ -357,7 +357,7 @@ var RECEITAS, ordemReceitas = montarMapa([]par[Receita]{
 	{"foice_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 2600, Ingredientes: map[string]int{"barra_estelar": 2, "madeira_cedro": 2, "carapaca": 2}}},
 })
 
-const NIVEL_MAXIMO = 40
+const NIVEL_MAXIMO = 50
 
 func NivelDoXp(xp int) int {
 	n := 1
@@ -389,6 +389,7 @@ var PATENTES = []Patente{
 	{Nome: "Veterano", Soma: 110},
 	{Nome: "Mestre", Soma: 170},
 	{Nome: "Lenda do Vale", Soma: 240},
+	{Nome: "Voz do Vale", Soma: 300},
 }
 
 // PatenteDaSoma devolve o índice da última patente alcançada, ou -1.
@@ -421,7 +422,7 @@ const (
 )
 
 // PRECO_ALFORJES: cada ampliação custa mais: é o principal ralo de ouro.
-var PRECO_ALFORJES = []int{150, 500, 1500, 4000}
+var PRECO_ALFORJES = []int{150, 500, 1500, 4000, 10000, 25000}
 
 var TAMANHOS = []string{"Serviço", "Empreitada", "Trabalho de fôlego"}
 
