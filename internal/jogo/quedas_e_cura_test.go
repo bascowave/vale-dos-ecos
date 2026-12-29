@@ -62,6 +62,42 @@ func TestQuedaAntesDoRecomecoApareceNoFim(t *testing.T) {
 	exigir(t, !w.mundo.Eventos.Contou(o.ID, p.D.ID))
 }
 
+// Desistir depois de cair não apaga a queda, mas a pessoa deixa de contar como inscrita.
+func TestSairDepoisDaQuedaGuardaORegistro(t *testing.T) {
+	w, p, o := noAlfa(t)
+	w.mundo.derrubar(p, "lobo_alfa")
+	w.mundo.Eventos.reabrir(o)
+	if r := w.mundo.Eventos.Sair(p, o.ID); !r.Ok {
+		t.Fatal(r.Erro)
+	}
+	w.mundo.Eventos.reabrir(o)
+	exigir(t, !w.mundo.Eventos.Inscrito(o.ID, p.D.ID))
+	w.mundo.Eventos.cancelar(o, "Ninguém apareceu.")
+	exigir(t, o.Motivo == "Ninguém apareceu.", o.Motivo)
+	l, _ := w.banco.UltimasParticipacoes(p.D.ID, 8)
+	exigir(t, len(l) == 1 && l[0].Mortes == 1 && l[0].Pontos == 0, l)
+}
+
+// O servidor que volta depois de muito tempo cancela o evento ao carregar, e o inscrito acha o motivo.
+func TestCancelarAoCarregarDeixaRastro(t *testing.T) {
+	arq := filepath.Join(t.TempDir(), "fora.db")
+	w := novoMundoArquivo(t, arq, 7, 1_800_000_000_000, true)
+	p := w.jogador("Fica")
+	prepararJogadorEvento(w.mundo, p, 10)
+	o := abrirEvento(w, ModeloLoboAlfa)
+	if r := w.mundo.Eventos.Inscrever(p, o.ID); !r.Ok {
+		t.Fatal(r.Erro)
+	}
+	conta, agora := p.D.ID, w.mundo.Agora
+	_ = w.banco.Fechar()
+	w2 := novoMundoArquivo(t, arq, 8, agora+eventoDiaMs, true)
+	defer w2.banco.Fechar()
+	l, err := w2.banco.UltimasParticipacoes(conta, 8)
+	exigir(t, err == nil && len(l) == 1 && l[0].Estado == "cancelada", l, err)
+	motivos, _ := w2.banco.MotivosDosEventos(conta, 8)
+	exigir(t, motivos[o.ID] == "O servidor ficou fora do ar. Inscritos: 1.", motivos)
+}
+
 // Uma conta apagada depois da inscrição não pode travar o fechamento do evento.
 func TestCancelarComContaApagadaFecha(t *testing.T) {
 	w := novoMundoArquivo(t, filepath.Join(t.TempDir(), "apagada.db"), 7, 1_800_000_000_000, true)
@@ -118,7 +154,7 @@ func TestRecuoRepetidoNoEventoAvisaCuraFraca(t *testing.T) {
 	p.D.Plano.Plano.Passos = []Passo{{Acao: "evento", Alvo: ptrStr("lobo_alfa")}}
 	avisos := func() (n int) {
 		for _, e := range p.Eventos {
-			if e.Tipo == "aviso" && strings.Contains(e.Texto, "Segundo recuo") {
+			if e.Tipo == "aviso" && strings.Contains(e.Texto, "Recuo nº") {
 				n++
 			}
 		}
@@ -131,17 +167,21 @@ func TestRecuoRepetidoNoEventoAvisaCuraFraca(t *testing.T) {
 	w.mundo.avisarCuraFraca(p, 70)
 	exigir(t, avisos() == 1, "avisa uma vez por evento", avisos())
 
-	p.D.Plano.FugasNoEvento = 1
+	p.D.Plano.FugasNoEvento, p.D.Plano.CuraFracaDita = 1, false
 	p.D.Mochila["elixir"] = 1
 	w.mundo.avisarCuraFraca(p, 70)
 	exigir(t, avisos() == 1, "com cura que acompanha, não avisa")
-
-	p.D.Plano.FugasNoEvento = 0
 	p.D.Mochila = map[string]int{"pao": 30}
+	w.mundo.avisarCuraFraca(p, 0)
+	exigir(t, avisos() == 1, "sem dano no momento, ainda não dá para dizer")
+	w.mundo.avisarCuraFraca(p, 70)
+	exigir(t, avisos() == 2, "um recuo sem dano não cala os seguintes")
+
+	p.D.Plano.FugasNoEvento, p.D.Plano.CuraFracaDita = 0, false
 	atacado(w, p)
 	for i := 0; i < 2; i++ {
 		p.D.Vida, p.Fuga, p.ComerEm = 60, false, w.mundo.Agora+2000
 		w.mundo.instintos(p)
 	}
-	exigir(t, p.D.Plano.FugasNoEvento == 2 && avisos() == 2, "o recuo de verdade também conta", p.D.Plano.FugasNoEvento, avisos())
+	exigir(t, p.D.Plano.FugasNoEvento == 2 && avisos() == 3, "o recuo de verdade também conta", p.D.Plano.FugasNoEvento, avisos())
 }

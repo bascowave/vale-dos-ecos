@@ -4555,6 +4555,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.Ocorrencia = ""
 	e.SalaMasmorra = 0
 	e.FugasNoEvento = 0
+	e.CuraFracaDita = false
 	e.Indice++
 	e.Feito = 0
 	e.FugasSemComida = 0

@@ -575,7 +575,7 @@ func (ev *Eventos) Sair(p *Jogador, id string) Resultado {
 	if o == nil || i == nil || i.Saiu {
 		return Falha("Você não está nesse evento.")
 	}
-	if i.Contado {
+	if i.Contado || i.Quedas > 0 {
 		i.Saiu = true
 	} else {
 		delete(o.Inscritos, p.D.ID)
@@ -865,7 +865,7 @@ func (ev *Eventos) iniciar(o *Ocorrencia) {
 func (ev *Eventos) reabrir(o *Ocorrencia) {
 	ev.limpar(o)
 	for id, i := range o.Inscritos {
-		if i.Saiu {
+		if i.Saiu && i.Quedas == 0 {
 			delete(o.Inscritos, id)
 		} else {
 			i.Contado = false
@@ -1505,15 +1505,19 @@ func (ev *Eventos) partes(o *Ocorrencia) map[int64]parteCalculada {
 
 func (ev *Eventos) cancelar(o *Ocorrencia, motivo string) {
 	linhas := []func() error{}
+	inscritos := 0
 	for _, i := range o.Inscritos {
 		if !i.Saiu {
+			inscritos++
+		}
+		if !i.Saiu || i.Quedas > 0 { // quem caiu e saiu também precisa achar a queda
 			linhas = append(linhas, ev.linhaSemLuta(o, i))
 		}
 	}
-	if len(linhas) > 0 {
-		motivo += fmt.Sprintf(" Inscritos: %d.", len(linhas))
+	if inscritos > 0 {
+		motivo += fmt.Sprintf(" Inscritos: %d.", inscritos)
 	}
-	ev.avisar(o, fmt.Sprintf("%s foi cancelado. %s", MODELOS[o.Modelo].Nome, motivo), "ocorrencia")
+	ev.avisar(o, fmt.Sprintf("%s foi cancelado. %s", MODELOS[o.Modelo].Nome, motivo), "evento_cancelado")
 	ev.encerrar(o, EstadoEventoCancelada, motivo, linhas, map[int64]ResultadoEvento{})
 }
 
@@ -1525,8 +1529,9 @@ func (ev *Eventos) linhaSemLuta(o *Ocorrencia, i *InscritoEvento) func() error {
 		l.Modo = ev.modo(p)
 	}
 	return func() error {
-		if !ev.banco.ExisteConta(l.Conta) { // conta apagada depois da inscrição: não pode travar o fechamento
-			return nil
+		existe, err := ev.banco.ExisteConta(l.Conta)
+		if err != nil || !existe { // conta apagada depois da inscrição: não pode travar o fechamento
+			return err
 		}
 		return ev.banco.RegistrarParticipacao(l)
 	}
@@ -1550,7 +1555,7 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 
 	for _, i := range o.Inscritos {
 		if !i.Contado {
-			if i.Quedas > 0 && !i.Saiu { // caiu, a luta recomeçou e outros a terminaram
+			if i.Quedas > 0 { // caiu, a luta recomeçou e outros a terminaram
 				linhas = append(linhas, ev.linhaSemLuta(o, i))
 			}
 			continue

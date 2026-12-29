@@ -190,6 +190,8 @@ type EstadoPlano struct {
 	FugasSemComida int `json:"fugasSemComida,omitempty"`
 	// FugasNoEvento conta os recuos por vida baixa no passo "evento" em curso.
 	FugasNoEvento int `json:"fugasNoEvento,omitempty"`
+	// CuraFracaDita diz que o diário já explicou, neste passo, por que os recuos se repetem.
+	CuraFracaDita bool `json:"curaFracaDita,omitempty"`
 	// SalaMasmorra guarda a sala em curso durante um passo "masmorra".
 	SalaMasmorra uint32 `json:"salaMasmorra,omitempty"`
 }

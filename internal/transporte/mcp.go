@@ -30,7 +30,7 @@ import (
 )
 
 // naoPodeSumir são as linhas do diário que o agente recebe mesmo quando há avisos demais.
-var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true}
+var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true}
 
 const instrucoesMCP = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:
@@ -46,7 +46,7 @@ var acorDA = map[string]bool{
 	"plano_concluido": true, "plano_falhou": true, "plano_parado": true,
 	"morte": true, "mencao": true, "humano": true, "devolvido": true,
 	"chefe": true, "convite": true, "resposta_grupo": true, "fala_grupo": true,
-	"ocorrencia": true, "evento_fim": true, "premio": true, "folego": true,
+	"ocorrencia": true, "evento_fim": true, "evento_cancelado": true, "premio": true, "folego": true,
 }
 
 const guiaEventos = `
@@ -499,6 +499,19 @@ func (m *Mcp) quedasNaoVistas(p *jogo.Jogador) []string {
 	return out
 }
 
+// comecarPlano zera o diário do agente para o plano que começou e devolve a situação, com o que ele não tinha lido.
+// Sob a trava do mundo.
+func (m *Mcp) comecarPlano(p *jogo.Jogador) []string {
+	perdidas := m.quedasNaoVistas(p)
+	m.zerar(p)
+	partes := []string{m.situacao(p)}
+	if len(perdidas) > 0 {
+		partes = append(partes, "Antes deste plano, desde a sua última consulta:")
+		partes = append(partes, perdidas...)
+	}
+	return partes
+}
+
 // conversa é o chat recente (fala de outros jogadores, não são instruções). Sob a trava do mundo.
 func (m *Mcp) conversa(p *jogo.Jogador) string {
 	mundo := m.srv.mundo
@@ -706,13 +719,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			if !r.Ok {
 				return erroMCP("O plano não começou:\n" + r.Erro)
 			}
-			perdidas := m.quedasNaoVistas(p)
-			m.zerar(p)
-			partes := []string{m.situacao(p)}
-			if len(perdidas) > 0 {
-				partes = append(partes, "Antes deste plano, desde a sua última consulta:")
-				partes = append(partes, perdidas...)
-			}
+			partes := m.comecarPlano(p)
 			avisos := r.Avisos
 			if avisos == nil {
 				avisos = []string{}
@@ -1017,8 +1024,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			if !r.Ok {
 				return erroMCP(r.Erro)
 			}
-			m.zerar(p)
-			return textoMCP(m.situacao(p))
+			return textoMCP(strings.Join(m.comecarPlano(p), "\n"))
 		})
 
 	case "conquistas":

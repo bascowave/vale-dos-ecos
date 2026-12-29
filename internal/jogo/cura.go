@@ -147,7 +147,7 @@ func (m *Mundo) motivoDaFuga(p *Jogador, comeu string, antes float64) string {
 	}
 }
 
-// avisarCuraFraca explica, no segundo recuo do mesmo evento, que a comida levada não acompanha o dano. dano é o que
+// avisarCuraFraca explica, a partir do segundo recuo do mesmo evento, que a comida levada não acompanha o dano. dano é o que
 // os inimigos tiravam entre uma mordida e outra quando a pessoa recuou.
 func (m *Mundo) avisarCuraFraca(p *Jogador, dano float64) {
 	e := p.D.Plano
@@ -155,7 +155,7 @@ func (m *Mundo) avisarCuraFraca(p *Jogador, dano float64) {
 		return
 	}
 	e.FugasNoEvento++
-	if e.FugasNoEvento != 2 {
+	if e.FugasNoEvento < 2 || e.CuraFracaDita {
 		return
 	}
 	melhor := ""
@@ -164,7 +164,7 @@ func (m *Mundo) avisarCuraFraca(p *Jogador, dano float64) {
 			melhor = k
 		}
 	}
-	txt := "Segundo recuo neste evento: "
+	txt := fmt.Sprintf("Recuo nº %d neste evento: ", e.FugasNoEvento)
 	if melhor == "" {
 		txt += "não há comida nem poção na mochila."
 	} else {
@@ -178,5 +178,6 @@ func (m *Mundo) avisarCuraFraca(p *Jogador, dano float64) {
 	} else {
 		txt += " Leve comida ou poção antes de voltar."
 	}
+	e.CuraFracaDita = true
 	m.Evento(p, "aviso", txt)
 }

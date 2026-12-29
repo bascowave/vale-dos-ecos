@@ -2468,9 +2468,13 @@ func (b *Banco) ExisteOcorrencia(id string) bool {
 }
 
 // ExisteConta diz se a conta ainda existe.
-func (b *Banco) ExisteConta(conta int64) bool {
+func (b *Banco) ExisteConta(conta int64) (bool, error) {
 	var um int
-	return b.queryRow(`SELECT 1 FROM contas WHERE id = ?`, conta).Scan(&um) == nil
+	err := b.queryRow(`SELECT 1 FROM contas WHERE id = ?`, conta).Scan(&um)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // RegistrarParticipacao grava o resultado de uma conta numa ocorrência.

@@ -285,7 +285,7 @@ function receber(m) {
         if (m.tipo === 'aviso' && /quebrou|para quebrar/i.test(m.texto)) som.perigo('quebra', { dist: 0, canal: 'quebra:eu' });
         else if (m.tipo === 'luta' && /enfureceu/i.test(m.texto)) som.marco('furia', { dist: 0 });
         avisar(m.texto, 'ruim');
-      } else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite', 'ocorrencia', 'folego'].includes(m.tipo)) {
+      } else if (['mercado', 'pedido', 'humano', 'grupo', 'resposta_grupo', 'convite', 'ocorrencia', 'evento_cancelado', 'folego'].includes(m.tipo)) {
         if (m.tipo === 'mercado') som.marco('moedas_venda', { dist: 0 });
         avisar(m.texto);
       }

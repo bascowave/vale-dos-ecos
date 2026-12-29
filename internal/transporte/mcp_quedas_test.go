@@ -50,4 +50,14 @@ func TestMCPPlanoNovoContaAQuedaNaoLida(t *testing.T) {
 	if s := executar(); strings.Contains(s, "Lobo Alfa derrubou você.") {
 		t.Fatalf("a queda foi repetida: %s", s)
 	}
+
+	st.srv.mundo.Travar()
+	p := st.srv.mundo.Entrar(conta)
+	p.D.Grimorio = map[string]jogo.Plano{"rotina": p.D.Plano.Plano}
+	st.srv.mundo.Evento(p, "evento_cancelado", "Lobo Alfa foi cancelado.")
+	st.srv.mundo.Destravar()
+	r := m.chamar("grimorio", map[string]any{"operacao": "executar", "nome": "rotina"}, conta, nil, false, t.Context())
+	if s := r.Content[0]["text"].(string); r.IsError || !strings.Contains(s, "Lobo Alfa foi cancelado.") {
+		t.Fatalf("o plano salvo perdeu o cancelamento: %s", s)
+	}
 }
