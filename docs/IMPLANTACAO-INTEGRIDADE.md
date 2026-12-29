@@ -22,7 +22,7 @@ Na VPS com `deploy/docker-compose.vps.yml` (ou apontando `DATABASE_URL` direta),
 ```
 
 - [ ] Backup `.dump` gerado e validado por `pg_restore --list`, com contagem de personagens conferida (`SELECT COUNT(*) FROM personagens;`).
-- [ ] Cópia levada para fora do servidor (cifrada). Ela contém hashes de senha e de chave: trate como segredo e não ponha no Git.
+- [ ] Cópia levada para fora do servidor (cifrada). Ela contém hashes de senha e de chave: trate como segredo e não ponha no Git. Para cópia off-site automática no Cloudflare R2 (Dokploy ou `backup-pg.sh`), veja [docs/BACKUP-CLOUDFLARE-R2.md](BACKUP-CLOUDFLARE-R2.md).
 
 ### Ambiente com SQLite (`BANCO`)
 

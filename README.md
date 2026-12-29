@@ -350,11 +350,11 @@ Contas, senhas, sessões, chaves, personagens, mercado, conquistas e eventos vã
 
 - Ajuste de banco: [deploy/postgresql.conf](deploy/postgresql.conf) (`max_connections=40`, `shared_buffers=2GB`, `wal_compression=lz4`, autovacuum ajustado aos lotes de 15 s).
 - Proxy reverso: [deploy/Caddyfile](deploy/Caddyfile) (preserva `Host`, headers de segurança e não recomprime estáticos nem `pessoa.bin`).
-- Backup diário verificado (`pg_dump -Fc` + `pg_restore --list`, 7 diários + 4 semanais): [deploy/backup-pg.sh](deploy/backup-pg.sh).
+- Backup diário verificado (`pg_dump -Fc` + `pg_restore --list`, 7 diários + 4 semanais, envio opcional ao Cloudflare R2): [deploy/backup-pg.sh](deploy/backup-pg.sh) e [docs/BACKUP-CLOUDFLARE-R2.md](docs/BACKUP-CLOUDFLARE-R2.md).
 
 **Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Se rodar em contêiner avulso com SQLite, monte um volume em `/app/dados`.
 
-Para bancos SQLite, `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md), o guia de Cloudflare Pages + Dokploy/Traefik em [docs/IMPLANTACAO-CLOUDFLARE-PAGES.md](docs/IMPLANTACAO-CLOUDFLARE-PAGES.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
+Para bancos SQLite, `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md), o guia de Cloudflare Pages + Dokploy/Traefik em [docs/IMPLANTACAO-CLOUDFLARE-PAGES.md](docs/IMPLANTACAO-CLOUDFLARE-PAGES.md), o backup off-site no Cloudflare R2 em [docs/BACKUP-CLOUDFLARE-R2.md](docs/BACKUP-CLOUDFLARE-R2.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
 
 Documentação de engenharia e desempenho: [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md) (especificação do protocolo binário híbrido VEP-v2), [docs/BENCHMARKS-VPS.md](docs/BENCHMARKS-VPS.md) (provas de carga reais com k6 e PostgreSQL em 2 vCPU), [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md) (manual de arquitetura e invariantes).
 

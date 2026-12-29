@@ -79,7 +79,7 @@ deploy/                 stack pronta de produção VPS
   docker-compose.vps.yml  PostgreSQL 17 + vale-dos-ecos + Caddy 2
   postgresql.conf         tuning para 2 vCPU / 12 GB RAM / 100 GB NVMe
   Caddyfile               TLS 1.2/1.3, headers de segurança, proxy WebSocket sem dupla compressão
-  backup-pg.sh            backup pg_dump -Fc verificado com pg_restore --list (7 diários + 4 semanais)
+  backup-pg.sh            backup pg_dump -Fc verificado com pg_restore --list (7 diários + 4 semanais; envio opcional R2/age)
 ```
 
 ## 3. Regras e Invariantes do Protocolo VEP-v2 e Frontend
@@ -164,4 +164,5 @@ O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/t
 - [CLAUDE.md](CLAUDE.md) — resumo executivo e checklist rápido das invariantes.
 - [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md) — especificação completa do protocolo VEP-v2, máquina de estados do cliente e guia de evolução de schema.
 - [docs/BENCHMARKS-VPS.md](docs/BENCHMARKS-VPS.md) — provas de desempenho com k6 + PostgreSQL real em 2 vCPU (Round 1 vs Round 2).
+- [docs/BACKUP-CLOUDFLARE-R2.md](docs/BACKUP-CLOUDFLARE-R2.md) — backup off-site no Cloudflare R2 (Dokploy, Bucket Lock, Lifecycle e `backup-pg.sh`).
 - [CONTRIBUTING.md](CONTRIBUTING.md) — termos de contribuição (licença dupla AGPL-3.0 + comercial).
