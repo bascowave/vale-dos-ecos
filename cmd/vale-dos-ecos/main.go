@@ -4,6 +4,7 @@
 // Ambiente: PORT (3737), HOST (127.0.0.1), DATABASE_URL (PostgreSQL em produção;
 // sobrepõe BANCO), BANCO (dados/vale.db, ":memory:" em memória),
 // MORADORES (10), LIMITE_CONTAS (20), PROXY=1 (confia em X-Forwarded-For),
+// PROXY_SEGREDO (opcional, >= 16 caracteres; autentica X-Vale-Client-IP enviado pela borda, ex.: Cloudflare Pages),
 // URL_PUBLICA (endereço https público; liga OAuth), OAUTH_HOSTS (hosts extras no redirect_uri),
 // HTTP_NA_REDE=1 (só rede de teste), SENHA_SCRYPT (manter|apagar, padrão manter),
 // HIBP_ATIVO (1|0, padrão 1; desliga a consulta de senhas vazadas em ambientes isolados),
@@ -52,6 +53,22 @@ func envBoolPadrao(nome string, padrao bool) bool {
 	}
 }
 
+const minTamProxySegredo = 16
+
+func lerProxySegredo(getenv func(string) string) (string, error) {
+	v := strings.TrimSpace(getenv("PROXY_SEGREDO"))
+	if v == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(v, "\r\n") {
+		return "", fmt.Errorf("PROXY_SEGREDO não pode conter quebras de linha.")
+	}
+	if len(v) < minTamProxySegredo {
+		return "", fmt.Errorf("PROXY_SEGREDO precisa ter pelo menos %d caracteres (gere um com: go run ./cmd/copia-cifrada chave).", minTamProxySegredo)
+	}
+	return v, nil
+}
+
 func prepararCofreMFA(banco *jogo.Banco, getenv func(string) string) (*jogo.Cofre, int, error) {
 	cofre, err := jogo.CofreMFADoAmbiente(getenv)
 	if err != nil {
@@ -83,9 +100,14 @@ func main() {
 	if host == "" {
 		host = "127.0.0.1"
 	}
+	proxySegredo, err := lerProxySegredo(os.Getenv)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	covil := os.Getenv("COVIL") == "1"
-	if covil && host != "127.0.0.1" && host != "localhost" || covil && (os.Getenv("PROXY") == "1" || os.Getenv("URL_PUBLICA") != "") {
-		fmt.Fprintln(os.Stderr, "COVIL=1 é só para teste: entrega equipamento e nível de graça. Use HOST=127.0.0.1, sem PROXY nem URL_PUBLICA.")
+	if covil && host != "127.0.0.1" && host != "localhost" || covil && (os.Getenv("PROXY") == "1" || proxySegredo != "" || os.Getenv("URL_PUBLICA") != "") {
+		fmt.Fprintln(os.Stderr, "COVIL=1 é só para teste: entrega equipamento e nível de graça. Use HOST=127.0.0.1, sem PROXY, PROXY_SEGREDO nem URL_PUBLICA.")
 		os.Exit(1)
 	}
 	arquivo := strings.TrimSpace(os.Getenv("DATABASE_URL"))
@@ -189,6 +211,7 @@ func main() {
 		Porta:        porta,
 		CodigoFonte:  codigoFonte,
 		Proxy:        os.Getenv("PROXY") == "1",
+		ProxySegredo: proxySegredo,
 		LimiteContas: limiteContas,
 		URLPublica:   os.Getenv("URL_PUBLICA"),
 		OAuthHosts:   oauthHosts,

@@ -2,8 +2,11 @@
 package transporte
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -146,8 +149,42 @@ func RedeDoIP(ip string) string {
 	return strings.Join(grupos, ":") + "::/64"
 }
 
+const (
+	// HeaderProxyIP carrega o IP real do cliente enviado por um proxy de borda autenticado (ex.: Cloudflare Pages _worker.js).
+	HeaderProxyIP = "X-Vale-Client-IP"
+	// HeaderProxySegredo autentica HeaderProxyIP usando o segredo compartilhado PROXY_SEGREDO.
+	HeaderProxySegredo = "X-Vale-Proxy-Segredo"
+)
+
+func segredoProxyConfere(recebido, esperado string) bool {
+	if esperado == "" || recebido == "" {
+		return false
+	}
+	a := sha256.Sum256([]byte(recebido))
+	b := sha256.Sum256([]byte(esperado))
+	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
+}
+
 // IPDe extrai o IP (ou /64 no IPv6) da requisição.
 func IPDe(req *http.Request, atrasDeProxy bool) string {
+	return IPDeBorda(req, atrasDeProxy, "")
+}
+
+// IPDeBorda extrai o IP (ou /64 no IPv6) da requisição. Quando segredoProxy está definido e
+// X-Vale-Proxy-Segredo confere em tempo constante (sem duplicatas), confia em X-Vale-Client-IP
+// desde que seja um endereço IP válido; caso contrário, cai no comportamento padrão de PROXY/RemoteAddr.
+func IPDeBorda(req *http.Request, atrasDeProxy bool, segredoProxy string) string {
+	if segredoProxy != "" {
+		segs := req.Header.Values(HeaderProxySegredo)
+		ips := req.Header.Values(HeaderProxyIP)
+		if len(segs) == 1 && len(ips) == 1 && segredoProxyConfere(segs[0], segredoProxy) {
+			if ip := strings.TrimSpace(ips[0]); ip != "" {
+				if addr, err := netip.ParseAddr(ip); err == nil {
+					return RedeDoIP(addr.WithZone("").Unmap().String())
+				}
+			}
+		}
+	}
 	if atrasDeProxy {
 		if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
 			partes := strings.Split(xff, ",")

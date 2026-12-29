@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "include": [
+    "/ws",
+    "/api/*",
+    "/auth/*",
+    "/oauth/*",
+    "/.well-known/*",
+    "/mcp",
+    "/codigo",
+    "/*.json",
+    "/*.bin"
+  ],
+  "exclude": [
+    "/arte/*"
+  ]
+}

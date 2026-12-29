@@ -190,3 +190,31 @@ func TestPrepararCofreMFAPendenteAbandonadoEErroBanco(t *testing.T) {
 		t.Fatal("prepararCofreMFA sem chaves deveria falhar quando consulta ao banco falha")
 	}
 }
+
+func TestLerProxySegredo(t *testing.T) {
+	vazio := func(string) string { return "" }
+	if s, err := lerProxySegredo(vazio); err != nil || s != "" {
+		t.Fatalf("vazio: s=%q err=%v", s, err)
+	}
+	for _, ruim := range []string{"1", "curto", "123456789012345", "segredo-com-quebra\nde-linha-12345"} {
+		env := func(k string) string {
+			if k == "PROXY_SEGREDO" {
+				return ruim
+			}
+			return ""
+		}
+		if _, err := lerProxySegredo(env); err == nil {
+			t.Fatalf("PROXY_SEGREDO %q deveria ser recusado", ruim)
+		}
+	}
+	bom := jogo.GerarChaveB64()
+	envBom := func(k string) string {
+		if k == "PROXY_SEGREDO" {
+			return "  " + bom + "  "
+		}
+		return ""
+	}
+	if got, err := lerProxySegredo(envBom); err != nil || got != bom {
+		t.Fatalf("PROXY_SEGREDO válido: got=%q err=%v", got, err)
+	}
+}

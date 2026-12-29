@@ -320,6 +320,7 @@ bun protocol/test_parity.mjs
 | `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth; sem ele, num servidor público, só a chave do painel Eco vale |
 | `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
+| `PROXY_SEGREDO` | | segredo compartilhado (>= 16 caracteres) com proxy de borda (ex.: Cloudflare Pages `_worker.js`) para autenticar `X-Vale-Client-IP` no limite de tentativas |
 
 ### Implantação em VPS (PostgreSQL 17 + Caddy)
 
@@ -349,7 +350,7 @@ Contas, senhas, sessões, chaves, personagens, mercado, conquistas e eventos vã
 
 **Antes de abrir para a internet**, ponha um proxy com HTTPS na frente: senhas e chaves não podem trafegar em HTTP, e fora de `localhost` o login só funciona em https. O proxy precisa preservar o `Host`. Se rodar em contêiner avulso com SQLite, monte um volume em `/app/dados`.
 
-Para bancos SQLite, `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
+Para bancos SQLite, `go run ./cmd/copia-cifrada` cifra cópias do banco para guardar fora do servidor e `go run ./cmd/auditoria-saldos` audita saldos e negócios numa cópia (só leitura). As decisões de login e criptografia estão no [ADR 001](docs/ADR-001-LOGIN-E-CRIPTOGRAFIA.md), a implantação do login em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md), a de integridade em [docs/IMPLANTACAO-INTEGRIDADE.md](docs/IMPLANTACAO-INTEGRIDADE.md), o guia de Cloudflare Pages + Dokploy/Traefik em [docs/IMPLANTACAO-CLOUDFLARE-PAGES.md](docs/IMPLANTACAO-CLOUDFLARE-PAGES.md) e a homologação em [docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md).
 
 Documentação de engenharia e desempenho: [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md) (especificação do protocolo binário híbrido VEP-v2), [docs/BENCHMARKS-VPS.md](docs/BENCHMARKS-VPS.md) (provas de carga reais com k6 e PostgreSQL em 2 vCPU), [AGENTS.md](AGENTS.md) e [CLAUDE.md](CLAUDE.md) (manual de arquitetura e invariantes).
 
