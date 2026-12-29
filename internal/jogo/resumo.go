@@ -208,13 +208,18 @@ func MinhasOfertas(m *Mundo, p *Jogador) []string {
 	if err != nil {
 		return []string{}
 	}
+	return FormatarMinhasOfertas(ofertas, m.Agora)
+}
+
+// FormatarMinhasOfertas formata a lista de ofertas abertas do personagem sem tocar no mundo.
+func FormatarMinhasOfertas(ofertas []Oferta, agora int64) []string {
 	l := make([]string, 0, len(ofertas))
 	for _, o := range ofertas {
 		lado := "encomenda"
 		if o.Lado == LadoVenda {
 			lado = "vende"
 		}
-		l = append(l, fmt.Sprintf("#%d %s %s×%d a %d cada (vence em %s)", o.ID, lado, o.Item, o.Quantidade, o.Preco, falta(o.Vence-m.Agora)))
+		l = append(l, fmt.Sprintf("#%d %s %s×%d a %d cada (vence em %s)", o.ID, lado, o.Item, o.Quantidade, o.Preco, falta(o.Vence-agora)))
 	}
 	return l
 }
@@ -244,6 +249,15 @@ func aVendaDesde(v *int64) string {
 // ResumirMercado resume os preços de todos os itens ou avisa que está vazio.
 func ResumirMercado(m *Mundo) string {
 	resumo := m.Mercado.Resumo()
+	precos := make(map[string]int64, len(resumo))
+	for k := range resumo {
+		precos[k] = m.PrecoDeVenda(k)
+	}
+	return FormatarResumoMercado(resumo, precos)
+}
+
+// FormatarResumoMercado formata o resumo do mercado a partir de dados já lidos fora de m.mu.
+func FormatarResumoMercado(resumo map[string]ResumoItem, precos map[string]int64) string {
 	if len(resumo) == 0 {
 		return "Mercado vazio no momento."
 	}
@@ -259,7 +273,7 @@ func ResumirMercado(m *Mundo) string {
 		if r.Compra != nil {
 			compra = fmt.Sprintf("encomendas até %d", *r.Compra)
 		}
-		l = append(l, fmt.Sprintf("%s: %s; %s; %s; mercadora paga %d", k, aVendaDesde(r.Venda), compra, historiaResumo(&r), m.PrecoDeVenda(k)))
+		l = append(l, fmt.Sprintf("%s: %s; %s; %s; mercadora paga %d", k, aVendaDesde(r.Venda), compra, historiaResumo(&r), precos[k]))
 	}
 	return strings.Join(l, "\n") + "\nUse listar com item para ver as ofertas e os ids."
 }
@@ -267,14 +281,19 @@ func ResumirMercado(m *Mundo) string {
 // VerMercado detalha um item: histórico, ofertas de venda e de compra.
 func VerMercado(m *Mundo, item string) string {
 	resumo := m.Mercado.Resumo()
+	ofertas, err := m.Banco.Ofertas(item, 15)
+	if err != nil {
+		ofertas = []Oferta{}
+	}
+	return FormatarVerMercado(item, resumo, ofertas, m.PrecoDeVenda(item))
+}
+
+// FormatarVerMercado formata o livro de ofertas de um item a partir de dados já lidos fora de m.mu.
+func FormatarVerMercado(item string, resumo map[string]ResumoItem, ofertas []Oferta, precoVenda int64) string {
 	r, tem := resumo[item]
 	var rr *ResumoItem
 	if tem {
 		rr = &r
-	}
-	ofertas, err := m.Banco.Ofertas(item, 15)
-	if err != nil {
-		ofertas = []Oferta{}
 	}
 	lado := func(l Lado) []string {
 		out := []string{}
@@ -285,7 +304,7 @@ func VerMercado(m *Mundo, item string) string {
 		}
 		return out
 	}
-	l := []string{fmt.Sprintf("%s: %s; a mercadora paga %d.", item, historiaResumo(rr), m.PrecoDeVenda(item)), "À venda (use fechar para comprar):"}
+	l := []string{fmt.Sprintf("%s: %s; a mercadora paga %d.", item, historiaResumo(rr), precoVenda), "À venda (use fechar para comprar):"}
 	if v := lado(LadoVenda); len(v) > 0 {
 		l = append(l, v...)
 	} else {

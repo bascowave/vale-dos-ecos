@@ -50,7 +50,9 @@ func TestMarcosNaoEncurtamOCaminho(t *testing.T) {
 		r := RECURSOS[k]
 		sem, _ := ritmo(r.Pericia, r.Nivel, false)
 		com, qual := ritmo(r.Pericia, r.Nivel, true)
-		antes, depois := horas(r.Pericia, 1, NIVEL_MAXIMO, false), horas(r.Pericia, 1, NIVEL_MAXIMO, true)
+		// Os marcos de níveis 14–19 são calibrados contra o caminho 1 → 40 (os recursos Tier 5 Nv 39–40 entram na Entrega 3/3).
+		const tetoMarcos = 40
+		antes, depois := horas(r.Pericia, 1, tetoMarcos, false), horas(r.Pericia, 1, tetoMarcos, true)
 		a, d := horas(r.Pericia, 12, 26, false), horas(r.Pericia, 12, 26, true)
 		t.Logf("%s: no %d rende %+.1f%% (melhor: %s); do 12 ao 26, %.1f h → %.1f h; do 1 ao 40, %.1f h → %.1f h (%+.2f%%)",
 			k, r.Nivel, (com/sem-1)*100, qual, a, d, antes, depois, (depois/antes-1)*100)

@@ -145,10 +145,10 @@ func esquemaPlanoValido(p Plano) bool {
 		if s.Preco != nil && (*s.Preco < 1 || *s.Preco > 1_000_000) {
 			return false
 		}
-		if s.X != nil && (*s.X < 0 || *s.X > 159) {
+		if s.X != nil && (*s.X < 0 || *s.X >= MAPA_LADO) {
 			return false
 		}
-		if s.Y != nil && (*s.Y < 0 || *s.Y > 159) {
+		if s.Y != nil && (*s.Y < 0 || *s.Y >= MAPA_LADO) {
 			return false
 		}
 		if s.Segundos != nil && (*s.Segundos < 1 || *s.Segundos > 43_200) {

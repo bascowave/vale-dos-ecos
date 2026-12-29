@@ -266,3 +266,114 @@ func TestFolegoFicaGravadoEFichaAntigaComecaCheia(t *testing.T) {
 	matchRE(t, Observar(a.mundo, p), "Fôlego: 6 h com rendimento cheio. Renova às 3 h de Brasília")
 	exigir(t, strings.Contains(Guia(a.mundo, p, "geral"), "Fôlego:") && strings.Contains(Guia(a.mundo, p, "planos"), "sem_folego"))
 }
+
+func TestFolegoFechaKitingCombate(t *testing.T) {
+	a := comFolego(t)
+	m := a.mundo
+	p := a.jogador("Kiter")
+	p.Conexoes = 1
+	p.D.Vida = float64(m.VidaMaxima(p))
+
+	// Procura um rato (nível 1) com espaço livre ao redor para recuar 2 casas.
+	var alvo *CriaturaViva
+	var origem, recuo Ponto
+	for _, c := range m.Criaturas {
+		if c.Tipo != "rato" || c.RenasceEm != 0 {
+			continue
+		}
+		if !m.Mapa.Livre(c.X+1, c.Y) || !m.Mapa.Livre(c.X+3, c.Y) || m.Mapa.Seguro(c.X+1, c.Y) || m.Mapa.Seguro(c.X+3, c.Y) {
+			continue
+		}
+		alvo = c
+		origem = Ponto{X: c.X, Y: c.Y}
+		recuo = Ponto{X: c.X + 3, Y: c.Y}
+		break
+	}
+	if alvo == nil {
+		t.Fatal("não achou rato com espaço de kiting")
+	}
+	alvo.VidaMax = 50_000
+	alvo.Vida = 50_000
+	f := noFolego(a, p, 0, 0)
+
+	// Simula 3 ciclos de kiting via WebSocket: dá 1 golpe, recua para cheb >= 2 durante a recarga e volta.
+	const ciclos = 3
+	for i := 0; i < ciclos; i++ {
+		porEntidade(m, alvo, origem.X, origem.Y)
+		porEntidade(m, p, origem.X+1, origem.Y)
+		p.D.Vida = float64(m.VidaMaxima(p))
+		m.Mirar(p, alvo.ID)
+		golpeAntes := p.GolpeEm
+		for pass := 0; pass < 30 && p.GolpeEm == golpeAntes; pass++ {
+			m.Tick(m.Agora + TICK)
+		}
+		if p.GolpeEm == golpeAntes {
+			t.Fatalf("ciclo %d: golpe não aconteceu (renasce=%d dist=%d)", i, p.RenasceEm, cheb(p.X, p.Y, alvo.X, alvo.Y))
+		}
+		// Recua imediatamente para longe (cheb >= 2) durante a recarga do golpe.
+		p.Foco = nil
+		porEntidade(m, p, recuo.X, recuo.Y)
+		for m.Agora < p.GolpeEm {
+			porEntidade(m, alvo, origem.X, origem.Y)
+			p.D.Vida = float64(m.VidaMaxima(p))
+			m.Tick(m.Agora + TICK)
+		}
+	}
+	esperado := int64(ciclos * GOLPE)
+	if f.Gasto < esperado-TICK {
+		t.Fatalf("kiting reduziu o gasto de fôlego: gastou %d ms em %d ciclos de %d ms", f.Gasto, ciclos, GOLPE)
+	}
+
+	// Chefe do mapa com vitória cheia disponível não ativa FolegoLutaAte nem gasta fôlego.
+	var chefe *CriaturaViva
+	for _, c := range m.Criaturas {
+		if CRIATURAS[c.Tipo].Chefe {
+			chefe = c
+			break
+		}
+	}
+	if chefe != nil {
+		p.FolegoLutaAte = 0
+		f.Gasto = 0
+		f.Vitorias = 0
+		chefe.VidaMax = 50_000
+		chefe.Vida = 50_000
+		porEntidade(m, p, chefe.X+1, chefe.Y)
+		m.Mirar(p, chefe.ID)
+		p.GolpeEm = m.Agora
+		m.Tick(m.Agora + TICK)
+		if p.FolegoLutaAte != 0 || f.Gasto != 0 {
+			t.Fatalf("chefe com vitória cheia não deveria gastar fôlego: lutaAte=%d gasto=%d", p.FolegoLutaAte, f.Gasto)
+		}
+	}
+
+	// Morrer zera FolegoLutaAte.
+	p.FolegoLutaAte = m.Agora + GOLPE
+	m.derrubar(p, "lobo")
+	if p.FolegoLutaAte != 0 {
+		t.Fatalf("morrer deveria zerar FolegoLutaAte, veio %d", p.FolegoLutaAte)
+	}
+}
+
+func TestFolegoSemFolegoMinimo(t *testing.T) {
+	a := comFolego(t)
+	p := a.jogador("DezHoras")
+	exigir(t, ValidarSemFolego("minimo") == nil)
+
+	// Na faixa de 50%, sem_folego: "minimo" NÃO para o plano.
+	noFolego(a, p, FOLEGO_CHEIO+1000, 0)
+	pl := plano([]Passo{{Acao: "coletar", Alvo: ptrStr("pinheiro"), Quantidade: ptrInt(500)}}, 0)
+	pl.SemFolego = "minimo"
+	r := a.mundo.IniciarPlano(p, pl, "agente")
+	exigir(t, r.Ok, r.Erro)
+	a.avancar(20)
+	exigir(t, p.D.Plano != nil && p.D.Plano.Situacao == "rodando", "não deveria parar ainda em 50%")
+
+	// Ao cruzar para 10% (FOLEGO_METADE), guarda tudo no cofre e encerra.
+	noFolego(a, p, FOLEGO_METADE-10_000, 0)
+	a.avancar(400, func() bool { return p.D.Plano == nil })
+	exigir(t, p.D.Plano == nil, "deveria ter parado ao chegar em 10%")
+	matchRE(t, ultimo(p, "plano_concluido"), "mínimo.*cofre")
+	item := RECURSOS["pinheiro"].Item
+	exigir(t, p.D.Mochila[item] == 0 && p.D.Cofre[item] > 0, p.D.Mochila, p.D.Cofre)
+}

@@ -35,10 +35,11 @@ const (
 	prazoAcessoOAuth     int64 = oauthHoraMs
 	prazoRenovOAuth      int64 = 30 * oauthDiaMs
 	maxPendentes               = 5000
-	limiteOAuthAutorizar       = 60
-	limiteOAuthRegistrar       = 60
-	limiteOAuthToken           = 120
-	limiteOAuthRevogar         = 60
+	limiteOAuthAutorizar  = 60
+	limiteOAuthRegistrar  = 60
+	limiteOAuthToken      = 120  // falhas por IP a cada 10 min (renovações válidas não consomem este balde)
+	limiteOAuthTokenBruto = 1200 // teto bruto de segurança por IP a cada 10 min (conectores hospedados)
+	limiteOAuthRevogar    = 60
 )
 
 type pedidoOAuth struct {
@@ -770,7 +771,7 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 	if r != "/oauth/token" && r != "/oauth/revogar" {
 		return jsonResp(http.StatusNotFound, map[string]string{"error": "invalid_request", "error_description": "Não existe."})
 	}
-	if r == "/oauth/token" && oa.excedeu(req, "oauth_token", limiteOAuthToken) {
+	if r == "/oauth/token" && oa.excedeu(req, "oauth_token_bruto", limiteOAuthTokenBruto) {
 		w.Header().Set("retry-after", "600")
 		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
 	}
@@ -778,22 +779,29 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 		w.Header().Set("retry-after", "600")
 		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
 	}
+	falhaToken := func(err error) bool {
+		if r == "/oauth/token" && oa.excedeu(req, "oauth_token", limiteOAuthToken) {
+			w.Header().Set("retry-after", "600")
+			return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
+		}
+		return responderRecusa(err)
+	}
 	if !strings.HasPrefix(tipo, "application/x-www-form-urlencoded") {
-		return responderRecusa(recusaOAuth{codigo: "invalid_request", texto: "Envie como formulário."})
+		return falhaToken(recusaOAuth{codigo: "invalid_request", texto: "Envie como formulário."})
 	}
 	q, err := url.ParseQuery(string(raw))
 	if err != nil {
-		return responderRecusa(recusaOAuth{codigo: "invalid_request", texto: "Formulário inválido."})
+		return falhaToken(recusaOAuth{codigo: "invalid_request", texto: "Formulário inválido."})
 	}
 	for k, vals := range q {
 		if len(vals) > 1 {
-			return responderRecusa(recusaOAuth{codigo: "invalid_request", texto: k + " repetido."})
+			return falhaToken(recusaOAuth{codigo: "invalid_request", texto: k + " repetido."})
 		}
 	}
 	if r == "/oauth/token" {
 		res, err := oa.Trocar(q)
 		if err != nil {
-			return responderRecusa(err)
+			return falhaToken(err)
 		}
 		return jsonResp(http.StatusOK, res)
 	}

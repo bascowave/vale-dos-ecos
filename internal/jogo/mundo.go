@@ -34,9 +34,9 @@ const (
 	ALCANCE_Y = 17
 	BLOCO     = 16
 
-	// Grade espacial fixa (160×160 dividido em células 8×8 -> 20×20 = 400 células).
+	// Grade espacial fixa (MAPA_LADO×MAPA_LADO dividido em células 8×8 -> 24×24 = 576 células).
 	BlocoGrade   = 8
-	GradeLado    = 20
+	GradeLado    = MAPA_LADO / BlocoGrade
 	GradeCelulas = GradeLado * GradeLado
 )
 
@@ -2263,14 +2263,23 @@ func (m *Mundo) ConferirPlano(p *Jogador, bruto Plano) (Plano, []string, []strin
 	return m.conferirPlanoCom(p, bruto, p.D.Instintos)
 }
 
+// ConferirPlanoComOfertas faz o mesmo que ConferirPlano usando ofertas já lidas fora de m.mu.
+func (m *Mundo) ConferirPlanoComOfertas(p *Jogador, bruto Plano, abertas []Oferta) (Plano, []string, []string, []Conferido) {
+	return m.conferirPlanoComOfertas(p, bruto, p.D.Instintos, abertas)
+}
+
 // conferirPlanoCom confere o plano com os instintos que vão valer durante ele, que podem ainda não ser os do personagem.
 func (m *Mundo) conferirPlanoCom(p *Jogador, bruto Plano, instintos Instintos) (Plano, []string, []string, []Conferido) {
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.conferirPlanoComOfertas(p, bruto, instintos, abertas)
+}
+
+func (m *Mundo) conferirPlanoComOfertas(p *Jogador, bruto Plano, instintos Instintos, abertas []Oferta) (Plano, []string, []string, []Conferido) {
 	plano, erros, avisos := PrepararPlano(bruto, func(per Pericia) int { return m.Nivel(p, per) })
 	if len(erros) > 0 {
 		return plano, erros, avisos, []Conferido{}
 	}
 	d := p.D
-	abertas, _ := m.Banco.OfertasDe(d.ID)
 	encomendas := map[string]bool{}
 	vendasAbertas := false
 	for _, o := range abertas {
@@ -3493,6 +3502,9 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 		}
 		p.GolpeEm = t + GOLPE
 		p.CombateEm = t
+		if f := m.folego(p); f != nil && m.criaturaGastaFolego(p, c, f) {
+			p.FolegoLutaAte = t + GOLPE
+		}
 		defC, _ := Ficha(c.Tipo)
 		pal := m.palcoDe(c)
 		dano := float64(m.golpeCalc(m.Ataque(p), float64(defC.Defesa)))
@@ -4025,6 +4037,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	p.D.Vida = 0
 	p.RenasceEm = m.Agora + 4000
 	p.CombateEm = 0
+	p.FolegoLutaAte = 0
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil

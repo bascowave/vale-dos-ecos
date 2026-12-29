@@ -61,6 +61,7 @@ services:
       DATABASE_URL: "postgres://${POSTGRES_USER:-vale}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-vale}?sslmode=disable"
       ARGON_CONCORRENCIA: "1"
       PROXY: "1"
+      PROXY_SEGREDO: "${PROXY_SEGREDO:-}"
       URL_PUBLICA: "${URL_PUBLICA:?Defina URL_PUBLICA no .env}"
       MORADORES: "${MORADORES:-10}"
       LIMITE_CONTAS: "${LIMITE_CONTAS:-20}"
@@ -76,6 +77,22 @@ services:
       CODIGO_FONTE: "${CODIGO_FONTE:-https://github.com/bascowave/vale-dos-ecos}"
       OAUTH_HOSTS: "${OAUTH_HOSTS:-}"
       MODERADORES: "${MODERADORES:-}"
+      # Opcionais: login social Google OIDC (callback: ${URL_PUBLICA}/auth/google/callback)
+      GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:-}"
+      GOOGLE_CLIENT_SECRET: "${GOOGLE_CLIENT_SECRET:-}"
+      # Opcionais: Sign in with Apple (callback form_post: ${URL_PUBLICA}/auth/apple/callback)
+      APPLE_CLIENT_ID: "${APPLE_CLIENT_ID:-}"
+      APPLE_TEAM_ID: "${APPLE_TEAM_ID:-}"
+      APPLE_KEY_ID: "${APPLE_KEY_ID:-}"
+      APPLE_PRIVATE_KEY: "${APPLE_PRIVATE_KEY:-}"
+      # Opcionais: e-mail verificado e recuperação de senha (Resend HTTP ou SMTP TLS)
+      EMAIL_REMETENTE: "${EMAIL_REMETENTE:-}"
+      EMAIL_RESEND_API_KEY: "${EMAIL_RESEND_API_KEY:-}"
+      EMAIL_SMTP_HOST: "${EMAIL_SMTP_HOST:-}"
+      EMAIL_SMTP_PORT: "${EMAIL_SMTP_PORT:-587}"
+      EMAIL_SMTP_USER: "${EMAIL_SMTP_USER:-}"
+      EMAIL_SMTP_PASS: "${EMAIL_SMTP_PASS:-}"
+      EMAIL_SMTP_TLS: "${EMAIL_SMTP_TLS:-starttls}"
     networks:
       - vale_net
     logging: *default-logging

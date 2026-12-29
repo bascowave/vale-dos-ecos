@@ -2,8 +2,11 @@
 package transporte
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -146,8 +149,42 @@ func RedeDoIP(ip string) string {
 	return strings.Join(grupos, ":") + "::/64"
 }
 
+const (
+	// HeaderProxyIP carrega o IP real do cliente enviado por um proxy de borda autenticado (ex.: Cloudflare Pages _worker.js).
+	HeaderProxyIP = "X-Vale-Client-IP"
+	// HeaderProxySegredo autentica HeaderProxyIP usando o segredo compartilhado PROXY_SEGREDO.
+	HeaderProxySegredo = "X-Vale-Proxy-Segredo"
+)
+
+func segredoProxyConfere(recebido, esperado string) bool {
+	if esperado == "" || recebido == "" {
+		return false
+	}
+	a := sha256.Sum256([]byte(recebido))
+	b := sha256.Sum256([]byte(esperado))
+	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
+}
+
 // IPDe extrai o IP (ou /64 no IPv6) da requisição.
 func IPDe(req *http.Request, atrasDeProxy bool) string {
+	return IPDeBorda(req, atrasDeProxy, "")
+}
+
+// IPDeBorda extrai o IP (ou /64 no IPv6) da requisição. Quando segredoProxy está definido e
+// X-Vale-Proxy-Segredo confere em tempo constante (sem duplicatas), confia em X-Vale-Client-IP
+// desde que seja um endereço IP válido; caso contrário, cai no comportamento padrão de PROXY/RemoteAddr.
+func IPDeBorda(req *http.Request, atrasDeProxy bool, segredoProxy string) string {
+	if segredoProxy != "" {
+		segs := req.Header.Values(HeaderProxySegredo)
+		ips := req.Header.Values(HeaderProxyIP)
+		if len(segs) == 1 && len(ips) == 1 && segredoProxyConfere(segs[0], segredoProxy) {
+			if ip := strings.TrimSpace(ips[0]); ip != "" {
+				if addr, err := netip.ParseAddr(ip); err == nil {
+					return RedeDoIP(addr.WithZone("").Unmap().String())
+				}
+			}
+		}
+	}
 	if atrasDeProxy {
 		if xff := req.Header.Get("X-Forwarded-For"); xff != "" {
 			partes := strings.Split(xff, ",")
@@ -260,6 +297,47 @@ func (c *Cookies) EscreverConfianca(req *http.Request, token string, segundos in
 // ApagarConfianca monta o cabeçalho Set-Cookie que remove o cookie de navegador confiável.
 func (c *Cookies) ApagarConfianca(req *http.Request) string {
 	return c.EscreverConfianca(req, "", 0)
+}
+
+func (c *Cookies) nomeOIDC(req *http.Request) string {
+	if c.aberto(req) {
+		return "vale_oidc_" + strconv.Itoa(c.porta)
+	}
+	return "__Host-vale-oidc"
+}
+
+// LerOIDC devolve o token do cookie temporário de transação OIDC (SameSite=Lax).
+func (c *Cookies) LerOIDC(req *http.Request) string {
+	return c.lerPorNome(req, c.nomeOIDC(req))
+}
+
+// EscreverOIDC cria o cookie curto de transação OIDC (SameSite=Lax, Path=/ para compatibilidade com __Host-).
+func (c *Cookies) EscreverOIDC(req *http.Request, token string, segundos int) string {
+	sec := ""
+	if !c.aberto(req) {
+		sec = "; Secure"
+	}
+	return c.nomeOIDC(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=Lax" + sec
+}
+
+// ApagarOIDC remove o cookie temporário de transação OIDC.
+func (c *Cookies) ApagarOIDC(req *http.Request) string {
+	return c.EscreverOIDC(req, "", 0)
+}
+
+// EscreverOIDCCrossPost cria o cookie curto de transação OIDC para callbacks cross-site via POST
+// (ex.: Sign in with Apple com response_mode=form_post). Em HTTPS usa SameSite=None; Secure para
+// que o navegador envie o cookie no POST vindo de appleid.apple.com; em HTTP local cai para SameSite=Lax.
+func (c *Cookies) EscreverOIDCCrossPost(req *http.Request, token string, segundos int) string {
+	if c.aberto(req) {
+		return c.EscreverOIDC(req, token, segundos)
+	}
+	return c.nomeOIDC(req) + "=" + token + "; Path=/; Max-Age=" + strconv.Itoa(segundos) + "; HttpOnly; SameSite=None; Secure"
+}
+
+// ApagarOIDCCrossPost remove o cookie temporário de transação OIDC cross-site POST.
+func (c *Cookies) ApagarOIDCCrossPost(req *http.Request) string {
+	return c.EscreverOIDCCrossPost(req, "", 0)
 }
 
 // Origem classifica a origem do pedido: "propria", "nenhuma", "sem_https" ou "outra".

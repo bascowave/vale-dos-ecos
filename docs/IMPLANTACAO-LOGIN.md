@@ -2,7 +2,7 @@
 
 O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha nem entrar de novo. Chaves `eco_` e aplicativos conectados continuam valendo.
 
-**Banco:** ganha a coluna `contas.argon`, as colunas `sessoes.mfa_em`, `sessoes.id_publico`, `sessoes.rotulo`, `sessoes.criado`, `sessoes.ultimo_uso`, `mfa_dispositivos.id_publico`, `mfa_dispositivos.rotulo`, as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`) e a trilha de segurança (`eventos_seguranca`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
+**Banco:** ganha a coluna `contas.argon`, as colunas `sessoes.mfa_em`, `sessoes.id_publico`, `sessoes.rotulo`, `sessoes.criado`, `sessoes.ultimo_uso`, `mfa_dispositivos.id_publico`, `mfa_dispositivos.rotulo`, as tabelas de segundo fator (`mfa_totp`, `mfa_codigos` e `mfa_dispositivos`), as colunas de acesso social e e-mail (`contas.tem_senha`, `contas.email`, `contas.email_verificado_em`), as tabelas `identidades_sociais` e `tokens_recuperacao`, e a trilha de segurança (`eventos_seguranca`). Nada é apagado enquanto `SENHA_SCRYPT` não for `apagar`.
 
 ## 1. Antes
 
@@ -124,3 +124,72 @@ MFA_ENCRYPTION_ACTIVE="v1"
 
 - **Somente a chave vazou (sem acesso ao banco):** execute imediatamente a rotação da seção 6.2 para uma nova chave (`v2`) e descarte a `v1` da configuração ativa.
 - **Chave e banco (ou dump) expostos juntos:** rotacione imediatamente para `v2`, revogue sessões e dispositivos confiáveis (`sessoes` e `mfa_dispositivos`) e oriente as contas afetadas a recadastrar o aplicativo autenticador (gerando novo segredo TOTP e novos códigos de recuperação).
+
+## 7. Login social (Google e Apple) e e-mail opcional de recuperação
+
+Os recursos abaixo são **opcionais** e ficam desligados automaticamente quando as variáveis de ambiente não estão preenchidas. Todos exigem `URL_PUBLICA` configurada.
+
+### 7.1 Google OIDC
+
+No Google Cloud Console (APIs & Services › Credentials › OAuth 2.0 Client IDs, tipo *Web application*):
+
+- **Authorized JavaScript origins:** `<URL_PUBLICA>` (ex.: `https://vale.exemplo.com`)
+- **Authorized redirect URIs:** `<URL_PUBLICA>/auth/google/callback`
+
+Defina em `deploy/.env`:
+
+```sh
+GOOGLE_CLIENT_ID="<seu-client-id>.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="<seu-client-secret>"
+```
+
+- [ ] A tela de entrada (`/`) e `/autorizar` passam a mostrar **Continuar com Google** / **Entrar com Google**.
+- [ ] O cookie temporário `__Host-vale-oidc` (`SameSite=Lax`) é apagado no retorno e a sessão do jogo continua em `__Host-vale` com `SameSite=Strict`.
+- [ ] A primeira entrada com Google abre o criador (Visual + Nome, sem exigir senha); contas existentes podem conectar/desconectar o Google em Perfil → Conta.
+- [ ] Contas com MFA ativo continuam exigindo o segundo fator (ou navegador confiável de 30 dias) ao entrar com Google, além de step-up de 5 min ao vincular/desvincular o Google ou excluir a conta.
+
+### 7.2 E-mail verificado e recuperação de senha
+
+Configure SPF, DKIM e DMARC no domínio remetente e defina `EMAIL_REMETENTE` junto com **um** dos provedores abaixo em `deploy/.env`:
+
+**Opção A — Resend (API HTTP):**
+
+```sh
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
+EMAIL_RESEND_API_KEY="re_..."
+```
+
+**Opção B — SMTP com TLS/STARTTLS (AWS SES, Postmark, Brevo etc.):**
+
+```sh
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
+EMAIL_SMTP_HOST="email-smtp.us-east-1.amazonaws.com"
+EMAIL_SMTP_PORT="587"
+EMAIL_SMTP_USER="..."
+EMAIL_SMTP_PASS="..."
+EMAIL_SMTP_TLS="starttls"   # ou "tls" na porta 465
+```
+
+- [ ] Em Perfil → Conta, adicionar ou remover e-mail exige step-up de MFA quando a conta tem verificação em duas etapas ativa, e envia o link `/recuperar#verificar=...` (validade 30 min, uso único).
+- [ ] Em `/recuperar`, pedir recuperação sempre responde de forma neutra; o link `/recuperar#redefinir=...` (validade 15 min, uso único) redefine a senha, derruba todas as sessões, WebSockets e navegadores confiáveis (`mfa_dispositivos`) abertos, mantendo o MFA ativo e preservando chaves `eco_` e aplicativos OAuth conectados.
+
+### 7.3 Sign in with Apple
+
+No portal Apple Developer (Certificates, Identifiers & Profiles › Identifiers › Services IDs):
+
+- **Domains and Subdomains:** domínio de `URL_PUBLICA` (ex.: `valedosecos.com`)
+- **Return URLs:** `<URL_PUBLICA>/auth/apple/callback` (a Apple envia o callback via `POST` `application/x-www-form-urlencoded`, `response_mode=form_post`)
+- Em **Keys**, crie uma chave com **Sign in with Apple** habilitado e baixe o arquivo `.p8` (PKCS#8 P-256).
+
+Defina em `deploy/.env` (todos os 4 obrigatórios para ativar; vazios mantêm o provedor desligado):
+
+```sh
+APPLE_CLIENT_ID="com.bascowave.valedosecos.web"
+APPLE_TEAM_ID="TEAM123456"
+APPLE_KEY_ID="KEY1234567"
+APPLE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----" # ou base64 do arquivo .p8
+```
+
+- [ ] A tela de entrada (`/`), `/autorizar`, `/excluir-conta` e `Perfil → Conta` passam a exibir **Apple** ao lado de Google (quando ambos estiverem ligados) ou sozinho.
+- [ ] O cookie temporário `__Host-vale-oidc` usa `SameSite=None; Secure` no fluxo Apple para acompanhar o `POST` cross-site (`form_post`) e é apagado imediatamente no retorno `303 See Other`, enquanto a sessão `__Host-vale` permanece `SameSite=Strict`.
+- [ ] Contas criadas via Apple (inclusive com Private Email Relay) seguem o mesmo primeiro acesso, vínculo/desvínculo, MFA/step-up, rótulo de aparelho e trilha de segurança.

@@ -120,20 +120,24 @@ type Banco struct {
 	// quando houver mais de uma goroutine.
 	MSGravando float64
 
-	pg            bool
-	mu            sync.Mutex // protege medindo, MSGravando, emTx, antesSalvarFn e aoFechar
-	medindo       bool
-	emTx          bool
-	tx            *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
-	txOwner       atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
-	txMu          sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
-	sessoesCache  sync.Map      // hash(token) -> sessaoCacheEntry
-	sessoesToque  sync.Map      // hash(token) -> int64 último toque de ultimo_uso (throttle 5 min)
-	manterScrypt  bool
-	antesSalvarFn func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
-	gravSeq       atomic.Uint64        // sequência monotônica de gravações de personagens
-	gravPorID     map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
-	aoFechar      []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
+	pg               bool
+	mu               sync.Mutex // protege medindo, MSGravando, emTx, antesSalvarFn e aoFechar
+	medindo          bool
+	emTx             bool
+	tx               *sql.Tx       // transação ativa no PostgreSQL (acessada só pela goroutine txOwner)
+	txOwner          atomic.Uint64 // goroutine dona da transação ativa (0 fora de Transacao)
+	txMu             sync.Mutex    // serializa transações (e acessos à conexão única no SQLite)
+	sessoesCache     sync.Map      // hash(token) -> sessaoCacheEntry
+	sessoesToque     sync.Map      // hash(token) -> int64 último toque de ultimo_uso (throttle 5 min)
+	chavesCache      sync.Map      // hash(chave) -> int64 (conta)
+	oauthAcessoCache sync.Map      // hash(token) -> TokenOAuthRow (somente tipo "acesso")
+	revogacoes       atomic.Uint64 // sobe a cada revogação; ver guardarNoCache
+	aposLerAcesso    func()        // gancho de teste: roda entre ler a credencial no banco e guardá-la no cache
+	manterScrypt     bool
+	antesSalvarFn    func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
+	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
+	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
+	aoFechar         []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
 }
 
 func ehBancoMemoria(arquivo string) bool {
@@ -397,6 +401,17 @@ var esquema = []string{
 	`CREATE TABLE IF NOT EXISTS relatos (
 		id INTEGER PRIMARY KEY, autor INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE, jogador INTEGER REFERENCES contas(id) ON DELETE CASCADE,
 		tipo TEXT NOT NULL, gravidade TEXT NOT NULL, texto TEXT NOT NULL, contexto TEXT NOT NULL, criado INTEGER NOT NULL, resolvido INTEGER)`,
+	`CREATE TABLE IF NOT EXISTS identidades_sociais (
+		provedor TEXT NOT NULL, sujeito TEXT NOT NULL, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		email TEXT NOT NULL DEFAULT '', criado INTEGER NOT NULL, ultimo_uso INTEGER NOT NULL, PRIMARY KEY (provedor, sujeito))`,
+	`CREATE INDEX IF NOT EXISTS idx_identidades_sociais_conta ON identidades_sociais (conta)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_identidades_sociais_conta_provedor ON identidades_sociais (conta, provedor)`,
+	`CREATE TABLE IF NOT EXISTS tokens_recuperacao (
+		token TEXT PRIMARY KEY, conta INTEGER NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL CHECK (tipo IN ('recuperar_senha', 'verificar_email')),
+		email TEXT NOT NULL, criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_conta ON tokens_recuperacao (conta, tipo)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_expira ON tokens_recuperacao (expira)`,
 }
 
 var indicesOfertas = []string{
@@ -454,6 +469,9 @@ func (b *Banco) preparar(ctx context.Context) error {
 		return err
 	}
 	if err := b.garantirMFA(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
 		return err
 	}
 	if err := b.garantirDispositivosESeguranca(ctx); err != nil {
@@ -955,16 +973,17 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		var id int64
 		var guardado, sal string
 		var argon sql.NullString
+		var temSenha bool
 		var antigas int
-		qConta := `SELECT id, senha, sal, argon FROM contas WHERE nome = ?`
+		qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
 		if b.pg {
-			qConta = `SELECT id, senha, sal, argon FROM contas WHERE LOWER(nome) = LOWER(?)`
+			qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
 		}
 		travou := b.travaSQLite()
-		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon)
+		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
 		b.destravaSQLite(travou)
-		existe := qErr == nil
+		existe := qErr == nil && temSenha
 		antiga := existe && !argon.Valid
 
 		velho := ""
@@ -1052,6 +1071,26 @@ func (b *Banco) CriarSessaoComMFA(conta, mfaEm int64) (string, error) {
 	return b.CriarSessaoDetalhada(conta, mfaEm, "", 0)
 }
 
+// guardarNoCache guarda no cache de autenticação algo lido do banco quando b.revogacoes valia versao.
+// Se houve revogação desde então, a leitura pode ser de antes dela: a entrada sai, e a próxima consulta
+// volta ao banco. Quem revoga apaga no banco, sobe o contador e só então limpa o cache; assim, ou a
+// limpeza encontra esta entrada, ou a conferência daqui enxerga o contador novo.
+func (b *Banco) guardarNoCache(cache *sync.Map, hash string, valor any, versao uint64) {
+	if b.aposLerAcesso != nil {
+		b.aposLerAcesso()
+	}
+	cache.Store(hash, valor)
+	if b.revogacoes.Load() != versao {
+		cache.Delete(hash)
+	}
+}
+
+func (b *Banco) evictSessao(hash string) {
+	b.revogacoes.Add(1)
+	b.sessoesCache.Delete(hash)
+	b.sessoesToque.Delete(hash)
+}
+
 func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool) {
 	if token == "" {
 		return sessaoCacheEntry{}, false
@@ -1065,6 +1104,7 @@ func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool)
 		b.sessoesCache.Delete(hash)
 		return sessaoCacheEntry{}, false
 	}
+	versao := b.revogacoes.Load()
 	var conta, expira, mfaEm int64
 	err := b.comLeitura(func(db *sql.DB) error {
 		return db.QueryRowContext(context.Background(), b.q(`SELECT conta, expira, COALESCE(mfa_em, 0) FROM sessoes WHERE token = ? AND expira > ?`), hash, now).Scan(&conta, &expira, &mfaEm)
@@ -1073,7 +1113,7 @@ func (b *Banco) lerSessaoAtiva(token string, now int64) (sessaoCacheEntry, bool)
 		return sessaoCacheEntry{}, false
 	}
 	entry := sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaEm}
-	b.sessoesCache.Store(hash, entry)
+	b.guardarNoCache(&b.sessoesCache, hash, entry, versao)
 	return entry, true
 }
 
@@ -1094,10 +1134,10 @@ func (b *Banco) MarcarSessaoMFA(token string, em int64) (bool, error) {
 	}
 	hash := resumo(token)
 	now := agora()
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	travou := b.travaSQLite()
 	res, err := b.exec(`UPDATE sessoes SET mfa_em = ? WHERE token = ? AND expira > ?`, em, hash, now)
-	b.sessoesCache.Delete(hash)
+	b.evictSessao(hash)
 	b.destravaSQLite(travou)
 	if err != nil {
 		return false, fmt.Errorf("banco: marcar mfa na sessão: %w", err)
@@ -1133,6 +1173,7 @@ func (b *Banco) ContaDaSessaoRapida(token string) (int64, bool) {
 }
 
 func (b *Banco) evictSessoesDaConta(conta int64) {
+	b.revogacoes.Add(1)
 	b.sessoesCache.Range(func(k, v any) bool {
 		if e, ok := v.(sessaoCacheEntry); ok && e.conta == conta {
 			b.sessoesCache.Delete(k)
@@ -1145,12 +1186,10 @@ func (b *Banco) evictSessoesDaConta(conta int64) {
 // EncerrarSessao apaga a sessão do token e a remove sincronamente do cache em memória.
 func (b *Banco) EncerrarSessao(token string) error {
 	hash := resumo(token)
-	b.sessoesCache.Delete(hash)
-	b.sessoesToque.Delete(hash)
+	b.evictSessao(hash)
 	travou := b.travaSQLite()
 	_, err := b.exec(`DELETE FROM sessoes WHERE token = ?`, hash)
-	b.sessoesCache.Delete(hash)
-	b.sessoesToque.Delete(hash)
+	b.evictSessao(hash)
 	b.destravaSQLite(travou)
 	return err
 }
@@ -1176,7 +1215,7 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 	}
 	b.evictSessoesDaConta(conta)
 	err = b.Transacao(func() error {
-		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ? WHERE id = ?`, s.antiga, s.sal, s.argon, conta); err != nil {
+		if _, err := b.exec(`UPDATE contas SET senha = ?, sal = ?, argon = ?, tem_senha = ? WHERE id = ?`, s.antiga, s.sal, s.argon, b.boolVal(true), conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
 		if _, err := b.exec(`DELETE FROM sessoes WHERE conta = ?`, conta); err != nil {
@@ -1185,20 +1224,67 @@ func (b *Banco) AlterarSenha(conta int64, novaSenha string) error {
 		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: alterar senha: %w", err)
 		}
+		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoRecuperarSenha); err != nil {
+			return fmt.Errorf("banco: alterar senha: %w", err)
+		}
 		return nil
 	})
 	b.evictSessoesDaConta(conta)
 	return err
 }
 
-// RemoverConta apaga a conta (e dados em cascata) e limpa sincronamente suas sessões em cache.
+// RemoverConta apaga a conta (e dados em cascata) e limpa sincronamente suas sessões,
+// chave MCP e tokens OAuth em cache.
 func (b *Banco) RemoverConta(conta int64) error {
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	_, err := b.exec(`DELETE FROM contas WHERE id = ?`, conta)
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	return err
+}
+
+func (b *Banco) evictChaveDaConta(conta int64) {
+	b.revogacoes.Add(1)
+	b.chavesCache.Range(func(k, v any) bool {
+		if id, ok := v.(int64); ok && id == conta {
+			b.chavesCache.Delete(k)
+		}
+		return true
+	})
+}
+
+func (b *Banco) evictOAuthDaAutorizacao(autorizacao int64) {
+	b.revogacoes.Add(1)
+	b.oauthAcessoCache.Range(func(k, v any) bool {
+		if r, ok := v.(TokenOAuthRow); ok && r.Autorizacao == autorizacao {
+			b.oauthAcessoCache.Delete(k)
+		}
+		return true
+	})
+}
+
+func (b *Banco) evictOAuthDaConta(conta int64) {
+	b.revogacoes.Add(1)
+	b.oauthAcessoCache.Range(func(k, v any) bool {
+		if r, ok := v.(TokenOAuthRow); ok && r.Conta == conta {
+			b.oauthAcessoCache.Delete(k)
+		}
+		return true
+	})
+}
+
+func (b *Banco) evictOAuthExpirados(agoraMs int64) {
+	b.oauthAcessoCache.Range(func(k, v any) bool {
+		if r, ok := v.(TokenOAuthRow); ok && r.Expira < agoraMs {
+			b.oauthAcessoCache.Delete(k)
+		}
+		return true
+	})
 }
 
 // +======+ chave do agente (uma por conta; gerar outra revoga a anterior) =====
@@ -1211,22 +1297,30 @@ func (b *Banco) GerarChave(conta int64) (string, error) {
 		return "", err
 	}
 	chave := "eco_" + sufixo
+	hash := resumo(chave)
+	b.evictChaveDaConta(conta)
 	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
 	_, err = b.exec(`INSERT INTO chaves (conta, chave, criado) VALUES (?, ?, ?)
 		ON CONFLICT (conta) DO UPDATE SET chave = excluded.chave, criado = excluded.criado`,
-		conta, resumo(chave), agora())
+		conta, hash, agora())
+	b.destravaSQLite(travou)
 	if err != nil {
+		b.evictChaveDaConta(conta)
 		return "", fmt.Errorf("banco: gerar chave: %w", err)
 	}
+	// A chave nova entra no cache só no primeiro uso, lida do banco: guardar aqui deixaria valendo a chave
+	// que perdeu, se duas gerações da mesma conta se cruzassem.
+	b.evictChaveDaConta(conta)
 	return chave, nil
 }
 
 // RevogarChave apaga a chave de agente da conta.
 func (b *Banco) RevogarChave(conta int64) error {
+	b.evictChaveDaConta(conta)
 	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
 	_, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta)
+	b.destravaSQLite(travou)
+	b.evictChaveDaConta(conta)
 	return err
 }
 
@@ -1242,13 +1336,24 @@ func (b *Banco) TemChave(conta int64) bool {
 }
 
 // ContaDaChave devolve a conta dona da chave, se existir.
+// Usa cache em memória (chavesCache) com fallback no pool somente leitura.
 func (b *Banco) ContaDaChave(chave string) (int64, bool) {
-	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
-	var conta int64
-	if err := b.queryRow(`SELECT conta FROM chaves WHERE chave = ?`, resumo(chave)).Scan(&conta); err != nil {
+	if chave == "" {
 		return 0, false
 	}
+	hash := resumo(chave)
+	if v, ok := b.chavesCache.Load(hash); ok {
+		return v.(int64), true
+	}
+	versao := b.revogacoes.Load()
+	var conta int64
+	err := b.comLeitura(func(db *sql.DB) error {
+		return db.QueryRowContext(context.Background(), b.q(`SELECT conta FROM chaves WHERE chave = ?`), hash).Scan(&conta)
+	})
+	if err != nil {
+		return 0, false
+	}
+	b.guardarNoCache(&b.chavesCache, hash, conta, versao)
 	return conta, true
 }
 
@@ -1324,10 +1429,13 @@ func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, 
 
 // ApagarAutorizacao remove a autorização (e seus tokens em cascata) e devolve a conta afetada.
 func (b *Banco) ApagarAutorizacao(id int64) (int64, bool) {
+	b.evictOAuthDaAutorizacao(id)
 	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
 	var conta int64
-	if err := b.queryRow(`DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta`, id).Scan(&conta); err != nil {
+	err := b.queryRow(`DELETE FROM oauth_autorizacoes WHERE id = ? RETURNING conta`, id).Scan(&conta)
+	b.destravaSQLite(travou)
+	b.evictOAuthDaAutorizacao(id)
+	if err != nil {
 		return 0, false
 	}
 	return conta, true
@@ -1354,10 +1462,11 @@ func (b *Banco) Autorizacoes(conta int64) []AutorizacaoOAuth {
 
 // GuardarTokenOAuth salva o hash de um token de acesso ou renovação.
 func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos string, expira int64) error {
+	hash := resumo(token)
 	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
 	_, err := b.exec(`INSERT INTO oauth_tokens (token, tipo, autorizacao, escopos, expira) VALUES (?, ?, ?, ?, ?)`,
-		resumo(token), tipo, autorizacao, escopos, expira)
+		hash, tipo, autorizacao, escopos, expira)
+	b.destravaSQLite(travou)
 	if ehErroFK(err) {
 		return ErrAutorizacaoInvalida
 	}
@@ -1365,12 +1474,36 @@ func (b *Banco) GuardarTokenOAuth(token, tipo string, autorizacao int64, escopos
 }
 
 // TokenOAuth busca um token de acesso ou renovação pelo valor em claro.
+// Tokens de acesso usam cache em memória (oauthAcessoCache) com fallback no pool somente leitura;
+// tokens de renovação sempre consultam o banco principal por causa do estado atômico "usado".
 func (b *Banco) TokenOAuth(token, tipo string) (*TokenOAuthRow, bool) {
+	if token == "" {
+		return nil, false
+	}
+	hash := resumo(token)
+	if tipo == "acesso" {
+		if v, ok := b.oauthAcessoCache.Load(hash); ok {
+			r := v.(TokenOAuthRow)
+			return &r, true
+		}
+		versao := b.revogacoes.Load()
+		var r TokenOAuthRow
+		err := b.comLeitura(func(db *sql.DB) error {
+			return db.QueryRowContext(context.Background(), b.q(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`),
+				hash, tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
+		})
+		if err != nil {
+			return nil, false
+		}
+		b.guardarNoCache(&b.oauthAcessoCache, hash, r, versao)
+		cp := r
+		return &cp, true
+	}
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
 	var r TokenOAuthRow
 	err := b.queryRow(`SELECT t.autorizacao, t.escopos, t.expira, t.usado, a.conta, a.cliente, a.recurso FROM oauth_tokens t JOIN oauth_autorizacoes a ON a.id = t.autorizacao WHERE t.token = ? AND t.tipo = ?`,
-		resumo(token), tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
+		hash, tipo).Scan(&r.Autorizacao, &r.Escopos, &r.Expira, &r.Usado, &r.Conta, &r.Cliente, &r.Recurso)
 	if err != nil {
 		return nil, false
 	}
@@ -1395,11 +1528,13 @@ func (b *Banco) GastarTokenOAuth(token string) (bool, error) {
 
 // LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
 func (b *Banco) LimparOAuth(agoraMs int64) {
+	b.evictOAuthExpirados(agoraMs)
 	travou := b.travaSQLite()
-	defer b.destravaSQLite(travou)
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
 	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE criado < ? AND id NOT IN (SELECT autorizacao FROM oauth_tokens)`, agoraMs-60_000)
 	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)
+	b.destravaSQLite(travou)
+	b.evictOAuthExpirados(agoraMs)
 }
 
 // +======+ personagens +=======================================================
@@ -1894,6 +2029,46 @@ func (b *Banco) Ofertas(item string, porLado int) ([]Oferta, error) {
 	return ofertas, nil
 }
 
+// OfertasRapido devolve as melhores ofertas usando o pool somente leitura (fora de m.mu).
+func (b *Banco) OfertasRapido(item string, porLado int) ([]Oferta, error) {
+	if porLado <= 0 {
+		porLado = 8
+	}
+	var out []Oferta
+	err := b.comLeitura(func(db *sql.DB) error {
+		var rows *sql.Rows
+		var err error
+		if item == "" {
+			rows, err = db.QueryContext(context.Background(), b.q(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
+				SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
+				FROM ofertas o JOIN contas c ON c.id = o.vendedor) AS sub
+			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), porLado)
+		} else {
+			rows, err = db.QueryContext(context.Background(), b.q(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
+				SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
+				FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ?) AS sub
+			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), item, porLado)
+		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		out = []Oferta{}
+		for rows.Next() {
+			o, err := lerOferta(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, o)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("banco: ofertas: %w", err)
+	}
+	return out, nil
+}
+
 // Oferta devolve uma oferta pelo id.
 func (b *Banco) Oferta(id int64) (Oferta, bool) {
 	o, err := lerOferta(b.queryRow(`SELECT `+colunasOferta+` FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.id = ?`, id))
@@ -1910,6 +2085,31 @@ func (b *Banco) OfertasDe(conta int64) ([]Oferta, error) {
 		return nil, fmt.Errorf("banco: ofertas de %d: %w", conta, err)
 	}
 	return ofertas, nil
+}
+
+// OfertasDeRapido devolve as ofertas abertas por uma conta usando o pool somente leitura (fora de m.mu).
+func (b *Banco) OfertasDeRapido(conta int64) ([]Oferta, error) {
+	var out []Oferta
+	err := b.comLeitura(func(db *sql.DB) error {
+		rows, err := db.QueryContext(context.Background(), b.q(`SELECT `+colunasOferta+` FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.vendedor = ? ORDER BY o.id`), conta)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		out = []Oferta{}
+		for rows.Next() {
+			o, err := lerOferta(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, o)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("banco: ofertas de %d: %w", conta, err)
+	}
+	return out, nil
 }
 
 // Vencidas devolve as ofertas cujo prazo já passou (vence <= agora).
@@ -1992,6 +2192,34 @@ func (b *Banco) MelhoresPrecos() ([]Preco, error) {
 	return precos, linhas.Err()
 }
 
+// MelhoresPrecosRapido devolve o menor preço de venda e o maior de compra usando o pool somente leitura.
+func (b *Banco) MelhoresPrecosRapido() ([]Preco, error) {
+	var precos []Preco
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT item, lado, CASE lado WHEN 'venda' THEN MIN(preco) ELSE MAX(preco) END AS preco
+			FROM ofertas GROUP BY item, lado ORDER BY item, lado DESC`))
+		if err != nil {
+			return err
+		}
+		defer linhas.Close()
+		precos = []Preco{}
+		for linhas.Next() {
+			var p Preco
+			var lado string
+			if err := linhas.Scan(&p.Item, &lado, &p.Preco); err != nil {
+				return err
+			}
+			p.Lado = Lado(lado)
+			precos = append(precos, p)
+		}
+		return linhas.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("banco: melhores preços: %w", err)
+	}
+	return precos, nil
+}
+
 // RegistrarNegocio anota uma venda fechada (para o histórico de preços).
 func (b *Banco) RegistrarNegocio(item string, quantidade, preco, comprador, em int64) error {
 	_, err := b.exec(`INSERT INTO negocios (item, quantidade, preco, comprador, em) VALUES (?, ?, ?, ?, ?)`,
@@ -2034,6 +2262,34 @@ func (b *Banco) Historico(desde int64) ([]ResumoNegocio, error) {
 		resumos = append(resumos, r)
 	}
 	return resumos, linhas.Err()
+}
+
+// HistoricoRapido resume os negócios desde um instante usando o pool somente leitura.
+func (b *Banco) HistoricoRapido(desde int64) ([]ResumoNegocio, error) {
+	var resumos []ResumoNegocio
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT n.item, CAST(SUM(n.quantidade) AS BIGINT) AS volume,
+				CAST(SUM(n.quantidade * n.preco) AS DOUBLE PRECISION) / CAST(SUM(n.quantidade) AS DOUBLE PRECISION) AS media,
+				(SELECT preco FROM negocios u WHERE u.item = n.item ORDER BY u.id DESC LIMIT 1) AS ultimo
+			FROM negocios n WHERE n.em > ? GROUP BY n.item ORDER BY n.item`), desde)
+		if err != nil {
+			return err
+		}
+		defer linhas.Close()
+		resumos = []ResumoNegocio{}
+		for linhas.Next() {
+			var r ResumoNegocio
+			if err := linhas.Scan(&r.Item, &r.Volume, &r.Media, &r.Ultimo); err != nil {
+				return err
+			}
+			resumos = append(resumos, r)
+		}
+		return linhas.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("banco: histórico: %w", err)
+	}
+	return resumos, nil
 }
 
 // EsquecerNegocios apaga os negócios anteriores a antesDe (limpeza do histórico).
@@ -2228,6 +2484,26 @@ func (b *Banco) ParticipacoesDaSemana(semana int, conta *int64) ([]LinhaParticip
 	return lerParticipacoes(linhas)
 }
 
+// ParticipacoesDaSemanaRapido lê as participações da semana pelo pool somente leitura (fora de m.mu).
+func (b *Banco) ParticipacoesDaSemanaRapido(semana int, conta *int64) ([]LinhaParticipacao, error) {
+	var out []LinhaParticipacao
+	err := b.comLeitura(func(db *sql.DB) error {
+		var linhas *sql.Rows
+		var err error
+		if conta == nil {
+			linhas, err = db.QueryContext(context.Background(), b.q(selectParticipacao+` WHERE o.semana = ? AND c.apagar_em IS NULL ORDER BY o.inicio`), semana)
+		} else {
+			linhas, err = db.QueryContext(context.Background(), b.q(selectParticipacao+` WHERE o.semana = ? AND p.conta = ? ORDER BY o.inicio`), semana, *conta)
+		}
+		if err != nil {
+			return err
+		}
+		out, err = lerParticipacoes(linhas)
+		return err
+	})
+	return out, err
+}
+
 // UltimasParticipacoes devolve as n participações mais recentes de uma conta.
 func (b *Banco) UltimasParticipacoes(conta int64, n int) ([]LinhaParticipacao, error) {
 	if n <= 0 {
@@ -2238,6 +2514,23 @@ func (b *Banco) UltimasParticipacoes(conta int64, n int) ([]LinhaParticipacao, e
 		return nil, err
 	}
 	return lerParticipacoes(linhas)
+}
+
+// UltimasParticipacoesRapido lê as últimas n participações de uma conta pelo pool somente leitura.
+func (b *Banco) UltimasParticipacoesRapido(conta int64, n int) ([]LinhaParticipacao, error) {
+	if n <= 0 {
+		n = 8
+	}
+	var out []LinhaParticipacao
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(selectParticipacao+` WHERE p.conta = ? ORDER BY o.inicio DESC LIMIT ?`), conta, n)
+		if err != nil {
+			return err
+		}
+		out, err = lerParticipacoes(linhas)
+		return err
+	})
+	return out, err
 }
 
 // MotivosDosEventos devolve, por ocorrência, o que encerrou as n últimas de que a conta participou.
@@ -2262,6 +2555,33 @@ func (b *Banco) MotivosDosEventos(conta int64, n int) (map[string]string, error)
 		}
 	}
 	return out, linhas.Err()
+}
+
+// MotivosDosEventosRapido lê os motivos das últimas n ocorrências pelo pool somente leitura.
+func (b *Banco) MotivosDosEventosRapido(conta int64, n int) (map[string]string, error) {
+	out := map[string]string{}
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT o.id, o.dados FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+			WHERE p.conta = ? ORDER BY o.inicio DESC LIMIT ?`), conta, n)
+		if err != nil {
+			return err
+		}
+		defer linhas.Close()
+		for linhas.Next() {
+			var id, dados string
+			if err := linhas.Scan(&id, &dados); err != nil {
+				return err
+			}
+			var d struct {
+				Motivo string `json:"motivo"`
+			}
+			if json.Unmarshal([]byte(dados), &d) == nil && d.Motivo != "" {
+				out[id] = d.Motivo
+			}
+		}
+		return linhas.Err()
+	})
+	return out, err
 }
 
 // VitoriasDesde conta vitórias elegíveis de uma conta no modelo desde o instante informado.
@@ -2321,6 +2641,20 @@ func (b *Banco) Recompensa(origem string, conta int64) (*LinhaRecompensa, bool) 
 	return &r, true
 }
 
+// RecompensaRapido busca a recompensa de uma conta para uma origem pelo pool somente leitura.
+func (b *Banco) RecompensaRapido(origem string, conta int64) (*LinhaRecompensa, bool) {
+	var r LinhaRecompensa
+	err := b.comLeitura(func(db *sql.DB) error {
+		var sErr error
+		r, sErr = scanRecompensa(db.QueryRowContext(context.Background(), b.q(`SELECT origem, conta, premio, resta, criado, pago_em, entregue_em FROM recompensas WHERE origem = ? AND conta = ?`), origem, conta).Scan)
+		return sErr
+	})
+	if err != nil {
+		return nil, false
+	}
+	return &r, true
+}
+
 // RecompensasPendentes lista prêmios ainda não completamente entregues de uma conta.
 func (b *Banco) RecompensasPendentes(conta int64) ([]LinhaRecompensa, error) {
 	linhas, err := b.query(`SELECT origem, conta, premio, resta, criado, pago_em, entregue_em FROM recompensas WHERE conta = ? AND entregue_em IS NULL ORDER BY criado, origem`, conta)
@@ -2337,6 +2671,28 @@ func (b *Banco) RecompensasPendentes(conta int64) ([]LinhaRecompensa, error) {
 		out = append(out, r)
 	}
 	return out, linhas.Err()
+}
+
+// RecompensasPendentesRapido lista prêmios pendentes de uma conta pelo pool somente leitura.
+func (b *Banco) RecompensasPendentesRapido(conta int64) ([]LinhaRecompensa, error) {
+	var out []LinhaRecompensa
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT origem, conta, premio, resta, criado, pago_em, entregue_em FROM recompensas WHERE conta = ? AND entregue_em IS NULL ORDER BY criado, origem`), conta)
+		if err != nil {
+			return err
+		}
+		defer linhas.Close()
+		out = []LinhaRecompensa{}
+		for linhas.Next() {
+			r, err := scanRecompensa(linhas.Scan)
+			if err != nil {
+				return err
+			}
+			out = append(out, r)
+		}
+		return linhas.Err()
+	})
+	return out, err
 }
 
 // ContasComPendencia devolve as contas que têm alguma recompensa pendente.

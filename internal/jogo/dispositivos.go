@@ -403,11 +403,20 @@ func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs 
 	if err != nil {
 		return "", err
 	}
+	wall := agora()
 	now := agoraMs
 	if now <= 0 {
-		now = agora()
+		now = wall
 	}
-	expira := now + DiasSessao*msPorDia
+	expBase := now
+	if wall > expBase {
+		expBase = wall
+	}
+	expira := expBase + DiasSessao*msPorDia
+	limpeza := now
+	if wall < limpeza {
+		limpeza = wall
+	}
 	hash := resumo(token)
 	rot := SanitizarRotuloDispositivo(rotulo)
 	var mfaArg any
@@ -416,8 +425,9 @@ func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs 
 		mfaArg = mfaEm
 		mfaGuardado = mfaEm
 	}
+	versao := b.revogacoes.Load()
 	travou := b.travaSQLite()
-	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, now); err != nil {
+	if _, err := b.exec(`DELETE FROM sessoes WHERE expira < ?`, limpeza); err != nil {
 		b.destravaSQLite(travou)
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
@@ -427,8 +437,10 @@ func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs 
 		return "", fmt.Errorf("banco: criar sessão: %w", err)
 	}
 	b.destravaSQLite(travou)
-	b.sessoesCache.Store(hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado})
-	b.sessoesToque.Store(hash, now)
+	b.guardarNoCache(&b.sessoesCache, hash, sessaoCacheEntry{conta: conta, expiraEm: expira, mfaEm: mfaGuardado}, versao)
+	if b.revogacoes.Load() == versao {
+		b.sessoesToque.Store(hash, now)
+	}
 	return token, nil
 }
 
@@ -573,11 +585,9 @@ func (b *Banco) RevogarSessaoPorID(conta int64, idPublico string) (tokenHash, ro
 		b.destravaSQLite(travou)
 		return "", "", false, fmt.Errorf("dispositivos: consultar sessão: %w", qErr)
 	}
-	b.sessoesCache.Delete(tokenHash)
-	b.sessoesToque.Delete(tokenHash)
+	b.evictSessao(tokenHash)
 	res, err := b.exec(`DELETE FROM sessoes WHERE conta = ? AND token = ?`, conta, tokenHash)
-	b.sessoesCache.Delete(tokenHash)
-	b.sessoesToque.Delete(tokenHash)
+	b.evictSessao(tokenHash)
 	b.destravaSQLite(travou)
 	if err != nil {
 		return "", "", false, fmt.Errorf("dispositivos: revogar sessão: %w", err)
@@ -594,6 +604,7 @@ func (b *Banco) RevogarOutrasSessoes(conta int64, tokenAtual string) (int, error
 	}
 	hashAtual := resumo(tokenAtual)
 	evictOutras := func() {
+		b.revogacoes.Add(1)
 		b.sessoesCache.Range(func(k, v any) bool {
 			if e, ok := v.(sessaoCacheEntry); ok && e.conta == conta {
 				if ks, ok2 := k.(string); !ok2 || ks != hashAtual {

@@ -267,3 +267,161 @@ func TestAcessoCookieSessaoMultiAbaLimiteEPayload(t *testing.T) {
 		t.Fatal("IP desconhecido deveria travar após limiteNome tentativas")
 	}
 }
+
+func TestIPDeBorda(t *testing.T) {
+	const segredo = "segredo-borda-cloudflare-123456"
+
+	novoReq := func() *http.Request {
+		r := httptest.NewRequest("POST", "https://origem.valedosecos.com/api/entrar", nil)
+		r.RemoteAddr = "10.0.0.5:43210"
+		r.Header.Set("X-Forwarded-For", "198.51.100.1, 172.70.10.2")
+		return r
+	}
+
+	// Sem segredo configurado no servidor, ignora X-Vale-Client-IP mesmo se enviado.
+	r := novoReq()
+	r.Header.Set(HeaderProxyIP, "203.0.113.7")
+	r.Header.Set(HeaderProxySegredo, segredo)
+	if got := IPDeBorda(r, true, ""); got != "172.70.10.2" {
+		t.Fatalf("sem segredo configurado: got=%q, esperado 172.70.10.2", got)
+	}
+
+	// Segredo válido + IPv4 válido -> usa X-Vale-Client-IP acima do XFF da borda.
+	if got := IPDeBorda(r, true, segredo); got != "203.0.113.7" {
+		t.Fatalf("com segredo válido IPv4: got=%q, esperado 203.0.113.7", got)
+	}
+
+	// Segredo válido + IPv6 -> reduz para /64.
+	r6 := novoReq()
+	r6.Header.Set(HeaderProxyIP, "2001:0db8:0000:0001::abcd")
+	r6.Header.Set(HeaderProxySegredo, segredo)
+	if got := IPDeBorda(r6, true, segredo); got != "2001:db8:0:1::/64" {
+		t.Fatalf("com segredo válido IPv6: got=%q, esperado 2001:db8:0:1::/64", got)
+	}
+
+	// Segredo válido + IPv4 mapeado em IPv6 -> normaliza para IPv4.
+	rMap := novoReq()
+	rMap.Header.Set(HeaderProxyIP, "::ffff:203.0.113.8")
+	rMap.Header.Set(HeaderProxySegredo, segredo)
+	if got := IPDeBorda(rMap, true, segredo); got != "203.0.113.8" {
+		t.Fatalf("com segredo válido ::ffff: got=%q, esperado 203.0.113.8", got)
+	}
+
+	// Segredo errado -> cai no fallback XFF (ou RemoteAddr se PROXY=0).
+	rErrado := novoReq()
+	rErrado.Header.Set(HeaderProxyIP, "203.0.113.7")
+	rErrado.Header.Set(HeaderProxySegredo, "segredo-errado")
+	if got := IPDeBorda(rErrado, true, segredo); got != "172.70.10.2" {
+		t.Fatalf("segredo errado PROXY=1: got=%q, esperado 172.70.10.2", got)
+	}
+	if got := IPDeBorda(rErrado, false, segredo); got != "10.0.0.5" {
+		t.Fatalf("segredo errado PROXY=0: got=%q, esperado 10.0.0.5", got)
+	}
+
+	// Cabeçalhos duplicados (header smuggling) são recusados.
+	rDup := novoReq()
+	rDup.Header.Add(HeaderProxyIP, "203.0.113.7")
+	rDup.Header.Add(HeaderProxyIP, "203.0.113.8")
+	rDup.Header.Set(HeaderProxySegredo, segredo)
+	if got := IPDeBorda(rDup, true, segredo); got != "172.70.10.2" {
+		t.Fatalf("IP duplicado deveria cair no fallback: got=%q", got)
+	}
+	rDupSeg := novoReq()
+	rDupSeg.Header.Set(HeaderProxyIP, "203.0.113.7")
+	rDupSeg.Header.Add(HeaderProxySegredo, segredo)
+	rDupSeg.Header.Add(HeaderProxySegredo, "outro")
+	if got := IPDeBorda(rDupSeg, true, segredo); got != "172.70.10.2" {
+		t.Fatalf("segredo duplicado deveria cair no fallback: got=%q", got)
+	}
+
+	// IP inválido em X-Vale-Client-IP -> cai no fallback.
+	for _, ipInvalido := range []string{"", "nao-e-ip", "1.2.3.4, 5.6.7.8", "1.2.3.4:8080"} {
+		rInv := novoReq()
+		rInv.Header.Set(HeaderProxyIP, ipInvalido)
+		rInv.Header.Set(HeaderProxySegredo, segredo)
+		if got := IPDeBorda(rInv, true, segredo); got != "172.70.10.2" {
+			t.Fatalf("IP inválido %q deveria cair no fallback: got=%q", ipInvalido, got)
+		}
+	}
+}
+
+func TestRateLimitProxySegredoEOrigemSeparada(t *testing.T) {
+	const segredo = "segredo-borda-cloudflare-123456"
+	banco, err := jogo.Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer banco.Fechar()
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: time.Now().UnixMilli()})
+	srv := NewServidor(mundo, banco, jogo.NewMoradores(mundo, banco, 0), Config{
+		Host:         "0.0.0.0",
+		Porta:        3737,
+		Proxy:        true,
+		ProxySegredo: segredo,
+		LimiteContas: 2,
+		URLPublica:   "https://valedosecos.com",
+	})
+	defer srv.Parar()
+
+	enviar := func(rota, corpo string, extra map[string]string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "https://origem.valedosecos.com"+rota, strings.NewReader(corpo))
+		req.Host = "origem.valedosecos.com"
+		req.RemoteAddr = "10.0.0.9:12345"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", "https://valedosecos.com")
+		req.Header.Set("X-Forwarded-For", "172.70.10.2")
+		for k, v := range extra {
+			req.Header.Set(k, v)
+		}
+		rr := httptest.NewRecorder()
+		srv.handler(rr, req)
+		return rr
+	}
+
+	// 1. Mesmo com Host=origem.valedosecos.com, Origin=URL_PUBLICA é aceita e emite __Host-vale com Secure.
+	rr := enviar("/api/registrar", `{"nome":"BordaOk","senha":"frase forte de borda","cookie":true}`, map[string]string{
+		HeaderProxyIP:      "198.51.100.10",
+		HeaderProxySegredo: segredo,
+	})
+	if rr.Code != 200 {
+		t.Fatalf("registrar atrás da borda: %d %s", rr.Code, rr.Body.String())
+	}
+	sc := rr.Header().Get("Set-Cookie")
+	if !strings.HasPrefix(sc, "__Host-vale=") || !strings.Contains(sc, "; Secure") || !strings.Contains(sc, "SameSite=Strict") {
+		t.Fatalf("Set-Cookie inesperado: %q", sc)
+	}
+
+	// 2. Jogador A esgota LimiteContas (2) no seu IP real; Jogador B na mesma borda Cloudflare não é bloqueado.
+	_ = enviar("/api/entrar", `{"nome":"BordaOk","senha":"errada"}`, map[string]string{
+		HeaderProxyIP:      "198.51.100.10",
+		HeaderProxySegredo: segredo,
+	})
+	rrBloqA := enviar("/api/entrar", `{"nome":"BordaOk","senha":"errada"}`, map[string]string{
+		HeaderProxyIP:      "198.51.100.10",
+		HeaderProxySegredo: segredo,
+	})
+	if rrBloqA.Code != 429 {
+		t.Fatalf("jogador A deveria receber 429 no limite, obteve %d", rrBloqA.Code)
+	}
+
+	rrJogB := enviar("/api/entrar", `{"nome":"BordaOk","senha":"frase forte de borda","cookie":true}`, map[string]string{
+		HeaderProxyIP:      "198.51.100.20",
+		HeaderProxySegredo: segredo,
+	})
+	if rrJogB.Code != 200 {
+		t.Fatalf("jogador B atrás da mesma borda não deveria ser bloqueado: %d %s", rrJogB.Code, rrJogB.Body.String())
+	}
+
+	// 3. Atacante forjando X-Vale-Client-IP sem segredo compartilha o limite do X-Forwarded-For da borda.
+	for i := 0; i < 2; i++ {
+		_ = enviar("/api/entrar", `{"nome":"BordaOk","senha":"errada"}`, map[string]string{
+			HeaderProxyIP: "203.0.113." + string(rune('1'+i)),
+		})
+	}
+	rrForj := enviar("/api/entrar", `{"nome":"BordaOk","senha":"errada"}`, map[string]string{
+		HeaderProxyIP: "203.0.113.99",
+	})
+	if rrForj.Code != 429 {
+		t.Fatalf("cabeçalho forjado sem segredo deveria compartilhar limite do XFF e retornar 429, obteve %d", rrForj.Code)
+	}
+}

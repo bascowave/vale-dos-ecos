@@ -4,3 +4,4 @@ dados/
 *.db-*
 *.log
 .env*
+dist/

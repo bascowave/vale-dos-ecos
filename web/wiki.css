@@ -1,7 +1,7 @@
-@font-face { font-family: Titulo; font-weight: 500; src: url(fontes/titulo-500.woff2) format('woff2'); font-display: swap; }
-@font-face { font-family: Titulo; font-weight: 700; src: url(fontes/titulo-700.woff2) format('woff2'); font-display: swap; }
-@font-face { font-family: Texto; font-weight: 400; src: url(fontes/texto-400.woff2) format('woff2'); font-display: swap; }
-@font-face { font-family: Texto; font-weight: 700; src: url(fontes/texto-700.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Titulo; font-weight: 500; src: url(/fontes/titulo-500.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Titulo; font-weight: 700; src: url(/fontes/titulo-700.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Texto; font-weight: 400; src: url(/fontes/texto-400.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Texto; font-weight: 700; src: url(/fontes/texto-700.woff2) format('woff2'); font-display: swap; }
 :root {
   --tinta: #2a1b33; --fundo: #33233d; --alto: #46324f; --linha: #63496b;
   --texto: #fdf1d8; --fraco: #cbb5bd; --ouro: #ffd27a; --perigo: #ff9f8a; --calmo: #a5e887;

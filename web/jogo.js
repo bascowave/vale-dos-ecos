@@ -9,7 +9,7 @@ import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './co
 import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
-import { abrirExclusao } from './excluir.js';
+import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
@@ -20,12 +20,13 @@ import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
 import { abrirTrocaSenha, ligarAcesso, pedir, tinhaAntigo, trocarAntigo } from './sessao.js';
 import { abrirSeguranca, garantirStepUp } from './seguranca.js';
+import { blocoSocial, concluirSocial, iniciarApple, iniciarGoogle, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
 const $ = s => document.querySelector(s);
 const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
 const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
-  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', mfa: null, grupo: { membros: [], convites: [], lider: null },
+  mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', acesso: null, acessoErro: false, mfa: null, grupo: { membros: [], convites: [], lider: null },
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
@@ -1068,8 +1069,23 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = J.mfa = null; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
+let carregandoAcesso = false;
+J.carregarAcesso = async (forcar = false) => {
+  if (carregandoAcesso || (!forcar && J.acesso)) return;
+  carregandoAcesso = true;
+  J.acessoErro = false;
+  try {
+    const r = await fetch('/api/conta/acesso', { cache: 'no-store' });
+    if (r.ok) { J.acesso = await r.json(); J.acessoErro = false; }
+    else J.acessoErro = true;
+  } catch {
+    J.acessoErro = true;
+  }
+  carregandoAcesso = false;
+  paineis.redesenhar('perfil');
+};
 J.sair = async () => { rede.silenciar(); try { await pedir('/api/sair'); } catch { avisar('Sem conexão: você ainda não saiu.', 'ruim'); reconectar(); return; } semSessao = true; guardarDentro(false); paineis.fechar(); paraFora(); reconectar(); };
 J.atualizarMfa = async () => {
   try { J.mfa = await pedir('/api/mfa/status'); } catch { J.mfa = null; }
@@ -1085,16 +1101,18 @@ J.abrirSeguranca = abaInicial => abrirSeguranca({
     if (msg) avisar(msg, 'bom');
   },
 });
-J.trocarSenha = () => abrirTrocaSenha({
+J.trocarSenha = (semSenhaAtual = false) => abrirTrocaSenha({
   nome: J.nome,
+  semSenhaAtual,
   aoEnviar: async dados => {
     trocandoSenha = true; sessaoCaiuNaTroca = false;
     try {
       await garantirStepUp(
         () => pedir('/api/conta/senha', dados),
-        { motivo: 'Confirme o código do autenticador para trocar a senha.' },
+        { motivo: semSenhaAtual ? 'Confirme o código do autenticador para criar a senha.' : 'Confirme o código do autenticador para trocar a senha.' },
       );
       trocandoSenha = false; sessaoCaiuNaTroca = false;
+      J.acesso = null;
       rede.silenciar();
       reconectar();
     } catch (x) {
@@ -1103,10 +1121,26 @@ J.trocarSenha = () => abrirTrocaSenha({
       throw x;
     }
   },
-  aoTrocar: () => { J.atualizarMfa(); avisar('Senha alterada. As outras sessões foram encerradas.', 'bom'); },
+  aoTrocar: criada => {
+    avisar(criada ? 'Senha criada. As outras sessões foram encerradas.' : 'Senha alterada. As outras sessões foram encerradas.', 'bom');
+    J.carregarAcesso(true);
+    J.atualizarMfa();
+  },
 });
 /** O servidor já encerrou a sessão e apagou o cookie: aqui só se volta ao portal. */
-J.excluirConta = () => abrirExclusao({ nome: J.nome, aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); } });
+J.excluirConta = async () => {
+  if (!J.acesso) await J.carregarAcesso(true);
+  const ids = J.acesso?.identidades ?? [];
+  abrirExclusao({
+    nome: J.nome,
+    temSenha: J.acesso ? !!J.acesso.temSenha : true,
+    googleAtivo: !!J.acesso?.googleAtivo,
+    temGoogle: ids.some(i => i.provedor === 'google'),
+    appleAtivo: !!J.acesso?.appleAtivo,
+    temApple: ids.some(i => i.provedor === 'apple'),
+    aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); },
+  });
+};
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 let registro = null;
 $('#criar').addEventListener('click', () => {
@@ -1128,7 +1162,7 @@ async function chegar(nome) {
 for (let k = 0; k < 3; k++) $('#criar .turma').append(busto(sortear()));
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
-ligarAcesso(
+const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
   async r => {
     document.body.classList.add('partindo'); if (!calmo) await new Promise(res => { setTimeout(res, 420); }); entrou(); // a coluna sai antes de a cena mudar
@@ -1193,9 +1227,80 @@ somMudo.addEventListener('click', () => {
 document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
 addEventListener('keydown', e => { if (e.code === 'Escape' && !somPop.hidden) fecharSom(); });
 pintarSom();
+function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
+  baixarIntroducao().catch(() => {});
+  let antes = ''; $('#acesso-erro').textContent = '';
+  registro = abrirRegistro({
+    nome: nomeSugerido || '',
+    social: { cadastro, provedor: provedor || 'google', email: email || '' },
+    criar: m => pedir('/api/auth/social/completar', { ...m, cookie: true }),
+    aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
+    aoVoltar: () => { registro = null; vitrine.provar(null); $('#criar').focus({ preventScroll: true }); },
+    aoConcluir: chegar,
+  });
+}
+async function iniciarPortalSocial() {
+  provedores().then(p => {
+    const box = $('#acesso-social');
+    if (box && (p.google || p.apple)) {
+      box.replaceChildren(...blocoSocial({
+        google: p.google,
+        apple: p.apple,
+        textoGoogle: 'Continuar com Google',
+        textoApple: 'Continuar com Apple',
+        aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
+        aoApple: () => iniciarApple({ acao: 'entrar' }),
+        aoErro: x => { $('#acesso-erro').textContent = x.message; },
+      }));
+      box.hidden = false;
+    }
+    const recWrap = $('#link-recuperar-wrap');
+    if (recWrap) recWrap.hidden = !p.email;
+  });
+  const ret = lerRetornoSocial();
+  if (!ret) return;
+  if (ret.erro) {
+    if (J.dentro) avisar(ret.erro, 'ruim');
+    else $('#acesso-erro').textContent = ret.erro;
+    return;
+  }
+  if (!ret.ticket) return;
+  try {
+    const r = await concluirSocial(ret.ticket);
+    if (r.estado === 'mfa' && r.acao === 'excluir' && r.desafio) {
+      abrirDesafioExclusaoMfa({
+        desafio: r.desafio,
+        nome: r.nome,
+        aoExcluir: () => { rede.silenciar(); semSessao = true; guardarDentro(false); paineis.fechar(); if (J.id) paraFora(); $('#acesso-erro').textContent = ''; reconectar(); },
+      });
+    } else if (r.estado === 'mfa' || r.mfa) {
+      semSessao = true; guardarDentro(false); document.body.classList.add('fora');
+      resetarAcesso.mostrarMfa(r, r.nome);
+    } else if (r.estado === 'entrou') {
+      semSessao = false; guardarDentro(true); recemEntrou = true;
+      document.body.classList.remove('fora');
+      if (r.voltou) setTimeout(() => avisar('A exclusão da conta foi cancelada. Tudo continua como estava.', 'bom'), 600);
+    } else if (r.estado === 'cadastro') {
+      semSessao = true; guardarDentro(false); document.body.classList.add('fora');
+      setTimeout(() => abrirCadastroSocial(r), 50);
+    } else if (r.estado === 'vinculado') {
+      J.acesso = null;
+      const rotuloProv = nomeProvedor(r.provedor);
+      setTimeout(() => { avisar(`Conta ${rotuloProv} conectada ao seu personagem.`, 'bom'); J.carregarAcesso(true); }, 500);
+    } else if (r.estado === 'excluido') {
+      semSessao = true; guardarDentro(false); document.body.classList.add('fora');
+      abrirConfirmacaoExclusao({ apagaEm: r.apagaEm });
+    }
+  } catch (x) {
+    if (J.dentro) setTimeout(() => avisar(x.message, 'ruim'), 500);
+    else $('#acesso-erro').textContent = x.message;
+  }
+}
 if (J.dentro) document.body.classList.remove('fora');
 sincronizarMusica();
-faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras(); conectar(); requestAnimationFrame(quadro);
+faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras();
+iniciarPortalSocial().finally(() => conectar());
+requestAnimationFrame(quadro);
 window.__VALE_RENDER__ = {
   stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1) }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },

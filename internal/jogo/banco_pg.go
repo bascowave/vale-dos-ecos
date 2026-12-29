@@ -290,6 +290,28 @@ var esquemaPostgres = []string{
 		criado BIGINT NOT NULL,
 		resolvido BIGINT
 	)`,
+	`CREATE TABLE IF NOT EXISTS identidades_sociais (
+		provedor TEXT NOT NULL,
+		sujeito TEXT NOT NULL,
+		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		email TEXT NOT NULL DEFAULT '',
+		criado BIGINT NOT NULL,
+		ultimo_uso BIGINT NOT NULL,
+		PRIMARY KEY (provedor, sujeito)
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_identidades_sociais_conta ON identidades_sociais (conta)`,
+	`CREATE UNIQUE INDEX IF NOT EXISTS idx_identidades_sociais_conta_provedor ON identidades_sociais (conta, provedor)`,
+	`CREATE TABLE IF NOT EXISTS tokens_recuperacao (
+		token TEXT PRIMARY KEY,
+		conta BIGINT NOT NULL REFERENCES contas(id) ON DELETE CASCADE,
+		tipo TEXT NOT NULL CHECK (tipo IN ('recuperar_senha', 'verificar_email')),
+		email TEXT NOT NULL,
+		criado BIGINT NOT NULL,
+		expira BIGINT NOT NULL,
+		usado_em BIGINT
+	)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_conta ON tokens_recuperacao (conta, tipo)`,
+	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_expira ON tokens_recuperacao (expira)`,
 }
 
 // abrirPostgres abre o pool PostgreSQL ajustado para a mesma VPS (2 vCPU / 12 GB RAM).
@@ -365,6 +387,9 @@ func (b *Banco) prepararPostgres(ctx context.Context) error {
 		return err
 	}
 	if err := b.garantirMFA(ctx); err != nil {
+		return err
+	}
+	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
 		return err
 	}
 	if err := b.garantirDispositivosESeguranca(ctx); err != nil {

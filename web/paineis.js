@@ -7,6 +7,7 @@ import { criarEventos } from './eventos.js';
 import { criarAgenda } from './agenda.js';
 import { garantirStepUp } from './seguranca.js';
 import { el } from './dom.js';
+import { cartaoAcessoConta } from './social.js';
 export { el };
 
 const $ = s => document.querySelector(s);
@@ -310,7 +311,7 @@ export function criarPaineis(J) {
   }
 
   function perfilChegou(m) { if (aberto === 'perfil' && m.nome === (quem ?? J.nome)) { perfil = m; desenhar(); } }
-  function abrir(id, aba, npc = null) { if (!id) return; if ($('#painel').hidden || aberto !== id) J.som?.ui('abrir'); if (pequena.matches && conversaAberta) { conversaAberta = rapida = false; pintarConversa(); } aberto = id; falando = npc; for (const f of Object.values(filtros)) f.q = ''; $('#painel').classList.toggle('do-eco', id === 'eco'); if (id === 'perfil') pedirPerfil(); if (id === 'eventos') ev.aoAbrir(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'conquistas') cq.abriu(); if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(true);
+  function abrir(id, aba, npc = null) { if (!id) return; if ($('#painel').hidden || aberto !== id) J.som?.ui('abrir'); if (pequena.matches && conversaAberta) { conversaAberta = rapida = false; pintarConversa(); } aberto = id; falando = npc; for (const f of Object.values(filtros)) f.q = ''; $('#painel').classList.toggle('do-eco', id === 'eco'); if (id === 'perfil') { pedirPerfil(); if (!quem) J.carregarAcesso?.(); } if (id === 'eventos') ev.aoAbrir(); if (id === 'pericias' && rk.aba === 'ranking') buscarRanking(); sel = null; assinatura = ''; if (id === 'conquistas') cq.abriu(); if (id === 'mercado' || id === 'eco') J.enviar({ t: 'mercado' }); if (id === 'contratos') quadro = aba ?? null; if (id === 'mercado') { mk.aba = aba ?? 'itens'; mk.item = null; } $('#painel').hidden = false; $('#ajuda').href = `/wiki#/${WIKI[id] ?? ''}`; $('#painel').classList.toggle('largo', id === 'mapa'); marcar(); corpo.scrollTop = 0; desenhar(true);
     if (!$('#painel').contains(document.activeElement)) abridor = document.activeElement; if (porTeclado) $('#painel-titulo').focus({ preventScroll: true }); }
   function fechar() {
     if (!$('#painel').hidden) J.som?.ui('clique');
@@ -346,14 +347,14 @@ export function criarPaineis(J) {
     if (pAcao) periciaAtiva = pAcao;
     else if (ultimoGanho && performance.now() < ultimoGanho.ate) periciaAtiva = ultimoGanho.pericia;
     else periciaAtiva = 'combate';
-    const p = periciaAtiva, n = nv(p), de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
-    const pct = ate > de ? Math.min(100, Math.floor((100 * (e.xp[p] - de)) / (ate - de))) : 100;
+    const p = periciaAtiva, n = nv(p), max = n >= J.mundo.niveis.length - 1, de = J.mundo.niveis[n - 1], ate = J.mundo.niveis[n];
+    const pct = !max && ate > de ? Math.min(100, Math.floor((100 * (e.xp[p] - de)) / (ate - de))) : 100;
     const bx = document.querySelector('#ficha .barra.xp');
     bx.firstElementChild.style.width = pct + '%';
-    bx.setAttribute('aria-label', ate > de ? `${J.mundo.pericias[p]}: ${pct}% para o nível ${n + 1}` : `${J.mundo.pericias[p]}: nível máximo`);
+    bx.setAttribute('aria-label', !max && ate > de ? `${J.mundo.pericias[p]}: ${pct}% para o nível ${n + 1}` : `${J.mundo.pericias[p]}: nível máximo`);
     const bonus = ultimoGanho && ultimoGanho.pericia === p && performance.now() < ultimoGanho.ate ? ` · +${num(ultimoGanho.delta)} XP` : '';
     const fx = $('#f-xp');
-    fx.textContent = ate > de ? `${J.mundo.pericias[p]} ${pct}%${bonus}` : `${J.mundo.pericias[p]} máx.`;
+    fx.textContent = !max && ate > de ? `${J.mundo.pericias[p]} ${pct}%${bonus}` : `${J.mundo.pericias[p]} máx.`;
     fx.classList.toggle('pulso', !!bonus);
     const sec = p === 'combate' ? Object.keys(e.xp).filter(k => k !== 'combate').sort((a, b) => e.xp[b] - e.xp[a])[0] : 'combate';
     $('#f-xp-sec').textContent = sec ? `${J.mundo.pericias[sec]} ${nv(sec)}` : '';
@@ -516,7 +517,7 @@ export function criarPaineis(J) {
   // Redesenha só quando os dados do painel mudam, e nunca enquanto se digita nele.
   function desenhar(forcar) {
     if (!aberto || !J.eu) return; const e = J.eu; pedirRota();
-    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida, J.mfa]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(contaDoContrato).map(c => [c.id, c.aceito, c.feito, c.pronto, c.entregue, c.disponivel]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
+    const dados = { perfil: [quem, perfil, !quem && [e.xp, e.ouro, e.vida, J.mfa, J.acesso, J.acessoErro]], eco: [abaEco, !!J.mercado, e.xp.oficio, e.grimorio, e.instintos, e.agente, J.chaveNova, J.temChave, J.apps, !!e.plano, e.agenteVivo, controle(e), forcar && Math.random()], mochila: [sel, sel && e.venda[sel.k], e.conserto, e.mochila, e.cofre, e.equipado, e.aparencia, e.espacos, Math.min(e.ouro, e.alforje ?? 0), ampliando(), e.chao.map(s => [s.i, s.n, restaNoChao(s)])], oficio: [e.mochila, e.cofre, e.xp.oficio, e.ouro], grupo: [J.grupo.lider, J.grupo.convites, J.grupo.membros.map(m => [m.i, m.l, m.c, J.lugarDe(m.x, m.y)?.nome]), perto().map(q => q.i)], contratos: [quadro, abaMissoes, e.contratos.map(contaDoContrato).map(c => [c.id, c.aceito, c.feito, c.pronto, c.entregue, c.disponivel]), e.quadros, !quadro && abaMissoes === 'andamento' ? [e.dicas, J.rota] : e.renova], mercado: [mk.aba, mk.item, mk.lado, J.mercado && { ...J.mercado, minhas: J.mercado.minhas.map(o => [o.id, o.q, prazo(o.resta)]) }, e.mochila, e.cofre, e.ouro, forcar && Math.random()], pericias: rk.aba === 'ranking' ? [rk.lista, rk.modo, rk.dados, rk.falhou] : [e.xp, e.ataque, e.defesa], mapa: [], eventos: aberto === 'eventos' && ev.dados(), conquistas: cq.dados() }[aberto];
     const s = aberto + JSON.stringify([dados, falando?.id, aberto === 'contratos' && Object.keys(e.quadros).filter(id => pertoDe(encarregado(id))), falando && [e.conserto, e.ouro, e.espacos, ampliando()]]); if (s === assinatura) return;
     if (!forcar && $('#painel').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]), select')) return;
     assinatura = s; $('#painel h2').textContent = falando ? falando.nome : MENU.find(m => m[0] === aberto)?.[1] ?? 'O Trato'; const rolo = corpo.scrollTop; const partes = [falando && aberto !== 'contratos' && saudacao(falando), ...PAINEIS[aberto]()].flat(Infinity).filter(Boolean), rodape = partes.filter(p => p.classList?.contains('detalhe'));
@@ -600,7 +601,7 @@ export function criarPaineis(J) {
     const abates = Object.entries(p.historia.abates).sort((a, b) => b[1] - a[1]), num1 = (n, r) => el('div', {}, el('strong', {}, num(n)), el('span', { class: 'fraco' }, r));
     const frase = el('input', { value: p.frase, maxLength: 80, placeholder: 'Uma frase para quem visitar seu perfil', ariaLabel: 'Frase do perfil', onkeydown: ev => { if (ev.key === 'Enter') ev.target.blur(); }, onchange: ev => { p.frase = ev.target.value.trim(); J.enviar({ t: 'personalizar', frase: ev.target.value }); } });
     return [
-      el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), p.patente !== null && el('p', { class: 'patente' }, m.patentes[p.patente].nome), p.titulo && el('p', { class: 'titulo' }, p.titulo), p.conquistas?.titulo && el('p', { class: 'titulo-cq' }, `“${p.conquistas.titulo}”`), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
+      el('div', { class: 'perfil-topo' }, el('h3', {}, p.nome), p.patente !== null && el('p', { class: 'patente' }, m.patentes[p.patente].nome), p.titulo && (p.patente === null || p.titulo !== m.patentes[p.patente]?.nome) && el('p', { class: 'titulo' }, p.titulo), p.conquistas?.titulo && el('p', { class: 'titulo-cq' }, `“${p.conquistas.titulo}”`), el('p', { class: 'fraco' }, `${t ? `${t} ${m.pericias[melhor]}` : 'Começando no vale'} · soma ${niveis.reduce((s, q) => s + q[1], 0)}`), el('p', { class: 'q-' + p.controle }, CONTROLE[p.controle] ?? 'Fora do vale')),
       boneco(p.nome, p, k => el('div', { class: 'vaga', title: nome(k) }, img(k))),
       eu ? frase : p.frase && el('p', { class: 'frase' }, `“${p.frase}”`),
       el('div', { class: 'acoes' }, eu ? el('button', { class: 'forte', onclick: () => J.mudarVisual() }, 'Mudar visual') : p.controle && p.controle !== 'm' && !membro && lidero && el('button', { class: 'forte', onclick: () => J.enviar({ t: 'grupo', op: 'convidar', nome: p.nome }) }, 'Convidar para o grupo')),
@@ -610,7 +611,7 @@ export function criarPaineis(J) {
       el('h3', {}, 'História'), el('div', { class: 'numeros' }, num1(abates.reduce((s, q) => s + q[1], 0), 'criaturas vencidas'), num1(p.historia.missoes, 'missões'), num1(p.historia.contratos, 'contratos'), num1(p.historia.coletados, 'itens reunidos'), num1(p.historia.mortes, 'quedas')),
       abates.length ? el('p', {}, `Mais enfrentou: ${abates.slice(0, 3).map(([k, n]) => `${m.criaturas[k]?.nome ?? k} (${num(n)})`).join(', ')}.`) : null,
       el('p', { class: 'fraco' }, `No vale desde ${data(p.criado)}.${p.historia.desde - p.criado > 86_400_000 ? ` Os números da história contam a partir de ${data(p.historia.desde)}.` : ''}`),
-      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), cartaoSeguranca(), el('div', {}, el('button', { onclick: () => J.trocarSenha() }, 'Trocar senha')), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), el('div', {}, el('button', { class: 'fino', onclick: () => J.excluirConta() }, 'Excluir minha conta'))] : []),
+      ...(eu ? [el('h3', {}, 'Ajuda'), el('div', {}, el('button', { onclick: () => { fechar(); J.reensinar(); } }, 'Como jogar')), el('h3', {}, 'Conta'), el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: comLetras, onchange: ev => ligarLetras(ev.target.checked) }), 'Usar letras como atalho: WASD para andar e uma letra para cada painel'), cartaoSeguranca(), cartaoAcessoConta({ nome: J.nome, acesso: J.acesso, acessoErro: J.acessoErro, avisar: J.avisar, aoTrocarSenha: sem => J.trocarSenha(sem), aoAtualizar: () => J.carregarAcesso(true) }), el('div', {}, confirma('sair da conta', 'Sair da conta', () => J.sair())), el('div', {}, el('button', { class: 'fino', onclick: () => J.excluirConta() }, 'Excluir minha conta'))] : []),
     ];
   }
 
@@ -619,7 +620,8 @@ export function criarPaineis(J) {
   const inteiro = (v, max) => Math.min(max, Math.max(1, Math.round(+v) || 1));
   function opcoesDaGuarda() {
     const q = rot.guarda, numero = (rotulo, k, max) => el('label', { class: 'campo' }, rotulo, el('input', { type: 'number', min: 0, max, value: q[k], onchange: ev => { ev.target.value = q[k] = Math.min(max, Math.max(0, Math.round(+ev.target.value) || 0)); } }));
-    return el('div', { class: 'guarda' }, numero('Níveis acima do meu', 'acima', 40), el('label', { class: 'campo' }, 'Só nesta região', selecao([['', 'Qualquer uma'], ...J.mundo.lugares.map(l => [l.id, l.nome]), ['campo_aberto', 'Campo aberto']], q.regiao, v => { q.regiao = v; })),
+    const tetoNivel = Math.max(40, (J.mundo?.niveis?.length ?? 41) - 1);
+    return el('div', { class: 'guarda' }, numero('Níveis acima do meu', 'acima', tetoNivel), el('label', { class: 'campo' }, 'Só nesta região', selecao([['', 'Qualquer uma'], ...J.mundo.lugares.map(l => [l.id, l.nome]), ['campo_aberto', 'Campo aberto']], q.regiao, v => { q.regiao = v; })),
       numero('Buscar comida abaixo de', 'comida', 50), numero('Ouro para comprar pão', 'orcamento', 100_000), el('p', { class: 'fraco' }, 'Se atacarem acima do limite, o Eco recua para a vila. Sem comida e sem ouro reservado, ele volta e encerra a rotina.'));
   }
   function rotina() {
@@ -993,7 +995,7 @@ export function criarPaineis(J) {
     const abasDaqui = abas([['pericias', 'Perícias'], ['ranking', 'Ranking']], rk.aba, id => { rk.aba = id; if (id === 'ranking') buscarRanking(); desenhar(true); });
     if (rk.aba === 'ranking') return [abasDaqui, ...ranking()];
     const e = J.eu, m = J.mundo;
-    return [abasDaqui, minhaPatente(), el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, e.xp[k] >= ate ? 'Nível máximo' : `${num(e.xp[k] - de)} de ${num(ate - de)} para o nível ${n + 1}`)); }), creditos()];
+    return [abasDaqui, minhaPatente(), el('p', {}, `Ataque ${e.ataque} · Defesa ${e.defesa}`), Object.entries(m.pericias).map(([k, r]) => { const n = nv(k), max = n >= m.niveis.length - 1, de = m.niveis[n - 1], ate = m.niveis[n]; return el('div', { class: 'cartao' }, el('div', { class: 'linha' }, el('strong', {}, r), el('span', {}, `Nível ${n}`)), el('div', { class: 'medida' }, el('i', { style: `width:${max ? 100 : Math.min(100, (100 * (e.xp[k] - de)) / (ate - de))}%` })), el('p', { class: 'fraco' }, max ? 'Nível máximo' : `${num(e.xp[k] - de)} de ${num(ate - de)} para o nível ${n + 1}`)); }), creditos()];
   }
   function minhaPatente() {
     const ps = J.mundo.patentes, soma = Object.keys(J.mundo.pericias).reduce((s, k) => s + nv(k), 0), i = ps.findLastIndex(p => soma >= p.soma), prox = ps[i + 1];
@@ -1028,7 +1030,7 @@ export function criarPaineis(J) {
   let destino = null, hoverLugar = null, mapaAssinatura = '', mapaBaseUsada = null;
   const NOME_ICONE = { escudo: 'Zona segura', vilarejo: 'Vilarejo', pesca: 'Pesca', minerio: 'Minério', madeira: 'Madeira', erva: 'Ervas', combate: 'Combate', chefe: 'Chefe', masmorra: 'Masmorra' };
   const icMapa = t => el('img', { class: 'ic-mapa', src: iconeMapaUrl(t), alt: '' });
-  const mapaGrande = el('canvas', { role: 'img', ariaLabel: 'Mapa do vale', id: 'mapa-grande', width: 640, height: 640 });
+  const mapaGrande = el('canvas', { role: 'img', ariaLabel: 'Mapa do vale', id: 'mapa-grande', width: 768, height: 768 });
   const fichaMapa = el('div', { class: 'mapa-info' });
 
   function lugarEmTile(x, y) {
@@ -1119,9 +1121,14 @@ export function criarPaineis(J) {
     ]);
     if (sig === mapaAssinatura && base === mapaBaseUsada) return;
     mapaAssinatura = sig; mapaBaseUsada = base;
+    const W = base.width || J.mundo.lado * 4;
+    if (mapaGrande.width !== W || mapaGrande.height !== W) {
+      mapaGrande.width = W;
+      mapaGrande.height = W;
+    }
     const g = mapaGrande.getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.drawImage(base, 0, 0, 640, 640);
+    g.drawImage(base, 0, 0, W, W);
     desenharSobreposicaoMapa(g, {
       lado: J.mundo.lado,
       lugares: J.mundo.lugares,
@@ -1138,7 +1145,7 @@ export function criarPaineis(J) {
       nivelCombate: nv('combate'),
       selecionado: destino,
       hover: hoverLugar,
-      escalaCss: 640 / (mapaGrande.clientWidth || 640),
+      escalaCss: W / (mapaGrande.clientWidth || W),
       modeloEvento: o => ev.modelo(o),
       eventoEmCurso: o => ev.emCurso(o),
       eventoInscrito: o => ev.inscrito(o),

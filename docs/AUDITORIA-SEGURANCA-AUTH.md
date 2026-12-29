@@ -1,7 +1,7 @@
 # Auditoria Final de Segurança — Trilha de Autenticação (Sprint 4)
 
-Data: 28/12/2026  
-Escopo: Sprints 1 a 4 da trilha de autenticação e segurança do **Vale dos Ecos** (`bascowave/vale-dos-ecos`), cobrindo dependências Go, cabeçalhos HTTP, CSRF/cookies, limites de taxa, gestão de sessões/dispositivos, trilha de segurança, rotação de chaves e preparação do provedor Apple Sign-In.
+Data: 29/12/2026  
+Escopo: Sprints 1 a 4 da trilha de autenticação e segurança do **Vale dos Ecos** (`bascowave/vale-dos-ecos`), cobrindo dependências Go, cabeçalhos HTTP (incluindo espelhamento no Cloudflare Pages), CSRF/cookies, limites de taxa, gestão de sessões/dispositivos, trilha de segurança completa, rotação de chaves e integração Sign in with Apple.
 
 ## 1. Vulnerabilidades em Dependências Go (`govulncheck`)
 
@@ -22,8 +22,8 @@ Varredura executada sobre todos os 16 pacotes do módulo e a biblioteca padrão 
 | Rotas JSON da API (`responderJSON`) | `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` | Aplicado também às rotas novas `/api/conta/dispositivos*` e `/api/conta/seguranca/atividade`. |
 | Descoberta e endpoints OAuth (`oauth.go`) | `Cache-Control: no-store`, `Pragma: no-cache`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` | PKCE S256 obrigatório; lista fechada de `redirect_uri`. |
 | Respostas 404 estáticas | `Content-Type: text/plain; charset=utf-8`, `X-Content-Type-Options: nosniff` | Endurecido na Sprint 4 para evitar MIME sniffing. |
-| Proxy de borda (`deploy/Caddyfile`) | `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `-Server`, TLS 1.2/1.3 | Mantém `flush_interval -1` sem dupla compressão. |
-| Cookies de produção | `__Host-vale` e `__Host-vale-confianca` com `Path=/; HttpOnly; SameSite=Strict; Secure` | Rejeita cookies duplicados e formatos inválidos. |
+| Proxy de borda (`deploy/Caddyfile` e `deploy/cloudflare-pages/_headers`) | `Strict-Transport-Security` (Caddy), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `Content-Security-Policy` | Espelhado entre `servidor.go` e Cloudflare Pages `_headers`, sem dupla compressão nem recompressão de `pessoa.bin`. |
+| Cookies de produção | `__Host-vale` e `__Host-vale-confianca` com `Path=/; HttpOnly; SameSite=Strict; Secure`; `__Host-vale-oidc` efêmero (`SameSite=Lax` no Google GET e `SameSite=None; Secure` no Apple `form_post`) | Rejeita cookies duplicados e formatos inválidos; estado OIDC preso ao provedor e ao hash do cookie efêmero. |
 
 ## 3. Proteção CSRF e Limites de Taxa
 
@@ -51,13 +51,15 @@ Validado programaticamente em `TestAuditoriaRotacaoChavesBackupEMFA` (`internal/
 - [x] **Backup cifrado (`BACKUP_ENCRYPTION_KEYS` / `BACKUP_ENCRYPTION_ACTIVE`):** geração `v1`, adição `v1,v2` com `ACTIVE=v2`, detecção via `PrecisaRotacao`, re-cifração para `v2`, abertura apenas com `v2` e recusa de envelopes `v1` após retirada de `v1`.
 - [x] **Cofre MFA (`MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE`):** fail-closed na partida quando a chave ativa de segredos existentes não está presente, recifração automática na subida (`RotacionarCofreMFA`) com transição `v1,v2` → `v2`, verificação pós-rotação e continuidade da validação TOTP sem derrubar contas.
 
-## 6. Preparação Condicional — Sign in with Apple (Task 4.1)
+## 6. Sign in with Apple integrado (Task 4.1)
 
-O cliente criptográfico `ClienteApple` (`internal/transporte/apple.go`, 100% Go stdlib) está implementado e testado (`internal/transporte/apple_test.go`), permanecendo **desligado por padrão** quando as variáveis abaixo estão vazias:
+O provedor `ClienteApple` (`internal/transporte/apple.go`, 100% Go stdlib) está integrado ao `ControladorSocial`, à rota `POST /auth/apple/callback`, ao endpoint `/api/auth/provedores` e às telas de entrada, `/autorizar`, `/excluir-conta` e `Perfil → Conta`, permanecendo **desligado por padrão** quando as variáveis abaixo estão vazias:
 
 - `APPLE_CLIENT_ID` (Services ID web)
 - `APPLE_TEAM_ID` (Team ID Apple Developer)
 - `APPLE_KEY_ID` (Key ID da chave Sign in with Apple)
 - `APPLE_PRIVATE_KEY` (chave `.p8` PKCS#8 P-256 em PEM literal, com `\n` escapado ou base64)
 
-Cobre geração e rotação em cache do `client_secret` JWT em **ES256** (assinatura IEEE P1363 64 bytes), URL de autorização com `response_mode=form_post`, parser de callback `form_post` (incluindo o JSON `user` enviado somente no primeiro acesso), troca de código e verificação JWKS (`https://appleid.apple.com/auth/keys`) com suporte a `email_verified`/`is_private_email` (booleano ou string) para Private Email Relay. O acoplamento final nas rotas `/auth/apple/*` e na tela de acesso ocorre no rebase sobre a base social da Sprint 3 (PR #96).
+Cobre geração e rotação em cache do `client_secret` JWT em **ES256** (assinatura IEEE P1363 64 bytes), URL de autorização com `response_mode=form_post`, parser de callback `form_post` (incluindo o JSON `user` enviado somente no primeiro acesso), isolamento de `state` por provedor (impedindo cruzamento entre Google e Apple), cookie efêmero `SameSite=None; Secure` no `POST` cross-site, troca de código e verificação JWKS (`https://appleid.apple.com/auth/keys`) com suporte a `email_verified`/`is_private_email` (booleano ou string) para Private Email Relay.
+
+Além disso, a proteção anti-corrida de cache (`Banco.revogacoes` / `guardarNoCache`, introduzida no PR #105) foi aplicada em `CriarSessaoDetalhada`, `RevogarSessaoPorID` e `RevogarOutrasSessoes`, e os fluxos sociais e de e-mail registram rótulo de dispositivo nas sessões e eventos na trilha (`social_vinculado`, `social_desvinculado`, `email_verificado`, `senha_recuperada`, `exclusao_agendada` e `exclusao_cancelada`).
