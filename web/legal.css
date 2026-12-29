@@ -1,0 +1,75 @@
+@font-face { font-family: Titulo; font-weight: 500; src: url(/fontes/titulo-500.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Titulo; font-weight: 700; src: url(/fontes/titulo-700.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Texto; font-weight: 400; src: url(/fontes/texto-400.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: Texto; font-weight: 700; src: url(/fontes/texto-700.woff2) format('woff2'); font-display: swap; }
+:root {
+  --tinta: #2a1b33; --fundo: #33233d; --alto: #46324f; --linha: #63496b; --borda-campo: #9a7da3;
+  --texto: #fdf1d8; --fraco: #cbb5bd; --humano: #ffd27a; --eco: #7fe3c4; --perigo: #ff9f8a;
+  color-scheme: dark; scrollbar-color: var(--linha) var(--tinta);
+}
+* { box-sizing: border-box; margin: 0; }
+body { background: var(--tinta); color: var(--texto); font: 400 18px/1.55 Texto, system-ui, sans-serif; min-height: 100dvh; display: flex; flex-direction: column; }
+/* A fonte pixelada fica só na marca, como na wiki. */
+#marca { font-family: Titulo, system-ui, sans-serif; font-weight: 700; font-variant-ligatures: none; line-height: 1.1; font-size: 24px; color: var(--humano); text-decoration: none; white-space: nowrap; }
+h1, h2, h3 { font-weight: 700; line-height: 1.18; text-wrap: balance; letter-spacing: -.01em; }
+h1 { font-size: clamp(32px, 5vw, 46px); color: var(--humano); }
+h2 { font-size: 24px; color: var(--texto); padding-bottom: 8px; border-bottom: 2px solid var(--linha); }
+h3 { font-size: 19px; color: var(--humano); margin-top: 6px; }
+a { color: var(--humano); text-underline-offset: 3px; }
+a:hover { color: #ffe6b4; }
+:focus-visible { outline: 3px solid var(--eco); outline-offset: 2px; border-radius: 2px; }
+.fraco { color: var(--fraco); }
+.selo-eco { color: var(--eco); font-weight: 700; }
+
+#topo { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px max(20px, calc((100vw - 820px) / 2)); background: var(--fundo); border-bottom: 2px solid var(--linha); }
+#nav { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+#nav a { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 10px; color: var(--texto); text-decoration: none; border-radius: 3px; font-weight: 700; font-size: 16px; white-space: nowrap; }
+#nav a:hover { background: var(--alto); }
+#nav a[aria-current=page] { background: var(--humano); color: var(--tinta); }
+
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--fundo); border: 1px solid var(--linha); border-radius: 3px; padding: 1px 6px; font-size: 0.82em; word-break: break-word; }
+.quadro code, td code { background: var(--tinta); }
+
+#pagina { width: 100%; max-width: 860px; margin: 0 auto; padding: 34px 20px 64px; display: grid; gap: 32px; flex: 1; }
+#pagina > * { min-width: 0; }
+.abertura { display: grid; gap: 10px; max-width: 72ch; }
+.meta { font-size: 15px; color: var(--fraco); }
+
+/* Moldura do vale com os quatro cantos dourados. */
+.quadro { display: grid; gap: 12px; padding: 18px 22px; background-color: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; --c: var(--humano); background-image: linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0); background-repeat: no-repeat; background-size: 9px 2px, 2px 9px; background-position: 4px 4px, 4px 4px, right 4px top 4px, right 4px top 4px, left 4px bottom 4px, left 4px bottom 4px, right 4px bottom 4px, right 4px bottom 4px; }
+.quadro.eco { --c: var(--eco); }
+.quadro h2 { font-size: 20px; color: var(--humano); padding-bottom: 0; border-bottom: 0; }
+.quadro.eco h2 { color: var(--eco); }
+.quadro ul { padding-left: 1.3em; display: grid; gap: 8px; }
+
+.indice { display: grid; gap: 10px; padding: 14px 18px; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; }
+.indice strong { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--fraco); }
+.indice ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 20px; padding-left: 1.35em; font-size: 16px; }
+
+section.bloco { display: grid; gap: 12px; scroll-margin-top: 78px; }
+section.bloco > p, section.bloco > ul, section.bloco > ol { max-width: 72ch; }
+section.bloco p { text-wrap: pretty; }
+section.bloco ul, section.bloco ol { padding-left: 1.35em; display: grid; gap: 8px; }
+
+.rolagem { overflow-x: auto; max-width: 100%; background: var(--fundo); border: 2px solid var(--linha); border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 16px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--linha); }
+th { background: var(--alto); color: var(--humano); font-weight: 700; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+
+.creditos { width: 100%; max-width: 860px; margin: 0 auto; padding: 20px 20px 36px; border-top: 2px solid var(--linha); color: var(--fraco); font-size: 15px; display: grid; gap: 6px; }
+.creditos a { color: inherit; }
+.creditos a:hover { color: var(--humano); }
+
+@media (hover: none) {
+  #nav a { min-height: 44px; padding: 6px 12px; }
+  .indice a { display: inline-block; padding: 4px 0; }
+}
+@media (max-width: 640px) {
+  body { font-size: 17px; }
+  #topo { gap: 6px 12px; }
+  #nav { margin-left: 0; width: 100%; }
+  #pagina { padding-top: 24px; gap: 26px; }
+  .quadro { padding: 15px 16px; }
+  th, td { padding: 8px 10px; font-size: 15px; }
+}
