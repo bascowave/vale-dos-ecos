@@ -532,14 +532,8 @@ func (ds *Desafios) Comecar(p *Jogador, d Desafio) Resultado {
 			return Resultado{Ok: true}
 		}
 	}
-	if !ds.PodeEnfrentar(p, d.ID) {
-		if ds.RevancheVencidaHoje(p, d.ID) {
-			return Falha(fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
-		}
-		if ds.CapituloVencido(p, d.ID) && ds.RevanchesHoje(p) >= REVANCHES_POR_DIA {
-			return Falha(fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA))
-		}
-		return Falha(fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+	if motivo := ds.motivoSemLuta(p, d); motivo != "" {
+		return Falha(motivo)
 	}
 	if nao := d.FaltaEquipamento(p.D.Equipado); nao != "" {
 		return Falha(nao)
@@ -679,6 +673,7 @@ func (ds *Desafios) AoAbater(c *CriaturaViva) {
 		}
 		if e := p.D.Plano; ds.noPasso(p, l.d.ID) {
 			e.Avancou = true
+			e.anotarPendencia("") // lutou: apaga o "sem luta" de uma volta anterior
 			m.proximoPasso(p)
 		}
 	}
@@ -941,6 +936,90 @@ func (ds *Desafios) escolher(l *lutaDesafio) *Jogador {
 	return c.Alvo
 }
 
+// semLuta abre a anotação de um passo de desafio que o plano pulou.
+const semLuta = "sem luta: "
+
+// semLutaNoPlano abre o fim de um plano só de desafios em que nenhuma luta aconteceu.
+const semLutaNoPlano = "Nenhuma luta aconteceu. "
+
+// motivoSemLuta diz por que o personagem não pode enfrentar o desafio agora, ou "" se pode.
+func (ds *Desafios) motivoSemLuta(p *Jogador, d Desafio) string {
+	switch {
+	case ds.PodeEnfrentar(p, d.ID):
+		return ""
+	case ds.RevancheVencidaHoje(p, d.ID):
+		return fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome)
+	case ds.CapituloVencido(p, d.ID) && ds.RevanchesHoje(p) >= REVANCHES_POR_DIA:
+		return fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA)
+	}
+	return fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome)
+}
+
+// semLutaEmTudo devolve as anotações de um plano em que todos os passos são desafios pulados, ou "".
+func (m *Mundo) semLutaEmTudo(p *Jogador, e *EstadoPlano) string {
+	for i, passo := range e.Plano.Passos {
+		if passo.Acao != "desafio" || !strings.HasPrefix(e.Pendencias[i], semLuta) {
+			return ""
+		}
+	}
+	return strings.Join(m.pendenciasAoFim(p, e), " ")
+}
+
+// conferirDesafios avisa dos passos de desafio que a execução pularia.
+func (m *Mundo) conferirDesafios(p *Jogador, plano Plano, r *[]Conferido) {
+	ds := m.Desafios
+	if ds == nil {
+		return
+	}
+	emLuta := ds.lutaDe(p)
+	revanches := ds.RevanchesHoje(p)
+	vistos := map[string]bool{}
+	pulados := []Conferido{}
+	for n, s := range plano.Passos {
+		if s.Acao != "desafio" {
+			continue
+		}
+		d, ok := DESAFIOS[alvoTexto(s)]
+		if !ok {
+			continue
+		}
+		anota := func(l *[]Conferido, texto string) {
+			*l = append(*l, Conferido{Passo: n + 1, Tipo: AvisoCondicional, Texto: fmt.Sprintf("Passo %d (desafio): %s", n+1, texto)})
+		}
+		repetido := vistos[d.ID]
+		vistos[d.ID] = true
+		revanche := repetido || !ds.NaEtapa(p, d.ID)
+		if !repetido && emLuta != nil && emLuta.d.ID == d.ID {
+			if revanche {
+				revanches++
+			}
+			continue
+		}
+		if motivo := ds.motivoSemLuta(p, d); motivo != "" {
+			anota(&pulados, motivo)
+			continue
+		}
+		switch {
+		case repetido:
+			anota(r, fmt.Sprintf("o plano já enfrenta %s antes. Se vencer, este passo pode ser pulado.", d.Nome))
+		case revanche && revanches >= REVANCHES_POR_DIA:
+			anota(r, fmt.Sprintf("com as lutas anteriores do plano, você passa das %d revanches premiadas de hoje, e este passo será pulado.", REVANCHES_POR_DIA))
+		case revanche:
+			revanches++
+		}
+	}
+	// Só recusa o plano que não faria nada: passos anteriores ou a virada do quadro podem liberar a luta.
+	recusar := len(pulados) == len(plano.Passos)
+	for _, c := range pulados {
+		if recusar {
+			c.Tipo = AvisoImpossivel
+		} else {
+			c.Texto += " O passo será pulado se nada mudar até lá."
+		}
+		*r = append(*r, c)
+	}
+}
+
 // passoDesafio é o passo de rotina "desafio": vai ao lugar, chama o miniboss e luta até o fim.
 func (m *Mundo) passoDesafio(p *Jogador, e *EstadoPlano, falhar func(string)) {
 	ds := m.Desafios
@@ -953,14 +1032,11 @@ func (m *Mundo) passoDesafio(p *Jogador, e *EstadoPlano, falhar func(string)) {
 		p.Foco = &Foco{Tipo: "atacar", ID: l.c.ID}
 		return
 	}
-	if !ds.PodeEnfrentar(p, d.ID) {
-		switch {
-		case ds.RevancheVencidaHoje(p, d.ID):
-			m.Evento(p, "aviso", fmt.Sprintf("Você já venceu a revanche de %s hoje. Ela volta na próxima virada do quadro.", d.Nome))
-		case ds.CapituloVencido(p, d.ID) && ds.RevanchesHoje(p) >= REVANCHES_POR_DIA:
-			m.Evento(p, "aviso", fmt.Sprintf("Você já venceu %d revanches premiadas hoje. Elas voltam na próxima virada do quadro.", REVANCHES_POR_DIA))
-		default:
-			m.Evento(p, "aviso", fmt.Sprintf("Enfrentar %s não é a etapa atual de nenhuma missão sua.", d.Nome))
+	if motivo := ds.motivoSemLuta(p, d); motivo != "" {
+		m.Evento(p, "aviso", motivo)
+		// Anotação vazia: este passo já lutou numa volta anterior, e pular agora não é pendência.
+		if antes, tem := e.Pendencias[e.Indice]; !tem || antes != "" {
+			e.anotarPendencia(semLuta + motivo)
 		}
 		m.proximoPasso(p)
 		return

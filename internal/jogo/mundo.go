@@ -2441,6 +2441,7 @@ func (m *Mundo) conferirPlanoComOfertasCom(p *Jogador, bruto Plano, instintos In
 	conf = append(conf, conferirEspaco(plano, partida)...)
 	m.conferirAlvos(p, plano, &conf, previa)
 	m.conferirEventos(p, plano, &conf)
+	m.conferirDesafios(p, plano, &conf)
 	if previa {
 		conf = append(conf, m.conferirVendaNaPrevia(p, plano)...)
 	}
@@ -2800,7 +2801,8 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	m.largar(p)
 	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
 	m.tocarLook(p)
-	if como == "falhou" {
+	// Revanche indisponível é regra do jogo, não sinal de defeito para a moderação.
+	if como == "falhou" && !strings.HasPrefix(texto, semLutaNoPlano) {
 		m.Moderacao.planoFalhou(p, texto)
 	}
 	m.Evento(p, "plano_"+como, texto)
@@ -4785,7 +4787,10 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		e.Volta++
 		e.Indice = 0
-		if e.Plano.Repetir != 0 && e.Volta >= e.Plano.Repetir {
+		acabou := e.Plano.Repetir != 0 && e.Volta >= e.Plano.Repetir
+		if motivo := m.semLutaEmTudo(p, e); motivo != "" && (acabou || !e.Avancou) {
+			m.EncerrarPlano(p, "falhou", semLutaNoPlano+motivo)
+		} else if acabou {
 			txt := "Plano concluído"
 			if e.Plano.Nome != nil && *e.Plano.Nome != "" {
 				txt += ": " + *e.Plano.Nome
