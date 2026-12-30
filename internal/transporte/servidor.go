@@ -711,7 +711,17 @@ func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
 		erroJSON(w, http.StatusNotFound, "Mapa em blocos indisponível.")
 		return
 	}
+	if len(req.URL.RawQuery) > 512 {
+		erroJSON(w, http.StatusBadRequest, "Consulta de blocos grande demais.")
+		return
+	}
 	q := req.URL.Query()
+	for k := range q {
+		if k != "b" && k != "z" {
+			erroJSON(w, http.StatusBadRequest, "Parâmetro de bloco inválido.")
+			return
+		}
+	}
 	if zs, ok := q["z"]; ok {
 		if len(zs) != 1 || zs[0] != "0" {
 			erroJSON(w, http.StatusBadRequest, "Camada z inválida.")
@@ -721,6 +731,10 @@ func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
 	bs, ok := q["b"]
 	if !ok || len(bs) != 1 || bs[0] == "" {
 		erroJSON(w, http.StatusBadRequest, "Parâmetro b inválido.")
+		return
+	}
+	if len(bs[0]) > 320 || strings.Count(bs[0], ",") >= maxBlocosPorReq {
+		erroJSON(w, http.StatusBadRequest, "Quantidade de blocos excede o limite.")
 		return
 	}
 	partes := strings.Split(bs[0], ",")

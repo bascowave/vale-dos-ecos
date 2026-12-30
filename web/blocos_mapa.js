@@ -408,6 +408,10 @@ export function criarGerenciadorBlocos({
     return pintarECachear(bx, by, chaoRef ?? chaoPintura);
   }
 
+  function definirChaoPintura(novoChao) {
+    if (novoChao) chaoPintura = novoChao;
+  }
+
   function invalidarTodos() {
     for (const valor of cache.values()) fecharBitmap(valor);
     cache.clear();
@@ -445,6 +449,7 @@ export function criarGerenciadorBlocos({
     garantirTudo,
     blocoCarregado,
     obterCanvas,
+    definirChaoPintura,
     invalidarTodos,
     stats,
   };

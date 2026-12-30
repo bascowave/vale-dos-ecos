@@ -88,6 +88,22 @@ export function desempacotarMapa4Bit(bytes, lado) {
 }
 
 /**
+ * Empacota `Uint8Array(lado * lado)` de volta em 4 bits por casa (espelho de `desempacotarMapa4Bit`, zero BigInt).
+ * @param {Uint8Array} chao
+ * @returns {Uint8Array}
+ */
+export function empacotarMapa4Bit(chao) {
+  const total = chao.length;
+  const out = new Uint8Array((total + 1) >> 1);
+  for (let i = 0; i < total; i += 2) {
+    const lo = (chao[i] <= CHAO_MAX_TILE ? chao[i] : 0) & 0x0f;
+    const hi = i + 1 < total ? ((chao[i + 1] <= CHAO_MAX_TILE ? chao[i + 1] : 0) & 0x0f) : 0;
+    out[i >> 1] = lo | (hi << 4);
+  }
+  return out;
+}
+
+/**
  * Normaliza o objeto `mundo` (fresco ou vindo do cache): garante `cenario` como Array,
  * `chao` como `Uint8Array` e propriedades não-enumeráveis `configurable: true` em
  * `mundo.criaturas` para `eventos.criaturas` e `covil.criaturas`.
@@ -392,6 +408,8 @@ export function criarRede(opts) {
   let mundoHashAtual = '';
   let mundoMemoria = null;
   let mundoMemoriaMeta = null;
+  let ultimoHelloMundo = null;
+  let ultimoDadosMundo = null;
 
   let euBase = null;
   let euColdRecebido = false;
@@ -1133,6 +1151,8 @@ export function criarRede(opts) {
     }
 
     const mundo = normalizarMundo(dados, chao, hello);
+    ultimoHelloMundo = hello;
+    ultimoDadosMundo = dados;
     if (mapaBlocosUsado && blocosIniciais) {
       mundo.mapaBlocosUrl = mapaBlocosUsado;
       mundo.blocosIniciais = blocosIniciais;
@@ -1577,6 +1597,12 @@ export function criarRede(opts) {
     window.__VALE_PROTO__ = inspetor;
   }
 
+  function salvarMapaCompleto(chao) {
+    if (!ultimoHelloMundo || !ultimoDadosMundo || !(chao instanceof Uint8Array)) return;
+    if (chao.length !== ultimoDadosMundo.lado * ultimoDadosMundo.lado) return;
+    salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, empacotarMapa4Bit(chao));
+  }
+
   return {
     conectar,
     reconectar,
@@ -1584,6 +1610,7 @@ export function criarRede(opts) {
     enviar,
     conectado,
     atualizarViewport: enviarViewportSeMudou,
+    salvarMapaCompleto,
     inspetor,
   };
 }

@@ -230,9 +230,14 @@ function receber(m) {
         chao = m.chao instanceof Uint8Array
           ? m.chao
           : Uint8Array.from(atob(m.chao), c => { const v = c.charCodeAt(0); return v < 14 ? v : 0; });
-        const atualizarCamadaMapa = () => {
+        const atualizarChaoVisto = () => {
           if (!J.mundo || !chao) return;
           chaoVisto = chaoSobObras(chao, J.mundo.lado, J.mundo.casas);
+          gerenciadorBlocos?.definirChaoPintura(chaoVisto);
+        };
+        const atualizarCamadaMapa = () => {
+          if (!J.mundo || !chao) return;
+          atualizarChaoVisto();
           casas = J.mundo.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, J.mundo.lado, k)) }));
           enfeites = espalharEnfeites(J.mundo, chao, azar);
           fazerMinimapa();
@@ -245,12 +250,14 @@ function receber(m) {
           blocosIniciais: m.blocosIniciais || null,
           pintarFn: pintarBloco,
           aoAtualizar: () => {
+            atualizarChaoVisto();
             if (timerAtualizaMapa !== null) return;
             timerAtualizaMapa = setTimeout(() => { timerAtualizaMapa = null; atualizarCamadaMapa(); }, 120);
           },
           aoCompletar: () => {
             if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
             atualizarCamadaMapa();
+            rede.salvarMapaCompleto?.(chao);
           },
         });
         ultimoBlocoCam = -1;
