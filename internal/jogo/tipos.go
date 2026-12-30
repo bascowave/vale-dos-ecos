@@ -354,6 +354,7 @@ type Jogador struct {
 	EscutaEm    Ponto // onde estava no último segundo, para saber se ficou parado
 	AvisoChaoEm int64
 	Recentes    []Plano
+	leitura     bool // cópia de JogadorLeitura: não está no vale e nada dela fica guardado
 	// Temporizadores
 	Dur           int
 	LivreEm       int64

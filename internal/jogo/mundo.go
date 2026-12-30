@@ -1172,6 +1172,7 @@ func (m *Mundo) JogadorLeitura(conta int64) (*Jogador, bool) {
 		Recentes: []Plano{},
 	}
 	p.Classe = "j"
+	p.leitura = true
 	if d.Vida <= 0 {
 		d.Vida = float64(m.VidaMaxima(p))
 	}
