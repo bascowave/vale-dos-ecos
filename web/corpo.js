@@ -206,8 +206,9 @@ function obterGeometria(a, eq, q) {
 
 /** Constrói a textura de paleta 32×32 (32 materiais × 32 tons interpolados) para esta aparência/equipamento. */
 export function montarPaleta(aparencia, eq = {}, nomeQuadro = '') {
-  const a = lerAparenciaObj(aparencia), cor = n => rgb(OPCOES[n][a[n]][1]);
-  const pele = cor('pele'), cabelo = cor('corCabelo'), iris = cor('olhos');
+  const a = lerAparenciaObj(aparencia), cor = n => rgb((OPCOES[n][a[n]] ?? OPCOES[n][0])[1]);
+  const corDetIdx = Number.isInteger(a.corDetalhe) && OPCOES.corDetalhe[a.corDetalhe] ? a.corDetalhe : 0;
+  const pele = cor('pele'), cabelo = cor('corCabelo'), iris = cor('olhos'), detalhe = cor('corDetalhe');
   const M = Object.fromEntries(D.materiais.map((n, i) => [n, i]));
   const rampas = [];
   const poe = (n, r) => { rampas[M[n]] = r; };
@@ -222,8 +223,8 @@ export function montarPaleta(aparencia, eq = {}, nomeQuadro = '') {
   poe('BOTA', rampa32(rampa(rgb('#6e4128'))));
   poe('LINHO', rampa32(rampa(rgb('#e6dcc8'), 0.5)));
   poe('CABO', rampa32(rampa(rgb('#8a5a3a'))));
-  poe('FITA', rampa32(rampa(a.corRoupa === 0 ? rgb(OURO) : rgb('#c8503f'))));
-  poe('DETALHE', rampa32(rampa(rgb(OURO), 0.5)));
+  poe('FITA', rampa32(rampa(corDetIdx === 0 ? (a.corRoupa === 0 ? rgb(OURO) : rgb('#c8503f')) : detalhe)));
+  poe('DETALHE', rampa32(rampa(detalhe, 0.5)));
   poe('METAL', rampa32(rampa(rgb('#8b97a6'), 0.42)));
   poe('RASTRO', [[255, 246, 224]]);
 
@@ -232,7 +233,7 @@ export function montarPaleta(aparencia, eq = {}, nomeQuadro = '') {
     const pAr = ARMADURAS[ar];
     rampas[MAT_AR_METAL] = rampa32(rampa(rgb(pAr[0]), 0.42));
     rampas[MAT_AR_METAL2] = rampa32(rampa(rgb(pAr[1])));
-    rampas[MAT_AR_DETALHE] = rampa32(rampa(rgb(pAr[2]), 0.5));
+    rampas[MAT_AR_DETALHE] = rampa32(rampa(corDetIdx === 0 ? rgb(pAr[2]) : mis(rgb(pAr[2]), detalhe, 0.35), 0.5));
   }
   if (arma) {
     const pArma = ARMAS[arma];

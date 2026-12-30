@@ -36,14 +36,14 @@ for (const bad of ['x1', 'j', 'j-1', 'jabc', 'e_quadro_vila', 'j536870912']) {
   assert.equal(P.parseWireId(bad), -1, `parseWireId(${bad}) should be -1`);
 }
 
-// 3. Aparencia 9 nibbles -> 5 bytes
+// 3. Aparencia 10 nibbles -> 5 bytes
 {
-  const a = [1, 7, 12, 11, 5, 4, 2, 9, 5];
+  const a = [1, 7, 12, 11, 5, 4, 2, 9, 5, 8];
   const packed = P.empacotarAparencia(a);
   assert.equal(packed.length, 5);
-  assert.equal(packed[4] & 0xf0, 0);
   assert.deepEqual(P.desempacotarAparencia(packed), a);
-  assert.throws(() => P.empacotarAparencia([0, 0, 16, 0, 0, 0, 0, 0, 0]));
+  assert.throws(() => P.empacotarAparencia([0, 0, 16, 0, 0, 0, 0, 0, 0, 0]));
+  assert.throws(() => P.empacotarAparencia([0, 0, 0, 0, 0, 0, 0, 0, 0, 16]));
 }
 
 // 4. Catalogo deterministico incl. eventos.criaturas & covil.criaturas nao-enumeraveis
@@ -95,7 +95,7 @@ for (const tc of vectors.frames) {
     assert.equal(tf.playerMetas.length, 1);
     assert.equal(tf.playerMetas[0].id, 'j5');
     assert.equal(tf.playerMetas[0].nome, 'Ana');
-    assert.deepEqual(tf.playerMetas[0].aparencia, [1, 2, 12, 11, 5, 4, 2, 9, 3]);
+    assert.deepEqual(tf.playerMetas[0].aparencia, [1, 2, 12, 11, 5, 4, 2, 9, 3, 7]);
     assert.deepEqual(tf.playerMetas[0].equip, ['pao', '']);
     assert.equal(tf.playerMetas[0].patente, null);
     assert.equal(tf.playerMetas[0].nivelCombate, 12);

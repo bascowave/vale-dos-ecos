@@ -41,7 +41,7 @@ func contarOpcoesJS(bloco, chave string) int {
 	return virgulas + 1
 }
 
-// aparenciaValida reproduz esquemaAparencia: 9 números, cada um dentro do limite do campo.
+// aparenciaValida reproduz esquemaAparencia: 10 números, cada um dentro do limite do campo.
 func aparenciaValida(a Aparencia) bool {
 	if len(a) != len(limites) {
 		return false
@@ -168,5 +168,90 @@ func TestAparenciaPerfilHistoriaEControle(t *testing.T) {
 	}
 	if w.mundo.Perfil("Fulano") != nil {
 		t.Error("perfil de Fulano")
+	}
+}
+
+func TestAparenciaCorDetalheApelidosECodigo(t *testing.T) {
+	legado := LerAparencia([]any{1, 2, 3, 4, 5, 0, 1, 2, 3})
+	esperadoLegado := Aparencia{1, 2, 3, 4, 5, 0, 1, 2, 3, 0}
+	if !igualStringsAparencia(legado, esperadoLegado) {
+		t.Fatalf("legado 9->10: obteve %v, quero %v", legado, esperadoLegado)
+	}
+
+	deMapa := LerAparenciaMapa(map[string]any{
+		"detalhe":   "ouro",
+		"cor_roupa": 4,
+		"roupa":     "Túnica",
+		"invalido":  3,
+		"corCalca":  99,
+		"olhos":     "inexistente",
+		"barba":     float64(2),
+	})
+	esperadoMapa := Aparencia{0, 0, 0, 0, 0, 2, 0, 4, 0, 0}
+	if !igualStringsAparencia(deMapa, esperadoMapa) {
+		t.Fatalf("LerAparenciaMapa com detalhe=ouro: obteve %v, quero %v", deMapa, esperadoMapa)
+	}
+	deMapaTurquesa := LerAparenciaMapa(map[string]any{
+		"cor_detalhe": "Turquesa",
+		"cor_roupa":   7,
+		"roupa":       "vestido",
+	})
+	if deMapaTurquesa[9] != 9 || deMapaTurquesa[7] != 7 || deMapaTurquesa[6] != 2 {
+		t.Fatalf("LerAparenciaMapa turquesa/vestido: %v", deMapaTurquesa)
+	}
+	deMapaCanon := LerAparenciaMapa(map[string]any{
+		"cor_detalhe": "turquesa",
+		"corDetalhe":  3,
+	})
+	if deMapaCanon[9] != 3 {
+		t.Fatalf("chave canônica deveria vencer apelido: %v", deMapaCanon)
+	}
+
+	orig := Aparencia{1, 2, 12, 11, 5, 4, 2, 9, 3, 7}
+	cod := CodificarVisualCodigo(orig)
+	if cod != "v1-1.2.12.11.5.4.2.9.3.7" {
+		t.Fatalf("CodificarVisualCodigo: %q", cod)
+	}
+	dec, ok := DecodificarVisualCodigo(cod)
+	if !ok || !igualStringsAparencia(dec, orig) {
+		t.Fatalf("DecodificarVisualCodigo(%q): ok=%v val=%v", cod, ok, dec)
+	}
+
+	if codNil := CodificarVisualCodigo(nil); codNil != "v1-0.2.1.2.0.0.0.0.0.0" {
+		t.Fatalf("CodificarVisualCodigo(nil): %q", codNil)
+	}
+
+	dec9, ok := DecodificarVisualCodigo("v1-0.2.1.2.0.0.0.0.0")
+	if !ok || !igualStringsAparencia(dec9, Aparencia{0, 2, 1, 2, 0, 0, 0, 0, 0, 0}) {
+		t.Fatalf("DecodificarVisualCodigo legado 9: ok=%v val=%v", ok, dec9)
+	}
+
+	decKV, ok := DecodificarVisualCodigo("?corpo=1&roupa=T%C3%BAnica&cor_detalhe=turquesa&cor_roupa=5")
+	esperadoKV := Aparencia{1, 0, 0, 0, 0, 0, 0, 5, 0, 9}
+	if !ok || !igualStringsAparencia(decKV, esperadoKV) {
+		t.Fatalf("DecodificarVisualCodigo chave=valor: ok=%v val=%v", ok, decKV)
+	}
+
+	invalidos := []string{
+		"",
+		"   ",
+		"v2-0.2.1.2.0.0.0.0.0.0",
+		"v1-0.2.1.2.0.0.0.0",
+		"v1-0.2.1.2.0.0.0.0.0.0.0",
+		"v1-0.2.1.2.0.0.0.0.0.10",
+		"v1-0.2.1.2.0.0.0.0.0.-1",
+		"v1-0.2.1.2.0.0.0.0.0.",
+		"v1-0.2.1.2.0.0.0.0.0.+1",
+		"sem-igual",
+		"desconhecido=1",
+		"cor_detalhe=inexistente",
+		"cor_detalhe=10",
+		"cor_detalhe=-1",
+		"cor_detalhe=1&",
+	}
+	for _, s := range invalidos {
+		if got, ok := DecodificarVisualCodigo(s); ok {
+			t.Errorf("DecodificarVisualCodigo(%q) deveria falhar, obteve %v", s, got)
+		}
 	}
 }

@@ -147,12 +147,24 @@ func TestServidorIntegracao(t *testing.T) {
 		if resp.StatusCode != 200 || m["token"] == nil {
 			t.Fatalf("entrar: %d %v", resp.StatusCode, m)
 		}
-		// aparência inválida
+		// aparência inválida (9 e 10 campos)
 		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
 			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{99, 0, 0, 0, 0, 0, 0, 0, 0},
 		}, "")
 		if resp.StatusCode != 400 {
 			t.Fatalf("aparência inválida: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 99},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência 10 campos inválida (corDetalhe): %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{0, 0, 0, 0, 0, 0, 0, 0},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência 8 campos deveria falhar: %d", resp.StatusCode)
 		}
 		// corpo inválido e método errado
 		req, _ := http.NewRequest("POST", st.http.URL+"/api/registrar", strings.NewReader("{x"))

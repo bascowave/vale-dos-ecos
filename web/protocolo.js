@@ -4,7 +4,7 @@
 // (nunca Map/Set/TypedArray expostos na saída, preservando JSON.stringify em paineis.js).
 
 export const VERSAO_PROTO = 2;
-export const SCHEMA_ID = 'vep-v2.1';
+export const SCHEMA_ID = 'vep-v2.2';
 export const SUBPROTOCOLO_V2 = 'vale-v2';
 export const SUBPROTOCOLO_V1 = 'vale-v1';
 export const LIMIAR_COMPRESSAO = 1024;
@@ -181,13 +181,13 @@ export function formatWireId(w) {
 }
 
 /**
- * Compacta 9 inteiros (0..15) em 5 bytes (nibbles LSB-first).
+ * Compacta 10 inteiros (0..15) em 5 bytes (nibbles LSB-first).
  * @param {number[]} a
  * @returns {Uint8Array}
  */
 export function empacotarAparencia(a) {
-  if (!Array.isArray(a) || a.length < 9) throw new RangeError('aparencia requer 9 campos');
-  for (let i = 0; i < 9; i++) {
+  if (!Array.isArray(a) || a.length < 10) throw new RangeError('aparencia requer 10 campos');
+  for (let i = 0; i < 10; i++) {
     const v = a[i];
     if (!Number.isInteger(v) || v < 0 || v > 15) throw new RangeError(`aparencia[${i}] fora de 0..15`);
   }
@@ -196,12 +196,12 @@ export function empacotarAparencia(a) {
   out[1] = (a[2] & 0x0f) | ((a[3] & 0x0f) << 4);
   out[2] = (a[4] & 0x0f) | ((a[5] & 0x0f) << 4);
   out[3] = (a[6] & 0x0f) | ((a[7] & 0x0f) << 4);
-  out[4] = a[8] & 0x0f;
+  out[4] = (a[8] & 0x0f) | ((a[9] & 0x0f) << 4);
   return out;
 }
 
 /**
- * Desempacota 5 bytes para Array normal de 9 inteiros (0..15).
+ * Desempacota 5 bytes para Array normal de 10 inteiros (0..15).
  * @param {Uint8Array} b
  * @param {number} [off=0]
  * @returns {number[]}
@@ -212,7 +212,7 @@ export function desempacotarAparencia(b, off = 0) {
     b[off + 1] & 0x0f, (b[off + 1] >>> 4) & 0x0f,
     b[off + 2] & 0x0f, (b[off + 2] >>> 4) & 0x0f,
     b[off + 3] & 0x0f, (b[off + 3] >>> 4) & 0x0f,
-    b[off + 4] & 0x0f,
+    b[off + 4] & 0x0f, (b[off + 4] >>> 4) & 0x0f,
   ];
 }
 

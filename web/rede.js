@@ -269,6 +269,10 @@ function clonarEntidadePublica(ent) {
   };
 }
 
+function normAparencia(a) {
+  return Array.isArray(a) && a.length === 9 ? [...a, 0] : a;
+}
+
 function normalizarFx(lista) {
   if (!lista?.length) return [];
   const out = new Array(lista.length);
@@ -303,7 +307,7 @@ function criarEuPadrao(cat) {
     contratos: [],
     dicas: [],
     chao: [],
-    aparencia: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+    aparencia: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
     instintos: { curar_abaixo: 0, fugir_abaixo: 0, mochila_cheia: 'depositar', revidar: false, esquivar: false },
     ataque: 0,
     defesa: 0,
@@ -681,6 +685,8 @@ export function criarRede(opts) {
         euBase[k] = {};
       } else if (v === null && CHAVES_LISTA_EU.includes(k)) {
         euBase[k] = [];
+      } else if (k === 'aparencia') {
+        euBase[k] = normAparencia(v);
       } else {
         euBase[k] = v;
       }
@@ -1326,6 +1332,14 @@ export function criarRede(opts) {
             onResetEntidades?.();
           }
           const msg = JSON.parse(dado);
+          if (msg?.t === 'q' && Array.isArray(msg.e)) {
+            for (let i = 0; i < msg.e.length; i++) {
+              const ent = msg.e[i];
+              if (Array.isArray(ent?.a) && ent.a.length === 9) ent.a = [...ent.a, 0];
+            }
+          } else if (msg?.t === 'eu' && Array.isArray(msg.aparencia) && msg.aparencia.length === 9) {
+            msg.aparencia = [...msg.aparencia, 0];
+          }
           if (debugAtivo) {
             registrarFrameDebug('rx', 'vale-v1', 'json', dado.length, null, false, 0, 0, `t=${msg?.t ?? '?'}`);
           }

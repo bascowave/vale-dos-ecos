@@ -1,11 +1,12 @@
 {
-  "schema_id": "vep-v2.1",
+  "schema_id": "vep-v2.2",
   "version": 2,
   "fnv32a_vectors": [
     { "input": "", "hex": "811c9dc5" },
     { "input": "a", "hex": "e40c292c" },
     { "input": "foobar", "hex": "bf9cf968" },
-    { "input": "vep-v2.1", "hex": "3f04284e" }
+    { "input": "vep-v2.1", "hex": "3f04284e" },
+    { "input": "vep-v2.2", "hex": "3e0426bb" }
   ],
   "wire_id_vectors": [
     { "id": "", "u32": 0 },
@@ -51,7 +52,7 @@
       "name": "keyframe_spawns_meta",
       "opcode": 4,
       "roundtrip": true,
-      "hex": "1204010000000700000002160129020003416e6121bc4592030100ffffff0c880100031b03012902005051146401023c020052531e3250010353000054550106025050"
+      "hex": "1204010000000700000002160129020003416e6121bc4592730100ffffff0c880100031b03012902005051146401023c020052531e3250010353000054550106025050"
     },
     {
       "name": "tick_removes_deltas_ext_unknown_sec",

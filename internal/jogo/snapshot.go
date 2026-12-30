@@ -22,7 +22,7 @@ type LookSnap struct {
 	Conta        int64
 	LookVer      uint16
 	Nome         string
-	Aparencia    [9]uint8
+	Aparencia    [10]uint8
 	Arma         string
 	Armadura     string
 	Patente      int8 // -1 = nil (morador), >=0 = índice em PATENTES
@@ -230,8 +230,8 @@ func (q *QuadroSnap) JogadorDe(conta int64) (*JogadorSnap, bool) {
 	return &q.Jogadores[idx], true
 }
 
-func copiarAparencia9(a Aparencia) [9]uint8 {
-	var out [9]uint8
+func copiarAparencia10(a Aparencia) [10]uint8 {
+	var out [10]uint8
 	for i := 0; i < len(out) && i < len(a); i++ {
 		if a[i] > 0 {
 			if a[i] > 255 {
@@ -471,7 +471,7 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 					Conta:        v.D.ID,
 					LookVer:      v.LookVer,
 					Nome:         v.D.Nome,
-					Aparencia:    copiarAparencia9(v.D.Aparencia),
+					Aparencia:    copiarAparencia10(v.D.Aparencia),
 					Arma:         v.D.Equipado[SlotArma],
 					Armadura:     v.D.Equipado[SlotArmadura],
 					Patente:      pat,

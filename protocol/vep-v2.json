@@ -1,7 +1,7 @@
 {
   "name": "Vale Wire Protocol (VEP-v2)",
   "version": 2,
-  "schema_id": "vep-v2.1",
+  "schema_id": "vep-v2.2",
   "schema_hash_algo": "fnv1a-32",
   "subprotocols": ["vale-v2", "vale-v1"],
   "compression": {
@@ -81,9 +81,9 @@
     }
   },
   "aparencia": {
-    "count": 9,
+    "count": 10,
     "packed_bytes": 5,
-    "layout": "LSB-first 4-bit nibbles: b[k] = a[2k] | (a[2k+1] << 4); b[4] = a[8] & 0x0f",
+    "layout": "LSB-first 4-bit nibbles: b[k] = a[2k] | (a[2k+1] << 4) for k=0..4",
     "fields": [
       { "chave": "corpo", "opcoes": 2 },
       { "chave": "pele", "opcoes": 8 },
@@ -93,7 +93,8 @@
       { "chave": "barba", "opcoes": 5 },
       { "chave": "traje", "opcoes": 3 },
       { "chave": "corRoupa", "opcoes": 10 },
-      { "chave": "corCalca", "opcoes": 6 }
+      { "chave": "corCalca", "opcoes": 6 },
+      { "chave": "corDetalhe", "opcoes": 10 }
     ]
   },
   "sections": {

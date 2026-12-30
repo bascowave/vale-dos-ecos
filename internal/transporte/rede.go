@@ -845,19 +845,136 @@ func parseInstintosJSON(v any) (*jogo.Instintos, bool) {
 	}, true
 }
 
+var semAcentoAparencia = strings.NewReplacer(
+	"à", "a", "á", "a", "â", "a", "ã", "a", "ä", "a",
+	"è", "e", "é", "e", "ê", "e", "ë", "e",
+	"ì", "i", "í", "i", "î", "i", "ï", "i",
+	"ò", "o", "ó", "o", "ô", "o", "õ", "o", "ö", "o",
+	"ù", "u", "ú", "u", "û", "u", "ü", "u",
+	"ç", "c", "ñ", "n",
+	"-", " ",
+)
+
+func normAparencia(s string) string {
+	limpo := semAcentoAparencia.Replace(strings.ToLower(strings.TrimSpace(s)))
+	return strings.Join(strings.Fields(limpo), "_")
+}
+
+func inteiroAparencia(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int8:
+		return int(n), true
+	case int16:
+		return int(n), true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case uint:
+		return int(n), true
+	case uint8:
+		return int(n), true
+	case uint16:
+		return int(n), true
+	case uint32:
+		return int(n), true
+	case uint64:
+		return int(n), true
+	case float32:
+		f := float64(n)
+		if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+			return 0, false
+		}
+		return int(f), true
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
+			return 0, false
+		}
+		return int(n), true
+	case json.Number:
+		f, err := n.Float64()
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+			return 0, false
+		}
+		return int(f), true
+	}
+	return 0, false
+}
+
+func mapaAparenciaValido(m map[string]any) bool {
+	if len(m) == 0 {
+		return false
+	}
+	for k, raw := range m {
+		canon := strings.TrimSpace(k)
+		if canon == "" {
+			return false
+		}
+		norm := normAparencia(canon)
+		if mapped, ok := jogo.APELIDOS_CAMPOS[canon]; ok {
+			canon = mapped
+		} else if mapped, ok := jogo.APELIDOS_CAMPOS[norm]; ok {
+			canon = mapped
+		}
+		idx := -1
+		for i, c := range jogo.CAMPOS {
+			if c.Chave == canon || normAparencia(c.Chave) == norm {
+				idx = i
+				canon = c.Chave
+				break
+			}
+		}
+		if idx < 0 {
+			return false
+		}
+		limite := jogo.CAMPOS[idx].Opcoes
+		if n, ok := inteiroAparencia(raw); ok {
+			if n < 0 || n >= limite {
+				return false
+			}
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok {
+			return false
+		}
+		opcoes := jogo.APELIDOS_OPCOES[canon]
+		if opcoes == nil {
+			return false
+		}
+		n, ok := opcoes[normAparencia(s)]
+		if !ok || n < 0 || n >= limite {
+			return false
+		}
+	}
+	return true
+}
+
 func aparenciaValida(v any) (*jogo.Aparencia, bool) {
+	if m, ok := v.(map[string]any); ok {
+		if !mapaAparenciaValido(m) {
+			return nil, false
+		}
+		ap := jogo.LerAparenciaMapa(m)
+		return &ap, true
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, false
 	}
 	var a []int
-	if err := json.Unmarshal(b, &a); err != nil || len(a) != len(jogo.CAMPOS) {
+	if err := json.Unmarshal(b, &a); err != nil || (len(a) != 9 && len(a) != len(jogo.CAMPOS)) {
 		return nil, false
 	}
 	for i, n := range a {
 		if n < 0 || n >= jogo.CAMPOS[i].Opcoes {
 			return nil, false
 		}
+	}
+	if len(a) == 9 {
+		a = append(a, 0)
 	}
 	ap := jogo.Aparencia(a)
 	return &ap, true
@@ -4040,8 +4157,8 @@ func montarPlayerMeta(wid uint32, lk *jogo.LookSnap, cat *protocolo.Catalogo) pr
 	if lk.Patente >= 0 {
 		pat = uint8(lk.Patente)
 	}
-	var ap [9]uint8
-	for i := 0; i < 9; i++ {
+	var ap [10]uint8
+	for i := 0; i < 10; i++ {
 		v := lk.Aparencia[i]
 		if v > 15 {
 			v = 15
@@ -4383,12 +4500,12 @@ func formatarPublicoSnap(e *jogo.EntidadeSnap, lk *jogo.LookSnap) string {
 		return string(b)
 	default:
 		nome := ""
-		var ap [9]int
+		var ap [10]int
 		var eq [2]string
 		var pat *int
 		if lk != nil {
 			nome = lk.Nome
-			for i := 0; i < 9; i++ {
+			for i := 0; i < 10; i++ {
 				ap[i] = int(lk.Aparencia[i])
 			}
 			eq = [2]string{lk.Arma, lk.Armadura}
@@ -4409,7 +4526,7 @@ func formatarPublicoSnap(e *jogo.EntidadeSnap, lk *jogo.LookSnap) string {
 			L int       `json:"l"`
 			R *int      `json:"r"`
 			C string    `json:"c"`
-			A [9]int    `json:"a"`
+			A [10]int   `json:"a"`
 			Q [2]string `json:"q"`
 			Z string    `json:"z"`
 		}{

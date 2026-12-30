@@ -6,6 +6,7 @@ package jogo
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -32,7 +33,54 @@ var CAMPOS = []Campo{
 	{Chave: "traje", Rotulo: "Traje", Opcoes: 3},
 	{Chave: "corRoupa", Rotulo: "Cor da roupa", Opcoes: 10},
 	{Chave: "corCalca", Rotulo: "Cor da calça", Opcoes: 6},
+	{Chave: "corDetalhe", Rotulo: "Cor do detalhe", Opcoes: 10},
 }
+
+// APELIDOS_CAMPOS mapeia nomes antigos/alternativos de campos para a chave canônica em CAMPOS.
+var APELIDOS_CAMPOS = map[string]string{
+	"genero":      "corpo",
+	"sexo":        "corpo",
+	"cor_cabelo":  "corCabelo",
+	"cabelo_cor":  "corCabelo",
+	"cor_olhos":   "olhos",
+	"roupa":       "traje",
+	"cor_roupa":   "corRoupa",
+	"cor_calca":   "corCalca",
+	"cor_detalhe": "corDetalhe",
+	"detalhe":     "corDetalhe",
+	"enfeite":     "corDetalhe",
+}
+
+// APELIDOS_OPCOES mapeia nomes legíveis (minúsculos, sem acento) para o índice da opção em cada campo.
+var APELIDOS_OPCOES = map[string]map[string]int{
+	"corDetalhe": {
+		"dourado": 0, "ouro": 0,
+		"vermelho": 1, "carmim": 1,
+		"prata": 2, "prateado": 2, "cinza": 2,
+		"verde": 3, "esmeralda": 3,
+		"azul": 4, "safira": 4,
+		"roxo": 5, "ametista": 5,
+		"cobre": 6, "bronze": 6, "laranja": 6,
+		"preto": 7, "obsidiana": 7,
+		"branco": 8, "marfim": 8,
+		"turquesa": 9, "ciano": 9, "eco": 9,
+	},
+	"traje": {
+		"tunica": 0, "camisa": 0,
+		"colete":  1,
+		"vestido": 2, "saia": 2,
+	},
+}
+
+var indiceCampo, indiceCampoNorm = func() (map[string]int, map[string]int) {
+	exato := make(map[string]int, len(CAMPOS))
+	norm := make(map[string]int, len(CAMPOS))
+	for i, c := range CAMPOS {
+		exato[c.Chave] = i
+		norm[normalJS(c.Chave)] = i
+	}
+	return exato, norm
+}()
 
 // limites é a quantidade de opções de cada campo, na ordem de CAMPOS (Object.values(CAMPOS) no TS).
 var limites = func() []int {
@@ -45,8 +93,8 @@ var limites = func() []int {
 
 // antigos são os seis visuais de antes da personalização, guardados como um número só.
 var antigos = []Aparencia{
-	{0, 2, 1, 2, 0, 0, 0, 0, 0}, {1, 1, 6, 4, 2, 0, 0, 1, 1}, {0, 5, 1, 0, 0, 0, 0, 2, 2},
-	{1, 2, 6, 3, 1, 0, 0, 3, 1}, {0, 3, 1, 6, 3, 0, 0, 4, 3}, {1, 6, 6, 0, 0, 0, 0, 5, 0},
+	{0, 2, 1, 2, 0, 0, 0, 0, 0, 0}, {1, 1, 6, 4, 2, 0, 0, 1, 1, 0}, {0, 5, 1, 0, 0, 0, 0, 2, 2, 0},
+	{1, 2, 6, 3, 1, 0, 0, 3, 1, 0}, {0, 3, 1, 6, 3, 0, 0, 4, 3, 0}, {1, 6, 6, 0, 0, 0, 0, 5, 0, 0},
 }
 
 // LerAparencia aceita qualquer coisa vinda do cliente e devolve uma aparência válida.
@@ -66,6 +114,170 @@ func LerAparencia(a any) Aparencia {
 		}
 	}
 	return antigo(a)
+}
+
+func resolverChaveCampo(k string) (Campo, int, bool) {
+	trimmed := strings.TrimSpace(k)
+	if trimmed == "" {
+		return Campo{}, -1, false
+	}
+	norm := normalJS(trimmed)
+	canon := trimmed
+	if mapped, ok := APELIDOS_CAMPOS[canon]; ok {
+		canon = mapped
+	} else if mapped, ok := APELIDOS_CAMPOS[norm]; ok {
+		canon = mapped
+	}
+	if idx, ok := indiceCampo[canon]; ok {
+		return CAMPOS[idx], idx, true
+	}
+	if idx, ok := indiceCampoNorm[norm]; ok {
+		return CAMPOS[idx], idx, true
+	}
+	return Campo{}, -1, false
+}
+
+func resolverOpcaoCampo(chave string, v any) (int, bool) {
+	if n, ok := inteiro(v); ok {
+		return n, true
+	}
+	if s, ok := v.(string); ok {
+		if opcoes := APELIDOS_OPCOES[chave]; opcoes != nil {
+			if n, ok := opcoes[normalJS(s)]; ok {
+				return n, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func inteiroEstrito(s string) (int, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// LerAparenciaMapa lê um mapa de aparência resolvendo apelidos de campo e opção.
+// Chaves desconhecidas e valores inválidos ou fora do limite mantêm 0.
+func LerAparenciaMapa(m map[string]any) Aparencia {
+	out := make(Aparencia, len(CAMPOS))
+	// Apelidos primeiro, chaves canônicas depois, para precedência determinística.
+	for k, raw := range m {
+		if _, ehCanon := indiceCampo[k]; ehCanon {
+			continue
+		}
+		campo, idx, ok := resolverChaveCampo(k)
+		if !ok {
+			continue
+		}
+		if v, ok := resolverOpcaoCampo(campo.Chave, raw); ok && v >= 0 && v < campo.Opcoes {
+			out[idx] = v
+		}
+	}
+	for k, raw := range m {
+		idx, ehCanon := indiceCampo[k]
+		if !ehCanon {
+			continue
+		}
+		campo := CAMPOS[idx]
+		if v, ok := resolverOpcaoCampo(campo.Chave, raw); ok && v >= 0 && v < campo.Opcoes {
+			out[idx] = v
+		}
+	}
+	return out
+}
+
+// CodificarVisualCodigo normaliza a aparência e retorna o código compartilhável "v1-a.b.c...".
+func CodificarVisualCodigo(a Aparencia) string {
+	norm := LerAparencia(a)
+	partes := make([]string, len(norm))
+	for i, v := range norm {
+		partes[i] = strconv.Itoa(v)
+	}
+	return "v1-" + strings.Join(partes, ".")
+}
+
+// DecodificarVisualCodigo interpreta "v1-a.b.c..." (9 ou 10 inteiros) ou "chave=valor&...".
+// Códigos legados de 9 campos recebem corDetalhe=0. Rejeita entradas vazias, malformadas ou fora dos limites.
+func DecodificarVisualCodigo(codigo string) (Aparencia, bool) {
+	s := strings.TrimSpace(codigo)
+	if s == "" {
+		return nil, false
+	}
+	if strings.HasPrefix(s, "v1-") {
+		partes := strings.Split(s[3:], ".")
+		if len(partes) != 9 && len(partes) != len(CAMPOS) {
+			return nil, false
+		}
+		out := make(Aparencia, len(CAMPOS))
+		for i, p := range partes {
+			n, ok := inteiroEstrito(p)
+			if !ok || n < 0 || n >= CAMPOS[i].Opcoes {
+				return nil, false
+			}
+			out[i] = n
+		}
+		return out, true
+	}
+	query := strings.TrimPrefix(s, "?")
+	if !strings.Contains(query, "=") {
+		return nil, false
+	}
+	pares := strings.Split(query, "&")
+	out := make(Aparencia, len(CAMPOS))
+	reconhecidos := 0
+	for _, par := range pares {
+		if par == "" {
+			return nil, false
+		}
+		kRaw, vRaw, ok := strings.Cut(par, "=")
+		if !ok {
+			return nil, false
+		}
+		k, err := url.QueryUnescape(kRaw)
+		if err != nil {
+			return nil, false
+		}
+		v, err := url.QueryUnescape(vRaw)
+		if err != nil {
+			return nil, false
+		}
+		campo, idx, ok := resolverChaveCampo(k)
+		if !ok {
+			return nil, false
+		}
+		var n int
+		if num, ok := inteiroEstrito(strings.TrimSpace(v)); ok {
+			n = num
+		} else if opcoes := APELIDOS_OPCOES[campo.Chave]; opcoes != nil {
+			var achou bool
+			n, achou = opcoes[normalJS(v)]
+			if !achou {
+				return nil, false
+			}
+		} else {
+			return nil, false
+		}
+		if n < 0 || n >= campo.Opcoes {
+			return nil, false
+		}
+		out[idx] = n
+		reconhecidos++
+	}
+	if reconhecidos == 0 {
+		return nil, false
+	}
+	return out, true
 }
 
 func antigo(a any) Aparencia {

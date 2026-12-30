@@ -1,6 +1,7 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, atrasoContato, desenharQuadro, quadroDe, statsFolhas, vestirComo } from './animacao.js';
+import { decodificarVisualLink } from './aparencia.js';
 import { abrirCriador, abrirRegistro } from './criador.js';
 import { arDe } from './atmosfera.js';
 import { criarGerenciadorBlocos } from './blocos_mapa.js';
@@ -968,7 +969,7 @@ function desenharEstrutura(s, x, y, t) {
   g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
 
-const NICO = [0, 5, 4, 9, 1, 3, 1, 3, 1];
+const NICO = [0, 5, 4, 9, 1, 3, 1, 3, 1, 0];
 /** O que os invasores vieram buscar: os mourões e quem cuida da horta. */
 function desenharPonto(p, x, y, t) {
   const golpe = t - (apanhou.get(p.x + ',' + p.y) ?? -1e9), img = ESTRUTURA[p.v > 0 ? 'mourao' : 'mourao_caido']; sombra(x + 8 * Z, y + 14.5 * Z, 6); g.save(); if (golpe < 110) g.filter = 'brightness(1.9)';
@@ -1296,12 +1297,13 @@ J.excluirConta = async () => {
   });
 };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
-let registro = null, emailAtivoPortal = false;
+let registro = null, emailAtivoPortal = false, visualDoLink = null;
 $('#criar').addEventListener('click', () => {
   baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
   let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
+  const inicialVisual = visualDoLink ?? decodificarVisualLink(location.hash || location.search);
   registro = abrirRegistro({
-    nome, senha, emailAtivo: emailAtivoPortal, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
+    nome, senha, emailAtivo: emailAtivoPortal, inicialVisual, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
     aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
@@ -1309,6 +1311,7 @@ $('#criar').addEventListener('click', () => {
 });
 /** A conta existe: a coluna sai, a praça comemora e só então se entra no jogo, com a introdução. */
 async function chegar(nome, resp = null) {
+  visualDoLink = null;
   aguardandoIntro = true; guardarDentro(true); document.activeElement?.blur(); document.body.classList.add('partindo', 'chegando');
   $('#chegada strong').textContent = nome; $('#dito').textContent = `${nome} chegou ao vale.`; som.marco('conquista_epica');
   await vitrine.festejar(); registro?.tirar(); registro = null; entrou(); assistir();
@@ -1418,8 +1421,10 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
   fecharPasseio(false);
   let antes = ''; $('#acesso-erro').textContent = '';
+  const inicialVisual = visualDoLink ?? decodificarVisualLink(location.hash || location.search);
   registro = abrirRegistro({
     nome: nomeSugerido || '',
+    inicialVisual,
     social: { cadastro, provedor: provedor || 'google', email: email || '' },
     criar: m => pedir('/api/auth/social/completar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
@@ -1428,6 +1433,8 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   });
 }
 async function iniciarPortalSocial() {
+  const linkVisual = decodificarVisualLink(location.hash || location.search);
+  if (linkVisual && !J.dentro) visualDoLink = linkVisual;
   provedores().then(p => {
     const box = $('#acesso-social');
     if (box && (p.google || p.apple)) {
