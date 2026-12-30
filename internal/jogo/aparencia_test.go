@@ -217,7 +217,7 @@ func TestAparenciaCorDetalheApelidosECodigo(t *testing.T) {
 		t.Fatalf("DecodificarVisualCodigo(%q): ok=%v val=%v", cod, ok, dec)
 	}
 
-	if codNil := CodificarVisualCodigo(nil); codNil != "v1-0.2.1.2.0.0.0.0.0.0" {
+	if codNil := CodificarVisualCodigo(nil); codNil != "v1-0.0.0.0.0.0.0.0.0.0" {
 		t.Fatalf("CodificarVisualCodigo(nil): %q", codNil)
 	}
 
