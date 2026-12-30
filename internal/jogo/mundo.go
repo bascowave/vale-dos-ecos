@@ -3050,7 +3050,7 @@ func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
 
 // Lancar acerta ouro e cofre de um personagem, esteja ele no vale ou não.
 // Quem está fora lê o aviso ao voltar. Só dentro de uma transação.
-func (m *Mundo) Lancar(conta int64, l Lancamento) {
+func (m *Mundo) Lancar(conta int64, l Lancamento) error {
 	p := m.Jogadores[conta]
 	var d *DadosPersonagem
 	if p != nil {
@@ -3058,11 +3058,11 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 	} else {
 		var err error
 		if d, err = m.Banco.CarregarPersonagem(conta); err != nil {
-			panic(err)
+			return err
 		}
 	}
 	if d == nil {
-		panic(fmt.Sprintf("Personagem %d não encontrado.", conta))
+		return fmt.Errorf("Personagem %d não encontrado.", conta)
 	}
 	contas := func(b *Balanco) {
 		b.Ouro += l.Ouro
@@ -3111,7 +3111,7 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 			d.Ausencia.Avisos = avs
 		}
 	}
-	_ = m.Banco.Salvar(conta, d)
+	return m.Banco.Salvar(conta, d)
 }
 
 // ===== simulação =========================================================

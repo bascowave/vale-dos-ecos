@@ -221,9 +221,10 @@ func TestFichaIlegivelNaoEApagada(t *testing.T) {
 	// Pagar a quem está ilegível desfaz tudo, e o banco continua gravando depois.
 	ouro := bia.D.Ouro
 	if err := a.mundo.Atomico([]int64{bia.D.ID, ana}, func() error {
-		a.mundo.Lancar(bia.D.ID, Lancamento{Ouro: 5})
-		a.mundo.Lancar(ana, Lancamento{Ouro: 5})
-		return nil
+		if err := a.mundo.Lancar(bia.D.ID, Lancamento{Ouro: 5}); err != nil {
+			return err
+		}
+		return a.mundo.Lancar(ana, Lancamento{Ouro: 5})
 	}); err == nil {
 		t.Fatal("deveria falhar")
 	}

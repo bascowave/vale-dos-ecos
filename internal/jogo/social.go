@@ -486,7 +486,7 @@ func (b *Banco) ConfirmarVerificacaoEmail(token string) (int64, string, error) {
 			}
 			return err
 		}
-		_, err = b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoVerificarEmail)
+		_, err = b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND usado_em IS NULL`, conta)
 		return err
 	})
 	if err != nil {
@@ -553,7 +553,7 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
-		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND tipo = ? AND usado_em IS NULL`, conta, TipoRecuperarSenha); err != nil {
+		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND usado_em IS NULL`, conta); err != nil {
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
 		return nil
