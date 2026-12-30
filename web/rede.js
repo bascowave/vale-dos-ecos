@@ -334,7 +334,7 @@ function resumirFrame(frame) {
  * @param {{
  *   url?: string,
  *   onMensagem: (msg: object) => void,
- *   onConexao?: (conectado: boolean) => void,
+ *   onConexao?: (conectado: boolean, motivo?: 'muitas_abas' | '') => void,
  *   onResetEntidades?: () => void,
  *   onVisibilidade?: (oculto: boolean) => void,
  *   antesDeConectar?: () => Promise<void> | void,
@@ -1267,6 +1267,7 @@ export function criarRede(opts) {
       const falta = muitasAbasAte - performance.now();
       if (falta > 0) {
         voltarTimer = setTimeout(conectar, Math.ceil(falta));
+        onConexao?.(false, 'muitas_abas');
         return;
       }
       muitasAbasAte = 0;
@@ -1326,8 +1327,9 @@ export function criarRede(opts) {
       connAtual = null;
       modoAtual = 'none';
       resetarEstadoSessao();
-      onConexao?.(false);
-      if (ev?.code === CODIGO_MUITAS_ABAS) {
+      const muitasAbas = ev?.code === CODIGO_MUITAS_ABAS;
+      onConexao?.(false, muitasAbas ? 'muitas_abas' : '');
+      if (muitasAbas) {
         // Espera longa própria: não depende de `tentativas` (que onopen zera a cada tentativa).
         muitasAbasAte = performance.now() + ESPERA_MUITAS_ABAS_MS;
         agendarReconexao(ESPERA_MUITAS_ABAS_MS);
