@@ -91,7 +91,13 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 		return f
 	}
 	entraram := 0
+	// certos: materiais que com certeza estão na mochila e já contam em entraram. Só eles
+	// liberam espaço quando a fabricação os consome; o que vem do cofre entra e sai.
+	certos := map[string]int{}
 	for k, n := range d.Mochila {
+		if Guardavel(k) {
+			certos[k] = n
+		}
 		t := de(total, k)
 		t.min += float64(n)
 		t.max += float64(n)
@@ -131,6 +137,7 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 		}
 	}
 	tirar := func(k string, n float64, certo bool) {
+		certos[k] = int(math.Max(0, float64(certos[k])-n))
 		alvo := []*map[string]*faixa{&total}
 		if !Guardavel(k) {
 			alvo = append(alvo, &bolsa)
@@ -231,6 +238,11 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			xp[f.Pericia].min += float64(q * f.XP)
 			xp[f.Pericia].max += float64(q * f.XP)
 			if enche && d.Instintos.MochilaCheia == "vender" {
+				clear(certos)
+			} else {
+				certos[f.Item] += q
+			}
+			if enche && d.Instintos.MochilaCheia == "vender" {
 				for i, tf := range total {
 					if Guardavel(i) {
 						tf.min = 0
@@ -248,6 +260,9 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			}
 		case "cacar":
 			entraram += q
+			if entraram > cap && d.Instintos.MochilaCheia == "vender" {
+				clear(certos)
+			}
 			xp[PericiaCombate].max = math.Inf(1)
 			ouroMax = math.Inf(1)
 		case "fabricar":
@@ -310,8 +325,15 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 			if somaIng > float64(cap)-presos() {
 				anota(AvisoCondicional, fmt.Sprintf("a mochila precisa de espaço para os materiais de %s.", nome))
 			}
+			certo := faz(false) >= float64(q)
 			for _, i := range ings {
-				tirar(i, float64(c.Ingredientes[i]*q), true)
+				need := c.Ingredientes[i] * q
+				entraram -= min(certos[i], need)
+				tirar(i, float64(need), true)
+			}
+			entraram += q
+			if certo && Guardavel(k) {
+				certos[k] += q
 			}
 			somar(k, float64(q), float64(q))
 			xp[PericiaOficio].min += float64(q * c.XP)
@@ -376,6 +398,7 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 						tf.min = 0
 					}
 				}
+				clear(certos)
 			} else if p.Quantidade != nil {
 				tirar(k, float64(q), false)
 			} else {
@@ -389,6 +412,7 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 					}
 					tf.min = math.Max(0, tf.min-bMax)
 				}
+				delete(certos, k)
 				if _, ok := bolsa[k]; ok {
 					bolsa[k] = &faixa{}
 				}
@@ -408,8 +432,10 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 					b.max = math.Max(0, b.max-s)
 				}
 			}
+			delete(certos, k)
 			if pr := int(presos()); pr < entraram {
 				entraram = pr
+				clear(certos)
 			}
 		case "retirar":
 			noCofre := maxDe(total, k)
@@ -429,6 +455,9 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 				certo := math.Max(0, minDe(total, k)-b.max)
 				b.min += math.Min(float64(q), certo)
 				b.max += float64(q)
+			} else {
+				noCofreCerto := int(minDe(total, k)) - certos[k]
+				certos[k] += max(0, min(q, noCofreCerto))
 			}
 			entraram += q
 		case "largar":
