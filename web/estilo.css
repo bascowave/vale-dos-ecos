@@ -121,9 +121,9 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 #topo-centro { position: fixed; top: 12px; left: 50%; translate: -50% 0; width: min(430px, calc(100vw - 536px)); display: grid; gap: 6px; pointer-events: none; z-index: 3; }
 #topo-dir { position: fixed; top: 12px; right: 12px; width: 164px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; justify-items: end; align-items: start; pointer-events: none; z-index: 2; }
 #conversa, #painel { position: fixed; }
-#ficha, #equipe, #comando, #alvo, #evento, #covil, #primeiros, #conversa, #painel, #mais-pop { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 9px 10px; }
+#ficha, #equipe, #comando, #alvo, #evento, #covil, #objetivo, #conversa, #painel, #mais-pop { background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; padding: 9px 10px; }
 /* Um risco dourado em cada canto, por dentro da moldura. */
-#ficha, #equipe, #comando, #alvo, #evento, #covil, #primeiros, #painel, #missao, #ensino, #porta, #registro { --c: var(--humano); background-image: linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0); background-repeat: no-repeat; background-size: 9px 2px, 2px 9px; background-position: 4px 4px, 4px 4px, right 4px top 4px, right 4px top 4px, left 4px bottom 4px, left 4px bottom 4px, right 4px bottom 4px, right 4px bottom 4px; }
+#ficha, #equipe, #comando, #alvo, #evento, #covil, #objetivo, #painel, #missao, #ensino, #porta, #registro { --c: var(--humano); background-image: linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0), linear-gradient(var(--c) 0 0); background-repeat: no-repeat; background-size: 9px 2px, 2px 9px; background-position: 4px 4px, 4px 4px, right 4px top 4px, right 4px top 4px, left 4px bottom 4px, left 4px bottom 4px, right 4px bottom 4px, right 4px bottom 4px; }
 #lado:has(#comando.eco) :is(#ficha, #comando), #painel.do-eco { --c: var(--eco); }
 #ficha { display: grid; gap: 5px 9px; grid-template-columns: 52px minmax(0, 1fr); align-items: center; }
 .f-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
@@ -210,7 +210,7 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 .c-titulo { background: none; border: 0; padding: 0; min-width: 0; text-align: left; }
 .c-titulo:hover:not(:disabled) { background: none; }
 #c-quem { font-size: 13.5px; display: flex; gap: 6px; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#c-quem::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--humano); flex: none; }
+#comando > .linha { flex-wrap: wrap; row-gap: 4px; } #c-quem::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--humano); flex: none; }
 #comando.eco #c-quem { color: var(--eco); } #comando.eco #c-quem::before { background: var(--eco); animation: onda 1.8s infinite; }
 /* Com o agente no comando, a coluna inteira muda de dourado para verde-água. */
 #ficha, #comando { transition: box-shadow .4s; } #f-nome, #f-rosto { transition: color .4s, border-color .4s, background .4s; }
@@ -269,7 +269,18 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 #rede { position: fixed; z-index: 4; top: 14px; left: 50%; translate: -50% 0; padding: 6px 16px; background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 4px; font-weight: 700; text-align: center; pointer-events: none; animation: surge .2s .5s backwards; } #rede:empty { display: none; }
 #rede.ruim { background: #7d2038; border-color: var(--perigo); color: #fff; } #rede.centro { width: max-content; max-width: 90vw; top: 46%; padding: 12px 26px; font-size: 20px; } #rede:not(:empty, .centro) ~ #avisos { margin-top: 46px; }
 .certeza, .certeza:hover:not(:disabled) { background: #7d2038; border-color: var(--perigo); color: #fff; }
-#primeiros { display: grid; gap: 6px; } #primeiros.recolhido { gap: 0; } #primeiros.recolhido ol { display: none; } #primeiros strong { color: var(--humano); } #primeiros ol { list-style: none; padding: 0; display: grid; gap: 4px; font-size: 15px; } #primeiros li { padding: 3px 8px; border-left: 3px solid var(--linha); color: var(--fraco); } #primeiros li.agora { color: var(--texto); border-color: var(--humano); background: var(--alto); } #primeiros li.feito { text-decoration: line-through; } #primeiros li div { margin: 4px 0 2px; }
+/* O próximo objetivo: recolhido mostra só o nome e a seta; aberto, o que falta e o que fazer. */
+#objetivo { display: grid; gap: 6px; font-size: 14.5px; line-height: 1.3; } #objetivo .linha:first-child { align-items: center; } #objetivo .c-titulo { flex: 1; display: grid; gap: 1px; } #objetivo .c-titulo strong { color: var(--humano); font-size: 16px; line-height: 1.2; } #objetivo.pronto .c-titulo strong { color: var(--eco); }
+.ob-sobre { font-size: 12px; font-weight: 400; color: var(--fraco); } #ob-corpo { display: grid; gap: 7px; } #objetivo .rumo { font-size: 13px; } #objetivo.pronto .rumo i { background: var(--eco); } #objetivo .medida { flex: 1; }
+.dobra { width: 12px; height: 8px; flex: none; background: var(--fraco); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; } #objetivo:not(.recolhido) .dobra { rotate: 180deg; }
+/* Resumo da sessão: uma linha que abre os detalhes. */
+#evolucao { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; } #evolucao:hover { background: var(--fundo-solido); border-color: var(--humano); } #evolucao span { display: flex; gap: 4px; align-items: baseline; white-space: nowrap; } #evolucao small { color: var(--fraco); font-size: 11.5px; }
+.itens-sessao { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14.5px; } .itens-sessao li { display: flex; align-items: center; gap: 5px; } .itens-sessao .ic { width: 20px; height: 20px; } .cartao h3 + .linha, .cartao > .linha { min-width: 0; } .cartao.alerta { box-shadow: inset 4px 0 0 var(--perigo); }
+/* Guia, rascunho de plano e comparação. */
+summary { cursor: pointer; } .licao summary { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-height: 28px; } .licao summary::after { content: ''; width: 12px; height: 8px; flex: none; background: var(--fraco); clip-path: polygon(0 0, 100% 0, 50% 100%); } .licao[open] summary::after { rotate: 180deg; } .licao summary strong { flex: 1; } .licao[open] { gap: 8px; } .licao > :not(summary) { margin-top: 7px; } .licao.feita summary strong { color: var(--fraco); }
+.modelos { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; } .modelos button { display: grid; justify-items: center; gap: 3px; padding: 6px 2px; font-size: 13.5px; min-height: 58px; } .modelos button[aria-pressed=true] { border-color: var(--eco); background: var(--tinta); }
+.passos-plano { list-style: none; padding: 0; display: grid; gap: 7px; } .passos-plano input[type=number] { width: 78px; } .avisos-passo { display: grid; gap: 4px; } .avisos-passo:empty { display: none; } .aviso-passo { font-size: 14.5px; } .novo-passo { padding: 8px 11px; border: 2px dashed var(--linha); border-radius: 4px; } .novo-passo[open] { display: grid; gap: 7px; } .novo-passo > :not(summary) { margin-top: 7px; } .passo-dito { display: grid; } .passo-dito .fraco { font-size: 14px; } .passo-dito .fraco:empty { display: none; }
+.comparar { display: grid; gap: 5px; } .comparar table { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; } .comparar :is(th, td) { padding: 3px 4px; text-align: right; font-weight: 400; border-top: 1px solid var(--linha); } .comparar thead :is(th, td) { border: 0; vertical-align: bottom; line-height: 1.15; } .comparar :is(th, td):first-child { text-align: left; padding-left: 0; } .comparar a { color: inherit; text-decoration-color: var(--borda-campo); text-underline-offset: 3px; } .comparar .origem { font-size: 14px; } .compara summary { font-size: 14px; color: var(--fraco); }
 .so-pequena { display: none; } .travada .ic { opacity: .45; } .ir-para { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; } .ir-para label { min-width: 0; max-width: 100%; } .ir-para select { min-width: 0; max-width: 100%; }
 .sem-letras :is(#menu, #f-comer) kbd { display: none; }
 .oferta.venda .acoes { grid-column: 2 / -1; }
@@ -428,7 +439,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 @media (max-width: 420px) { .seg-item { flex-direction: column; align-items: stretch; } .seg-item .acoes { justify-content: flex-start; } }
 @media (max-height: 620px) { .mfa-qr img { width: min(168px, 46vw); } }
 @media (max-width: 340px) { .mfa-codigos { grid-template-columns: 1fr; } }
-@media (hover: none) { .mfa-manual summary { padding-block: 10px; } .mfa-links button { min-height: 44px; } }
+@media (hover: none) { #comando #c-botao, #comando #c-segundo { min-height: 44px; padding-inline: 8px; } .mfa-manual summary { padding-block: 10px; } .mfa-links button { min-height: 44px; } }
 /* criador de personagem */
 #criador { margin: auto; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; color: inherit; background: var(--fundo-solido); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; overflow: auto; }
 #criador::backdrop { background: #2a1b33b0; }
@@ -517,9 +528,9 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #comando:not(.expandido) :is(#c-intencao, #c-passos, #c-progresso) { display: none; }
   #comando.expandido { width: 100%; padding: 6px 8px; }
   #c-quem { font-size: 11.5px; }
-  #c-botao { padding: 2px 7px; font-size: 11.5px; min-height: 28px; }
+  #c-botao, #c-segundo { padding: 2px 7px; font-size: 11.5px; min-height: 28px; }
   #c-passos { max-height: 84px; }
-  #primeiros { padding: 6px 8px; font-size: 12.5px; } #primeiros li:not(.agora), #comando:not([hidden]) ~ #primeiros { display: none; }
+  #objetivo { padding: 6px 8px; font-size: 13px; } #objetivo .c-titulo strong { font-size: 14px; } #evolucao { padding: 3px 8px; font-size: 12px; } #evolucao small { font-size: 11px; }
   #evento, #covil { padding: 6px 9px; gap: 4px; font-size: 13px; }
   .ev-retrato { width: 32px; height: 32px; } .ev-retrato img { width: 28px; height: 28px; }
   .barra.chefe { height: 13px; } .barra.chefe span { font-size: 10.5px; line-height: 13px; }
@@ -554,7 +565,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #menu #btn-mais { display: grid; }
   #area { top: max(24dvh, calc(218px + var(--topo))); } #jogo:has(#painel:not([hidden])) #missao { display: none; }
   #ensino { bottom: calc(84px + var(--pe)); } #jogo:has(#ensino:not([hidden])) #conversa.min { display: none; }
-  #area strong { font-size: 32px; } #area span { font-size: 16px; } #missao { padding: 6px 8px; font-size: 13px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #primeiros:not([hidden])) { display: none; }
+  #area strong { font-size: 32px; } #area span { font-size: 16px; } #missao { padding: 6px 8px; font-size: 13px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #objetivo:not([hidden])) { display: none; }
   #painel, #painel.largo { left: calc(12px + var(--esq)); right: calc(12px + var(--dir)); width: auto; bottom: calc(80px + var(--pe)); max-height: 60dvh; z-index: 3; } #painel.largo { max-height: max(68dvh, calc(100dvh - 180px)); }
   .ir-para .acoes .junto { display: grid; gap: 3px; flex: 1 1 170px; font-weight: 700; font-size: 14px; }
   .ir-para .acoes select { width: 100%; }
@@ -580,9 +591,6 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #alvo.compacto .alvo-cab strong { font-size: 12px; }
   #alvo.compacto .alvo-nv, #alvo.compacto .alvo-chips { display: none; }
   #alvo.compacto .barra { flex: 1; min-width: 80px; }
-  #primeiros.recolhido ol { display: none; }
-  #primeiros.recolhido .linha { gap: 4px; }
-  #primeiros.recolhido strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #menu :is([data-painel=perfil], [data-painel=mapa], [data-painel=pericias], [data-painel=grupo], [data-painel=mercado], [data-painel=eventos], [data-painel=conquistas]) { display: none; }
   #mais-pop { right: calc(10px + var(--dir)); bottom: calc(84px + var(--pe)); grid-template-columns: repeat(2, minmax(100px, 1fr)); }
   #avisos, body:has(#jogo:not([hidden]) :is(#evento, #covil):not([hidden])) #avisos { top: auto; bottom: calc(148px + var(--pe)); width: calc(100vw - 24px); }
@@ -628,9 +636,11 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #equipe .eq-membro .barra { width: 22px; height: 4px; display: inline-block; }
   #comando { padding: 2px 6px; width: fit-content; max-width: 100%; }
   #comando:not(.expandido) :is(#c-intencao, #c-passos, #c-progresso) { display: none; }
-  #c-quem { font-size: 10.5px; } #c-botao { padding: 1px 5px; font-size: 10.5px; min-height: 24px; }
+  #c-quem { font-size: 10.5px; } #c-botao, #c-segundo { padding: 1px 5px; font-size: 11px; min-height: 24px; }
   #c-passos { max-height: 62px; }
-  #primeiros { padding: 6px 8px; } #primeiros li:not(.agora), #comando:not([hidden]) ~ #primeiros { display: none; }
+  /* Pouca altura: o comando nunca encolhe; quem cede é o objetivo, que some por dentro quando há um alvo na tela. */
+  #comando:not(.expandido) { flex: none !important; } #objetivo { flex: 0 1 auto !important; min-height: 44px; overflow-y: auto; scrollbar-width: none; } #lado-par:has(#alvo:not([hidden])) #ob-corpo, #lado-par:has(#alvo:not([hidden])) #objetivo .rumo { display: none; }
+  #objetivo { padding: 5px 8px; font-size: 12.5px; } #objetivo .c-titulo strong { font-size: 13.5px; } #evolucao { padding: 2px 8px; font-size: 11.5px; } #evolucao small { font-size: 11px; }
   #topo-centro { position: fixed; top: calc(8px + var(--topo)); left: calc(228px + var(--esq)); right: calc(134px + var(--dir)); width: auto; translate: none; }
   #evento, #covil { padding: 4px 8px; gap: 2px; font-size: 12.5px; }
   .ev-retrato { width: 30px; height: 30px; } .ev-retrato img { width: 26px; height: 26px; }
@@ -667,7 +677,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #conversa:not(.min) { left: calc(228px + var(--esq)); width: min(300px, calc(100vw - 240px - var(--esq) - var(--dir))); bottom: calc(68px + var(--pe)); z-index: 2; }
   .rolo { height: 62px; }
   #ensino { bottom: calc(74px + var(--pe)); gap: 6px; padding: 8px 14px; } #ensino h2 { font-size: 20px; } #ensino ul { gap: 2px; } #ensino .ic { width: 24px; height: 24px; }
-  #area { top: 14dvh; width: min(420px, calc(100vw - 300px)); padding: 8px 20px; } #area strong { font-size: 28px; } #area span { font-size: 15px; } #missao { padding: 5px 7px; font-size: 12.5px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #primeiros:not([hidden])) { display: none; }
+  #area { top: 14dvh; width: min(420px, calc(100vw - 300px)); padding: 8px 20px; } #area strong { font-size: 28px; } #area span { font-size: 15px; } #missao { padding: 5px 7px; font-size: 12.5px; } #comando:not([hidden]) ~ #missao, #missao:has(~ #objetivo:not([hidden])) { display: none; }
   #painel, #painel.largo { left: auto; right: calc(8px + var(--dir)); top: calc(8px + var(--topo)); bottom: calc(66px + var(--pe)); width: min(420px, calc(100vw - 228px - var(--esq) - var(--dir))); max-height: none; z-index: 3; }
   #painel.largo { width: auto; bottom: calc(8px + var(--pe)); z-index: 4; }
   #painel.largo #painel-corpo { grid-template-columns: auto minmax(90px, 180px); }

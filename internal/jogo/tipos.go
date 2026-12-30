@@ -126,8 +126,8 @@ type Monte struct {
 	Largado bool   `json:"largado,omitempty"`
 }
 
-// PrimeirosLista são os quatro primeiros passos mostrados a quem acabou de chegar.
-var PrimeirosLista = []string{"andar", "coletar", "rotina", "contrato"}
+// PrimeirosLista são as lições de quem acabou de chegar, na ordem em que a tela as sugere (veja jornada.go).
+var PrimeirosLista = []string{"andar", "combate", "cura", "coletar", "fabricar", "contrato", "rotina", "equipar"}
 
 // DadosPersonagem é o que fica salvo no banco para cada personagem.
 //
@@ -164,6 +164,7 @@ type DadosPersonagem struct {
 	Frase           string             `json:"frase,omitempty"`
 	Historia        *HistoriaDeVida    `json:"historia,omitempty"`
 	Primeiros       *[]string          `json:"primeiros,omitempty"`
+	Sessao               *Sessao            `json:"sessao,omitempty"` // ausente em ficha antiga: começa na próxima entrada
 	XpModo          XpPorModo          `json:"xpModo,omitempty"`
 	Chao            []Monte            `json:"chao,omitempty"`
 	ProximoMonte    int                `json:"proximoMonte,omitempty"`
@@ -277,6 +278,9 @@ const (
 	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 	EuTudoMask uint32 = EuHotMask | EuColdMask
 
+	// euJornadaMask é o que pode mudar o próximo objetivo (veja jornada.go).
+	euJornadaMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuContratos | EuQuadros | EuCofre | EuPrimeiros | EuEquipado
+
 	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 )
 
@@ -305,6 +309,9 @@ func MarcarEuSujo(p *Jogador, bits uint32) {
 	}
 	p.EuSujo |= bits
 	p.Sujo = true
+	if bits&euJornadaMask != 0 {
+		p.jornadaVer++
+	}
 	if bits&euPersistMask != 0 {
 		p.DBSujo = true
 	}
@@ -364,6 +371,8 @@ type Jogador struct {
 	ultimoAlvo     string
 	ultimaAcao     string
 	ultimasFlags   uint8
+	sessaoVer      uint64 // veja VersaoSessao
+	jornadaVer     uint64 // sobe quando muda algo que o próximo objetivo leva em conta
 }
 
 // GrupoID devolve o ID do grupo atual do jogador (0 = solo), sem consultar mapa.
@@ -504,6 +513,11 @@ type Lancamento struct {
 	N         int
 	Devolucao bool
 	Aviso     string
+	// Retem é o ouro que vai para uma encomenda (negativo quando volta ou é pago): não é gasto nem ganho.
+	Retem int64
+	// Vendeu diz o que saiu de um anúncio neste lançamento: os itens já tinham deixado o cofre.
+	Vendeu   string
+	Vendidos int
 }
 
 // Demanda é o quanto o povoado ainda quer de um item (histórico de preços).

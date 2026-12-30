@@ -194,7 +194,7 @@ Coluna que mostra quem está jogando, e o componente mais importante do jogo.
 - **Pessoa**: linha da moldura em `linha`, ponto e passo atual em `humano`.
 - **Agente**: ficha, nome, retrato e comando mudam juntos para `eco`, em 0,4s. O ponto pulsa.
 - A cor nunca vem sozinha: `#c-quem` escreve "Você", "Sua rotina" ou "Seu agente de IA".
-- O botão fica sempre no mesmo lugar: "Parar", "Assumir", "Devolver" ou "Retomar".
+- O botão principal fica sempre no mesmo lugar: "Parar", "Assumir", "Devolver" ou "Retomar". Antes dele, `#c-segundo` traz a saída com calma: "Pausar" (vai a um lugar seguro), "Continuar" (desiste da pausa) ou "Encerrar" (com o plano já em pausa).
 - Passos: riscado para feito, `alto` com negrito para o atual e `fraco` para os próximos.
 
 ### Aviso

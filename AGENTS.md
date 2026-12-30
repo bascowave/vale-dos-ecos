@@ -40,7 +40,7 @@ internal/jogo/          núcleo da simulação, regras, economia e persistência
   curva.go              curva de XP (FOLEGO=1) e migração atômica UsarCurva()
   cripto.go             Argon2id (ARGON_CONCORRENCIA), scrypt legado, tokens, PKCE, envelope
   medidor.go            telemetria de ticks lentos e SONDA=1
-  mapa.go, plano.go, conferencia.go, previsao_entregas.go, progresso.go, objetivos.go, contratos.go,
+  mapa.go, plano.go, conferencia.go, previsao_entregas.go, previa.go, progresso.go, sessao.go, jornada.go, objetivos.go, contratos.go,
   missoes.go, desafios.go, npcs.go, eventos.go, ocorrencias.go, covil.go,
   cofre.go, mina.go, masmorra.go, companheiros.go,
   conquistas.go, feitos.go, folego.go, mercado.go, grupos.go, ranking.go,
@@ -72,6 +72,8 @@ web/                    cliente Canvas em ES Modules vanilla (embutido via //go:
   paineis.js, pintura.js, animacao.js, aparencia.js, personagem.js, corpo.js,
   criador.js, conquistas.js, eventos.js, agenda.js, covil.js, cena.js, introducao.js, vitrine.js, cenario.js, atmosfera.js,
   itens.js, construcoes.js, wiki.js, autorizar.js, sessao.js,
+  jornada.js            cartão do próximo objetivo e aba Guia (o servidor escolhe em jornada.go; aqui só se mostra)
+  planos.js             modelos, rascunho editável e prévia de plano; evolucao.js: painel da sessão; comparar.js: peça vestida × candidata
   excluir.js            excluir a conta: janela no Perfil e página /excluir-conta (excluir.html)
   app.webmanifest       aplicativo instalável (PWA); ícones em arte/icone-*.png, gerados por arte/icone/gerar.py
 

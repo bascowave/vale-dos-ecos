@@ -14,6 +14,7 @@
 package transporte
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -42,6 +43,8 @@ const (
 	grupoCada         = 8                 // quadros entre atualizações de vitais/grupo
 	andamentoCada     = 40                // quadros entre atualizações de andamento (2 s)
 	andamentoFullCada = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
+	sessaoCada        = 60                // quadros entre envios da sessão de jogo, se ela mudou (3 s)
+	jornadaCada       = 40                // quadros entre contas do próximo objetivo, se algo mudou (2 s)
 	janelaGrupo       = 20_000
 	vpMinX            = 11
 	vpMaxX            = 22
@@ -152,6 +155,9 @@ type conexao struct {
 	andamento string         // última chave estrutural do plano enviada
 	eventos   int            // última versão de ocorrências enviada
 	covil     string         // chave da última vista da masmorra enviada
+	sessaoVer uint64         // última versão da sessão de jogo enviada; 0 pede outra
+	sessaoTem uint64         // quadro desse envio
+	jornada   uint64         // última versão do próximo objetivo enviada
 	chefes    string         // último retrato dos chefes do mundo enviado
 }
 
@@ -219,6 +225,22 @@ type quadroRede struct {
 	covilChave      map[int64]string
 	covilV1         map[int64][]byte
 	covilV2         map[int64][]byte
+	frias           map[int64]*friasConta
+}
+
+// friasConta são a sessão de jogo e o próximo objetivo prontos para as conexões de uma conta.
+type friasConta struct {
+	sessaoVer, jornadaVer uint64
+	sessaoV1, sessaoV2    []byte
+	jornadaV1, jornadaV2  []byte
+}
+
+// jornadaPronta guarda o último objetivo montado de uma conta conectada, para não refazê-lo sem necessidade.
+type jornadaPronta struct {
+	de  uint64 // VersaoJornada em que foi montado
+	ver uint64 // sobe só quando o conteúdo muda
+	em  uint64
+	raw []byte
 }
 
 func (q *quadroRede) preparar() {
@@ -236,6 +258,7 @@ func (q *quadroRede) preparar() {
 		q.covilV1 = map[int64][]byte{}
 		q.covilV2 = map[int64][]byte{}
 		q.covilChave = map[int64]string{}
+		q.frias = map[int64]*friasConta{}
 	} else {
 		clear(q.euV1)
 		clear(q.euColdV2)
@@ -250,6 +273,7 @@ func (q *quadroRede) preparar() {
 		clear(q.covilV1)
 		clear(q.covilV2)
 		clear(q.covilChave)
+		clear(q.frias)
 	}
 	q.eventosPronto = false
 	q.eventosVer = 0
@@ -275,6 +299,8 @@ type Rede struct {
 	eventosEm       uint64
 	cacheEventosVer int
 	cacheEventosStr string
+	jornadas        map[int64]*jornadaPronta // só sob m.mu
+	jornadaVer      uint64
 
 	// Double-buffer de snapshots + scratches dos 2 workers (acessados pelo laço único do tick).
 	slotMu    sync.Mutex
@@ -333,6 +359,7 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCo
 		catalogo:        construirCatalogo(m),
 		lerCookie:       lerCookie,
 		conexoes:        map[*conexao]bool{},
+		jornadas:        map[int64]*jornadaPronta{},
 		boasVindasBytes: bv,
 		boasVindas:      string(bv),
 		scratches:       [2]workerScratch{novoWorkerScratch(), novoWorkerScratch()},
@@ -838,7 +865,24 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 				return nil, nil, false
 			}
 		}
-	case "assistir", "parar", "assumir", "devolver", "dispensar_passos", "mercado", "rota":
+	case "assistir", "parar", "assumir", "devolver", "dispensar_passos", "mercado", "rota", "pausar":
+	case "sessao":
+		if op, _ := m["op"].(string); op != "recomecar" {
+			return nil, nil, false
+		}
+	case "jornada":
+		if op, _ := m["op"].(string); op != "retomar" && op != "licoes" {
+			return nil, nil, false
+		}
+	case "conferir_plano":
+		if _, ok := inteiroMsg(m, "n", 0, 1<<30); !ok {
+			return nil, nil, false
+		}
+		pl, ok := parsePlanoJSON(m["plano"])
+		if !ok {
+			return nil, nil, false
+		}
+		d.plano = pl
 	case "dir":
 		if _, ok := inteiroMsg(m, "x", -1, 1); !ok {
 			return nil, nil, false
@@ -864,6 +908,11 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		}
 		if _, tem := m["breve"]; tem {
 			if _, ok := m["breve"].(bool); !ok {
+				return nil, nil, false
+			}
+		}
+		if v, tem := m["conferido"]; tem {
+			if _, ok := v.(bool); !ok {
 				return nil, nil, false
 			}
 		}
@@ -1172,7 +1221,8 @@ func (r *Rede) ler(c *conexao) {
 			r.enviarFrio(c, `{"t":"erro","texto":"Pedido inválido."}`)
 			continue
 		}
-		if m["t"] == "ir" || m["t"] == "rota" || m["t"] == "conquistas" || m["t"] == "eventos" {
+		switch m["t"] {
+		case "ir", "rota", "conquistas", "eventos", "conferir_plano", "jornada":
 			c.fichas -= 2
 		}
 		func() {
@@ -1549,6 +1599,12 @@ type progressoComFalta struct {
 	FaltaPlano string  `json:"falta_plano"`
 }
 
+type msgPrevia struct {
+	T string `json:"t"`
+	N int    `json:"n"` // o mesmo do pedido: a tela descarta resposta velha
+	jogo.PreviaPlano
+}
+
 type msgProgresso struct {
 	T string `json:"t"`
 	P any    `json:"p"`
@@ -1628,6 +1684,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		c.andamento = ""
 		c.eventos = 0
 		c.covil = ""
+		c.sessaoVer, c.sessaoTem, c.jornada = 0, 0, 0
 		c.chefes = ""
 		c.camX, c.camY = -1, -1
 		c.salaVista = p.SalaID
@@ -1739,15 +1796,32 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	case "plano":
 		breve, _ := boolMsg(m, "breve")
 		res := w.IniciarPlano(p, *d.plano, "humano", breve)
-		if erro(res) {
+		conferido, _ := boolMsg(m, "conferido") // a pessoa já leu os avisos na prévia
+		if erro(res) && !conferido {
 			for _, a := range res.Avisos {
 				b, _ := json.Marshal(map[string]any{"t": "erro", "texto": a})
 				r.enviarFrioBytes(c, b)
 			}
 		}
+	case "conferir_plano":
+		b, _ := json.Marshal(msgPrevia{T: "previa", N: num("n"), PreviaPlano: w.PreverPlano(p, *d.plano)})
+		r.enviarFrioBytes(c, b)
+	case "pausar":
+		erro(w.PausarEmSeguranca(p))
+	case "sessao":
+		w.RecomecarSessao(p)
+		c.stMu.Lock()
+		c.sessaoVer = 0
+		c.stMu.Unlock()
+	case "jornada":
+		if m["op"] == "retomar" {
+			erro(w.RetomarPrimeiros(p))
+			break
+		}
+		b, _ := json.Marshal(map[string]any{"t": "licoes", "lista": w.Licoes(p)})
+		r.enviarFrioBytes(c, b)
 	case "dispensar_passos":
-		p.D.Primeiros = nil
-		jogo.MarcarEuSujo(p, jogo.EuPrimeiros)
+		w.DispensarPrimeiros(p)
 	case "assumir":
 		w.Tomar(p)
 	case "parar":
@@ -2016,6 +2090,9 @@ func (r *Rede) sair(c *conexao) {
 		c.ouvinte = nil
 	}
 	r.mundo.Desconectar(c.p)
+	if c.p.Conexoes == 0 {
+		delete(r.jornadas, c.p.D.ID)
+	}
 	c.p = nil
 	c.contaID.Store(0)
 	c.stMu.Lock()
@@ -2150,7 +2227,7 @@ func (r *Rede) planoDe(p *jogo.Jogador) (any, string) {
 		depois = d.Interrompido.Origem
 	}
 	pm := map[string]any{
-		"breve": e.Breve, "depois": depois,
+		"breve": e.Breve, "depois": depois, "pausar": e.Pausar,
 		"situacao": e.Situacao, "origem": e.Origem, "indice": e.Indice,
 		"feito": e.Feito, "volta": e.Volta, "repetir": e.Plano.Repetir, "passos": passos,
 	}
@@ -2457,6 +2534,53 @@ func (r *Rede) transmitir() {
 	r.TransmitirQuadro(snap)
 }
 
+// capturarFrias prepara a sessão e o próximo objetivo de quem está com a tela aberta. Os dois só vão quando mudam.
+func (r *Rede) capturarFrias(snap *quadroRede, p *jogo.Jogador, v2 bool, sessaoVer, sessaoTem, jornadaVer uint64) {
+	conta := p.D.ID
+	da := func() *friasConta {
+		f := snap.frias[conta]
+		if f == nil {
+			f = &friasConta{}
+			snap.frias[conta] = f
+		}
+		return f
+	}
+	if ver := p.VersaoSessao() + 1; ver != sessaoVer && (sessaoVer == 0 || r.quadros >= sessaoTem+sessaoCada) {
+		f := da()
+		f.sessaoVer = ver
+		if (v2 && f.sessaoV2 == nil) || (!v2 && f.sessaoV1 == nil) {
+			raw, _ := json.Marshal(map[string]any{"t": "sessao", "s": jogo.DadosSessao(r.mundo, p)})
+			if v2 {
+				f.sessaoV2 = codificarCold(raw)
+			} else {
+				f.sessaoV1 = raw
+			}
+		}
+	}
+	j := r.jornadas[conta]
+	if j == nil {
+		j = &jornadaPronta{}
+		r.jornadas[conta] = j
+	}
+	if de := p.VersaoJornada() + 1; j.de != de && (j.raw == nil || r.quadros >= j.em+jornadaCada) {
+		raw, _ := json.Marshal(map[string]any{"t": "jornada", "j": jogo.DadosJornada(r.mundo, p)})
+		if !bytes.Equal(raw, j.raw) {
+			r.jornadaVer++
+			j.ver, j.raw = r.jornadaVer, raw
+		}
+		j.de, j.em = de, r.quadros
+	}
+	if j.ver != jornadaVer {
+		f := da()
+		f.jornadaVer = j.ver
+		if v2 && f.jornadaV2 == nil {
+			f.jornadaV2 = codificarCold(j.raw)
+		} else if !v2 {
+			f.jornadaV1 = j.raw
+		}
+	}
+}
+
 // CapturarQuadro executa a Fase 1 sob m.mu: prepara payloads frios apenas para conexões sujas
 // e chama m.CapturarQuadro(&snap.quadro) para produzir o snapshot imutável da Fase 2.
 func (r *Rede) CapturarQuadro(snap *quadroRede) {
@@ -2490,6 +2614,7 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		cAndamento := c.andamento
 		cEventos := c.eventos
 		cCovil := c.covil
+		cSessao, cSessaoTem, cJornada, oculto := c.sessaoVer, c.sessaoTem, c.jornada, c.hidden
 		cGrupoChave := c.ultimoGrupoChave
 		cEuColdFull := c.precisaEuColdFull
 		cUltConserto := c.ultimoConserto
@@ -2620,6 +2745,10 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			if _, ok := snap.eventosMarcados[conta]; !ok {
 				snap.eventosMarcados[conta] = w.Eventos.Marcados(conta)
 			}
+		}
+
+		if !oculto {
+			r.capturarFrias(snap, p, v2, cSessao, cSessaoTem, cJornada)
 		}
 
 		// masmorra: a sala de quem está nela ou a entrada de quem está diante dela
@@ -2874,6 +3003,16 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 			if raw := snap.covilV2[conta]; raw != nil {
 				c.covil = chave
 				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
+			}
+		}
+		if f := snap.frias[conta]; f != nil && !c.hidden {
+			if f.sessaoV2 != nil && f.sessaoVer != c.sessaoVer {
+				c.sessaoVer, c.sessaoTem = f.sessaoVer, snap.tickSeq
+				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: f.sessaoV2})
+			}
+			if f.jornadaV2 != nil && f.jornadaVer != c.jornada {
+				c.jornada = f.jornadaVer
+				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: f.jornadaV2})
 			}
 		}
 	}
@@ -3338,6 +3477,16 @@ func (r *Rede) processarV1(snap *quadroRede, c *conexao, sc *workerScratch) {
 			if raw := snap.covilV1[conta]; raw != nil {
 				c.covil = chave
 				listaEnvios = append(listaEnvios, raw)
+			}
+		}
+		if f := snap.frias[conta]; f != nil {
+			if f.sessaoV1 != nil && f.sessaoVer != c.sessaoVer {
+				c.sessaoVer, c.sessaoTem = f.sessaoVer, snap.tickSeq
+				listaEnvios = append(listaEnvios, f.sessaoV1)
+			}
+			if f.jornadaV1 != nil && f.jornadaVer != c.jornada {
+				c.jornada = f.jornadaVer
+				listaEnvios = append(listaEnvios, f.jornadaV1)
 			}
 		}
 	}

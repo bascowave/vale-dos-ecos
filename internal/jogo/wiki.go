@@ -234,9 +234,11 @@ var COMO_JOGAR = []SecaoGuia{
 	{ID: "comeco", Titulo: "Os primeiros minutos", Texto: []string{
 		"Você começa na praça da Vila do Eco, com uma espada de treino e três pães. Ande com as setas, com WASD ou tocando no chão. Para coletar ou atacar, clique no alvo ou aperte Espaço para agir no mais próximo.",
 		"Um bom começo é cortar pinheiros no Pinheiral ou minerar cobre na Pedreira Velha. Cada ação dá experiência na perícia usada, e níveis maiores abrem recursos, receitas e lugares novos.",
+		"O cartão no canto da tela mostra o próximo objetivo, o que falta para ele e um botão para ir ou fazer o plano. Quem pula os primeiros passos os encontra em Eco, na aba Guia.",
 	}},
 	{ID: "rotinas", Titulo: "Rotinas: o seu Eco trabalha por você", Texto: []string{
-		"No painel Eco, escolha uma atividade, um alvo e o que fazer depois, e aperte Começar. O personagem repete tudo sozinho, mesmo com o jogo fechado. Andar pausa a rotina; Retomar continua de onde parou.",
+		"No painel Eco, escolha uma atividade, um alvo e o que fazer depois, e aperte Conferir. A prévia mostra os passos, o tempo, o que rende e o que impede. Mude a ordem ou as quantidades se quiser, e aperte Começar: o personagem repete tudo sozinho, mesmo com o jogo fechado.",
+		"Andar pausa a rotina na hora. Pausar leva o personagem a um lugar seguro antes de parar, e Retomar continua de onde parou. Em Perícias, a aba Sessão mostra quanto você ganhou, gastou e lutou.",
 		"Pedidos curtos, como vender ou guardar, passam na frente da rotina, que volta em seguida. Os Instintos dizem quando comer, quando recuar e o que fazer com a mochila cheia.",
 	}},
 	{ID: "agente", Titulo: "Agente de IA", Texto: []string{

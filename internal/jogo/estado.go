@@ -76,6 +76,7 @@ type ObservarSaida struct {
 	EmAndamento  []Objetivo                  `json:"em_andamento"`
 	Eventos      []EventoSaida               `json:"eventos"`
 	Folego       *FolegoSaida                `json:"folego,omitempty"`
+	Sessao       *SessaoSaida                `json:"sessao,omitempty"`
 	Masmorras    *MasmorrasSaida             `json:"masmorras,omitempty"`
 }
 
@@ -223,6 +224,7 @@ func DadosObservar(m *Mundo, p *Jogador, cursor int64) ObservarSaida {
 		EmAndamento:  emAndamento,
 		Eventos:      DadosEventos(evs, cursor),
 		Folego:       DadosFolego(m, p),
+		Sessao:       DadosSessao(m, p),
 		Masmorras:    DadosMasmorras(m, p),
 	}
 }
