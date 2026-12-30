@@ -373,6 +373,46 @@ func TestPausaEmLutaMantemRecuoECura(t *testing.T) {
 	}
 }
 
+// A prévia do jogador não manda usar a guarda do plano (que não existe nessa tela); o MCP mantém o texto.
+func TestPreviaAvisoCriaturasFortes(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Aviso")
+	escolhido := ""
+	for _, k := range ordemRecursos {
+		pl := plano([]Passo{passoDe("coletar", k, 1)})
+		_, erros, avisos, _ := w.mundo.ConferirPlano(p, pl)
+		if len(erros) == 0 && strings.Contains(strings.Join(avisos, " "), "use a guarda do plano") {
+			escolhido = k
+			break
+		}
+	}
+	if escolhido == "" {
+		t.Fatal("nenhum recurso disparou o aviso de criaturas fortes para a conferência")
+	}
+	pl := plano([]Passo{passoDe("coletar", escolhido, 1)})
+	_, _, avisos, _ := w.mundo.ConferirPlano(p, pl)
+	if !strings.Contains(strings.Join(avisos, " "), "use a guarda do plano") {
+		t.Fatalf("ConferirPlano (MCP) deveria manter o texto da guarda: %v", avisos)
+	}
+	v := w.mundo.PreverPlano(p, pl)
+	esperado := fmt.Sprintf("Há criaturas fortes perto de alguns pontos de %s. Fique de olho na vida.", RECURSOS[escolhido].Nome)
+	achou := false
+	for _, a := range v.Avisos {
+		if strings.Contains(a.Texto, "guarda do plano") {
+			t.Errorf("prévia do jogador ainda manda usar a guarda: %s", a.Texto)
+		}
+		if strings.Contains(a.Texto, esperado) {
+			achou = true
+			if a.Passo != 1 {
+				t.Errorf("aviso sem o passo: %+v", a)
+			}
+		}
+	}
+	if !achou {
+		t.Fatalf("prévia sem o aviso esperado %q: %+v", esperado, v.Avisos)
+	}
+}
+
 func BenchmarkJornada(b *testing.B) {
 	banco, _ := Abrir(":memory:")
 	defer banco.Fechar()

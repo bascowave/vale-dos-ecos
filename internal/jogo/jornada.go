@@ -455,10 +455,16 @@ func (m *Mundo) guiar(p *Jogador, o Objetivo) PassoGuia {
 		}
 		g.Plano, g.Textos = planoGuia("Entregar em "+o.Lugar, []Passo{s})
 	case "aceito":
+		premio := ""
+		if o.Tipo == "contrato" {
+			premio = fmt.Sprintf("Paga %d de ouro.", o.Premio.Ouro)
+		}
 		if etapa != nil {
 			g.Feito, g.Total = etapa.Feito, etapa.Quantidade
 			if o.Tipo == "missao" {
 				g.Texto = DescreverPedido(PedidoVisto{Tipo: etapa.Tipo, Alvo: etapa.Alvo, Quantidade: etapa.Quantidade})
+			} else if premio != "" {
+				g.Texto = premio
 			}
 			switch etapa.Tipo {
 			case "cacar":
@@ -485,7 +491,15 @@ func (m *Mundo) guiar(p *Jogador, o Objetivo) PassoGuia {
 			g.Plano, g.Textos = planoGuia(o.Nome, r.Passos)
 			if len(r.Paradas) > 0 {
 				g.Texto = r.Paradas[0].Motivo
+				if premio != "" {
+					g.Texto = premio + " " + g.Texto
+				}
+			} else if premio != "" {
+				g.Texto = premio
 			}
+		}
+		if premio != "" && g.Texto == "" {
+			g.Texto = premio
 		}
 	case "disponivel":
 		if o.Tipo == "contrato" {

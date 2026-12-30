@@ -24,12 +24,29 @@ export function criarJornada(J, { num, nome, medida, soltar, plano, conferir, co
   const requisitos = l => l?.length > 0 && el('ul', { class: 'precisa' }, l.map(r => el('li', { class: r.atende ? '' : 'falta' }, `${NOME_REQ(r.requisito)} ${num(r.atual)}/${num(r.exige)}`, el('strong', {}, r.atende ? 'ok' : `faltam ${num(r.exige - r.atual)}`))));
   const wiki = o => o.wiki && el('a', { class: 'wiki', href: `/wiki#/${o.wiki}`, target: '_blank', rel: 'noopener', title: 'Abre a wiki em outra aba' }, 'Wiki');
 
-  /** Os botões de um objetivo, do que resolve agora ao que explica. */
-  function acoes(o, noGuia = false) {
+  /** Diz se o plano rodando agora é o deste objetivo ou outro (agente, rotina, outro pedido). */
+  function cuidandoDe(o) {
+    const p = J.eu?.plano;
+    if (p?.situacao !== 'rodando') return '';
+    const pl = o.destravar?.plano ?? o.plano;
+    if (!pl) return 'seguindo';
+    const textos = (o.destravar?.plano ? o.destravar.textos : o.textos) ?? [];
+    const passos = p.passos ?? [];
+    if (textos.length && passos.length === textos.length && passos.every((s, i) => s.texto === textos[i])) return 'cuidando';
+    if (!textos.length && pl.nome && p.nome && pl.nome === p.nome) return 'cuidando';
+    return 'seguindo';
+  }
+
+  /** Os botões de um objetivo, do que resolve agora ao que explica. Com um plano rodando, a frase (e Comer agora, se preciso). */
+  function acoes(o, noGuia = false, cuidado = '') {
     const b = (r, f, c = '', dica = '') => el('button', { type: 'button', class: 'fino ' + c, title: dica, onclick: ev => { soltar(ev); f(); } }, r), l = [];
-    const breve = o.aprender !== 'rotina' || o.tipo !== 'licao';
     const ferido = J.eu.vida < J.eu.vidaMax, temComida = Object.keys(J.eu.mochila).some(k => J.mundo.itens[k].cura);
-    if (o.id === 'licao:cura' && ferido && temComida) l.push(b('Comer agora', comer, 'forte'));
+    const comerAgora = o.id === 'licao:cura' && ferido && temComida;
+    if (!noGuia && cuidado) {
+      return el('div', { class: 'acoes' }, comerAgora && b('Comer agora', comer, 'forte'), el('p', { class: 'fraco eco-cuidando' }, cuidado === 'cuidando' ? 'Seu Eco está cuidando disso.' : 'Seu Eco está seguindo um plano.'));
+    }
+    const breve = o.aprender !== 'rotina' || o.tipo !== 'licao';
+    if (comerAgora) l.push(b('Comer agora', comer, 'forte'));
     if (o.contrato && o.estado !== 'concluida') l.push(b('Aceitar', () => J.enviar({ t: 'contrato', op: 'aceitar', id: o.contrato }), 'forte'));
     if (o.id === 'licao:agente') l.push(b('Ver como conectar', () => abrirAba('agente')));
     const pl = o.destravar?.plano ?? o.plano, encontro = o.tipo === 'missao' && (o.estado === 'disponivel' || o.estado === 'pronto');
@@ -42,25 +59,28 @@ export function criarJornada(J, { num, nome, medida, soltar, plano, conferir, co
     if (!noGuia && o.tipo === 'licao' && J.jornada.primeiros) l.push(el('button', { type: 'button', class: 'fino', title: 'As lições continuam em Eco, na aba Guia', ariaLabel: 'Pular os primeiros passos', onclick: ev => { soltar(ev); J.enviar({ t: 'dispensar_passos' }); } }, 'Pular'));
     return el('div', { class: 'acoes' }, l, noGuia && wiki(o));
   }
-  function corpoDe(o) {
+  function corpoDe(o, cuidado = '') {
     const licao = o.tipo === 'licao';
     return [licao && el('p', {}, LICOES[o.aprender].faz(toque())), o.texto && el('p', { class: licao ? 'fraco' : '' }, o.texto),
       o.total > 1 && el('div', { class: 'linha' }, medida(o.feito, o.total), el('span', { class: 'fraco' }, `${num(o.feito)}/${num(o.total)}`)),
-      requisitos(o.requisitos), o.destravar && el('p', { class: 'destaque' }, o.destravar.texto)];
+      requisitos(o.requisitos), o.destravar && el('p', { class: 'destaque' }, o.destravar.texto), acoes(o, false, cuidado)];
   }
 
   /** Desenha o cartão. Em luta com chefe ele se recolhe sozinho para não cobrir a cena. */
   function pintar(emChefe = false) {
     const j = J.jornada, o = j?.objetivo; s.hidden = !o; if (!o) { visto = ''; return; }
     const g = guardado(), aberto = !emChefe && (g ? g === 'aberto' : j.primeiros && !J.telaPequena.matches);
+    const cuidado = cuidandoDe(o);
     const ferido = o.id === 'licao:cura' && [J.eu.vida < J.eu.vidaMax, Object.keys(J.eu.mochila).length];
-    const k = JSON.stringify([j, aberto, emChefe, ferido, toque()]); if (k === visto) return; visto = k;
+    const k = JSON.stringify([j, aberto, emChefe, ferido, toque(), cuidado]); if (k === visto) return; visto = k;
     const foco = s.contains(document.activeElement) ? document.activeElement.textContent : null;
     s.classList.toggle('recolhido', !aberto); s.classList.toggle('pronto', o.estado === 'pronto');
     const alternar = el('button', { type: 'button', class: 'c-titulo', id: 'ob-abrir', ariaExpanded: String(aberto), ariaControls: 'ob-corpo', onclick: ev => { soltar(ev); localStorage.setItem('vale.objetivo', aberto ? 'recolhido' : 'aberto'); pintar(); } },
       el('span', { class: 'ob-sobre' }, j.primeiros && o.tipo === 'licao' ? `Primeiros passos · ${j.feitas.length} de ${j.total}` : o.estado === 'pronto' ? 'Pronto para entregar' : 'Próximo objetivo'), el('strong', {}, nomeDe(o)));
-    s.replaceChildren(el('div', { class: 'linha' }, alternar, el('i', { class: 'dobra', ariaHidden: 'true' })),
-      ...(aberto ? [el('div', { id: 'ob-corpo' }, corpoDe(o), acoes(o))] : []),
+    // Recolhido nos primeiros passos: a frase da lição continua à vista, em uma ou duas linhas.
+    const faz = !aberto && j.primeiros && o.tipo === 'licao' && LICOES[o.aprender] ? el('p', { class: 'ob-faz' }, LICOES[o.aprender].faz(toque())) : null;
+    s.replaceChildren(el('div', { class: 'linha' }, alternar, el('i', { class: 'dobra', ariaHidden: 'true' })), ...(faz ? [faz] : []),
+      ...(aberto ? [el('div', { id: 'ob-corpo' }, corpoDe(o, cuidado))] : []),
       ...(o.onde ? [el('span', { class: 'rumo' }, el('i', { ariaHidden: 'true' }), el('span'))] : []));
     if (foco) [...s.querySelectorAll('button')].find(b => b.textContent === foco)?.focus({ preventScroll: true });
   }

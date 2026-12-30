@@ -39,17 +39,24 @@ export function criarPlanos(J, { img, num, nome, nivelEm, selecao, abrirEco, sol
     if (!vista?.resumo.isConnected || !r) return; const v = r.previa;
     vista.linhas.forEach((l, i) => { const p = v?.passos[i]; l.texto.textContent = p?.texto ?? dizer(r.passos[i]); l.tempo.textContent = p?.tempo ?? ''; l.avisos.replaceChildren(...(v?.avisos ?? []).filter(a => a.passo === i + 1).map(aviso)); });
     vista.comecar.disabled = !v?.pode; vista.comecar.textContent = r.breve && J.eu.plano ? 'Fazer agora' : 'Começar';
+    vista.status.replaceChildren(...situacao(v).flat(Infinity).filter(Boolean));
     vista.resumo.replaceChildren(...resumo(v).flat(Infinity).filter(Boolean));
   }
-  function resumo(v) {
+  /** A linha de situação, presa no rodapé do painel. */
+  function situacao(v) {
     if (!r.passos.length) return [el('p', {}, 'Adicione pelo menos um passo.')];
-    if (!v) return [el('p', { class: 'fraco' }, r.falhou ? 'Sem conexão: não deu para conferir.' : 'Conferindo…'), r.falhou && el('button', { class: 'fino', onclick: () => pedir(0) }, 'Tentar de novo')];
+    if (!v) return [el('p', { class: 'fraco' }, r.falhou ? 'Sem conexão: não deu para conferir.' : 'Conferindo…')];
+    const outros = v.avisos.filter(a => a.tipo !== 'impossivel').length;
+    return [el('p', {}, el('strong', { class: v.pode ? 'melhor' : 'pior' }, v.pode ? (outros ? `Pode começar, com ${outros} ${outros === 1 ? 'aviso' : 'avisos'}.` : 'Pode começar.') : 'Assim não dá para começar.'))];
+  }
+  /** Os detalhes da conferência, que rolam com o resto do painel. */
+  function resumo(v) {
+    if (!r.passos.length) return [];
+    if (!v) return [r.falhou && el('button', { class: 'fino', onclick: () => pedir(0) }, 'Tentar de novo')];
     const g = v.ganho, m = J.mundo, ganhos = [...Object.entries(g.xp).map(([k, q]) => `${num(q)} de experiência em ${m.pericias[k]}`), ...Object.entries(g.itens).filter(([, q]) => q > 0).map(([k, q]) => `${num(q)}× ${nome(k)}`), g.ouro > 0 && `${num(g.ouro)} de ouro`].filter(Boolean);
     const gastos = [...Object.entries(g.itens).filter(([, q]) => q < 0).map(([k, q]) => `${num(-q)}× ${nome(k)}`), g.ouro < 0 && `${num(-g.ouro)} de ouro`].filter(Boolean);
     const atual = v.substitui === 'sem nome' ? 'O plano atual' : `“${v.substitui}”`;
-    const impede = v.avisos.filter(a => a.tipo === 'impossivel').length, outros = v.avisos.length - impede;
     return [
-      el('p', {}, el('strong', { class: v.pode ? 'melhor' : 'pior' }, v.pode ? (outros ? `Pode começar, com ${outros} ${outros === 1 ? 'aviso' : 'avisos'}.` : 'Pode começar.') : 'Assim não dá para começar.')),
       v.avisos.filter(a => !a.passo).map(aviso),
       v.passos.length > 0 && [el('p', {}, r.repetir === 0 ? `Cada volta: ${v.volta}. Roda até você parar.` : `Tempo: ${v.total}.`), r.repetir > 1 && el('p', { class: 'fraco' }, `Cada volta: ${v.volta}.`)],
       ganhos.length > 0 && el('p', {}, `Em média, rende ${v.escopo === 'volta' ? 'por volta' : 'ao todo'}: ${ganhos.join(', ')}.`), gastos.length > 0 && el('p', {}, `Gasta ${v.escopo === 'volta' ? 'por volta' : 'ao todo'}: ${gastos.join(', ')}.`),
@@ -100,14 +107,16 @@ export function criarPlanos(J, { img, num, nome, nivelEm, selecao, abrirEco, sol
     const salvar = el('button', { onclick: () => { const t = r.nome.trim(); if (!t) return campoNome.focus(); if (J.enviar({ t: 'grimorio', op: 'salvar', nome: t, plano: montar() })) J.avisar(`“${t}” está no grimório.`, 'bom'); } }, 'Salvar');
     const campoNome = el('input', { value: r.nome, maxLength: 40, placeholder: 'Nome do plano', ariaLabel: 'Nome do plano', oninput: ev => { r.nome = ev.target.value; } });
     const sem = r.repetir === 0;
-    vista = { linhas, resumo: el('div', { class: 'cartao previa-plano', role: 'status' }), comecar: el('button', { class: 'eco', onclick: comecar }, 'Começar') };
+    // A situação e o botão de começar ficam no rodapé do painel, sempre à vista; o resto rola em cima.
+    vista = { linhas, status: el('div', { class: 'previa-status', role: 'status' }), resumo: el('div', { class: 'cartao previa-plano' }), comecar: el('button', { class: 'eco', onclick: comecar }, 'Começar') };
     const partes = [
       el('div', { class: 'linha' }, el('h3', {}, 'Conferir plano'), el('button', { class: 'fino', onclick: () => { fechar(); soltarFoco(); redesenhar(); } }, 'Voltar')), campoNome,
       el('ol', { class: 'passos-plano' }, linhas.map(l => l.li)), formNovo(),
       el('div', { class: 'cartao' }, el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: sem, onchange: ev => { r.repetir = ev.target.checked ? 0 : 1; if (!r.repetir) r.breve = false; mudou(); } }), 'Repetir até eu parar'),
         !sem && el('label', { class: 'campo' }, 'Voltas', el('input', { type: 'number', min: 1, max: 1000, value: r.repetir, oninput: ev => { r.repetir = inteiro(ev.target.value, 1000); pedir(); }, onchange: ev => { ev.target.value = r.repetir; } })),
         e.plano && !sem && el('label', { class: 'chave' }, el('input', { type: 'checkbox', checked: r.breve, onchange: ev => { r.breve = ev.target.checked; pintarPrevia(); } }), 'Fazer agora e voltar ao plano atual depois')),
-      vista.resumo, el('div', { class: 'acoes' }, vista.comecar, salvar),
+      vista.resumo,
+      el('div', { class: 'detalhe previa-pe' }, vista.status, el('div', { class: 'acoes' }, vista.comecar, salvar)),
     ];
     queueMicrotask(pintarPrevia); return partes;
   }

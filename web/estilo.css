@@ -272,6 +272,9 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
 /* O próximo objetivo: recolhido mostra só o nome e a seta; aberto, o que falta e o que fazer. */
 #objetivo { display: grid; gap: 6px; font-size: 14.5px; line-height: 1.3; } #objetivo .linha:first-child { align-items: center; } #objetivo .c-titulo { flex: 1; display: grid; gap: 1px; } #objetivo .c-titulo strong { color: var(--humano); font-size: 16px; line-height: 1.2; } #objetivo.pronto .c-titulo strong { color: var(--eco); }
 .ob-sobre { font-size: 12px; font-weight: 400; color: var(--fraco); } #ob-corpo { display: grid; gap: 7px; } #objetivo .rumo { font-size: 13px; } #objetivo.pronto .rumo i { background: var(--eco); } #objetivo .medida { flex: 1; }
+/* Recolhido nos primeiros passos: a frase da lição cabe em uma ou duas linhas. */
+.ob-faz { font-size: 13px; line-height: 1.25; color: var(--fraco); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.acoes .eco-cuidando { margin: 0; font-size: 14px; }
 .dobra { width: 12px; height: 8px; flex: none; background: var(--fraco); clip-path: polygon(0 0, 100% 0, 50% 100%); pointer-events: none; } #objetivo:not(.recolhido) .dobra { rotate: 180deg; }
 /* Resumo da sessão: uma linha que abre os detalhes. */
 #evolucao { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px; background: var(--fundo); border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-size: 13px; font-weight: 400; font-variant-numeric: tabular-nums; } #evolucao:hover { background: var(--fundo-solido); border-color: var(--humano); } #evolucao span { display: flex; gap: 4px; align-items: baseline; white-space: nowrap; } #evolucao small { color: var(--fraco); font-size: 11.5px; }
@@ -321,7 +324,7 @@ body:has(#jogo:not([hidden]) :is(#evento, #covil):not([hidden])) #avisos { top: 
 #painel header { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px 8px; border-bottom: 2px solid var(--linha); } #painel h2 { font-size: 26px; }
 #painel h2, #criador h2 { font-weight: 500; } /* no peso 700 os vãos do "e" e do "c" fecham abaixo de uns 34 px */
 #painel header button { padding: 0 9px; } #painel-corpo { overflow: auto; padding: 12px; display: grid; gap: 12px; align-content: start; }
-#painel-pe { padding: 8px 12px; border-top: 2px solid var(--linha); flex: none; }
+#painel-pe { padding: 8px 12px; border-top: 2px solid var(--linha); flex: none; } #painel-pe .previa-pe { display: grid; gap: 7px; } #painel-pe .previa-status p { margin: 0; } #painel-corpo .previa-plano:empty { display: none; }
 #painel h3 { font-size: 17px; } #painel h3::before { content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 9px 2px 2px; rotate: 45deg; background: var(--humano); } #painel .perfil-topo h3::before { content: none; }
 #painel { font-variant-numeric: tabular-nums; } #painel.do-eco { box-shadow: inset 0 0 0 2px var(--eco); } #painel.do-eco header { border-color: #3f9f85; } #painel.do-eco h2 { color: var(--eco); } #painel.do-eco h3::before { background: var(--eco); }
 .melhor { color: #b6e38a; font-weight: 700; } .pior { color: var(--perigo); font-weight: 700; }
@@ -639,7 +642,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
   #c-quem { font-size: 10.5px; } #c-botao, #c-segundo { padding: 1px 5px; font-size: 11px; min-height: 24px; }
   #c-passos { max-height: 62px; }
   /* Pouca altura: o comando nunca encolhe; quem cede é o objetivo, que some por dentro quando há um alvo na tela. */
-  #comando:not(.expandido) { flex: none !important; } #objetivo { flex: 0 1 auto !important; min-height: 44px; overflow-y: auto; scrollbar-width: none; } #lado-par:has(#alvo:not([hidden])) #ob-corpo, #lado-par:has(#alvo:not([hidden])) #objetivo .rumo { display: none; }
+  #comando:not(.expandido) { flex: none !important; } #objetivo { flex: 0 1 auto !important; min-height: 44px; overflow-y: auto; scrollbar-width: none; }
   #objetivo { padding: 5px 8px; font-size: 12.5px; } #objetivo .c-titulo strong { font-size: 13.5px; } #evolucao { padding: 2px 8px; font-size: 11.5px; } #evolucao small { font-size: 11px; }
   #topo-centro { position: fixed; top: calc(8px + var(--topo)); left: calc(228px + var(--esq)); right: calc(134px + var(--dir)); width: auto; translate: none; }
   #evento, #covil { padding: 4px 8px; gap: 2px; font-size: 12.5px; }

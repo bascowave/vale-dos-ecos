@@ -2314,7 +2314,18 @@ func (m *Mundo) conferirPlanoCom(p *Jogador, bruto Plano, instintos Instintos) (
 	return m.conferirPlanoComOfertas(p, bruto, instintos, abertas)
 }
 
+// conferirPlanoParaPrevia é a conferência da prévia mostrada ao jogador: as mesmas regras, com avisos escritos para
+// quem não tem a guarda do plano à mão e com a checagem do que a venda cobre.
+func (m *Mundo) conferirPlanoParaPrevia(p *Jogador, bruto Plano) (Plano, []string, []string, []Conferido) {
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.conferirPlanoComOfertasCom(p, bruto, p.D.Instintos, abertas, true)
+}
+
 func (m *Mundo) conferirPlanoComOfertas(p *Jogador, bruto Plano, instintos Instintos, abertas []Oferta) (Plano, []string, []string, []Conferido) {
+	return m.conferirPlanoComOfertasCom(p, bruto, instintos, abertas, false)
+}
+
+func (m *Mundo) conferirPlanoComOfertasCom(p *Jogador, bruto Plano, instintos Instintos, abertas []Oferta, previa bool) (Plano, []string, []string, []Conferido) {
 	plano, erros, avisos := PrepararPlano(bruto, func(per Pericia) int { return m.Nivel(p, per) })
 	if len(erros) > 0 {
 		return plano, erros, avisos, []Conferido{}
@@ -2350,9 +2361,12 @@ func (m *Mundo) conferirPlanoComOfertas(p *Jogador, bruto Plano, instintos Insti
 	}
 	conf := ConferirSequencia(plano, partida)
 	conf = append(conf, conferirEspaco(plano, partida)...)
-	m.conferirAlvos(p, plano, &conf)
-	sort.SliceStable(conf, func(i, j int) bool { return conf[i].Passo < conf[j].Passo })
+	m.conferirAlvos(p, plano, &conf, previa)
 	m.conferirEventos(p, plano, &conf)
+	if previa {
+		conf = append(conf, m.conferirVendaNaPrevia(p, plano)...)
+	}
+	sort.SliceStable(conf, func(i, j int) bool { return conf[i].Passo < conf[j].Passo })
 	outErros := []string{}
 	outAvisos := append([]string{}, avisos...)
 	for _, c := range conf {
@@ -2404,7 +2418,7 @@ func (m *Mundo) conferirEventos(p *Jogador, plano Plano, r *[]Conferido) {
 	}
 }
 
-func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
+func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido, previa bool) {
 	g := plano.Guarda
 	combate := m.Nivel(p, PericiaCombate)
 	vistos := map[string]bool{}
@@ -2454,7 +2468,11 @@ func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
 			}
 			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoImpossivel, Texto: fmt.Sprintf("Passo %d (%s): nenhum ponto de %s cabe na guarda deste plano. %s", n+1, s.Acao, nome, dica)})
 		} else if g == nil && len(bons) < len(todos) {
-			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoRisco, Menor: float64(len(bons)) > float64(len(todos))*0.67, Texto: fmt.Sprintf("Passo %d (%s): %d de %d pontos de %s ficam perto de criaturas agressivas bem acima do seu nível (%s). Para ficar longe delas, use a guarda do plano.", n+1, s.Acao, len(todos)-len(bons), len(todos), nome, lugaresDe(ruins))})
+			texto := fmt.Sprintf("Passo %d (%s): %d de %d pontos de %s ficam perto de criaturas agressivas bem acima do seu nível (%s). Para ficar longe delas, use a guarda do plano.", n+1, s.Acao, len(todos)-len(bons), len(todos), nome, lugaresDe(ruins))
+			if previa {
+				texto = fmt.Sprintf("Passo %d (%s): Há criaturas fortes perto de alguns pontos de %s. Fique de olho na vida.", n+1, s.Acao, nome)
+			}
+			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoRisco, Menor: float64(len(bons)) > float64(len(todos))*0.67, Texto: texto})
 		}
 	}
 }
