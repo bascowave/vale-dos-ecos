@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func alertaDe(l []Alerta, tipo, jogador, trecho string) bool {
@@ -31,12 +32,15 @@ func comModeracao(t *testing.T) (*ambiente, *Moderacao, *Jogador) {
 func TestModeracaoTemERemoverContaEmParalelo(t *testing.T) {
 	_, md, basco := comModeracao(t)
 	id := basco.D.ID
-	var wg sync.WaitGroup
+	var wg, lendo sync.WaitGroup
 	parar := make(chan struct{})
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
+		lendo.Add(1)
 		go func() {
 			defer wg.Done()
+			_ = md.Tem(id)
+			lendo.Done()
 			for {
 				select {
 				case <-parar:
@@ -47,8 +51,11 @@ func TestModeracaoTemERemoverContaEmParalelo(t *testing.T) {
 			}
 		}()
 	}
-	for i := 0; i < 500; i++ {
+	// Só remove com os leitores já rodando, e aos poucos: tudo de uma vez acabaria antes de eles lerem.
+	lendo.Wait()
+	for i := 0; i < 200; i++ {
 		md.removerConta(id)
+		time.Sleep(100 * time.Microsecond)
 	}
 	close(parar)
 	wg.Wait()

@@ -39,7 +39,7 @@ const (
 	maxConexoesPorIP    = 50
 	maxConexoesPorConta = 5
 	codigoMuitasAbas    = 4029 // fechamento próprio (4000-4999): o cliente espera ~60 s antes de reconectar
-	limiteWSHandshake   = 60
+	limiteWSHandshake   = 300  // aberturas de /ws por IP a cada 10 min; folga para 50 pessoas na mesma rede reconectarem
 	maxFalhasEntrarWS   = 5
 	wsPrazoInicio       = 15 * time.Second
 	maxPayload          = 16 * 1024
