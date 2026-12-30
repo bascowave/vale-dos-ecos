@@ -5,6 +5,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { versionar } from './versao.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RAIZ_PADRAO = path.resolve(__dirname, '..', '..');
@@ -97,6 +98,8 @@ export function montarPacotePages(destino, raizRepo = RAIZ_PADRAO) {
     }
   }
 
+  const { versao } = versionar(saida);
+
   const routes = JSON.parse(readFileSync(path.join(saida, '_routes.json'), 'utf8'));
   if (routes.version !== 1 || !Array.isArray(routes.include) || routes.include.length === 0) {
     throw new Error('_routes.json inválido: esperado version=1 e include não vazio.');
@@ -106,10 +109,10 @@ export function montarPacotePages(destino, raizRepo = RAIZ_PADRAO) {
     throw new Error(`_routes.json excede o limite de 100 regras (${totalRegras}).`);
   }
 
-  return { saida, total };
+  return { saida, total, versao };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { saida, total } = montarPacotePages(process.argv[2]);
-  console.log(`Pacote Cloudflare Pages montado em ${saida} (${total} arquivos).`);
+  const { saida, total, versao } = montarPacotePages(process.argv[2]);
+  console.log(`Pacote Cloudflare Pages montado em ${saida} (${total} arquivos, versão ${versao}).`);
 }
