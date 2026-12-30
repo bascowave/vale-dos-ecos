@@ -353,6 +353,7 @@ func (pr *Premios) Trocar(p *Jogador, id string) Resultado {
 			if n > m {
 				w.TirarDe(p.D.Cofre, k, n-m)
 			}
+			w.naSessao(p, func(s *Sessao) { mais(&s.Usados, k, t.Itens[k]) })
 		}
 		if t.Item != "" {
 			w.Guardar(p, t.Item, 1)

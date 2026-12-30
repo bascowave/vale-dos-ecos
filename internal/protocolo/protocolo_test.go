@@ -380,3 +380,78 @@ func TestTruncamentoECorrupcaoSemPanic(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodificarFrameClienteLimites(t *testing.T) {
+	// Frame comprimido vindo do cliente deve ser recusado.
+	grande := []byte(`{"t":"` + strings.Repeat("a", 1200) + `"}`)
+	comp, err := CodificarJSONCold(grande)
+	if err != nil {
+		t.Fatalf("CodificarJSONCold: %v", err)
+	}
+	if _, err := DecodificarFrameCliente(comp, 16*1024); err == nil {
+		t.Fatal("frame comprimido do cliente deveria falhar")
+	}
+
+	// Opcodes exclusivos S->C devem ser recusados.
+	tick := []byte{VersaoProto | FlagHasSeq, OpTick, 1, 0, 1, 0}
+	kf := []byte{VersaoProto | FlagHasSeq, OpKeyframe, 1, 0, 1, 0, 0, 0, 0, 0}
+	hs, err := CodificarHelloS(HelloS{ProtoVer: int(VersaoProto), SchemaHash: SchemaHash})
+	if err != nil {
+		t.Fatalf("CodificarHelloS: %v", err)
+	}
+	for _, f := range [][]byte{tick, kf, hs} {
+		if _, err := DecodificarFrameCliente(f, 16*1024); err == nil {
+			t.Fatalf("opcode S->C (%x) deveria ser recusado", f[1])
+		}
+	}
+
+	// Payload maior que maxPayload deve ser recusado.
+	cold, err := CodificarJSONCold([]byte(`{"t":"ping"}`))
+	if err != nil {
+		t.Fatalf("CodificarJSONCold pequeno: %v", err)
+	}
+	if _, err := DecodificarFrameCliente(cold, 4); err == nil {
+		t.Fatal("payload acima de maxPayload deveria falhar")
+	}
+	if _, err := DecodificarFrameCliente(cold, 16*1024); err != nil {
+		t.Fatalf("OpJSONCold válido recusado: %v", err)
+	}
+
+	// Demais opcodes C->S válidos.
+	hc, err := CodificarHelloC(HelloC{ProtoVer: int(VersaoProto), SchemaHash: SchemaHash, Rx: 16, Ry: 12})
+	if err != nil {
+		t.Fatalf("CodificarHelloC: %v", err)
+	}
+	validos := [][]byte{
+		hc,
+		{VersaoProto, OpResync, 1, 0, 2, 0, 1},
+		{VersaoProto, OpVisibility, 1},
+		{VersaoProto, OpViewport, 16, 12},
+	}
+	for _, f := range validos {
+		if _, err := DecodificarFrameCliente(f, 16*1024); err != nil {
+			t.Fatalf("frame C->S válido (%x) recusado: %v", f[1], err)
+		}
+	}
+}
+
+func TestDecodificarTickSecaoDuplicadaEPreAlocacao(t *testing.T) {
+	// Seção SecRemoves duplicada deve falhar.
+	dup := []byte{
+		VersaoProto | FlagHasSeq, OpTick, 1, 0, 1, 0,
+		SecRemoves, 1, 0,
+		SecRemoves, 1, 0,
+	}
+	if _, err := DecodificarFrame(dup); err == nil {
+		t.Fatal("seção duplicada deveria falhar")
+	}
+
+	// Contagem declarada MaxArray (4096 = 0x80 0x20) com payload truncado deve falhar sem alocação excessiva.
+	trunc := []byte{
+		VersaoProto | FlagHasSeq, OpTick, 1, 0, 1, 0,
+		SecFX, 2, 0x80, 0x20,
+	}
+	if _, err := DecodificarFrame(trunc); err == nil {
+		t.Fatal("frame com contagem truncada deveria falhar")
+	}
+}

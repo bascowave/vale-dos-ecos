@@ -408,6 +408,10 @@ func montarPublicos() map[string]string {
 		"/itens.js":                "itens.js",
 		"/construcoes.js":          "construcoes.js",
 		"/dom.js":                  "dom.js",
+		"/jornada.js":              "jornada.js",
+		"/evolucao.js":             "evolucao.js",
+		"/planos.js":               "planos.js",
+		"/comparar.js":             "comparar.js",
 		"/protocolo.js":            "protocolo.js",
 		"/rede.js":                 "rede.js",
 		"/arte/cenario.png":        "arte/cenario.png",
@@ -676,6 +680,10 @@ func (w *respWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+func (w *respWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
+}
+
 // handler é o http.Handler do servidor.
 func (s *Servidor) handler(w http.ResponseWriter, req *http.Request) {
 	if req.URL.Path == "/ws" {
@@ -683,6 +691,9 @@ func (s *Servidor) handler(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ww := &respWriter{ResponseWriter: w}
+	rc := http.NewResponseController(ww)
+	_ = rc.SetReadDeadline(time.Now().Add(15 * time.Second))
+	_ = rc.SetWriteDeadline(time.Now().Add(30 * time.Second))
 	defer func() {
 		if rec := recover(); rec != nil {
 			fmt.Fprintf(os.Stderr, "Erro HTTP: %v\n", rec)
@@ -830,7 +841,7 @@ func (s *Servidor) sessao(req *http.Request) (string, int64, bool) {
 		auth := vals[0]
 		if len(auth) > 7 && strings.HasPrefix(auth, "Bearer ") {
 			t := strings.TrimSpace(auth[7:])
-			if !strings.ContainsAny(t, " \t\r\n") {
+			if reTokenCookie.MatchString(t) {
 				token = t
 			}
 		}
@@ -1671,6 +1682,7 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 		Handler:           http.HandlerFunc(s.handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    32 << 10,
 	}
 
 	// Laço de passo fixo: se o processo atrasar, recupera alguns ticks em vez de esticar o tempo.

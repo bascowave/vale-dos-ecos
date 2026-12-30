@@ -17,6 +17,8 @@ const (
 	envioMaxMsgs      = 64
 	envioMaxBytes     = 131072 // 128 KiB
 	envioPrazoEscrita = 5 * time.Second
+	envioPrazoFechar  = 2 * time.Second // tempo total para esvaziar a fila depois de FecharCom
+	envioPrazoClose   = 2 * time.Second // prazo do frame Close
 )
 
 type itemEnvio struct {
@@ -37,6 +39,7 @@ type filaEnvio struct {
 	querFechar bool
 	fecharCode int
 	fecharMsg  string
+	fecharAte  time.Time // limite total para esvaziar a fila depois de FecharCom
 
 	sinal      chan struct{}
 	fechadoCh  chan struct{}
@@ -116,8 +119,21 @@ func (f *filaEnvio) FecharCom(codigo int, motivo string) {
 	f.querFechar = true
 	f.fecharCode = codigo
 	f.fecharMsg = motivo
+	f.fecharAte = time.Now().Add(envioPrazoFechar)
 	f.mu.Unlock()
 	f.notificar()
+	// Se a fila não esvaziar (cliente travado ou escrita já em curso), fecha o socket à força no prazo total.
+	time.AfterFunc(envioPrazoFechar, f.Fechar)
+}
+
+func (f *filaEnvio) enviarClose(code int, msg string) {
+	if f.ws != nil {
+		_ = f.ws.WriteControl(
+			websocket.CloseMessage,
+			websocket.FormatCloseMessage(code, msg),
+			time.Now().Add(envioPrazoClose),
+		)
+	}
 }
 
 // Fechar encerra o escritor e o socket imediatamente, zerando a fila para o GC.
@@ -177,23 +193,22 @@ func (f *filaEnvio) rodar() {
 			f.mu.Unlock()
 			return
 		}
-		if f.querFechar {
+		// Ordem: ping, fila, fechar. Depois de FecharCom, a fila só escoa até fecharAte; vencido o prazo, fecha.
+		if f.querFechar && !time.Now().Before(f.fecharAte) {
 			code, msg := f.fecharCode, f.fecharMsg
 			f.mu.Unlock()
-			if f.ws != nil {
-				_ = f.ws.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(code, msg),
-					time.Now().Add(2*time.Second),
-				)
-			}
+			f.enviarClose(code, msg)
 			return
 		}
 		if f.pingPend {
 			f.pingPend = false
+			prazo := time.Now().Add(envioPrazoEscrita)
+			if f.querFechar && f.fecharAte.Before(prazo) {
+				prazo = f.fecharAte
+			}
 			f.mu.Unlock()
 			if f.ws != nil {
-				if err := f.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(envioPrazoEscrita)); err != nil {
+				if err := f.ws.WriteControl(websocket.PingMessage, nil, prazo); err != nil {
 					return
 				}
 			}
@@ -219,9 +234,13 @@ func (f *filaEnvio) rodar() {
 				f.fila = f.fila[:rem]
 				f.head = 0
 			}
+			prazo := time.Now().Add(envioPrazoEscrita)
+			if f.querFechar && f.fecharAte.Before(prazo) {
+				prazo = f.fecharAte
+			}
 			f.mu.Unlock()
 			if f.ws != nil {
-				if err := f.ws.SetWriteDeadline(time.Now().Add(envioPrazoEscrita)); err != nil {
+				if err := f.ws.SetWriteDeadline(prazo); err != nil {
 					return
 				}
 				if err := f.ws.WriteMessage(item.tipo, item.dado); err != nil {
@@ -229,6 +248,13 @@ func (f *filaEnvio) rodar() {
 				}
 			}
 			continue
+		}
+		// FecharCom só fecha depois de esvaziar a fila (ou vencer o prazo): o aviso enfileirado antes chega antes do Close.
+		if f.querFechar {
+			code, msg := f.fecharCode, f.fecharMsg
+			f.mu.Unlock()
+			f.enviarClose(code, msg)
+			return
 		}
 		f.mu.Unlock()
 

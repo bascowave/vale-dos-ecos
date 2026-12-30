@@ -133,10 +133,10 @@ func (m *Mundo) Desativar(conta int64) {
 	if ofertas, err := m.Banco.OfertasDe(conta); err == nil {
 		for _, o := range ofertas {
 			m.isolar(fmt.Sprintf("oferta%d", o.ID), func() {
-				_ = m.Mercado.atomico([]int64{conta}, func() error { m.Mercado.devolver(o, ""); return nil })
+				_ = m.Mercado.atomico([]int64{conta}, func() error { return m.Mercado.devolver(o, "") })
 			})
 		}
-		m.Mercado.guardado = nil
+		m.Mercado.invalidarResumo()
 	}
 	if gr := m.Grupos.DoPersonagem[conta]; gr != nil {
 		m.Grupos.remover(gr, conta)
@@ -164,6 +164,9 @@ func (m *Mundo) ApagarContasVencidas(agora int64) int {
 		}
 		if apagou {
 			delete(m.Premios.pendentes, id)
+			if m.Moderacao != nil {
+				m.Moderacao.removerConta(id)
+			}
 			n++
 		}
 	}

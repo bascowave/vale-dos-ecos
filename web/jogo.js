@@ -126,10 +126,13 @@ function enviar(m) {
   if (J.id && !silencioso && performance.now() - semRedeEm > 3000) { semRedeEm = performance.now(); avisar('Sem conexão: isso não foi feito.', 'ruim'); }
   return false;
 }
-let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, semSessao = false, recemEntrou = false;
-/** Faixa que fica na tela enquanto o vale não responde ou o personagem ainda não entrou. */
-function faixa(c = caiu) {
-  caiu = c; const f = $('#rede'), texto = !J.dentro || (J.id && !caiu) ? '' : caiu ? 'Sem conexão. Tentando voltar…' : 'Entrando no vale…';
+let caiu = false, semRedeEm = -1e9, reciboEm = -1e9, semSessao = false, recemEntrou = false, motivoRede = '';
+const FAIXA_MUITAS_ABAS = 'Muitas abas abertas nesta conta. Feche uma delas; esta entra sozinha em até 1 minuto.';
+/** Faixa que fica na tela enquanto o vale não responde ou o personagem ainda não entrou. `motivo` é 'muitas_abas' na espera do fechamento 4029. */
+function faixa(c = caiu, motivo = '') {
+  caiu = c; motivoRede = c ? motivo : '';
+  const espera = motivoRede === 'muitas_abas' ? FAIXA_MUITAS_ABAS : 'Sem conexão. Tentando voltar…';
+  const f = $('#rede'), texto = !J.dentro || (J.id && !caiu) ? '' : caiu ? espera : 'Entrando no vale…';
   if (f.textContent !== texto) f.textContent = texto; f.className = (caiu ? 'ruim' : '') + (J.id ? '' : ' centro');
 }
 /** Alcance em casas (meia largura × meia altura + 4 de folga, limitado a [11..22]×[11..17]). */
@@ -175,7 +178,7 @@ function onVisibilidade(oculto) {
 
 const rede = criarRede({
   onMensagem: receber,
-  onConexao: ok => { if (!ok) recemEntrou = false; faixa(!ok); },
+  onConexao: (ok, motivo) => { if (!ok) recemEntrou = false; faixa(!ok, motivo || ''); },
   onResetEntidades: limparEntidades,
   onVisibilidade,
   antesDeConectar: trocarAntigo,
@@ -228,6 +231,7 @@ function receber(m) {
     }
     case 'entrou':
       vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
+      if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
     case 'sessao_invalida': if (trocandoSenha) { sessaoCaiuNaTroca = true; break; } sessaoTerminou(); break;
@@ -296,6 +300,10 @@ function receber(m) {
     case 'mercado': J.mercado = m; paineis.atualizar(); break;
     case 'conquistas': paineis.conquistasChegaram(m); break;
     case 'progresso': J.progresso = m.p; paineis.andou(); break;
+    case 'sessao': paineis.sessaoChegou(m); break;
+    case 'jornada': paineis.jornadaChegou(m); break;
+    case 'licoes': paineis.licoesChegaram(m); break;
+    case 'previa': paineis.planos.chegou(m); break;
     case 'rota': J.rota = m; paineis.rotaChegou(); break;
     case 'ocorrencias': paineis.ev.chegou(m); paineis.agenda.pintar(); break;
     case 'chefes': paineis.agenda.chegou(m); break;
@@ -1069,7 +1077,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.nome = ''; J.chaveNova = ''; J.temChave = false; J.ausencia = null; J.mercado = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 let carregandoAcesso = false;
 J.carregarAcesso = async (forcar = false) => {
@@ -1305,4 +1313,4 @@ window.__VALE_RENDER__ = {
   stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1) }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },
 };
-window.J = J; // facilita depurar pelo console
+

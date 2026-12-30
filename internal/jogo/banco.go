@@ -1552,13 +1552,23 @@ func (b *Banco) GastarTokenOAuth(token string) (bool, error) {
 	return n == 1, nil
 }
 
-// LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes inativos há 90 dias.
+func (b *Banco) evictSessoesExpiradas(agoraMs int64) {
+	b.sessoesCache.Range(func(k, v any) bool {
+		if e, ok := v.(sessaoCacheEntry); ok && e.expiraEm <= agoraMs {
+			b.sessoesCache.Delete(k)
+		}
+		return true
+	})
+}
+
+// LimparOAuth apaga tokens vencidos, autorizações órfãs e clientes sem autorização há mais de 24 h.
 func (b *Banco) LimparOAuth(agoraMs int64) {
 	b.evictOAuthExpirados(agoraMs)
+	b.evictSessoesExpiradas(agoraMs)
 	travou := b.travaSQLite()
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
 	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE criado < ? AND id NOT IN (SELECT autorizacao FROM oauth_tokens)`, agoraMs-60_000)
-	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-90*msPorDia)
+	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-msPorDia)
 	b.destravaSQLite(travou)
 	b.evictOAuthExpirados(agoraMs)
 }

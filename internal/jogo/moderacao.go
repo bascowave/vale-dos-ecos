@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -83,9 +84,11 @@ type falhaPlano struct {
 	texto string
 }
 
-// Moderacao guarda as medições. Tudo aqui se usa sob m.mu.
+// Moderacao guarda as medições. Tudo aqui se usa sob m.mu, menos o mapa de contas moderadoras, que Tem lê
+// também do HTTP e do MCP e por isso tem a própria trava folha (nunca se chama nada com ela tomada).
 type Moderacao struct {
 	mundo    *Mundo
+	contasMu sync.RWMutex // só protege contas; nunca adquirir outra trava com ela tomada
 	contas   map[int64]bool
 	falas    []FalaGuardada
 	seq      int64
@@ -103,8 +106,10 @@ func NewModeracao(m *Mundo, nomes []string) (*Moderacao, []string) {
 		if n = strings.TrimSpace(n); n == "" {
 			continue
 		}
-		if id, ok := m.Banco.ContaPorNome(n); ok {
+		if id, ok := m.Banco.ContaPorNome(n); ok && !m.Banco.ExclusaoMarcada(id) {
+			md.contasMu.Lock()
 			md.contas[id] = true
+			md.contasMu.Unlock()
 		} else {
 			faltam = append(faltam, n)
 		}
@@ -113,8 +118,28 @@ func NewModeracao(m *Mundo, nomes []string) (*Moderacao, []string) {
 	return md, faltam
 }
 
-// Tem diz se a conta é de moderador. O mapa não muda depois da partida, então não precisa da trava.
-func (md *Moderacao) Tem(conta int64) bool { return md != nil && md.contas[conta] }
+// Tem diz se a conta é de moderador. É chamado também fora de m.mu (HTTP e MCP), e o mapa pode mudar quando uma
+// conta é excluída; por isso usa a trava própria só dele.
+func (md *Moderacao) Tem(conta int64) bool {
+	if md == nil {
+		return false
+	}
+	md.contasMu.RLock()
+	defer md.contasMu.RUnlock()
+	return md.contas[conta]
+}
+
+// removerConta limpa o estado em memória de uma conta excluída definitivamente (m.mu já tomado).
+func (md *Moderacao) removerConta(conta int64) {
+	if md == nil {
+		return
+	}
+	md.contasMu.Lock()
+	delete(md.contas, conta)
+	md.contasMu.Unlock()
+	delete(md.amostras, conta)
+	delete(md.falhas, conta)
+}
 
 func (md *Moderacao) ouvir(f Fala) {
 	if f.Grupo != nil {

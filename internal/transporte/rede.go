@@ -14,6 +14,7 @@
 package transporte
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -34,29 +35,37 @@ import (
 )
 
 const (
-	maxConexoes       = 1000
-	maxPayload        = 16 * 1024
-	pingCada          = 30 * time.Second
-	fichasMax         = 60.0
-	fichasPorMs       = 0.03
-	grupoCada         = 8                 // quadros entre atualizações de vitais/grupo
-	andamentoCada     = 40                // quadros entre atualizações de andamento (2 s)
-	andamentoFullCada = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
-	janelaGrupo       = 20_000
-	vpMinX            = 11
-	vpMaxX            = 22
-	vpPadraoX         = 16
-	vpMinY            = 11
-	vpMaxY            = 17
-	vpPadraoY         = 12
-	resyncCooldownMs  = 1000
-	limiteMultidao    = 20
-	capFxEstranhos    = 8
-	maxPendFX         = 256
-	maxPendChats      = 64
-	chatGlobalMax     = 3.0   // rajada curta permitida sem atrapalhar conversa normal/testes
-	chatGlobalPorMs   = 0.001 // 1 msg / 1000 ms no chat global (grupo não tem limite)
-	minConnsParalelo  = 16
+	maxConexoes         = 1000
+	maxConexoesPorIP    = 50
+	maxConexoesPorConta = 5
+	codigoMuitasAbas    = 4029 // fechamento próprio (4000-4999): o cliente espera ~60 s antes de reconectar
+	limiteWSHandshake   = 300  // aberturas de /ws por IP a cada 10 min; folga para 50 pessoas na mesma rede reconectarem
+	maxFalhasEntrarWS   = 5
+	wsPrazoInicio       = 15 * time.Second
+	maxPayload          = 16 * 1024
+	pingCada            = 30 * time.Second
+	fichasMax           = 60.0
+	fichasPorMs         = 0.03
+	grupoCada           = 8                 // quadros entre atualizações de vitais/grupo
+	andamentoCada       = 40                // quadros entre atualizações de andamento (2 s)
+	andamentoFullCada   = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
+	sessaoCada          = 60                // quadros entre envios da sessão de jogo, se ela mudou (3 s)
+	jornadaCada         = 40                // quadros entre contas do próximo objetivo, se algo mudou (2 s)
+	janelaGrupo         = 20_000
+	vpMinX              = 11
+	vpMaxX              = 22
+	vpPadraoX           = 16
+	vpMinY              = 11
+	vpMaxY              = 17
+	vpPadraoY           = 12
+	resyncCooldownMs    = 1000
+	limiteMultidao      = 20
+	capFxEstranhos      = 8
+	maxPendFX           = 256
+	maxPendChats        = 64
+	chatGlobalMax       = 3.0   // rajada curta permitida sem atrapalhar conversa normal/testes
+	chatGlobalPorMs     = 0.001 // 1 msg / 1000 ms no chat global (grupo não tem limite)
+	minConnsParalelo    = 16
 )
 
 type chatItem struct {
@@ -89,24 +98,30 @@ type entVista struct {
 	lookVer      uint16
 }
 
+type baldeChatGlobal struct {
+	fichas float64
+	em     int64
+}
+
 // conexao é um cliente WebSocket (jogador, espectador ou ainda sem entrar).
 type conexao struct {
 	ws      *websocket.Conn
 	envio   *filaEnvio
 	cookie  string
+	ip      string
 	vivo    atomic.Bool
 	protoV2 atomic.Bool
 	contaID atomic.Int64 // 0 se não entrou; mantido em sincronia com p
 
 	// Taxa de entrada (tocados apenas pela goroutine r.ler desta conexão).
-	fichas float64
-	em     int64
+	fichas       float64
+	em           int64
+	falhasEntrar int
+	autenticado  bool
 
 	// Estado de jogo (tocados apenas sob m.mu).
-	p                *jogo.Jogador
-	ouvinte          *jogo.Ouvinte
-	chatGlobalFichas float64
-	chatGlobalEm     int64
+	p       *jogo.Jogador
+	ouvinte *jogo.Ouvinte
 
 	// Estado de protocolo e sessão (protegido por stMu, Nível 3).
 	stMu                  sync.Mutex
@@ -152,6 +167,9 @@ type conexao struct {
 	andamento string         // última chave estrutural do plano enviada
 	eventos   int            // última versão de ocorrências enviada
 	covil     string         // chave da última vista da masmorra enviada
+	sessaoVer uint64         // última versão da sessão de jogo enviada; 0 pede outra
+	sessaoTem uint64         // quadro desse envio
+	jornada   uint64         // última versão do próximo objetivo enviada
 	chefes    string         // último retrato dos chefes do mundo enviado
 }
 
@@ -219,6 +237,22 @@ type quadroRede struct {
 	covilChave      map[int64]string
 	covilV1         map[int64][]byte
 	covilV2         map[int64][]byte
+	frias           map[int64]*friasConta
+}
+
+// friasConta são a sessão de jogo e o próximo objetivo prontos para as conexões de uma conta.
+type friasConta struct {
+	sessaoVer, jornadaVer uint64
+	sessaoV1, sessaoV2    []byte
+	jornadaV1, jornadaV2  []byte
+}
+
+// jornadaPronta guarda o último objetivo montado de uma conta conectada, para não refazê-lo sem necessidade.
+type jornadaPronta struct {
+	de  uint64 // VersaoJornada em que foi montado
+	ver uint64 // sobe só quando o conteúdo muda
+	em  uint64
+	raw []byte
 }
 
 func (q *quadroRede) preparar() {
@@ -236,6 +270,7 @@ func (q *quadroRede) preparar() {
 		q.covilV1 = map[int64][]byte{}
 		q.covilV2 = map[int64][]byte{}
 		q.covilChave = map[int64]string{}
+		q.frias = map[int64]*friasConta{}
 	} else {
 		clear(q.euV1)
 		clear(q.euColdV2)
@@ -250,6 +285,7 @@ func (q *quadroRede) preparar() {
 		clear(q.covilV1)
 		clear(q.covilV2)
 		clear(q.covilChave)
+		clear(q.frias)
 	}
 	q.eventosPronto = false
 	q.eventosVer = 0
@@ -268,13 +304,17 @@ type Rede struct {
 	catalogo        *protocolo.Catalogo
 	lerCookie       func(*http.Request) string
 	conexoes        map[*conexao]bool
-	mu              sync.Mutex // Nível 2: protege apenas conexoes
+	connsPorIP      map[string]int
+	chatGlobal      map[int64]*baldeChatGlobal // protegido por m.mu
+	mu              sync.Mutex                 // Nível 2: protege apenas conexoes e connsPorIP
 	boasVindasBytes []byte
 	boasVindas      string
 	quadros         uint64
 	eventosEm       uint64
 	cacheEventosVer int
 	cacheEventosStr string
+	jornadas        map[int64]*jornadaPronta // só sob m.mu
+	jornadaVer      uint64
 
 	// Double-buffer de snapshots + scratches dos 2 workers (acessados pelo laço único do tick).
 	slotMu    sync.Mutex
@@ -333,6 +373,9 @@ func NewRede(s *Servidor, m *jogo.Mundo, banco *jogo.Banco, versao string, lerCo
 		catalogo:        construirCatalogo(m),
 		lerCookie:       lerCookie,
 		conexoes:        map[*conexao]bool{},
+		jornadas:        map[int64]*jornadaPronta{},
+		connsPorIP:      map[string]int{},
+		chatGlobal:      map[int64]*baldeChatGlobal{},
 		boasVindasBytes: bv,
 		boasVindas:      string(bv),
 		scratches:       [2]workerScratch{novoWorkerScratch(), novoWorkerScratch()},
@@ -849,7 +892,24 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 				return nil, nil, false
 			}
 		}
-	case "assistir", "parar", "assumir", "devolver", "dispensar_passos", "mercado", "rota":
+	case "assistir", "parar", "assumir", "devolver", "dispensar_passos", "mercado", "rota", "pausar":
+	case "sessao":
+		if op, _ := m["op"].(string); op != "recomecar" {
+			return nil, nil, false
+		}
+	case "jornada":
+		if op, _ := m["op"].(string); op != "retomar" && op != "licoes" {
+			return nil, nil, false
+		}
+	case "conferir_plano":
+		if _, ok := inteiroMsg(m, "n", 0, 1<<30); !ok {
+			return nil, nil, false
+		}
+		pl, ok := parsePlanoJSON(m["plano"])
+		if !ok {
+			return nil, nil, false
+		}
+		d.plano = pl
 	case "dir":
 		if _, ok := inteiroMsg(m, "x", -1, 1); !ok {
 			return nil, nil, false
@@ -875,6 +935,11 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		}
 		if _, tem := m["breve"]; tem {
 			if _, ok := m["breve"].(bool); !ok {
+				return nil, nil, false
+			}
+		}
+		if v, tem := m["conferido"]; tem {
+			if _, ok := v.(bool); !ok {
 				return nil, nil, false
 			}
 		}
@@ -1086,6 +1151,22 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "origem recusada", http.StatusForbidden)
 		return
 	}
+	ip := r.srv.ipDe(req)
+	ehLoopback := !r.srv.cfg.Proxy && (ip == "127.0.0.1" || ip == "::1")
+	r.mu.Lock()
+	lotadoAntes := len(r.conexoes) >= maxConexoes || (!ehLoopback && r.connsPorIP[ip] >= maxConexoesPorIP)
+	r.mu.Unlock()
+	if lotadoAntes {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "cheio", http.StatusServiceUnavailable)
+		return
+	}
+	// Conta só depois da lotação: quem é recusado por "cheio" insiste e gastaria a cota de toda a rede.
+	if !ehLoopback && r.srv.excedeu(req, "ws", limiteWSHandshake) {
+		w.Header().Set("Retry-After", "600")
+		http.Error(w, "muitas conexões", http.StatusTooManyRequests)
+		return
+	}
 	ws, err := upgrader.Upgrade(w, req, nil)
 	if err != nil {
 		return // o Upgrade já respondeu o erro
@@ -1099,6 +1180,7 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 		ws:             ws,
 		envio:          novoEnvio(ws),
 		cookie:         cookie,
+		ip:             ip,
 		fichas:         fichasMax,
 		em:             time.Now().UnixMilli(),
 		epoch:          1,
@@ -1118,9 +1200,13 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 	c.protoV2.Store(ehV2)
 
 	r.mu.Lock()
-	lotado := len(r.conexoes) >= maxConexoes
+	lotado := len(r.conexoes) >= maxConexoes || (!ehLoopback && r.connsPorIP[ip] >= maxConexoesPorIP)
 	if !lotado {
+		if r.connsPorIP == nil {
+			r.connsPorIP = map[string]int{}
+		}
 		r.conexoes[c] = true
+		r.connsPorIP[ip]++
 	}
 	r.mu.Unlock()
 	if lotado {
@@ -1128,6 +1214,7 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	ws.SetReadLimit(maxPayload)
+	_ = ws.SetReadDeadline(time.Now().Add(wsPrazoInicio))
 	ws.SetPongHandler(func(string) error { c.vivo.Store(true); return nil })
 	if !ehV2 {
 		c.envio.EnviarTextoBytes(r.boasVindasBytes)
@@ -1149,6 +1236,13 @@ func (r *Rede) ler(c *conexao) {
 		c.fechar()
 		r.mu.Lock()
 		delete(r.conexoes, c)
+		if c.ip != "" && r.connsPorIP != nil {
+			if n := r.connsPorIP[c.ip] - 1; n <= 0 {
+				delete(r.connsPorIP, c.ip)
+			} else {
+				r.connsPorIP[c.ip] = n
+			}
+		}
 		r.mu.Unlock()
 		r.mundo.Travar()
 		r.sair(c)
@@ -1183,7 +1277,45 @@ func (r *Rede) ler(c *conexao) {
 			r.enviarFrio(c, `{"t":"erro","texto":"Pedido inválido."}`)
 			continue
 		}
-		if m["t"] == "ir" || m["t"] == "rota" || m["t"] == "conquistas" || m["t"] == "eventos" {
+		if m["t"] == "entrar" {
+			token, _ := m["token"].(string)
+			if token == "" {
+				token = c.cookie
+			}
+			var conta int64
+			var okSessao bool
+			if token != "" && reTokenCookie.MatchString(token) {
+				conta, okSessao = r.banco.ContaDaSessaoRapida(token)
+			}
+			if !okSessao {
+				r.enviarFrioPreCodificado(c, msgSessaoInvalidaRaw, msgSessaoInvalidaCold)
+				c.falhasEntrar++
+				if c.falhasEntrar >= maxFalhasEntrarWS {
+					c.envio.FecharCom(1008, "sessão inválida")
+					return
+				}
+				continue
+			}
+			c.falhasEntrar = 0
+			func() {
+				defer func() {
+					if rec := recover(); rec != nil {
+						fmt.Printf("Erro ao tratar mensagem entrar: %v\n", rec)
+						r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+					}
+				}()
+				r.mundo.Travar()
+				defer r.mundo.Destravar()
+				r.tratarEntrar(c, conta, token)
+			}()
+			if c.contaID.Load() != 0 && !c.autenticado {
+				c.autenticado = true
+				_ = c.ws.SetReadDeadline(time.Time{})
+			}
+			continue
+		}
+		switch m["t"] {
+		case "ir", "rota", "conquistas", "eventos", "conferir_plano", "jornada":
 			c.fichas -= 2
 		}
 		func() {
@@ -1197,13 +1329,17 @@ func (r *Rede) ler(c *conexao) {
 			defer r.mundo.Destravar()
 			r.tratar(c, m, d)
 		}()
+		if m["t"] == "assistir" && !c.autenticado {
+			c.autenticado = true
+			_ = c.ws.SetReadDeadline(time.Time{})
+		}
 	}
 }
 
 // tratarBinario despacha frames de controle VEP-v2 fora de m.mu.
 // Se o frame for OpJSONCold, devolve o JSON interno para o despachante de comandos.
 func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
-	fr, err := protocolo.DecodificarFrame(dado)
+	fr, err := protocolo.DecodificarFrameCliente(dado, maxPayload)
 	if err != nil {
 		return nil
 	}
@@ -1560,6 +1696,12 @@ type progressoComFalta struct {
 	FaltaPlano string  `json:"falta_plano"`
 }
 
+type msgPrevia struct {
+	T string `json:"t"`
+	N int    `json:"n"` // o mesmo do pedido: a tela descarta resposta velha
+	jogo.PreviaPlano
+}
+
 type msgProgresso struct {
 	T string `json:"t"`
 	P any    `json:"p"`
@@ -1597,129 +1739,16 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		if token == "" {
 			token = c.cookie
 		}
-		var conta int64
-		var okSessao bool
-		if token != "" {
-			conta, okSessao = r.banco.ContaDaSessaoRapida(token)
-		}
-		var p *jogo.Jogador
-		if okSessao {
-			p = w.Entrar(conta)
-			if p == nil {
-				r.enviarFrio(c, `{"t":"erro","texto":"Não consegui abrir seu personagem. Ele continua guardado; avise quem cuida do servidor."}`)
-				return
-			}
-		}
-		if p == nil {
+		if token == "" || !reTokenCookie.MatchString(token) {
 			r.enviarFrioPreCodificado(c, msgSessaoInvalidaRaw, msgSessaoInvalidaCold)
 			return
 		}
-		r.sair(c)
-		c.p = p
-		c.contaID.Store(p.D.ID)
-		c.ouvinte = &jogo.Ouvinte{F: func(e jogo.Evento) {
-			b, _ := json.Marshal(map[string]any{"t": "evento", "tipo": e.Tipo, "texto": e.Texto, "em": e.T})
-			r.enviarFrioBytes(c, b)
-		}}
-		p.Ouvintes = append(p.Ouvintes, c.ouvinte)
-		ausencia := w.Conectar(p)
-		ehV2 := c.protoV2.Load()
-
-		c.stMu.Lock()
-		c.sessao = token
-		c.sessaoHash = jogo.Resumo(token)
-		c.assiste = false
-		c.visto = map[string]int{}
-		clear(c.entVistas)
-		clear(c.seenLook)
-		c.pendFX = c.pendFX[:0]
-		c.pendUrgent = false
-		c.pendEuHotMask = 0
-		c.grupo = ""
-		c.andamento = ""
-		c.eventos = 0
-		c.covil = ""
-		c.chefes = ""
-		c.camX, c.camY = -1, -1
-		c.salaVista = p.SalaID
-		c.ultimaVidaEu = int(math.Ceil(p.D.Vida))
-		c.ultimoConserto = w.CustoConserto(p)
-		c.ultimoGrupoVitals = nil
-		c.ultimoGrupoVitalsTick = 0
-		c.ultimoProgressoTick = 0
-		clear(c.euXPPrev)
-		for pk, xv := range p.D.XP {
-			c.euXPPrev[pk] = xv
+		conta, okSessao := r.banco.ContaDaSessaoRapida(token)
+		if !okSessao {
+			r.enviarFrioPreCodificado(c, msgSessaoInvalidaRaw, msgSessaoInvalidaCold)
+			return
 		}
-		clear(c.euInvPrev)
-		for ik, iv := range p.D.Mochila {
-			if iv > 0 {
-				c.euInvPrev[ik] = iv
-			}
-		}
-		clear(c.euDesgPrev)
-		for dk, dv := range p.D.Desgaste {
-			c.euDesgPrev[dk] = protocolo.DesgasteParaU16(dv)
-		}
-		if c.teveKeyframe {
-			c.epoch = proximoEpoch(c.epoch)
-			c.seq = 0
-		}
-		c.precisaKeyframe = true
-		c.precisaEuColdFull = false
-		c.euInitEnviado = ehV2
-		c.stMu.Unlock()
-
-		eventos := p.Eventos
-		if len(eventos) > 30 {
-			eventos = eventos[len(eventos)-30:]
-		}
-		ev := make([]map[string]any, 0, len(eventos))
-		for _, e := range eventos {
-			ev = append(ev, map[string]any{"tipo": e.Tipo, "texto": e.Texto, "em": e.T})
-		}
-		entrou, _ := json.Marshal(map[string]any{
-			"t": "entrou", "id": p.ID, "nome": p.D.Nome, "ausencia": ausencia,
-			"chave": r.banco.TemChave(p.D.ID), "eventos": ev,
-		})
-		r.enviarFrioBytes(c, entrou)
-
-		ini := len(w.Falas) - 20
-		if ini < 0 {
-			ini = 0
-		}
-		falas := append(append([]jogo.Fala{}, w.Falas[ini:]...), w.Grupos.FalasDe(p)...)
-		sort.SliceStable(falas, func(i, j int) bool { return falas[i].T < falas[j].T })
-		if ehV2 {
-			if len(falas) > 0 {
-				lista := make([]chatItem, 0, len(falas))
-				for _, f := range falas {
-					lista = append(lista, chatItem{
-						Em: f.T, De: f.De, ID: f.ID, Agente: f.Agente, Grupo: f.Grupo != nil, Texto: f.Texto,
-					})
-				}
-				if b, err := json.Marshal(struct {
-					T     string     `json:"t"`
-					Lista []chatItem `json:"lista"`
-				}{T: "chats", Lista: lista}); err == nil {
-					r.enviarFrioBytes(c, b)
-				}
-			}
-			vendaInit := r.vendaDe(p)
-			consertoInit := w.CustoConserto(p)
-			r.enviarFrioBytes(c, r.euColdInicialBytes(p))
-			r.enviarFrioBytes(c, r.grupoBytes(p))
-			c.stMu.Lock()
-			c.ultimoGrupoChave = r.chaveGrupo(p)
-			c.ultimoConserto = consertoInit
-			c.ultimoVenda = vendaInit
-			c.stMu.Unlock()
-		} else {
-			for _, f := range falas {
-				r.enviarFrioBytes(c, falaJSONBytes(f))
-			}
-			r.enviarFrioBytes(c, r.euBytes(p))
-		}
+		r.tratarEntrar(c, conta, token)
 		return
 	}
 	p := c.p
@@ -1750,15 +1779,32 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	case "plano":
 		breve, _ := boolMsg(m, "breve")
 		res := w.IniciarPlano(p, *d.plano, "humano", breve)
-		if erro(res) {
+		conferido, _ := boolMsg(m, "conferido") // a pessoa já leu os avisos na prévia
+		if erro(res) && !conferido {
 			for _, a := range res.Avisos {
 				b, _ := json.Marshal(map[string]any{"t": "erro", "texto": a})
 				r.enviarFrioBytes(c, b)
 			}
 		}
+	case "conferir_plano":
+		b, _ := json.Marshal(msgPrevia{T: "previa", N: num("n"), PreviaPlano: w.PreverPlano(p, *d.plano)})
+		r.enviarFrioBytes(c, b)
+	case "pausar":
+		erro(w.PausarEmSeguranca(p))
+	case "sessao":
+		w.RecomecarSessao(p)
+		c.stMu.Lock()
+		c.sessaoVer = 0
+		c.stMu.Unlock()
+	case "jornada":
+		if m["op"] == "retomar" {
+			erro(w.RetomarPrimeiros(p))
+			break
+		}
+		b, _ := json.Marshal(map[string]any{"t": "licoes", "lista": w.Licoes(p)})
+		r.enviarFrioBytes(c, b)
 	case "dispensar_passos":
-		p.D.Primeiros = nil
-		jogo.MarcarEuSujo(p, jogo.EuPrimeiros)
+		w.DispensarPrimeiros(p)
 	case "assumir":
 		w.Tomar(p)
 	case "parar":
@@ -1853,20 +1899,31 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		grupo, _ := boolMsg(m, "grupo")
 		if !grupo {
 			agoraMs := w.Agora
-			if c.chatGlobalEm == 0 {
-				c.chatGlobalFichas = chatGlobalMax
-				c.chatGlobalEm = agoraMs
-			} else if dt := agoraMs - c.chatGlobalEm; dt > 0 {
-				c.chatGlobalFichas = math.Min(chatGlobalMax, c.chatGlobalFichas+float64(dt)*chatGlobalPorMs)
-				c.chatGlobalEm = agoraMs
-			} else if dt < 0 {
-				c.chatGlobalEm = agoraMs
+			if r.chatGlobal == nil {
+				r.chatGlobal = map[int64]*baldeChatGlobal{}
 			}
-			if c.chatGlobalFichas < 1.0 {
+			balde := r.chatGlobal[p.D.ID]
+			if balde == nil {
+				balde = &baldeChatGlobal{fichas: chatGlobalMax, em: agoraMs}
+				r.chatGlobal[p.D.ID] = balde
+			} else if dt := agoraMs - balde.em; dt > 0 {
+				balde.fichas = math.Min(chatGlobalMax, balde.fichas+float64(dt)*chatGlobalPorMs)
+				balde.em = agoraMs
+			} else if dt < 0 {
+				balde.em = agoraMs
+			}
+			if balde.fichas < 1.0 {
 				erro(jogo.Falha("Aguarde um instante antes de falar de novo no chat global."))
 				break
 			}
-			c.chatGlobalFichas -= 1.0
+			balde.fichas -= 1.0
+			if len(r.chatGlobal) > 2000 {
+				for id, b := range r.chatGlobal {
+					if agoraMs-b.em > 60_000 {
+						delete(r.chatGlobal, id)
+					}
+				}
+			}
 		}
 		erro(w.Falar(p, str("texto"), false, grupo))
 	case "grupo":
@@ -2011,6 +2068,136 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	}
 }
 
+// tratarEntrar conecta uma conta já autenticada à conexão WebSocket (m.mu já tomado).
+func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
+	w := r.mundo
+	r.mu.Lock()
+	ativas := 0
+	for outra := range r.conexoes {
+		if outra != c && outra.contaID.Load() == conta {
+			ativas++
+		}
+	}
+	r.mu.Unlock()
+	if ativas >= maxConexoesPorConta {
+		r.enviarFrio(c, `{"t":"erro","texto":"Muitas abas abertas nesta conta."}`)
+		c.envio.FecharCom(codigoMuitasAbas, "muitas abas")
+		return
+	}
+	p := w.Entrar(conta)
+	if p == nil {
+		r.enviarFrio(c, `{"t":"erro","texto":"Não consegui abrir seu personagem. Ele continua guardado; avise quem cuida do servidor."}`)
+		return
+	}
+	r.sair(c)
+	c.p = p
+	c.contaID.Store(p.D.ID)
+	c.ouvinte = &jogo.Ouvinte{F: func(e jogo.Evento) {
+		b, _ := json.Marshal(map[string]any{"t": "evento", "tipo": e.Tipo, "texto": e.Texto, "em": e.T})
+		r.enviarFrioBytes(c, b)
+	}}
+	p.Ouvintes = append(p.Ouvintes, c.ouvinte)
+	ausencia := w.Conectar(p)
+	ehV2 := c.protoV2.Load()
+
+	c.stMu.Lock()
+	c.sessao = token
+	c.sessaoHash = jogo.Resumo(token)
+	c.assiste = false
+	c.visto = map[string]int{}
+	clear(c.entVistas)
+	clear(c.seenLook)
+	c.pendFX = c.pendFX[:0]
+	c.pendUrgent = false
+	c.pendEuHotMask = 0
+	c.grupo = ""
+	c.andamento = ""
+	c.eventos = 0
+	c.covil = ""
+	c.sessaoVer, c.sessaoTem, c.jornada = 0, 0, 0
+	c.chefes = ""
+	c.camX, c.camY = -1, -1
+	c.salaVista = p.SalaID
+	c.ultimaVidaEu = int(math.Ceil(p.D.Vida))
+	c.ultimoConserto = w.CustoConserto(p)
+	c.ultimoGrupoVitals = nil
+	c.ultimoGrupoVitalsTick = 0
+	c.ultimoProgressoTick = 0
+	clear(c.euXPPrev)
+	for pk, xv := range p.D.XP {
+		c.euXPPrev[pk] = xv
+	}
+	clear(c.euInvPrev)
+	for ik, iv := range p.D.Mochila {
+		if iv > 0 {
+			c.euInvPrev[ik] = iv
+		}
+	}
+	clear(c.euDesgPrev)
+	for dk, dv := range p.D.Desgaste {
+		c.euDesgPrev[dk] = protocolo.DesgasteParaU16(dv)
+	}
+	if c.teveKeyframe {
+		c.epoch = proximoEpoch(c.epoch)
+		c.seq = 0
+	}
+	c.precisaKeyframe = true
+	c.precisaEuColdFull = false
+	c.euInitEnviado = ehV2
+	c.stMu.Unlock()
+
+	eventos := p.Eventos
+	if len(eventos) > 30 {
+		eventos = eventos[len(eventos)-30:]
+	}
+	ev := make([]map[string]any, 0, len(eventos))
+	for _, e := range eventos {
+		ev = append(ev, map[string]any{"tipo": e.Tipo, "texto": e.Texto, "em": e.T})
+	}
+	entrou, _ := json.Marshal(map[string]any{
+		"t": "entrou", "id": p.ID, "nome": p.D.Nome, "ausencia": ausencia,
+		"chave": r.banco.TemChave(p.D.ID), "eventos": ev,
+	})
+	r.enviarFrioBytes(c, entrou)
+
+	ini := len(w.Falas) - 20
+	if ini < 0 {
+		ini = 0
+	}
+	falas := append(append([]jogo.Fala{}, w.Falas[ini:]...), w.Grupos.FalasDe(p)...)
+	sort.SliceStable(falas, func(i, j int) bool { return falas[i].T < falas[j].T })
+	if ehV2 {
+		if len(falas) > 0 {
+			lista := make([]chatItem, 0, len(falas))
+			for _, f := range falas {
+				lista = append(lista, chatItem{
+					Em: f.T, De: f.De, ID: f.ID, Agente: f.Agente, Grupo: f.Grupo != nil, Texto: f.Texto,
+				})
+			}
+			if b, err := json.Marshal(struct {
+				T     string     `json:"t"`
+				Lista []chatItem `json:"lista"`
+			}{T: "chats", Lista: lista}); err == nil {
+				r.enviarFrioBytes(c, b)
+			}
+		}
+		vendaInit := r.vendaDe(p)
+		consertoInit := w.CustoConserto(p)
+		r.enviarFrioBytes(c, r.euColdInicialBytes(p))
+		r.enviarFrioBytes(c, r.grupoBytes(p))
+		c.stMu.Lock()
+		c.ultimoGrupoChave = r.chaveGrupo(p)
+		c.ultimoConserto = consertoInit
+		c.ultimoVenda = vendaInit
+		c.stMu.Unlock()
+	} else {
+		for _, f := range falas {
+			r.enviarFrioBytes(c, falaJSONBytes(f))
+		}
+		r.enviarFrioBytes(c, r.euBytes(p))
+	}
+}
+
 // sair desconecta o jogador da conexão (m.mu já tomado).
 func (r *Rede) sair(c *conexao) {
 	if c.p == nil {
@@ -2027,6 +2214,9 @@ func (r *Rede) sair(c *conexao) {
 		c.ouvinte = nil
 	}
 	r.mundo.Desconectar(c.p)
+	if c.p.Conexoes == 0 {
+		delete(r.jornadas, c.p.D.ID)
+	}
 	c.p = nil
 	c.contaID.Store(0)
 	c.stMu.Lock()
@@ -2161,7 +2351,7 @@ func (r *Rede) planoDe(p *jogo.Jogador) (any, string) {
 		depois = d.Interrompido.Origem
 	}
 	pm := map[string]any{
-		"breve": e.Breve, "depois": depois,
+		"breve": e.Breve, "depois": depois, "pausar": e.Pausar,
 		"situacao": e.Situacao, "origem": e.Origem, "indice": e.Indice,
 		"feito": e.Feito, "volta": e.Volta, "repetir": e.Plano.Repetir, "passos": passos,
 	}
@@ -2226,7 +2416,7 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 		"contratos": r.contratosDe(p), "renova": int(math.Ceil(float64(renoEm) / 60_000)),
 		"contratosHoje": contratosHoje, "contratosGrandesHoje": contratosGrandesHoje,
 		"revanchesHoje": w.Desafios.RevanchesHoje(p),
-		"quadros": r.quadrosDe(p), "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
+		"quadros":       r.quadrosDe(p), "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
 	}
 	if f := jogo.DadosFolego(w, p); f != nil {
 		mm["folego"] = f
@@ -2468,6 +2658,53 @@ func (r *Rede) transmitir() {
 	r.TransmitirQuadro(snap)
 }
 
+// capturarFrias prepara a sessão e o próximo objetivo de quem está com a tela aberta. Os dois só vão quando mudam.
+func (r *Rede) capturarFrias(snap *quadroRede, p *jogo.Jogador, v2 bool, sessaoVer, sessaoTem, jornadaVer uint64) {
+	conta := p.D.ID
+	da := func() *friasConta {
+		f := snap.frias[conta]
+		if f == nil {
+			f = &friasConta{}
+			snap.frias[conta] = f
+		}
+		return f
+	}
+	if ver := p.VersaoSessao() + 1; ver != sessaoVer && (sessaoVer == 0 || r.quadros >= sessaoTem+sessaoCada) {
+		f := da()
+		f.sessaoVer = ver
+		if (v2 && f.sessaoV2 == nil) || (!v2 && f.sessaoV1 == nil) {
+			raw, _ := json.Marshal(map[string]any{"t": "sessao", "s": jogo.DadosSessao(r.mundo, p)})
+			if v2 {
+				f.sessaoV2 = codificarCold(raw)
+			} else {
+				f.sessaoV1 = raw
+			}
+		}
+	}
+	j := r.jornadas[conta]
+	if j == nil {
+		j = &jornadaPronta{}
+		r.jornadas[conta] = j
+	}
+	if de := p.VersaoJornada() + 1; j.de != de && (j.raw == nil || r.quadros >= j.em+jornadaCada) {
+		raw, _ := json.Marshal(map[string]any{"t": "jornada", "j": jogo.DadosJornada(r.mundo, p)})
+		if !bytes.Equal(raw, j.raw) {
+			r.jornadaVer++
+			j.ver, j.raw = r.jornadaVer, raw
+		}
+		j.de, j.em = de, r.quadros
+	}
+	if j.ver != jornadaVer {
+		f := da()
+		f.jornadaVer = j.ver
+		if v2 && f.jornadaV2 == nil {
+			f.jornadaV2 = codificarCold(j.raw)
+		} else if !v2 {
+			f.jornadaV1 = j.raw
+		}
+	}
+}
+
 // CapturarQuadro executa a Fase 1 sob m.mu: prepara payloads frios apenas para conexões sujas
 // e chama m.CapturarQuadro(&snap.quadro) para produzir o snapshot imutável da Fase 2.
 func (r *Rede) CapturarQuadro(snap *quadroRede) {
@@ -2501,6 +2738,7 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 		cAndamento := c.andamento
 		cEventos := c.eventos
 		cCovil := c.covil
+		cSessao, cSessaoTem, cJornada, oculto := c.sessaoVer, c.sessaoTem, c.jornada, c.hidden
 		cGrupoChave := c.ultimoGrupoChave
 		cEuColdFull := c.precisaEuColdFull
 		cUltConserto := c.ultimoConserto
@@ -2631,6 +2869,10 @@ func (r *Rede) CapturarQuadro(snap *quadroRede) {
 			if _, ok := snap.eventosMarcados[conta]; !ok {
 				snap.eventosMarcados[conta] = w.Eventos.Marcados(conta)
 			}
+		}
+
+		if !oculto {
+			r.capturarFrias(snap, p, v2, cSessao, cSessaoTem, cJornada)
 		}
 
 		// masmorra: a sala de quem está nela ou a entrada de quem está diante dela
@@ -2885,6 +3127,16 @@ func (r *Rede) processarV2(snap *quadroRede, c *conexao, nOnline int, sc *worker
 			if raw := snap.covilV2[conta]; raw != nil {
 				c.covil = chave
 				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: raw})
+			}
+		}
+		if f := snap.frias[conta]; f != nil && !c.hidden {
+			if f.sessaoV2 != nil && f.sessaoVer != c.sessaoVer {
+				c.sessaoVer, c.sessaoTem = f.sessaoVer, snap.tickSeq
+				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: f.sessaoV2})
+			}
+			if f.jornadaV2 != nil && f.jornadaVer != c.jornada {
+				c.jornada = f.jornadaVer
+				listaEnvios = append(listaEnvios, itemEnvio{tipo: websocket.BinaryMessage, dado: f.jornadaV2})
 			}
 		}
 	}
@@ -3349,6 +3601,16 @@ func (r *Rede) processarV1(snap *quadroRede, c *conexao, sc *workerScratch) {
 			if raw := snap.covilV1[conta]; raw != nil {
 				c.covil = chave
 				listaEnvios = append(listaEnvios, raw)
+			}
+		}
+		if f := snap.frias[conta]; f != nil {
+			if f.sessaoV1 != nil && f.sessaoVer != c.sessaoVer {
+				c.sessaoVer, c.sessaoTem = f.sessaoVer, snap.tickSeq
+				listaEnvios = append(listaEnvios, f.sessaoV1)
+			}
+			if f.jornadaV1 != nil && f.jornadaVer != c.jornada {
+				c.jornada = f.jornadaVer
+				listaEnvios = append(listaEnvios, f.jornadaV1)
 			}
 		}
 	}

@@ -856,17 +856,28 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 	if req.Method != http.MethodPost {
 		return jsonResp(http.StatusMethodNotAllowed, map[string]string{"error": "invalid_request", "error_description": "Método não permitido."})
 	}
+	if r != "/oauth/registrar" && r != "/oauth/token" && r != "/oauth/revogar" {
+		return jsonResp(http.StatusNotFound, map[string]string{"error": "invalid_request", "error_description": "Não existe."})
+	}
+	if r == "/oauth/registrar" && oa.excedeu(req, "registrar", limiteOAuthRegistrar) {
+		w.Header().Set("retry-after", "600")
+		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitos registros. Espere alguns minutos."})
+	}
+	if r == "/oauth/token" && oa.excedeu(req, "oauth_token_bruto", limiteOAuthTokenBruto) {
+		w.Header().Set("retry-after", "600")
+		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
+	}
+	if r == "/oauth/revogar" && oa.excedeu(req, "oauth_revogar", limiteOAuthRevogar) {
+		w.Header().Set("retry-after", "600")
+		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
+	}
 	defer req.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(req.Body, 16_385))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, req.Body, 16_385))
 	if err != nil || len(raw) > 16_384 {
 		return responderRecusa(recusaOAuth{codigo: "invalid_request", texto: "Pedido grande demais."})
 	}
 	tipo := strings.ToLower(req.Header.Get("Content-Type"))
 	if r == "/oauth/registrar" {
-		if oa.excedeu(req, "registrar", limiteOAuthRegistrar) {
-			w.Header().Set("retry-after", "600")
-			return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitos registros. Espere alguns minutos."})
-		}
 		var j map[string]any
 		if !strings.HasPrefix(tipo, "application/json") || json.Unmarshal(raw, &j) != nil || j == nil {
 			return responderRecusa(recusaOAuth{codigo: "invalid_client_metadata", texto: "Envie JSON."})
@@ -876,17 +887,6 @@ func (oa *OAuth) Atender(w http.ResponseWriter, req *http.Request) bool {
 			return responderRecusa(err)
 		}
 		return jsonResp(http.StatusCreated, res)
-	}
-	if r != "/oauth/token" && r != "/oauth/revogar" {
-		return jsonResp(http.StatusNotFound, map[string]string{"error": "invalid_request", "error_description": "Não existe."})
-	}
-	if r == "/oauth/token" && oa.excedeu(req, "oauth_token_bruto", limiteOAuthTokenBruto) {
-		w.Header().Set("retry-after", "600")
-		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
-	}
-	if r == "/oauth/revogar" && oa.excedeu(req, "oauth_revogar", limiteOAuthRevogar) {
-		w.Header().Set("retry-after", "600")
-		return jsonResp(http.StatusTooManyRequests, map[string]string{"error": "temporarily_unavailable", "error_description": "Muitas tentativas. Espere alguns minutos."})
 	}
 	falhaToken := func(err error) bool {
 		if r == "/oauth/token" && oa.excedeu(req, "oauth_token", limiteOAuthToken) {
