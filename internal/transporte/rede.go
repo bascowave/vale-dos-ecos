@@ -1142,17 +1142,18 @@ func (r *Rede) handleWS(w http.ResponseWriter, req *http.Request) {
 	}
 	ip := r.srv.ipDe(req)
 	ehLoopback := !r.srv.cfg.Proxy && (ip == "127.0.0.1" || ip == "::1")
-	if !ehLoopback && r.srv.excedeu(req, "ws", limiteWSHandshake) {
-		w.Header().Set("Retry-After", "600")
-		http.Error(w, "muitas conexões", http.StatusTooManyRequests)
-		return
-	}
 	r.mu.Lock()
 	lotadoAntes := len(r.conexoes) >= maxConexoes || (!ehLoopback && r.connsPorIP[ip] >= maxConexoesPorIP)
 	r.mu.Unlock()
 	if lotadoAntes {
 		w.Header().Set("Retry-After", "5")
 		http.Error(w, "cheio", http.StatusServiceUnavailable)
+		return
+	}
+	// Conta só depois da lotação: quem é recusado por "cheio" insiste e gastaria a cota de toda a rede.
+	if !ehLoopback && r.srv.excedeu(req, "ws", limiteWSHandshake) {
+		w.Header().Set("Retry-After", "600")
+		http.Error(w, "muitas conexões", http.StatusTooManyRequests)
 		return
 	}
 	ws, err := upgrader.Upgrade(w, req, nil)
