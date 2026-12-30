@@ -45,7 +45,6 @@ input, select { background: var(--tinta); border: 2px solid var(--borda-campo); 
 #acesso, #acesso-mfa { display: grid; gap: 12px; } #acesso button.forte, #acesso-mfa button.forte { min-height: 48px; font-size: 18px; } #acesso[aria-busy] button.forte, #acesso-mfa[aria-busy] button.forte { opacity: .75; cursor: progress; }
 .entrada { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start; } .entrada label { font-weight: 700; } #porta input:not([type=checkbox]) { min-height: 44px; } [aria-invalid=true] { border-color: var(--perigo); }
 .com-olho { display: flex; gap: 6px; } .com-olho input { flex: 1; } .com-olho button { flex: none; width: 82px; } #caps:empty, #caps-novo:empty { display: none; }
-.novo { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; border-top: 2px solid var(--linha); padding-top: 14px; } .novo button { min-height: 44px; }
 #acesso-erro { color: var(--perigo); font-weight: 700; }
 #acesso-erro:empty { display: none; }
 .acesso-links { font-size: 14px; text-align: right; }
@@ -73,13 +72,12 @@ a.btn-link.forte { background: var(--humano); border-color: #b97a26; color: var(
 a.btn-link.forte:hover { background: #ffe0a0; }
 a.btn-link.forte:active { box-shadow: inset 0 3px 0 #cf9038; }
 #porta.em-mfa :is(#acesso-social, #link-recuperar-wrap) { display: none; }
-#vivos { color: var(--fraco); }
 @media (max-height: 940px) and (min-width: 461px) { /* tela baixa: tudo cabe sem rolar */
   #portal { padding-block: 16px; gap: 11px; } #portal header { gap: 4px; } #portal h1 { font-size: 42px; } .chamada, .lenda { font-size: 17px; line-height: 1.25; } #portal > p { line-height: 1.3; }
-  #porta { gap: 10px; padding: 12px 16px 14px; } #porta h2 { font-size: 26px; } #acesso, #acesso-mfa { gap: 9px; } #acesso-social { gap: 8px; } .btn-social { min-height: 44px; } .novo { padding-top: 10px; }
+  #porta { gap: 10px; padding: 12px 16px 14px; } #porta h2 { font-size: 26px; } #acesso, #acesso-mfa { gap: 9px; } #acesso-social { gap: 8px; } .btn-social { min-height: 44px; }
 }
 body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
-#portal { transition: translate .42s ease-in; } #criar { flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; padding-block: 0; font-size: 17px; overflow: hidden; } #criar:hover { border-color: var(--humano); } .turma { display: flex; align-self: flex-end; } .turma canvas { width: 48px; height: 48px; image-rendering: pixelated; } .turma canvas + canvas { margin-left: -14px; }
+#portal { transition: translate .42s ease-in; } #criar { flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; padding-block: 0; font-size: 17px; overflow: hidden; } #criar:hover { border-color: var(--humano); }
 
 /* registro: a coluna alarga e o personagem aparece na praça, ao lado (vitrine.js) */
 @media (min-width: 821px) { .registrando #portal { width: 500px; } .registrando #portal::after { left: 500px; } }
@@ -109,7 +107,7 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
   #registro .ajustes { min-height: 0; } #registro .acoes { position: sticky; bottom: calc(-32px - var(--pe)); margin: 0 -18px -18px; padding: 12px 18px; background: var(--fundo-solido); }
 }
 @media (max-width: 820px) and (orientation: landscape), (max-width: 820px) and (max-height: 560px) { #vitrine { display: none; } }
-@media (orientation: landscape) and (max-height: 500px) { #vitrine { display: none; } .fora #portal { justify-content: flex-start; } #portal .chamada { display: none; } #criar { flex: 1; min-height: 48px; } .turma canvas { width: 24px; height: 24px; } .turma canvas + canvas { margin-left: -6px; } }
+@media (orientation: landscape) and (max-height: 500px) { #vitrine { display: none; } .fora #portal { justify-content: flex-start; } #portal .chamada { display: none; } #criar { flex: 1; min-height: 48px; } }
 @media (min-width: 821px) and (max-width: 1240px), (max-height: 620px) { .parada-atual strong { font-size: 30px; } }
 
 /* interface */
@@ -616,7 +614,7 @@ button.nome { background: none; border: 0; padding: 0; text-align: left; text-de
 /* Mobile Paisagem: cantos seguros, Boss Bar fina no topo central, barra fit-content central e cluster direito livre. */
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
   #portal { width: min(460px, 100%); padding: calc(16px + var(--topo)) 24px calc(16px + var(--pe)) calc(24px + var(--esq)); gap: 10px; } #portal::after { left: min(460px, 100%); } #portal h1 { font-size: 40px; } .lenda { font-size: 18px; } .chamada { font-size: 16px; }
-  #porta { padding: 10px 14px 12px; gap: 8px; } #porta h2 { font-size: 24px; } #acesso { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 12px; } #acesso-erro, #acesso button.forte, .acesso-links { grid-column: 1 / -1; } .novo { padding-top: 8px; }
+  #porta { padding: 10px 14px 12px; gap: 8px; } #porta h2 { font-size: 24px; } #acesso { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 8px 12px; } #acesso-erro, #acesso button.forte, .acesso-links { grid-column: 1 / -1; }
   #criador { max-width: calc(100vw - 24px - 2 * max(var(--esq), var(--dir))); } #criador form { grid-template-columns: 200px minmax(0, 1fr); padding: 12px 16px; gap: 12px 18px; } #criador h2 { font-size: 24px; } .ajustes { min-height: 0; }
   .so-desktop, #f-desgaste.so-desktop, #f-xp-sec.so-desktop { display: none !important; }
   .so-chip-mobile { display: inline-flex; }
@@ -726,5 +724,111 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   body:not(.fora) #som { top: calc(8px + var(--topo)); right: calc(89px + var(--dir)); }
   body:not(.fora) #som-btn { width: 34px; height: 34px; }
   body:not(.fora) #jogo:has(#painel:not([hidden])) ~ #som { display: none; }
+}
+/* ranking da entrada */
+#ranking { margin: auto; width: min(420px, calc(100% - 32px)); max-height: min(640px, calc(100dvh - 32px)); padding: 18px; color: var(--texto); background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 5px; }
+#ranking[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; }
+#ranking::backdrop { background: #160d1ccc; }
+#ranking h2 { font-size: 26px; font-weight: 500; }
+#ranking-corpo { overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 44px; padding-right: 8px; }
+#ranking ol { list-style: none; padding: 0; } #ranking li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--linha); } #ranking li span:last-child { white-space: nowrap; }
+#ranking button { min-height: 44px; }
+
+/* passeio: o vale em tela cheia, só quando pedido */
+.passeando #portal { visibility: hidden; }
+#voltar-entrada { position: fixed; z-index: 3; top: calc(12px + var(--topo)); left: calc(12px + var(--esq)); min-height: 44px; background: var(--fundo-solido); }
+.passeando.fora:has(> #tela) #vitrine { display: flex; inset: auto 0 0; padding: 50px calc(16px + var(--dir)) calc(14px + var(--pe)) calc(16px + var(--esq)); }
+.passeando.fora:has(> #tela) #vitrine .trilho { display: flex; flex-wrap: wrap; }
+.passeando #vitrine .elenco { flex-wrap: wrap; }
+@media (max-height: 500px) { .passeando.fora:has(> #tela) #vitrine { padding-top: 24px; } .passeando.fora:has(> #tela) .parada-atual strong { font-size: 24px; } .passeando.fora:has(> #tela) .parada-atual p { font-size: 15px; } }
+/* Página de entrada: só para quem está fora e não está se registrando, partindo nem vendo a introdução.
+   Nesses momentos o #portal volta a ser a coluna de cima, e é nela que o criador de personagem vive. */
+.topo, .cena-entrada, .jeitos { display: none; } .abre, .capa { display: contents; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 68px; --margem: 24px; --vao: 26px; --l-wiki: 56px; --l-ranking: 84px; --l-porta: 84px; --be: max(var(--margem) + var(--esq), (100% - 1120px) / 2); --bd: max(var(--margem) + var(--dir), (100% - 1120px) / 2); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { display: block; inset: 0; width: 100%; padding: calc(var(--cab) + var(--topo) + 30px) var(--bd) calc(32px + var(--pe)) var(--be); background: var(--tinta); font-size: 18px; scroll-padding-top: calc(var(--cab) + var(--topo) + 8px); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal::after { display: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo { position: fixed; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: var(--vao); height: calc(var(--cab) + var(--topo)); padding: var(--topo) var(--bd) 0 var(--be); background: var(--tinta); border-bottom: 2px solid var(--linha); font-weight: 700; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo img { margin-right: auto; image-rendering: pixelated; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .topo a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .topo a:hover { text-decoration: underline; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-wiki { width: var(--l-wiki); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-ranking { width: var(--l-ranking); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-porta { width: var(--l-porta); border: 2px solid var(--borda-campo); border-radius: 4px; color: var(--texto); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + var(--l-wiki) + var(--l-ranking) + var(--l-porta) + 3 * var(--vao)); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som-pop { position: fixed; top: calc(var(--cab) + var(--topo) + 4px); right: var(--bd); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 48px; align-items: center; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .capa { display: block; min-width: 0; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { display: block; position: relative; height: 298px; overflow: hidden; border-radius: 4px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 56%; image-rendering: pixelated; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#2a1b3300 62%, var(--tinta)); pointer-events: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal header { position: relative; gap: 10px; margin-top: -42px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal h1 { font-size: 68px; line-height: 1.12; text-shadow: 0 5px 0 #8a4a35, 3px 0 0 var(--tinta), -3px 0 0 var(--tinta); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .chamada { display: block; max-width: 550px; font-size: 22px; line-height: 1.35; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #criar { display: inline-flex; min-height: 56px; margin-top: 22px; padding: 0 38px; font-size: 21px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #vitrine { display: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .ver-vale { position: absolute; z-index: 1; top: 9px; right: 9px; min-height: 44px; padding: 0 12px; background: #2a1b33ee; font-size: 16px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo):has(#porta.em-mfa) #criar { display: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { gap: 14px; padding: 26px 28px 28px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta h2 { font-size: 30px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #acesso, .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #acesso-mfa { gap: 12px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta input:not([type=checkbox]) { min-height: 46px; scroll-margin-bottom: 40px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #acesso button.forte { background-color: var(--alto); border-color: var(--borda-campo); color: var(--texto); box-shadow: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #acesso button.forte:hover:not(:disabled) { background-color: #5a4164; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .jeitos { display: block; margin-top: 42px; padding-top: 32px; border-top: 2px solid var(--linha); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .jeitos h2 { margin-bottom: 20px; font-size: 30px; font-weight: 500; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas img { display: block; width: 100%; height: auto; aspect-ratio: 2.25; object-fit: cover; border-radius: 4px; image-rendering: pixelated; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas div:not(:first-child) img { image-rendering: auto; } /* têm painel com letras, que a ampliação em blocos quebra */
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas h3 { margin: 16px 0 8px; font: 500 25px/1.12 Titulo, sans-serif; font-variant-ligatures: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas p { max-width: 36ch; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas div:last-child h3 { color: var(--eco); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas small { font: 400 16px Texto, sans-serif; color: var(--fraco); white-space: nowrap; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .lenda { margin-top: 44px; padding: 27px 0 12px; border-top: 2px solid var(--linha); font-size: 21px; text-align: center; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .atalhos { text-align: center; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .atalhos a, .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #rever { display: inline-flex; align-items: center; min-height: 44px; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .creditos { margin-top: 16px; text-align: center; }
+@media (max-width: 980px) {
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { grid-template-columns: minmax(0, 1fr) 308px; gap: 24px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { height: 240px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal h1 { font-size: 48px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .chamada { font-size: 19px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { padding: 18px 20px 20px; }
+}
+@media (max-width: 740px) {
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 56px; --margem: 18px; --vao: 14px; --l-wiki: 44px; --l-ranking: 72px; --l-porta: 72px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo { font-size: 17px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { padding-top: calc(var(--cab) + var(--topo)); }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo img { width: 36px; height: 36px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { height: clamp(154px, 46vw, 248px); margin: 0 calc(-1 * var(--bd)) 0 calc(-1 * var(--be)); border-radius: 0; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal header { margin-top: -26px; gap: 9px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal h1 { font-size: clamp(37px, 11vw, 51px); }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .chamada { font-size: 18px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #criar { display: flex; width: 100%; min-height: 50px; margin-top: 14px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { padding: 16px 18px 18px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta h2 { font-size: 25px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .jeitos { margin-top: 28px; padding-top: 24px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .jeitos h2 { font-size: 25px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas h3 { margin: 12px 0 5px; font-size: 23px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas p { max-width: none; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .lenda { margin-top: 28px; font-size: 19px; }
+}
+@media (max-width: 370px) { .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --vao: 10px; } }
+@media (max-width: 340px) { .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --margem: 12px; --vao: 6px; } }
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 661px) {
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 50px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { padding-top: calc(var(--cab) + var(--topo) + 10px); }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { height: 105px; margin: 0; border-radius: 4px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal header { margin-top: -18px; gap: 6px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal h1 { font-size: 36px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .chamada { font-size: 17px; line-height: 1.3; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #criar { display: inline-flex; width: auto; min-height: 44px; margin-top: 10px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { gap: 6px; padding: 10px 14px 12px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta h2 { font-size: 22px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #acesso { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  /* o código errado aparece logo abaixo do campo, antes do "confiar neste navegador": senão fica fora da tela */
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) :is(.mfa-confiar, .mfa-confiar ~ :not(.erro)) { order: 1; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
