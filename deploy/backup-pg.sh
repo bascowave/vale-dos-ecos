@@ -118,17 +118,84 @@ enviar_r2() {
 	echo "[$(date -u +%FT%TZ)] Backup enviado ao R2: s3://${R2_BUCKET}/${chave}"
 }
 
+# Tira a senha de DATABASE_URL: URL_SEM_SENHA vai em --dbname e URL_SENHA em PGPASSWORD,
+# para não expor a senha em argv / ps. As mensagens de erro nunca mostram a URL.
+preparar_url() {
+	URL_SEM_SENHA=""
+	URL_SENHA=""
+	if [[ -z "${DATABASE_URL:-}" ]]; then
+		return 0
+	fi
+
+	local re='^(postgres(ql)?://)(([^/@]*)@)?(.*)$'
+	if [[ ! "${DATABASE_URL}" =~ ${re} ]]; then
+		echo "Erro: DATABASE_URL em formato não reconhecido (use postgres://usuario:senha@host:porta/banco)." >&2
+		exit 1
+	fi
+	local esquema="${BASH_REMATCH[1]}"
+	local userinfo="${BASH_REMATCH[4]}"
+	local resto="${BASH_REMATCH[5]}"
+	local usuario="${userinfo%%:*}"
+	# '@' sobrando indica '@' ou '/' sem %XX na senha.
+	if [[ "${resto}" == *@* || "${usuario}" == *\?* ]]; then
+		echo "Erro: DATABASE_URL em formato não reconhecido (na senha, escreva '@' como %40 e '/' como %2F)." >&2
+		exit 1
+	fi
+
+	local consulta="" par chave
+	local -a pares=()
+	if [[ "${resto}" == *\?* ]]; then
+		consulta="${resto#*\?}"
+	fi
+	IFS='&' read -r -a pares <<< "${consulta}"
+	for par in ${pares[@]+"${pares[@]}"}; do
+		chave="${par%%=*}"
+		# Nome com %XX também é recusado: a libpq o decodifica (pass%77ord = password).
+		if [[ "${chave}" == "password" || "${chave}" == "sslpassword" || "${chave}" == *%* ]]; then
+			echo "Erro: DATABASE_URL não pode ter senha nos parâmetros; use postgres://usuario:senha@host:porta/banco." >&2
+			exit 1
+		fi
+	done
+
+	if [[ "${userinfo}" != *:* ]]; then
+		URL_SEM_SENHA="${DATABASE_URL}"
+		return 0
+	fi
+
+	local senha="${userinfo#*:}"
+	local validos='^([^%]|%[0-9A-Fa-f]{2})*$'
+	if [[ ! "${senha}" =~ ${validos} || "${senha}" == *%00* ]]; then
+		echo "Erro: DATABASE_URL com codificação %XX inválida na senha (escreva '%' como %25)." >&2
+		exit 1
+	fi
+	# Barras invertidas literais são dobradas antes de o printf '%b' interpretar os \xXX.
+	local barra='\' prefixo_hex='\x'
+	senha="${senha//"${barra}"/"${barra}${barra}"}"
+	senha="${senha//\%/"${prefixo_hex}"}"
+	printf -v URL_SENHA '%b' "${senha}"
+
+	if [[ -n "${usuario}" ]]; then
+		usuario="${usuario}@"
+	fi
+	URL_SEM_SENHA="${esquema}${usuario}${resto}"
+}
+
 validar_cripto
 validar_r2
+preparar_url
 
 DAILY_DIR="${BACKUP_DIR}/daily"
 WEEKLY_DIR="${BACKUP_DIR}/weekly"
 mkdir -p "${DAILY_DIR}" "${WEEKLY_DIR}"
 chmod 700 "${BACKUP_DIR}" "${DAILY_DIR}" "${WEEKLY_DIR}"
 
+# Sobras de um processo morto à força (podem estar em claro). Só temporários deste script,
+# parados há mais de 60 minutos; nunca .dump nem .dump.age.
+find "${DAILY_DIR}" -maxdepth 1 -type f \( -name 'vale-*.tmp' -o -name 'vale-*.tmp.*' \) -mmin +60 -exec rm -f {} +
+
 STAMP="$(date -u +%Y-%m-%d_%H%M%SZ)"
 DOW="$(date -u +%u)" # 7 = domingo
-TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.XXXXXX.tmp")"
+TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.tmp.XXXXXX")"
 AGE_TMP_FILE=""
 
 cleanup() {
@@ -144,8 +211,12 @@ trap cleanup EXIT
 echo "[$(date -u +%FT%TZ)] Iniciando backup PostgreSQL (${PG_DB})..."
 
 if [[ -n "${DATABASE_URL:-}" ]]; then
-	# Passa URI via variável de ambiente libpq para não expor senha em argv / ps.
-	PGDATABASE="${DATABASE_URL}" pg_dump -Fc --no-owner --no-privileges > "${TMP_FILE}"
+	# A senha vai só no ambiente deste comando; a URL em argv já está sem ela.
+	if [[ -n "${URL_SENHA}" ]]; then
+		PGPASSWORD="${URL_SENHA}" pg_dump -Fc --no-owner --no-privileges --dbname="${URL_SEM_SENHA}" > "${TMP_FILE}"
+	else
+		pg_dump -Fc --no-owner --no-privileges --dbname="${URL_SEM_SENHA}" > "${TMP_FILE}"
+	fi
 	pg_restore --list "${TMP_FILE}" > /dev/null
 else
 	COMPOSE_ARGS=(-f "${COMPOSE_FILE}")
@@ -167,7 +238,7 @@ if [[ "${BACKUP_SEM_CIFRA}" == "1" ]]; then
 	TMP_FILE=""
 else
 	SUFIXO_EXT=".dump.age"
-	AGE_TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.XXXXXX.age.tmp")"
+	AGE_TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.age.tmp.XXXXXX")"
 	age -r "${BACKUP_AGE_RECIPIENT}" -o "${AGE_TMP_FILE}" "${TMP_FILE}"
 	chmod 600 "${AGE_TMP_FILE}"
 	rm -f "${TMP_FILE}"
@@ -185,13 +256,6 @@ if [[ "${DOW}" == "7" ]]; then
 	WEEKLY_FILE="${WEEKLY_DIR}/vale-week-${STAMP}${SUFIXO_EXT}"
 	cp -p "${FINAL_FILE}" "${WEEKLY_FILE}"
 	echo "[$(date -u +%FT%TZ)] Cópia semanal salva: ${WEEKLY_FILE}"
-fi
-
-if [[ -n "${R2_BUCKET}" ]]; then
-	enviar_r2 "${FINAL_FILE}" "daily/vale-${STAMP}${SUFIXO_EXT}"
-	if [[ -n "${WEEKLY_FILE}" ]]; then
-		enviar_r2 "${WEEKLY_FILE}" "weekly/vale-week-${STAMP}${SUFIXO_EXT}"
-	fi
 fi
 
 # Retenção segura para disco de 100 GB: mantém apenas os N arquivos mais recentes (ordem UTC lexicográfica).
@@ -220,5 +284,13 @@ podar() {
 
 podar "${DAILY_DIR}" "${RETENCAO_DIARIA}"
 podar "${WEEKLY_DIR}" "${RETENCAO_SEMANAL}"
+
+# O envio vem depois da poda: uma falha no R2 sai com erro sem deixar o disco encher.
+if [[ -n "${R2_BUCKET}" ]]; then
+	enviar_r2 "${FINAL_FILE}" "daily/vale-${STAMP}${SUFIXO_EXT}"
+	if [[ -n "${WEEKLY_FILE}" ]]; then
+		enviar_r2 "${WEEKLY_FILE}" "weekly/vale-week-${STAMP}${SUFIXO_EXT}"
+	fi
+fi
 
 echo "[$(date -u +%FT%TZ)] Backup concluído."

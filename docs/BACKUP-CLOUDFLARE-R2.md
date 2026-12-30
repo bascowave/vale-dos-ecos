@@ -77,6 +77,9 @@ Execute um backup manual após salvar e confirme que o arquivo **cifrado** apare
 
 O script [`deploy/backup-pg.sh`](../deploy/backup-pg.sh) exige criptografia **`age`** por padrão (fail-closed):
 
+> [!WARNING]
+> **Se você já usa o script:** ao atualizar sem configurar `BACKUP_AGE_RECIPIENT`, ele para com erro e você fica **SEM backup novo** até configurar a chave. Se o processo for morto à força (queda, `kill -9`), uma sobra temporária **em claro** pode ficar em `daily/` e só some na execução seguinte (depois de 60 minutos parada).
+
 1. **Na sua máquina (nunca no servidor):** gere o par de chaves e guarde `vale-backup.age.key` apenas no cofre offline:
    ```sh
    age-keygen -o vale-backup.age.key
@@ -95,8 +98,8 @@ O script [`deploy/backup-pg.sh`](../deploy/backup-pg.sh) exige criptografia **`a
 
 Garantias do script:
 - `umask 077`, diretórios `0700` e arquivos temporários via `mktemp` (sem janela TOCTOU legível por outros usuários).
-- URI `DATABASE_URL` passada ao `pg_dump` via `PGDATABASE` (ambiente), nunca em `argv`/`ps`.
-- Valida `pg_restore --list`, cifra em `.dump.age` e apaga o `.dump` em claro imediatamente antes do término.
+- Com `DATABASE_URL`, o `pg_dump` recebe a URL sem a senha em `--dbname` e a senha em `PGPASSWORD`, nunca em `argv`/`ps`. Senha nos parâmetros (`?password=`) é recusada.
+- Valida `pg_restore --list`, cifra em `.dump.age` e apaga o temporário em claro logo após cifrar ou ao sair com erro (se o processo for morto à força, a sobra só é apagada numa execução seguinte, após 60 minutos).
 - Recusa execução com `R2_BUCKET` sem `BACKUP_AGE_RECIPIENT` (`BACKUP_SEM_CIFRA=1` só é aceito em uso local/dev sem R2).
 - Não apaga objetos remotos (a poda no R2 fica nas Lifecycle Rules de `30 dias`).
 
