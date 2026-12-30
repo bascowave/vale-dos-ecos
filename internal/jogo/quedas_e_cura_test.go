@@ -48,7 +48,7 @@ func TestQuedaNoEventoCanceladoFicaRegistrada(t *testing.T) {
 	r := res.Resultados[0]
 	exigir(t, r.ID == o.ID && r.Estado == "cancelada" && r.Mortes == 1 && !r.Elegivel && r.Pontos == 0, r)
 	exigir(t, res.Semana.Pontos == 0 && w.banco.VitoriasDesde(p.D.ID, string(ModeloLoboAlfa), 0) == 0, "cancelado não vale nada")
-	matchRE(t, ResumirPessoalEventos(res, w.mundo.Agora), `Lobo Alfa, cancelada \(Ninguém apareceu\. Inscritos: 1\).*1 queda\(s\)\. Id lobo_alfa:`)
+	matchRE(t, ResumirPessoalEventos(res, w.mundo.Agora), `Lobo Alfa, cancelada \(Quem começou a luta saiu da área e ninguém voltou\. Inscritos: 1\).*1 queda\(s\)\. Id lobo_alfa:`)
 }
 
 // Quem caiu e não voltou aparece no resultado mesmo quando outros terminam a luta.

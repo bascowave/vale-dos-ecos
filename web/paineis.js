@@ -320,12 +320,13 @@ export function criarPaineis(J) {
     const c = $('#f-folego'); c.hidden = !f; if (!f) return;
     const cheio = f.rendimento === 100, texto = cheio ? `Horas cheias: ${horasMin(f.resta_minutos)}` : f.resta_minutos ? `Rende ${f.rendimento}% por ${horasMin(f.resta_minutos)}` : `Rende ${f.rendimento}% até as 3 h`;
     const meta = f.vitorias_cheias > 0 ? `${f.vitorias_cheias} ${f.vitorias_cheias === 1 ? 'vitória cheia' : 'vitórias cheias'}` : '';
+    const n = f.vitorias_cheias, restam = `${n === 1 ? 'Resta 1 vitória cheia' : `Restam ${n} vitórias cheias`} hoje, em chefes e eventos`;
     const b = c.querySelector('.barra.folego'); c.classList.toggle('menor', !cheio); c.classList.toggle('cheio', cheio && !f.descanso_minutos);
     $('#f-folego-txt').textContent = texto;
     $('#f-folego-meta').textContent = meta;
     b.firstElementChild.style.width = (f.faixa_minutos ? (100 * f.resta_minutos) / f.faixa_minutos : 0) + '%';
-    b.setAttribute('aria-label', `${texto}${meta ? ` · ${meta}` : ''}`);
-    c.title = `Caçar, coletar e fabricar gastam o fôlego do dia; andar, conversar e negociar não.${f.descanso_minutos ? ` Descansado: 50% a mais de experiência por ${horasMin(f.descanso_minutos)}.` : ''} Renova às 3 h de Brasília, em ${horasMin(f.renova_minutos)}.`;
+    b.setAttribute('aria-label', `${texto} · ${restam}`);
+    c.title = `Caçar, coletar e fabricar gastam o fôlego do dia; andar, conversar e negociar não.${f.descanso_minutos ? ` Descansado: 50% a mais de experiência por ${horasMin(f.descanso_minutos)}.` : ''} Renova às 3 h de Brasília, em ${horasMin(f.renova_minutos)}. ${restam}.`;
   }
 
   let xpAnterior = null, ultimoGanho = null, periciaAtiva = 'combate', lugarSig = '', alvoSig = '', agirSig = '', chipsSig = '';

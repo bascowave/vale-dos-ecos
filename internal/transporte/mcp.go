@@ -30,7 +30,7 @@ import (
 )
 
 // naoPodeSumir são as linhas do diário que o agente recebe mesmo quando há avisos demais.
-var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true}
+var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true, "premio": true}
 
 const instrucoesMCP = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:
@@ -589,14 +589,30 @@ func recentesComQuedas(l []jogo.Evento, max int) []jogo.Evento {
 // sem isto a notícia se perderia. Sob a trava do mundo.
 func (m *Mcp) quedasNaoVistas(p *jogo.Jogador) []string {
 	c := m.cursores[p.D.ID] // zero depois de um reinício do servidor: nada do diário foi lido ainda
-	var out []string
+	var vistas []jogo.Evento
+	premios := 0
 	for _, e := range p.Eventos {
 		if e.Seq > c && naoPodeSumir[e.Tipo] {
-			out = append(out, "- "+e.Texto)
+			vistas = append(vistas, e)
+			if e.Tipo == "premio" {
+				premios++
+			}
 		}
 	}
-	if len(out) > 5 {
-		out = out[len(out)-5:]
+	// Passando de 5, saem primeiro os prêmios mais antigos: eles não podem empurrar uma queda para fora.
+	sobra := len(vistas) - 5
+	cortar := min(max(sobra, 0), premios)
+	sobra -= cortar
+	var out []string
+	for _, e := range vistas {
+		if e.Tipo == "premio" && cortar > 0 {
+			cortar--
+			continue
+		}
+		out = append(out, "- "+e.Texto)
+	}
+	if sobra > 0 {
+		out = out[sobra:]
 	}
 	return out
 }

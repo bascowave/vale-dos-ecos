@@ -85,6 +85,7 @@ type Ocorrencia struct {
 	Ajudantes  []*CriaturaViva
 	Creditados map[string]map[int64]bool
 	Motivo     string
+	Lutou      bool // a luta chegou a começar, mesmo que depois a área tenha esvaziado
 }
 
 // ResultadoEvento resume o desfecho individual de um participante.
@@ -355,6 +356,7 @@ type dadosOcorrencia struct {
 	Ondas     int               `json:"ondas"`
 	DanoLider float64           `json:"danoLider"`
 	Motivo    string            `json:"motivo,omitempty"`
+	Lutou     bool              `json:"lutou,omitempty"`
 }
 
 func (ev *Eventos) linha(o *Ocorrencia) LinhaOcorrencia {
@@ -371,6 +373,7 @@ func (ev *Eventos) linha(o *Ocorrencia) LinhaOcorrencia {
 		Ondas:     o.Ondas,
 		DanoLider: o.DanoLider,
 		Motivo:    o.Motivo,
+		Lutou:     o.Lutou,
 	})
 	return LinhaOcorrencia{
 		ID:        o.ID,
@@ -438,6 +441,7 @@ func (ev *Eventos) carregar(l LinhaOcorrencia) {
 	o := ev.nova(l.ID, mid, l.Inicio)
 	o.Estado = EstadoEvento(l.Estado)
 	o.Fase = l.Fase
+	o.Lutou = d.Lutou || o.Estado == EstadoEventoAtiva // antes do abrir abaixo, que grava de novo
 	for _, i := range d.Inscritos {
 		if i.Dano == nil {
 			i.Dano = novoPorModo()
@@ -759,7 +763,11 @@ func (ev *Eventos) passo(o *Ocorrencia, dt int64) {
 		if len(la) == 0 {
 			o.ReunirEm = 0
 			if t-o.AbertaEm >= SEM_NINGUEM {
-				ev.cancelar(o, "Ninguém apareceu.")
+				motivo := "Ninguém apareceu."
+				if o.Lutou {
+					motivo = "Quem começou a luta saiu da área e ninguém voltou."
+				}
+				ev.cancelar(o, motivo)
 			}
 			return
 		}
@@ -843,6 +851,7 @@ func (ev *Eventos) iniciar(o *Ocorrencia) {
 		ev.contar(o, x.i, x.p)
 	}
 	o.Estado = EstadoEventoAtiva
+	o.Lutou = true
 	o.Decorrido = 0
 	o.VazioDesde = 0
 	o.ReunirEm = 0
@@ -1701,11 +1710,12 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 					if r.Elegivel {
 						extra = fmt.Sprintf(" Contribuição de %d%% da parte justa. +%d pontos de eco.", jsRound(r.Parte*100), r.Pontos)
 						if r.Premio != nil {
-							extra += " Prêmio: " + DescreverPremio(*r.Premio) + "."
 							if f := ev.mundo.folego(p); r.Premio.Cheia && f != nil {
 								ev.mundo.usarVitoriaCheia(p)
 								extra += " Vitória cheia: " + vitoriasRestantes(f) + "."
 							}
+							// a lista e o estado da entrega saem só no aviso "premio"
+							extra += " O prêmio vem em seguida."
 						}
 					}
 					ev.mundo.Evento(p, "evento_fim", fmt.Sprintf("%s: %s. %s%s", r.Nome, resTxt, r.Motivo, extra))
