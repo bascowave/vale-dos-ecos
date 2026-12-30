@@ -1442,11 +1442,16 @@ func (b *Banco) ClienteOAuth(id string) (*ClienteOAuth, bool) {
 	return &c, true
 }
 
-// CriarAutorizacao cria uma nova autorização para a conta e atualiza oauth_clientes.usado.
+// Em oauth_clientes, usado quer dizer "guardar a partir de": LimparOAuth apaga o
+// aplicativo sem autorização um dia depois dessa data. Quem já teve autorização a
+// recebe folgaClienteMs à frente, para ainda conseguir reconectar depois de perdê-la.
+const folgaClienteMs = 90 * msPorDia
+
+// CriarAutorizacao cria uma nova autorização para a conta e adia a limpeza do aplicativo.
 func (b *Banco) CriarAutorizacao(conta int64, cliente, escopos, recurso string, agoraMs int64) (int64, error) {
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
-	if _, err := b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id = ?`, agoraMs, cliente); err != nil {
+	if _, err := b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id = ?`, agoraMs+folgaClienteMs, cliente); err != nil {
 		return 0, err
 	}
 	return b.inserirRetornandoID(`INSERT INTO oauth_autorizacoes (conta, cliente, escopos, recurso, criado) VALUES (?, ?, ?, ?, ?)`,
@@ -1566,6 +1571,9 @@ func (b *Banco) LimparOAuth(agoraMs int64) {
 	b.evictOAuthExpirados(agoraMs)
 	b.evictSessoesExpiradas(agoraMs)
 	travou := b.travaSQLite()
+	// Renova o prazo de quem está conectado (inclusive os anteriores a esta regra); uma vez por dia basta.
+	_, _ = b.exec(`UPDATE oauth_clientes SET usado = ? WHERE id IN (SELECT cliente FROM oauth_autorizacoes) AND usado < ?`,
+		agoraMs+folgaClienteMs, agoraMs+folgaClienteMs-msPorDia)
 	_, _ = b.exec(`DELETE FROM oauth_tokens WHERE expira < ?`, agoraMs)
 	_, _ = b.exec(`DELETE FROM oauth_autorizacoes WHERE criado < ? AND id NOT IN (SELECT autorizacao FROM oauth_tokens)`, agoraMs-60_000)
 	_, _ = b.exec(`DELETE FROM oauth_clientes WHERE usado < ? AND id NOT IN (SELECT cliente FROM oauth_autorizacoes)`, agoraMs-msPorDia)
