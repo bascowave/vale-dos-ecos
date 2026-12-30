@@ -74,7 +74,7 @@ func (m *Mcp) moderar(args map[string]any, conta int64, escopos map[string]bool)
 		if m.srv.oauth != nil {
 			r.Meta = map[string]any{
 				"mcp/www_authenticate": []string{
-					fmt.Sprintf(`Bearer resource_metadata="%s", error="insufficient_scope", error_description="Falta a permissao vale:moderar", scope="vale:ler vale:moderar"`, m.srv.oauth.Metadados),
+					fmt.Sprintf(`Bearer resource_metadata="%s", error="insufficient_scope", error_description="Falta a permissao vale:moderar", scope="vale:ler vale:jogar vale:moderar"`, m.srv.oauth.Metadados),
 				},
 			}
 		}

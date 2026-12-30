@@ -305,7 +305,7 @@ func TestHardeningO1_OAuthEscopoModerar(t *testing.T) {
 	})
 	resCall, _ := outCall["result"].(map[string]any)
 	rawCall, _ := json.Marshal(resCall)
-	if codeCall != 200 || resCall["isError"] != true || !strings.Contains(string(rawCall), "vale:moderar") {
+	if codeCall != 200 || resCall["isError"] != true || !strings.Contains(string(rawCall), `scope=\"vale:ler vale:jogar vale:moderar`) {
 		t.Fatalf("moderar com vale:jogar deveria falhar por escopo: %d %s", codeCall, rawCall)
 	}
 
