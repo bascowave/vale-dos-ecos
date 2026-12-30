@@ -339,7 +339,7 @@ func TestHardeningO2_A5_M6_CofreLimiteECancelarNaVila(t *testing.T) {
 		t.Fatalf("esperava 20 madeira_pinho na mochila, obteve %d", p.D.Mochila["madeira_pinho"])
 	}
 
-	// Vencimento via Mercado.Tick também nunca ultrapassa ESPACOS_COFRE.
+	// Vencimento via Mercado.Tick devolve tudo ao cofre, mesmo acima do limite.
 	resAn2 := m.Mercado.Anunciar(p, "madeira_pinho", 10, 10)
 	if !resAn2.Ok {
 		t.Fatalf("Anunciar 2 falhou: %s", resAn2.Erro)
@@ -347,11 +347,11 @@ func TestHardeningO2_A5_M6_CofreLimiteECancelarNaVila(t *testing.T) {
 	m.Agora += PRAZO_ANUNCIO + 60_000
 	m.Mercado.vencerEm = 0
 	m.Mercado.Tick()
-	if Contar(p.D.Cofre) > ESPACOS_COFRE {
-		t.Fatalf("vencimento estourou ESPACOS_COFRE: %d > %d", Contar(p.D.Cofre), ESPACOS_COFRE)
+	if p.D.Cofre["madeira_pinho"] != ESPACOS_COFRE+10 {
+		t.Fatalf("vencimento deveria pôr os 10 no cofre: %d", p.D.Cofre["madeira_pinho"])
 	}
-	if p.D.Mochila["madeira_pinho"] != 20 {
-		t.Fatalf("itens do vencimento deveriam ir à mochila com cofre cheio: mochila=%d", p.D.Mochila["madeira_pinho"])
+	if p.D.Mochila["madeira_pinho"] != 10 {
+		t.Fatalf("vencimento não deveria mexer na mochila: %d", p.D.Mochila["madeira_pinho"])
 	}
 }
 

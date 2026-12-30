@@ -2143,15 +2143,15 @@ func (m *Mundo) PrecoAlforje(p *Jogador) *int {
 	return &v
 }
 
-// Espaco é quanto ainda cabe na mochila.
-func (m *Mundo) Espaco(p *Jogador) int { return m.Capacidade(p) - Contar(p.D.Mochila) }
+// Espaco é quanto ainda cabe na mochila; zero quando ela já passou do limite.
+func (m *Mundo) Espaco(p *Jogador) int { return maxInt(0, m.Capacidade(p)-Contar(p.D.Mochila)) }
 
 // receber: guarda na mochila o que couber e devolve quanto coube.
 func (m *Mundo) receber(p *Jogador, item string, n int) int { return m.receberComo(p, item, n, false) }
 
 // receberComo separa, na sessão, o que foi comprado do que foi conseguido.
 func (m *Mundo) receberComo(p *Jogador, item string, n int, comprado bool) int {
-	cabe := minInt(n, m.Espaco(p))
+	cabe := maxInt(0, minInt(n, m.Espaco(p)))
 	if cabe > 0 {
 		p.D.Mochila[item] += cabe
 		MarcarEuSujo(p, EuInv)
@@ -3215,14 +3215,8 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) error {
 	d.Ouro += l.Ouro
 	if l.Item != "" {
 		noCofre := l.N
+		// Devolução vai inteira ao cofre, mesmo acima do limite; só o cancelamento usa NaMochila.
 		naMochila := l.NaMochila
-		if l.Devolucao && naMochila == 0 && noCofre > 0 {
-			livreCofre := maxInt(0, ESPACOS_COFRE-Contar(d.Cofre))
-			if noCofre > livreCofre {
-				naMochila = noCofre - livreCofre
-				noCofre = livreCofre
-			}
-		}
 		if noCofre > 0 {
 			if d.Cofre == nil {
 				d.Cofre = map[string]int{}
