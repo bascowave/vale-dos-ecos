@@ -777,6 +777,7 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .jeitos h2 { margin-bottom: 20px; font-size: 30px; font-weight: 500; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas img { display: block; width: 100%; height: auto; aspect-ratio: 2.25; object-fit: cover; border-radius: 4px; image-rendering: pixelated; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas div:not(:first-child) img { image-rendering: auto; } /* têm painel com letras, que a ampliação em blocos quebra */
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas h3 { margin: 16px 0 8px; font: 500 25px/1.12 Titulo, sans-serif; font-variant-ligatures: none; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas p { max-width: 36ch; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas div:last-child h3 { color: var(--eco); }
