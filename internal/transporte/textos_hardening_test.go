@@ -1,10 +1,12 @@
 package transporte
 
 import (
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 	"github.com/bascowave/vale-dos-ecos/web"
 )
 
@@ -26,5 +28,14 @@ func TestTextosDeEscoposEProxy(t *testing.T) {
 	}
 	if !strings.Contains(string(guia), "o `X-Forwarded-For` é ignorado") {
 		t.Error("o guia não diz que o X-Forwarded-For é ignorado com PROXY_SEGREDO")
+	}
+}
+
+// Quem erra um código de reserva não pode ser mandado conferir o aplicativo.
+func TestErroDeCodigoMFAServeParaReserva(t *testing.T) {
+	w := httptest.NewRecorder()
+	(&Servidor{}).responderErroMFA(w, jogo.ErrMFACodigoInvalido)
+	if corpo := w.Body.String(); strings.Contains(corpo, "aplicativo") {
+		t.Errorf("mensagem cita o aplicativo: %s", corpo)
 	}
 }

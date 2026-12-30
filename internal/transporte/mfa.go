@@ -116,7 +116,7 @@ func (s *Servidor) responderErroMFA(w http.ResponseWriter, err error) {
 	case errors.Is(err, jogo.ErrMFACodigoReutilizado):
 		erroJSON(w, http.StatusUnauthorized, "Esse código já foi usado. Espere o próximo no aplicativo.")
 	case errors.Is(err, jogo.ErrMFACodigoInvalido):
-		erroJSON(w, http.StatusUnauthorized, "Código inválido. Confira o aplicativo e tente de novo.")
+		erroJSON(w, http.StatusUnauthorized, "Código inválido. Confira e tente de novo.")
 	case errors.Is(err, jogo.ErrMFAJaAtivo):
 		erroJSON(w, http.StatusConflict, "A verificação em duas etapas já está ativa.")
 	case errors.Is(err, jogo.ErrMFANaoAtivo):
