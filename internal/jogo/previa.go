@@ -5,6 +5,7 @@ package jogo
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // AvisoPrevia é um achado da conferência ligado ao passo.
@@ -114,7 +115,7 @@ func (m *Mundo) PreverPlano(p *Jogador, bruto Plano) PreviaPlano {
 	}
 	// Plano que se repete e gasta material que não repõe: quantas voltas o estoque atual sustenta.
 	if len(erros) == 0 && plano.Repetir != 1 {
-		if n := voltasDeMaterial(p, plano); n >= 0 && (plano.Repetir == 0 || n < plano.Repetir) {
+		if n := m.voltasDeMaterial(p, plano); n >= 0 && (plano.Repetir == 0 || n < plano.Repetir) {
 			texto := "O material não dá nem para uma volta. O plano para antes disso."
 			if n == 1 {
 				texto = "O material dá para 1 volta. Depois disso, o plano para."
@@ -161,8 +162,9 @@ func (m *Mundo) PausarEmSeguranca(p *Jogador) Resultado {
 }
 
 // voltasDeMaterial diz quantas voltas completas o estoque atual (mochila + cofre) sustenta antes de faltar algum
-// material que o plano consome e não repõe. Devolve -1 quando o plano repõe tudo o que gasta.
-func voltasDeMaterial(p *Jogador, plano Plano) int {
+// material que o plano consome e não repõe de forma garantida. Devolve -1 quando o plano repõe tudo o que gasta ou
+// quando todo material em falta pode vir de caça ou de outra fonte incerta (o aviso do passo já cuida disso).
+func (m *Mundo) voltasDeMaterial(p *Jogador, plano Plano) int {
 	consome, repoe := map[string]int{}, map[string]int{}
 	for _, s := range plano.Passos {
 		q := 1
@@ -195,9 +197,18 @@ func voltasDeMaterial(p *Jogador, plano Plano) int {
 		}
 	}
 	limite := -1
+	var partida Partida
+	temPartida := false
 	for k, gasta := range consome {
 		falta := gasta - repoe[k]
 		if falta <= 0 {
+			continue
+		}
+		if !temPartida {
+			partida = m.partidaDaPrevia(p)
+			temPartida = true
+		}
+		if materialPodeVirDeFora(p, partida, plano, k) {
 			continue
 		}
 		da := (p.D.Mochila[k] + p.D.Cofre[k]) / falta
@@ -208,10 +219,109 @@ func voltasDeMaterial(p *Jogador, plano Plano) int {
 	return limite
 }
 
+// materialPodeVirDeFora diz se o material pode ser obtido na volta por uma fonte não garantida que ConferirSequencia
+// também considera possível: saque de criatura em viagem ou lugar de perigo, desafio, encomenda, item no chão ou
+// prêmio de missão entregue pelo plano.
+func materialPodeVirDeFora(p *Jogador, partida Partida, plano Plano, k string) bool {
+	if partida.Encomendas[k] {
+		return true
+	}
+	perigo := partida.EmPerigo
+	for _, s := range plano.Passos {
+		switch s.Acao {
+		case "desafio":
+			return true // desafio pode render qualquer item
+		case "encomendar":
+			if itemTextoID(s) == k {
+				return true
+			}
+		case "pegar":
+			if partida.Chao[k] > 0 {
+				return true
+			}
+		case "entregar_contratos", "entregar_parcial":
+			if m := p.D.Quadros[quadroDaEntrega(p, s)]; m != nil {
+				if mi, ok := MissaoAtual(quadroDaEntrega(p, s), m); ok && mi.Itens[k] > 0 {
+					return true
+				}
+			}
+		}
+		if passosViagem[s.Acao] {
+			perigo = true
+		}
+	}
+	return perigo && itensDeCriatura[k]
+}
+
+// quadroDaEntrega é o quadro que o passo de entrega movimenta.
+func quadroDaEntrega(p *Jogador, s Passo) string {
+	if s.Acao == "entregar_contratos" {
+		return quadroDoPasso(s)
+	}
+	id := contratoDoPasso(s)
+	for _, c := range p.D.Contratos {
+		if c.ID == id {
+			return c.Quadro
+		}
+	}
+	return ""
+}
+
+// partidaDaPrevia monta o retrato do personagem para reaproveitar ConferirSequencia na prévia, com ouro zero (o que
+// a própria compra vai pagar é medido à parte).
+func (m *Mundo) partidaDaPrevia(p *Jogador) Partida {
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	encomendas := map[string]bool{}
+	vendasAbertas := false
+	for _, o := range abertas {
+		if o.Lado == LadoCompra {
+			encomendas[o.Item] = true
+		} else {
+			vendasAbertas = true
+		}
+	}
+	chao := map[string]int{}
+	for _, s := range p.D.Chao {
+		chao[s.Item] += s.N
+	}
+	d := p.D
+	return Partida{
+		XP: d.XP, Mochila: d.Mochila, Cofre: d.Cofre, Chao: chao, Equipado: d.Equipado,
+		Ouro: 0, Capacidade: m.Capacidade(p), Instintos: d.Instintos,
+		Contratos: d.Contratos, Quadros: d.Quadros, Encomendas: encomendas,
+		VendasAbertas: vendasAbertas, EmPerigo: !m.Mapa.Seguro(p.X, p.Y),
+	}
+}
+
+// outraFonteDeOuro diz se, antes desta compra, ConferirSequencia já considera possível outra renda além da venda
+// medida aqui (caça, viagem, lugar de perigo, vendas abertas, anúncio, contrato, evento...). Roda a própria
+// ConferirSequencia com os passos até a compra, sem os "vender" que a prévia está medindo e partindo de zero de ouro:
+// se ela ainda avisa que faltará ouro para esta compra, então não há outra fonte.
+func outraFonteDeOuro(partida Partida, plano Plano, ate int) bool {
+	if partida.EmPerigo {
+		return true // em lugar de perigo, a conferência já solta o teto de ouro em cada passo
+	}
+	passos := make([]Passo, 0, ate+1)
+	for i := 0; i < ate && i < len(plano.Passos); i++ {
+		if plano.Passos[i].Acao == "vender" {
+			continue
+		}
+		passos = append(passos, plano.Passos[i])
+	}
+	passos = append(passos, plano.Passos[ate])
+	conf := ConferirSequencia(Plano{Passos: passos, Repetir: 1}, partida)
+	for _, c := range conf {
+		if c.Passo == len(passos) && strings.Contains(c.Texto, "sem ganhar mais no caminho") {
+			return false
+		}
+	}
+	return true
+}
+
 // conferirVendaNaPrevia entra só na prévia mostrada ao jogador: confere se as vendas do plano cobrem as compras que
-// vêm depois. ConferirSequencia trata toda venda como renda ilimitada; aqui a venda rende o que a mochila (e o que o
-// plano garante produzir) pode render. Se dá para ter certeza de que não cobre, vira impedimento; se pode não cobrir,
-// fica só o aviso.
+// vêm depois. ConferirSequencia trata toda venda como renda ilimitada; aqui a venda rende, no mínimo, o que a mochila
+// (e o que o plano garante produzir) pode render pelo preço de agora, e no máximo pelo preço cheio, sem a queda da
+// demanda. Só vira impedimento quando nem o preço cheio cobre e não há outra fonte possível de ouro; na dúvida, avisa.
 func (m *Mundo) conferirVendaNaPrevia(p *Jogador, plano Plano) []Conferido {
 	vendeEmAlgum := false
 	for _, s := range plano.Passos {
@@ -223,6 +333,7 @@ func (m *Mundo) conferirVendaNaPrevia(p *Jogador, plano Plano) []Conferido {
 	if !vendeEmAlgum {
 		return nil
 	}
+	partida := m.partidaDaPrevia(p)
 	totalMin, totalMax := map[string]int64{}, map[string]int64{}
 	bolsaMin, bolsaMax := map[string]int64{}, map[string]int64{}
 	for k, n := range p.D.Mochila {
@@ -254,7 +365,7 @@ func (m *Mundo) conferirVendaNaPrevia(p *Jogador, plano Plano) []Conferido {
 		}
 		pagar := func(custo int64, oQue string) {
 			if vendeu && ouroMin < custo {
-				if incerto || ouroMax >= custo {
+				if incerto || ouroMax >= custo || outraFonteDeOuro(partida, plano, n) {
 					anota(AvisoCondicional, fmt.Sprintf("%s custa %d de ouro e a venda pode não cobrir a compra: você terá no mínimo %d.", oQue, custo, ouroMin))
 				} else {
 					anota(AvisoImpossivel, fmt.Sprintf("%s custa %d de ouro e a venda não cobre a compra: você terá no máximo %d.", oQue, custo, ouroMax))
@@ -357,9 +468,8 @@ func (m *Mundo) conferirVendaNaPrevia(p *Jogador, plano Plano) []Conferido {
 					o, _ := m.Orcar(item, int(vMin))
 					ouroMin += o
 				}
-				if !incerto && vMax > 0 {
-					o, _ := m.Orcar(item, int(vMax))
-					ouroMax += o
+				if vMax > 0 { // teto: preço cheio, sem a queda da demanda de agora
+					ouroMax += int64(ITENS[item].Preco) * vMax
 				}
 				tirar(bolsaMin, item, vMin)
 				tirar(bolsaMax, item, vMax)

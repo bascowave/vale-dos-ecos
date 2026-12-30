@@ -550,6 +550,68 @@ func TestObjetivoDeContratoAceitoMostraPremio(t *testing.T) {
 	}
 }
 
+// Depois de vender muito, o preço de agora fica baixo, mas se recupera enquanto o Eco trabalha: a prévia não pode
+// bloquear o plano que conclui de verdade. O teto para impedir é o preço cheio, sem a queda da demanda.
+func TestPreviaVendaComPrecoBaixoNaoBloqueia(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Feira")
+	p.D.Mochila["madeira_pinho"] = 60
+	w.mundo.venderNpc(p, "madeira_pinho", 60) // derruba o preço da madeira
+	p.D.Ouro = 0
+	pl := plano([]Passo{passoDe("coletar", "pinheiro", 40), {Acao: "vender"}, passoItem("comprar", "pao", 8)}, 1)
+	v := w.mundo.PreverPlano(p, pl)
+	if !v.Pode {
+		t.Fatalf("a prévia bloqueou um plano que funciona: %+v", v.Avisos)
+	}
+	for _, a := range v.Avisos {
+		if a.Tipo == AvisoImpossivel {
+			t.Fatalf("aviso impossível indevido: %s", a.Texto)
+		}
+	}
+	if r := w.mundo.IniciarPlano(p, pl, "humano"); !r.Ok {
+		t.Fatalf("iniciar: %s", r.Erro)
+	}
+	w.avancar(900, func() bool { return p.D.Plano == nil })
+	if p.D.Plano != nil {
+		t.Fatalf("o plano não terminou em 15 min simulados: passo %d, ouro %d", p.D.Plano.Indice, p.D.Ouro)
+	}
+	if p.D.Mochila["pao"] < 8 {
+		t.Fatalf("não comprou os pães: mochila %v, ouro %d", p.D.Mochila, p.D.Ouro)
+	}
+	if p.D.Ouro <= 0 {
+		t.Fatalf("o plano deveria sobrar ouro, sobrou %d", p.D.Ouro)
+	}
+}
+
+// Material que o plano pode obter pela caça não leva o aviso de estoque por voltas: a caça repõe o couro e o passo
+// de fabricar já avisa o que não é garantido. O aviso continua valendo para material sem fonte incerta (minério).
+func TestPreviaMaterialDeCacaNaoAvisaFalta(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Couro")
+	p.D.XP[PericiaOficio] = XpDoNivel(2)
+	p.D.Mochila["lambari_assado"] = 10
+	pl := plano([]Passo{passoDe("cacar", "rato", 38), passoItem("fabricar", "gibao_couro", 1)}, 0)
+	v := w.mundo.PreverPlano(p, pl)
+	if !v.Pode {
+		t.Fatalf("a prévia bloqueou o plano de caça e fabrico: %+v", v.Avisos)
+	}
+	for _, a := range v.Avisos {
+		if strings.Contains(a.Texto, "O material") {
+			t.Fatalf("aviso falso de material que a caça repõe: %s", a.Texto)
+		}
+	}
+	if r := w.mundo.IniciarPlano(p, pl, "humano"); !r.Ok {
+		t.Fatalf("iniciar: %s", r.Erro)
+	}
+	w.avancar(1800, func() bool { return p.D.Mochila["gibao_couro"] >= 1 || p.D.Plano == nil })
+	if p.D.Plano == nil {
+		t.Fatalf("o plano parou antes de fabricar: %s", ultimo(p, "plano"))
+	}
+	if p.D.Mochila["gibao_couro"] < 1 {
+		t.Fatalf("não fabricou nenhum gibão em 30 min simulados (couro %d)", p.D.Mochila["couro"])
+	}
+}
+
 func BenchmarkJornada(b *testing.B) {
 	banco, _ := Abrir(":memory:")
 	defer banco.Fechar()
