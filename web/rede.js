@@ -15,6 +15,8 @@ const RESYNC_MAX_NA_JANELA = 3;
 const VIEWPORT_DEBOUNCE_MS = 250;
 const RING_CAP = 256;
 const MAX_PLAYER_META = 4096;
+const CODIGO_MUITAS_ABAS = 4029; // o servidor avisa e fecha com este código quando a conta passa de 5 abas
+const ESPERA_MUITAS_ABAS_MS = 60_000; // tenta de novo só de minuto em minuto, em vez do backoff de até 8 s
 
 const OP_NOMES = {
   [P.OP_HELLO_C]: 'OP_HELLO_C',
@@ -366,6 +368,7 @@ export function criarRede(opts) {
   let geracaoConexao = 0;
   let voltarTimer = 0;
   let tentativas = 0;
+  let muitasAbasAte = 0;
   let ultimoRxMs = 0;
   let estavaOffline = false;
 
@@ -1246,8 +1249,12 @@ export function criarRede(opts) {
     }
   }
 
-  function agendarReconexao() {
+  function agendarReconexao(espera = null) {
     clearTimeout(voltarTimer);
+    if (espera != null) {
+      voltarTimer = setTimeout(conectar, espera);
+      return;
+    }
     const teto = Math.min(8000, 500 * (2 ** Math.min(tentativas, 5)));
     tentativas++;
     const atraso = Math.random() * teto;
@@ -1256,6 +1263,14 @@ export function criarRede(opts) {
 
   async function conectar() {
     clearTimeout(voltarTimer);
+    if (muitasAbasAte) {
+      const falta = muitasAbasAte - performance.now();
+      if (falta > 0) {
+        voltarTimer = setTimeout(conectar, Math.ceil(falta));
+        return;
+      }
+      muitasAbasAte = 0;
+    }
     const minhaGeracao = ++geracaoConexao;
     if (antesDeConectar) await antesDeConectar();
     if (minhaGeracao !== geracaoConexao) return;
@@ -1270,6 +1285,7 @@ export function criarRede(opts) {
     sock.onopen = () => {
       if (conn !== connAtual) return;
       tentativas = 0;
+      muitasAbasAte = 0;
       estavaOffline = false;
       ultimoRxMs = performance.now();
       resetarEstadoSessao();
@@ -1304,14 +1320,20 @@ export function criarRede(opts) {
 
     sock.onmessage = ev => tratarMensagemWS(ev, conn);
 
-    sock.onclose = () => {
+    sock.onclose = ev => {
       if (conn !== connAtual) return;
       ws = null;
       connAtual = null;
       modoAtual = 'none';
       resetarEstadoSessao();
       onConexao?.(false);
-      agendarReconexao();
+      if (ev?.code === CODIGO_MUITAS_ABAS) {
+        // Espera longa própria: não depende de `tentativas` (que onopen zera a cada tentativa).
+        muitasAbasAte = performance.now() + ESPERA_MUITAS_ABAS_MS;
+        agendarReconexao(ESPERA_MUITAS_ABAS_MS);
+      } else {
+        agendarReconexao();
+      }
     };
   }
 
@@ -1323,6 +1345,7 @@ export function criarRede(opts) {
 
   function reconectar() {
     clearTimeout(voltarTimer);
+    muitasAbasAte = 0;
     geracaoConexao++;
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = null;

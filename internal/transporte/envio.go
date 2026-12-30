@@ -177,28 +177,6 @@ func (f *filaEnvio) rodar() {
 			f.mu.Unlock()
 			return
 		}
-		if f.querFechar {
-			code, msg := f.fecharCode, f.fecharMsg
-			f.mu.Unlock()
-			if f.ws != nil {
-				_ = f.ws.WriteControl(
-					websocket.CloseMessage,
-					websocket.FormatCloseMessage(code, msg),
-					time.Now().Add(2*time.Second),
-				)
-			}
-			return
-		}
-		if f.pingPend {
-			f.pingPend = false
-			f.mu.Unlock()
-			if f.ws != nil {
-				if err := f.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(envioPrazoEscrita)); err != nil {
-					return
-				}
-			}
-			continue
-		}
 		if f.head < len(f.fila) {
 			item := f.fila[f.head]
 			// Zera o slot no array de apoio para não reter referências a fatias já enviadas.
@@ -225,6 +203,29 @@ func (f *filaEnvio) rodar() {
 					return
 				}
 				if err := f.ws.WriteMessage(item.tipo, item.dado); err != nil {
+					return
+				}
+			}
+			continue
+		}
+		// FecharCom só fecha depois de esvaziar a fila: o aviso enfileirado antes chega ao cliente antes do Close.
+		if f.querFechar {
+			code, msg := f.fecharCode, f.fecharMsg
+			f.mu.Unlock()
+			if f.ws != nil {
+				_ = f.ws.WriteControl(
+					websocket.CloseMessage,
+					websocket.FormatCloseMessage(code, msg),
+					time.Now().Add(2*time.Second),
+				)
+			}
+			return
+		}
+		if f.pingPend {
+			f.pingPend = false
+			f.mu.Unlock()
+			if f.ws != nil {
+				if err := f.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(envioPrazoEscrita)); err != nil {
 					return
 				}
 			}

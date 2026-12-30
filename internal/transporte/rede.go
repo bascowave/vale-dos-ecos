@@ -38,33 +38,34 @@ const (
 	maxConexoes         = 1000
 	maxConexoesPorIP    = 50
 	maxConexoesPorConta = 5
+	codigoMuitasAbas    = 4029 // fechamento próprio (4000-4999): o cliente espera ~60 s antes de reconectar
 	limiteWSHandshake   = 60
 	maxFalhasEntrarWS   = 5
 	wsPrazoInicio       = 15 * time.Second
 	maxPayload          = 16 * 1024
-	pingCada          = 30 * time.Second
-	fichasMax         = 60.0
-	fichasPorMs       = 0.03
-	grupoCada         = 8                 // quadros entre atualizações de vitais/grupo
-	andamentoCada     = 40                // quadros entre atualizações de andamento (2 s)
-	andamentoFullCada = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
-	sessaoCada        = 60                // quadros entre envios da sessão de jogo, se ela mudou (3 s)
-	jornadaCada       = 40                // quadros entre contas do próximo objetivo, se algo mudou (2 s)
-	janelaGrupo       = 20_000
-	vpMinX            = 11
-	vpMaxX            = 22
-	vpPadraoX         = 16
-	vpMinY            = 11
-	vpMaxY            = 17
-	vpPadraoY         = 12
-	resyncCooldownMs  = 1000
-	limiteMultidao    = 20
-	capFxEstranhos    = 8
-	maxPendFX         = 256
-	maxPendChats      = 64
-	chatGlobalMax     = 3.0   // rajada curta permitida sem atrapalhar conversa normal/testes
-	chatGlobalPorMs   = 0.001 // 1 msg / 1000 ms no chat global (grupo não tem limite)
-	minConnsParalelo  = 16
+	pingCada            = 30 * time.Second
+	fichasMax           = 60.0
+	fichasPorMs         = 0.03
+	grupoCada           = 8                 // quadros entre atualizações de vitais/grupo
+	andamentoCada       = 40                // quadros entre atualizações de andamento (2 s)
+	andamentoFullCada   = andamentoCada * 8 // quadros entre refresh completo de ganho no andamento (16 s)
+	sessaoCada          = 60                // quadros entre envios da sessão de jogo, se ela mudou (3 s)
+	jornadaCada         = 40                // quadros entre contas do próximo objetivo, se algo mudou (2 s)
+	janelaGrupo         = 20_000
+	vpMinX              = 11
+	vpMaxX              = 22
+	vpPadraoX           = 16
+	vpMinY              = 11
+	vpMaxY              = 17
+	vpPadraoY           = 12
+	resyncCooldownMs    = 1000
+	limiteMultidao      = 20
+	capFxEstranhos      = 8
+	maxPendFX           = 256
+	maxPendChats        = 64
+	chatGlobalMax       = 3.0   // rajada curta permitida sem atrapalhar conversa normal/testes
+	chatGlobalPorMs     = 0.001 // 1 msg / 1000 ms no chat global (grupo não tem limite)
+	minConnsParalelo    = 16
 )
 
 type chatItem struct {
@@ -2068,6 +2069,7 @@ func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
 	r.mu.Unlock()
 	if ativas >= maxConexoesPorConta {
 		r.enviarFrio(c, `{"t":"erro","texto":"Muitas abas abertas nesta conta."}`)
+		c.envio.FecharCom(codigoMuitasAbas, "muitas abas")
 		return
 	}
 	p := w.Entrar(conta)
@@ -2402,7 +2404,7 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 		"contratos": r.contratosDe(p), "renova": int(math.Ceil(float64(renoEm) / 60_000)),
 		"contratosHoje": contratosHoje, "contratosGrandesHoje": contratosGrandesHoje,
 		"revanchesHoje": w.Desafios.RevanchesHoje(p),
-		"quadros": r.quadrosDe(p), "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
+		"quadros":       r.quadrosDe(p), "plano": plano, "dicas": jogo.Oportunidades(w, p, true), "primeiros": primeiros,
 	}
 	if f := jogo.DadosFolego(w, p); f != nil {
 		mm["folego"] = f
