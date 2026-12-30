@@ -581,6 +581,17 @@ func (r *Rede) DesativarConta(conta, em int64) (int64, error) {
 		}
 	}
 	r.mundo.Desativar(conta)
+	if r.srv != nil {
+		if r.srv.mfa != nil {
+			r.srv.mfa.RevogarDesafiosDaConta(conta)
+		}
+		if r.srv.oauth != nil {
+			r.srv.oauth.RevogarPendentesDaConta(conta)
+		}
+		if r.srv.mcp != nil {
+			r.srv.mcp.AcordarConta(conta)
+		}
+	}
 	return em, nil
 }
 

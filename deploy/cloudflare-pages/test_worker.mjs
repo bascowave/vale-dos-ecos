@@ -154,6 +154,8 @@ async function testarWorkerFetch() {
           origin: 'https://valedosecos.com',
           cookie: '__Host-vale-oidc=tok1',
           'cf-connecting-ip': '198.51.100.42',
+          'x-forwarded-for': '198.51.100.99',
+          'x-real-ip': '198.51.100.98',
           [HEADER_PROXY_IP]: '1.2.3.4',
           [HEADER_PROXY_SEGREDO]: 'forjado',
         },
@@ -166,6 +168,8 @@ async function testarWorkerFetch() {
       assert.equal(capturado.url, 'https://origem.valedosecos.com/auth/google/callback?code=abc&state=xyz');
       assert.equal(capturado.init.redirect, 'manual');
       assert.equal(capturado.init.headers.get('host'), null);
+      assert.equal(capturado.init.headers.get('x-forwarded-for'), null);
+      assert.equal(capturado.init.headers.get('x-real-ip'), null);
       assert.equal(capturado.init.headers.get('origin'), 'https://valedosecos.com');
       assert.equal(capturado.init.headers.get('cookie'), '__Host-vale-oidc=tok1');
       assert.equal(capturado.init.headers.get(HEADER_PROXY_IP), '198.51.100.42');

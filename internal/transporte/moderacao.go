@@ -31,7 +31,7 @@ func ferramentaModerar() map[string]any {
 			"texto":     texto(2000, "Em relatar: o que aconteceu, o que era esperado e os passos para repetir"),
 			"id":        map[string]any{"type": "integer", "minimum": 1, "description": "Em resolver: número do relato"},
 		}},
-		"_meta":       map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:ler", "vale:jogar"}}}},
+		"_meta":       map[string]any{"securitySchemes": []map[string]any{{"type": "oauth2", "scopes": []string{"vale:moderar"}}}},
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false},
 	}
 }
@@ -66,8 +66,19 @@ func linhaVisto(v jogo.VistoJogador) string {
 // moderar atende a ferramenta. Roda fora da trava do mundo; cada operação trava só o que precisa.
 func (m *Mcp) moderar(args map[string]any, conta int64, escopos map[string]bool) toolResult {
 	mundo, md := m.srv.mundo, m.srv.mundo.Moderacao
-	if escopos != nil && !escopos["vale:jogar"] {
-		return erroMCP("Este aplicativo só tem permissão para ver. Conecte de novo e permita jogar.")
+	if m.srv.banco.ExclusaoMarcada(conta) {
+		return erroMCP("Conta desativada.")
+	}
+	if escopos != nil && !escopos["vale:moderar"] {
+		r := erroMCP("Este aplicativo não tem permissão para moderar. Conecte de novo autorizando o escopo vale:moderar.")
+		if m.srv.oauth != nil {
+			r.Meta = map[string]any{
+				"mcp/www_authenticate": []string{
+					fmt.Sprintf(`Bearer resource_metadata="%s", error="insufficient_scope", error_description="Falta a permissao vale:moderar", scope="vale:ler vale:jogar vale:moderar"`, m.srv.oauth.Metadados),
+				},
+			}
+		}
+		return r
 	}
 	op, _ := args["operacao"].(string)
 	if op == "" {

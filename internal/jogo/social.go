@@ -302,6 +302,10 @@ func (b *Banco) VincularIdentidadeSocial(conta int64, provedor, sujeito, email s
 		emailNorm = norm
 	}
 	return b.Transacao(func() error {
+		if b.pg {
+			var existe int64
+			_ = b.queryRow(`SELECT id FROM contas WHERE id = ? FOR UPDATE`, conta).Scan(&existe)
+		}
 		var dono int64
 		err := b.queryRow(`SELECT conta FROM identidades_sociais WHERE provedor = ? AND sujeito = ?`, provedor, sujeito).Scan(&dono)
 		if err == nil {
@@ -345,7 +349,11 @@ func (b *Banco) DesvincularIdentidadeSocial(conta int64, provedor string) (bool,
 	var removeu bool
 	err := b.Transacao(func() error {
 		var temSenha bool
-		if err := b.queryRow(`SELECT tem_senha FROM contas WHERE id = ?`, conta).Scan(&temSenha); err != nil {
+		qConta := `SELECT tem_senha FROM contas WHERE id = ?`
+		if b.pg {
+			qConta += ` FOR UPDATE`
+		}
+		if err := b.queryRow(qConta, conta).Scan(&temSenha); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return nil
 			}
@@ -507,11 +515,29 @@ func (b *Banco) RemoverEmailVerificado(conta int64) error {
 }
 
 // RedefinirSenhaComToken troca a senha da conta usando um token recuperar_senha (passando por NaVez),
-// consome o token atomicamente e invalida todas as sessões ativas da conta.
+// consome o token atomicamente e invalida sessões, dispositivos confiáveis, chave eco_ e tokens OAuth da conta.
 func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, error) {
 	if token == "" {
 		return 0, "", ErrTokenRecuperacaoInvalid
 	}
+	hash := resumo(token)
+	// Deduplica requisições concorrentes com o mesmo token antes de entrar na fila global Argon2id (NaVez).
+	b.redefMu.Lock()
+	if b.redefEmCurso == nil {
+		b.redefEmCurso = map[string]struct{}{}
+	}
+	if _, emVoo := b.redefEmCurso[hash]; emVoo {
+		b.redefMu.Unlock()
+		return 0, "", ErrTokenRecuperacaoInvalid
+	}
+	b.redefEmCurso[hash] = struct{}{}
+	b.redefMu.Unlock()
+	defer func() {
+		b.redefMu.Lock()
+		delete(b.redefEmCurso, hash)
+		b.redefMu.Unlock()
+	}()
+
 	// Checagem prévia rápida evita gastar Argon2id em tokens já inválidos.
 	if _, ok := b.ConsultarTokenRecuperacao(token, TipoRecuperarSenha); !ok {
 		return 0, "", ErrTokenRecuperacaoInvalid
@@ -522,7 +548,6 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 	if err != nil {
 		return 0, "", err
 	}
-	hash := resumo(token)
 	now := agora()
 	var conta int64
 	var nome string
@@ -533,6 +558,10 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 				return ErrTokenRecuperacaoInvalid
 			}
 			return err
+		}
+		if b.pg {
+			var existe int64
+			_ = b.queryRow(`SELECT id FROM contas WHERE id = ? FOR UPDATE`, conta).Scan(&existe)
 		}
 		res, err := b.exec(`UPDATE tokens_recuperacao SET usado_em = ? WHERE token = ? AND tipo = ? AND usado_em IS NULL AND expira > ?`,
 			now, hash, TipoRecuperarSenha, now)
@@ -553,6 +582,12 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 		if _, err := b.exec(`DELETE FROM mfa_dispositivos WHERE conta = ?`, conta); err != nil {
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
+		if _, err := b.exec(`DELETE FROM chaves WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: redefinir senha: %w", err)
+		}
+		if _, err := b.exec(`DELETE FROM oauth_autorizacoes WHERE conta = ?`, conta); err != nil {
+			return fmt.Errorf("banco: redefinir senha: %w", err)
+		}
 		if _, err := b.exec(`DELETE FROM tokens_recuperacao WHERE conta = ? AND usado_em IS NULL`, conta); err != nil {
 			return fmt.Errorf("banco: redefinir senha: %w", err)
 		}
@@ -562,6 +597,8 @@ func (b *Banco) RedefinirSenhaComToken(token, novaSenha string) (int64, string, 
 		return 0, "", err
 	}
 	b.evictSessoesDaConta(conta)
+	b.evictChaveDaConta(conta)
+	b.evictOAuthDaConta(conta)
 	return conta, nome, nil
 }
 

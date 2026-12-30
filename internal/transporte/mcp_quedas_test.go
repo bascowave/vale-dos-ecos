@@ -35,7 +35,7 @@ func TestMCPPlanoNovoContaAQuedaNaoLida(t *testing.T) {
 	}
 	plano := map[string]any{"intencao": "testar", "passos": []any{map[string]any{"acao": "esperar", "segundos": float64(60)}}}
 	executar := func() string {
-		r := m.chamar("executar_plano", plano, conta, nil, false, t.Context())
+		r, _ := m.chamar("executar_plano", plano, conta, nil, false, nil, t.Context())
 		if r.IsError {
 			t.Fatalf("executar_plano: %+v", r.Content)
 		}
@@ -66,7 +66,7 @@ func TestMCPPlanoNovoContaAQuedaNaoLida(t *testing.T) {
 	p.D.Grimorio = map[string]jogo.Plano{"rotina": p.D.Plano.Plano}
 	st.srv.mundo.Evento(p, "evento_cancelado", "Lobo Alfa foi cancelado.")
 	st.srv.mundo.Destravar()
-	r := m.chamar("grimorio", map[string]any{"operacao": "executar", "nome": "rotina"}, conta, nil, false, t.Context())
+	r, _ := m.chamar("grimorio", map[string]any{"operacao": "executar", "nome": "rotina"}, conta, nil, false, nil, t.Context())
 	if s := r.Content[0]["text"].(string); r.IsError || !strings.Contains(s, "Lobo Alfa foi cancelado.") {
 		t.Fatalf("o plano salvo perdeu o cancelamento: %s", s)
 	}

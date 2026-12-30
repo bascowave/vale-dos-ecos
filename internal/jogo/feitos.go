@@ -1117,7 +1117,10 @@ func (f *Feitos) vivo(p *Jogador) *vivoFeitos {
 			pendentes: map[string]pendenciaFeito{},
 			quadrante: -1,
 		}
-		f.vivos[p] = v
+		// Guardar a cópia de leitura deixaria um registro na memória a cada consulta.
+		if !p.leitura {
+			f.vivos[p] = v
+		}
 	}
 	return v
 }

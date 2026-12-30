@@ -12,18 +12,18 @@ import (
 	"sync"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 	"golang.org/x/text/unicode/norm"
 )
 
 const (
-	prazoEstadoOIDC     int64 = 10 * 60_000 // 10 min para completar no Google
-	prazoTicketSocial   int64 = 60_000      // 60 s para handoff same-origin
-	prazoCadastroSocial int64 = 10 * 60_000 // 10 min para escolher nome e visual
-	maxPendentesSocial        = 5000
-	limiteSocial              = 30
+	prazoEstadoOIDC         int64 = 10 * 60_000 // 10 min para completar no Google
+	prazoTicketSocial       int64 = 60_000      // 60 s para handoff same-origin
+	prazoCadastroSocial     int64 = 10 * 60_000 // 10 min para escolher nome e visual
+	maxPendentesSocial            = 5000
+	maxPendentesSocialPorIP       = 20
+	limiteSocial                  = 30
 )
 
 type estadoOIDC struct {
@@ -33,6 +33,7 @@ type estadoOIDC struct {
 	pedidoOAuth  string
 	outro        bool
 	origem       string // "", "excluir"
+	ip           string
 	codeVerifier string
 	nonce        string
 	cookieHash   string
@@ -160,15 +161,51 @@ func (c *ControladorSocial) iniciarEstado(est *estadoOIDC) (state, challenge, co
 	nonce := jogo.NovoToken("", 32)
 	state = jogo.NovoToken("", 32)
 	cookieVal = jogo.NovoToken("", 32)
+	now := c.agora()
 	est.codeVerifier = verifier
 	est.nonce = nonce
 	est.cookieHash = jogo.Resumo(cookieVal)
-	est.ate = c.agora() + prazoEstadoOIDC
+	est.ate = now + prazoEstadoOIDC
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if est.ip != "" {
+		qtdIP := 0
+		var antigoIP string
+		var ateAntigoIP int64
+		for k, v := range c.estados {
+			if v.ate <= now {
+				delete(c.estados, k)
+				continue
+			}
+			if v.ip == est.ip {
+				qtdIP++
+				if antigoIP == "" || v.ate < ateAntigoIP {
+					antigoIP = k
+					ateAntigoIP = v.ate
+				}
+			}
+		}
+		if qtdIP >= maxPendentesSocialPorIP && antigoIP != "" {
+			delete(c.estados, antigoIP)
+		}
+	}
 	if len(c.estados) >= maxPendentesSocial {
-		return "", "", "", false
+		var maisAntigo string
+		var ateAntigo int64
+		for k, v := range c.estados {
+			if v.ate <= now {
+				delete(c.estados, k)
+				continue
+			}
+			if maisAntigo == "" || v.ate < ateAntigo {
+				maisAntigo = k
+				ateAntigo = v.ate
+			}
+		}
+		if len(c.estados) >= maxPendentesSocial && maisAntigo != "" {
+			delete(c.estados, maisAntigo)
+		}
 	}
 	c.estados[state] = est
 	return state, jogo.DesafioPKCE(verifier), cookieVal, true
@@ -196,11 +233,26 @@ func (c *ControladorSocial) consumirEstado(state, cookieVal, provedor string) (*
 
 func (c *ControladorSocial) criarTicket(tk *ticketSocial) (string, bool) {
 	tok := jogo.NovoToken("", 32)
-	tk.ate = c.agora() + prazoTicketSocial
+	now := c.agora()
+	tk.ate = now + prazoTicketSocial
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.tickets) >= maxPendentesSocial {
-		return "", false
+		var maisAntigo string
+		var ateAntigo int64
+		for k, v := range c.tickets {
+			if v.ate <= now {
+				delete(c.tickets, k)
+				continue
+			}
+			if maisAntigo == "" || v.ate < ateAntigo {
+				maisAntigo = k
+				ateAntigo = v.ate
+			}
+		}
+		if len(c.tickets) >= maxPendentesSocial && maisAntigo != "" {
+			delete(c.tickets, maisAntigo)
+		}
 	}
 	c.tickets[tok] = tk
 	return tok, true
@@ -222,16 +274,31 @@ func (c *ControladorSocial) consumirTicket(tok string) (*ticketSocial, bool) {
 
 func (c *ControladorSocial) criarCadastro(provedor, sujeito, email string) (string, bool) {
 	tok := jogo.NovoToken("", 32)
+	now := c.agora()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if len(c.cadastros) >= maxPendentesSocial {
-		return "", false
+		var maisAntigo string
+		var ateAntigo int64
+		for k, v := range c.cadastros {
+			if v.ate <= now {
+				delete(c.cadastros, k)
+				continue
+			}
+			if maisAntigo == "" || v.ate < ateAntigo {
+				maisAntigo = k
+				ateAntigo = v.ate
+			}
+		}
+		if len(c.cadastros) >= maxPendentesSocial && maisAntigo != "" {
+			delete(c.cadastros, maisAntigo)
+		}
 	}
 	c.cadastros[tok] = &cadastroSocial{
 		provedor: provedor,
 		sujeito:  sujeito,
 		email:    email,
-		ate:      c.agora() + prazoCadastroSocial,
+		ate:      now + prazoCadastroSocial,
 	}
 	return tok, true
 }
@@ -539,6 +606,17 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 		if !s.exigirStepUp(w, conta, sessTok, "Confirme o código do autenticador para conectar sua conta "+nomeProvedorSocial(provedor)+".") {
 			return
 		}
+		temSenha, errSenha := s.banco.ContaTemSenha(conta)
+		if errSenha != nil {
+			erroJSON(w, 500, "Erro interno.")
+			return
+		}
+		if temSenha {
+			senhaAtual, _ := j["senhaAtual"].(string)
+			if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
+				return
+			}
+		}
 		contaAlvo = conta
 	case "excluir":
 		if _, conta, ok := s.sessao(req); ok {
@@ -559,6 +637,7 @@ func (s *Servidor) apiSocialIniciar(w http.ResponseWriter, req *http.Request, or
 		pedidoOAuth: pedidoOAuth,
 		outro:       outro,
 		origem:      origemTela,
+		ip:          s.ipDe(req),
 	})
 	if !ok {
 		erroJSON(w, 503, "Pedidos demais agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
@@ -684,12 +763,15 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 		return
 
 	case "vincular":
-		_, contaAtual, okSess := s.sessao(req)
+		sessTok, contaAtual, okSess := s.sessao(req)
 		if !okSess || contaAtual != tk.contaAlvo {
 			erroJSON(w, 401, "Entre de novo para concluir o vínculo.")
 			return
 		}
 		nomeProv := nomeProvedorSocial(tk.provedor)
+		if !s.exigirStepUp(w, contaAtual, sessTok, "Confirme o código do autenticador para concluir a conexão com sua conta "+nomeProv+".") {
+			return
+		}
 		if err := s.banco.VincularIdentidadeSocial(contaAtual, tk.provedor, tk.sujeito, tk.email); err != nil {
 			if errors.Is(err, jogo.ErrIdentidadeJaVinculada) {
 				erroJSON(w, 409, "Essa conta "+nomeProv+" já está ligada a outro personagem ou você já tem uma conta "+nomeProv+" conectada.")
@@ -892,27 +974,8 @@ func (s *Servidor) apiSocialDesvincular(w http.ResponseWriter, req *http.Request
 		return
 	}
 	if temSenha {
-		senhaAtual, okSenha := j["senhaAtual"].(string)
-		if !okSenha || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200 {
-			erroJSON(w, 400, "Informe a senha atual para desconectar.")
-			return
-		}
-		nomeDono, okNome := s.banco.NomeDaConta(conta)
-		if !okNome {
-			erroJSON(w, 401, "Entre de novo.")
-			return
-		}
-		idConf, okConf, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
-		if errors.Is(aerr, jogo.ErrOcupado) {
-			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
-			return
-		}
-		if aerr != nil {
-			erroJSON(w, 500, "Erro interno.")
-			return
-		}
-		if !okConf || idConf != conta {
-			erroJSON(w, 401, "A senha atual não confere.")
+		senhaAtual, _ := j["senhaAtual"].(string)
+		if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
 			return
 		}
 	}

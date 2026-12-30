@@ -116,7 +116,7 @@ func (s *Servidor) responderErroMFA(w http.ResponseWriter, err error) {
 	case errors.Is(err, jogo.ErrMFACodigoReutilizado):
 		erroJSON(w, http.StatusUnauthorized, "Esse código já foi usado. Espere o próximo no aplicativo.")
 	case errors.Is(err, jogo.ErrMFACodigoInvalido):
-		erroJSON(w, http.StatusUnauthorized, "Código inválido. Confira o aplicativo e tente de novo.")
+		erroJSON(w, http.StatusUnauthorized, "Código inválido. Confira e tente de novo.")
 	case errors.Is(err, jogo.ErrMFAJaAtivo):
 		erroJSON(w, http.StatusConflict, "A verificação em duas etapas já está ativa.")
 	case errors.Is(err, jogo.ErrMFANaoAtivo):
@@ -324,22 +324,14 @@ func (s *Servidor) excluirContaAposSenha(w http.ResponseWriter, req *http.Reques
 					erroJSON(w, http.StatusBadRequest, "Código inválido.")
 					return
 				}
-				if s.mfa.ContaBloqueada(conta) {
-					s.responderErroMFA(w, jogo.ErrMFAMuitasTentativas)
-					return
-				}
 				forcarRec, _ := j["recuperacao"].(bool)
-				if _, verr := s.verificarCodigoMFA(conta, codigo, forcarRec); verr != nil {
-					if errors.Is(verr, jogo.ErrMFACodigoInvalido) || errors.Is(verr, jogo.ErrMFACodigoReutilizado) {
-						if s.mfa.RegistrarFalhaConta(conta) {
-							s.responderErroMFA(w, jogo.ErrMFAMuitasTentativas)
-							return
-						}
-					}
+				if verr := s.mfa.ExecutarValidacaoConta(conta, func() error {
+					_, e := s.verificarCodigoMFA(conta, codigo, forcarRec)
+					return e
+				}); verr != nil {
 					s.responderErroMFA(w, verr)
 					return
 				}
-				s.mfa.LimparFalhasConta(conta)
 			} else {
 				if s.cofreMFA == nil {
 					s.responderErroMFA(w, jogo.ErrMFASemCofre)
@@ -491,7 +483,7 @@ func (s *Servidor) confirmarSenhaAtual(w http.ResponseWriter, req *http.Request,
 		return "", false
 	}
 	s.porNome.Esquecer(chaveConta)
-	s.porNome.Esquecer(strings.ToLower(nomeDono))
+	s.porNome.Esquecer(chaveLoginNome(nomeDono))
 	return nomeDono, true
 }
 
@@ -574,18 +566,16 @@ func (s *Servidor) ativarCadastroMFA(w http.ResponseWriter, req *http.Request, t
 		erroJSON(w, http.StatusBadRequest, "Informe o código de 6 dígitos do aplicativo.")
 		return
 	}
-	codigos, err := s.banco.ConfirmarCadastroMFA(conta, codigo, s.cofreMFA, s.agoraTime())
+	var codigos []string
+	err = s.mfa.ExecutarValidacaoConta(conta, func() error {
+		var cerr error
+		codigos, cerr = s.banco.ConfirmarCadastroMFA(conta, codigo, s.cofreMFA, s.agoraTime())
+		return cerr
+	})
 	if err != nil {
-		if errors.Is(err, jogo.ErrMFACodigoInvalido) {
-			if s.mfa.RegistrarFalhaConta(conta) {
-				s.responderErroMFA(w, jogo.ErrMFAMuitasTentativas)
-				return
-			}
-		}
 		s.responderErroMFA(w, err)
 		return
 	}
-	s.mfa.LimparFalhasConta(conta)
 	now := s.agoraMs()
 	_, _ = s.banco.MarcarSessaoMFA(token, now)
 	s.registrarSeguranca(conta, jogo.EventoMFAAtivado, s.rotuloDispositivo(req))
@@ -625,18 +615,16 @@ func (s *Servidor) confirmarStepUpMFA(w http.ResponseWriter, req *http.Request, 
 		erroJSON(w, http.StatusBadRequest, "Informe o código do autenticador.")
 		return
 	}
-	usouRec, err := s.verificarCodigoMFA(conta, codigo, forcarRec)
+	var usouRec bool
+	err = s.mfa.ExecutarValidacaoConta(conta, func() error {
+		var verr error
+		usouRec, verr = s.verificarCodigoMFA(conta, codigo, forcarRec)
+		return verr
+	})
 	if err != nil {
-		if errors.Is(err, jogo.ErrMFACodigoInvalido) || errors.Is(err, jogo.ErrMFACodigoReutilizado) {
-			if s.mfa.RegistrarFalhaConta(conta) {
-				s.responderErroMFA(w, jogo.ErrMFAMuitasTentativas)
-				return
-			}
-		}
 		s.responderErroMFA(w, err)
 		return
 	}
-	s.mfa.LimparFalhasConta(conta)
 	now := s.agoraMs()
 	if _, err := s.banco.MarcarSessaoMFA(token, now); err != nil {
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")

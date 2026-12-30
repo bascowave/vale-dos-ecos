@@ -219,14 +219,12 @@ func TestIntegracaoMFAComGoogleOIDCEmailESemSenha(t *testing.T) {
 	if rStep.StatusCode != 200 {
 		t.Fatalf("confirmar step-up: %d %s", rStep.StatusCode, bStep)
 	}
+	antesEm := envEmail.total()
 	rEmOk, bEmOk := st.req("POST", "/api/conta/email/iniciar", map[string]any{"email": "luna@exemplo.com"}, hdrConf)
 	if rEmOk.StatusCode != 200 {
 		t.Fatalf("adicionar e-mail com step-up: %d %s", rEmOk.StatusCode, bEmOk)
 	}
-	msgVer, okMsg := envEmail.ultimo()
-	if !okMsg {
-		t.Fatal("esperava e-mail de verificação enviado")
-	}
+	msgVer := envEmail.esperarNovo(t, antesEm)
 	tokVer := extrairTokenDoLink(msgVer.Texto, "#verificar=")
 	rConfEm, bConfEm := st.req("POST", "/api/conta/email/confirmar", map[string]any{"token": tokVer}, map[string]string{"Origin": org})
 	if rConfEm.StatusCode != 200 {
@@ -234,11 +232,12 @@ func TestIntegracaoMFAComGoogleOIDCEmailESemSenha(t *testing.T) {
 	}
 
 	// 6. Recuperação de senha por e-mail revoga sessões E navegadores confiáveis, mantendo MFA ativo!
+	antesRec := envEmail.total()
 	rPedRec, bPedRec := st.req("POST", "/api/recuperar/pedir", map[string]any{"identificador": "luna@exemplo.com"}, map[string]string{"Origin": org})
 	if rPedRec.StatusCode != 200 {
 		t.Fatalf("pedir recuperação: %d %s", rPedRec.StatusCode, bPedRec)
 	}
-	msgRec, _ := envEmail.ultimo()
+	msgRec := envEmail.esperarNovo(t, antesRec)
 	tokRec := extrairTokenDoLink(msgRec.Texto, "#redefinir=")
 	rRedef, bRedef := st.req("POST", "/api/recuperar/redefinir", map[string]any{
 		"token":     tokRec,

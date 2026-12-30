@@ -307,41 +307,56 @@ func TestIPDeBorda(t *testing.T) {
 		t.Fatalf("com segredo válido ::ffff: got=%q, esperado 203.0.113.8", got)
 	}
 
-	// Segredo errado -> cai no fallback XFF (ou RemoteAddr se PROXY=0).
+	// Segredo errado -> em modo estrito de borda (segredo != ""), ignora X-Forwarded-For e cai em RemoteAddr.
 	rErrado := novoReq()
 	rErrado.Header.Set(HeaderProxyIP, "203.0.113.7")
 	rErrado.Header.Set(HeaderProxySegredo, "segredo-errado")
-	if got := IPDeBorda(rErrado, true, segredo); got != "172.70.10.2" {
-		t.Fatalf("segredo errado PROXY=1: got=%q, esperado 172.70.10.2", got)
+	if got := IPDeBorda(rErrado, true, segredo); got != "10.0.0.5" {
+		t.Fatalf("segredo errado PROXY=1 (modo estrito): got=%q, esperado 10.0.0.5", got)
 	}
 	if got := IPDeBorda(rErrado, false, segredo); got != "10.0.0.5" {
 		t.Fatalf("segredo errado PROXY=0: got=%q, esperado 10.0.0.5", got)
 	}
 
-	// Cabeçalhos duplicados (header smuggling) são recusados.
+	// Cabeçalhos duplicados (header smuggling) são recusados (cai em RemoteAddr, não XFF).
 	rDup := novoReq()
 	rDup.Header.Add(HeaderProxyIP, "203.0.113.7")
 	rDup.Header.Add(HeaderProxyIP, "203.0.113.8")
 	rDup.Header.Set(HeaderProxySegredo, segredo)
-	if got := IPDeBorda(rDup, true, segredo); got != "172.70.10.2" {
-		t.Fatalf("IP duplicado deveria cair no fallback: got=%q", got)
+	if got := IPDeBorda(rDup, true, segredo); got != "10.0.0.5" {
+		t.Fatalf("IP duplicado deveria cair em RemoteAddr: got=%q", got)
 	}
 	rDupSeg := novoReq()
 	rDupSeg.Header.Set(HeaderProxyIP, "203.0.113.7")
 	rDupSeg.Header.Add(HeaderProxySegredo, segredo)
 	rDupSeg.Header.Add(HeaderProxySegredo, "outro")
-	if got := IPDeBorda(rDupSeg, true, segredo); got != "172.70.10.2" {
-		t.Fatalf("segredo duplicado deveria cair no fallback: got=%q", got)
+	if got := IPDeBorda(rDupSeg, true, segredo); got != "10.0.0.5" {
+		t.Fatalf("segredo duplicado deveria cair em RemoteAddr: got=%q", got)
 	}
 
-	// IP inválido em X-Vale-Client-IP -> cai no fallback.
+	// IP inválido em X-Vale-Client-IP -> cai em RemoteAddr (não XFF).
 	for _, ipInvalido := range []string{"", "nao-e-ip", "1.2.3.4, 5.6.7.8", "1.2.3.4:8080"} {
 		rInv := novoReq()
 		rInv.Header.Set(HeaderProxyIP, ipInvalido)
 		rInv.Header.Set(HeaderProxySegredo, segredo)
-		if got := IPDeBorda(rInv, true, segredo); got != "172.70.10.2" {
-			t.Fatalf("IP inválido %q deveria cair no fallback: got=%q", ipInvalido, got)
+		if got := IPDeBorda(rInv, true, segredo); got != "10.0.0.5" {
+			t.Fatalf("IP inválido %q deveria cair em RemoteAddr: got=%q", ipInvalido, got)
 		}
+	}
+
+	// Multi-header X-Forwarded-For sem segredo: lê o último cabeçalho válido (nunca o primeiro forjado) e recusa não-IP.
+	rMulti := httptest.NewRequest("POST", "https://origem.valedosecos.com/api/entrar", nil)
+	rMulti.RemoteAddr = "10.0.0.5:43210"
+	rMulti.Header.Add("X-Forwarded-For", "198.51.100.99")
+	rMulti.Header.Add("X-Forwarded-For", "203.0.113.7")
+	if got := IPDeBorda(rMulti, true, ""); got != "203.0.113.7" {
+		t.Fatalf("multi-header XFF: got=%q, esperado 203.0.113.7", got)
+	}
+	rLixo := httptest.NewRequest("POST", "https://origem.valedosecos.com/api/entrar", nil)
+	rLixo.RemoteAddr = "10.0.0.5:43210"
+	rLixo.Header.Add("X-Forwarded-For", "198.51.100.99, nao-eh-ip")
+	if got := IPDeBorda(rLixo, true, ""); got != "10.0.0.5" {
+		t.Fatalf("XFF com lixo no fim deveria cair em RemoteAddr: got=%q", got)
 	}
 }
 

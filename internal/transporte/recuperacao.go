@@ -73,27 +73,13 @@ func (s *Servidor) apiEmailIniciar(w http.ResponseWriter, req *http.Request, tok
 		return
 	}
 	if est.TemSenha {
-		senhaAtual, okSenha := j["senhaAtual"].(string)
-		if !okSenha || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200 {
-			erroJSON(w, 400, "Informe a senha atual para confirmar.")
-			return
-		}
-		idConf, okConf, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
-		if errors.Is(aerr, jogo.ErrOcupado) {
-			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
-			return
-		}
-		if aerr != nil {
-			erroJSON(w, 500, "Erro interno.")
-			return
-		}
-		if !okConf || idConf != conta {
-			erroJSON(w, 401, "A senha atual não confere.")
+		senhaAtual, _ := j["senhaAtual"].(string)
+		if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
 			return
 		}
 	}
 
-	// Não vaza se o e-mail já pertence a outra conta.
+	// Não vaza se o e-mail já pertence a outra conta (envio assíncrono evita oráculo de tempo).
 	if s.banco.EmailVerificadoEmUso(emailNorm, conta) {
 		responderJSON(w, 200, map[string]any{"ok": true, "mensagem": msgVerificacaoNeutra})
 		return
@@ -104,11 +90,7 @@ func (s *Servidor) apiEmailIniciar(w http.ResponseWriter, req *http.Request, tok
 		return
 	}
 	link := s.urlPublica + "/recuperar#verificar=" + tok
-	if err := s.email.Enviar(req.Context(), MontarEmailVerificacao(nomeDono, emailNorm, link)); err != nil {
-		fmt.Fprintf(os.Stderr, "Erro ao enviar e-mail de verificação: %v\n", err)
-		erroJSON(w, 502, "Não foi possível enviar o e-mail agora. Tente de novo em instantes.")
-		return
-	}
+	s.enfileirarEmail(MontarEmailVerificacao(nomeDono, emailNorm, link), "verificação")
 	responderJSON(w, 200, map[string]any{"ok": true, "mensagem": msgVerificacaoNeutra})
 }
 
@@ -172,27 +154,8 @@ func (s *Servidor) apiEmailRemover(w http.ResponseWriter, req *http.Request, tok
 		return
 	}
 	if temSenha {
-		senhaAtual, okSenha := j["senhaAtual"].(string)
-		if !okSenha || senhaAtual == "" || utf8.RuneCountInString(senhaAtual) > 200 {
-			erroJSON(w, 400, "Informe a senha atual para remover o e-mail.")
-			return
-		}
-		nomeDono, okNome := s.banco.NomeDaConta(conta)
-		if !okNome {
-			erroJSON(w, 401, "Entre de novo.")
-			return
-		}
-		idConf, okConf, aerr := s.banco.ConferirSenha(nomeDono, senhaAtual)
-		if errors.Is(aerr, jogo.ErrOcupado) {
-			erroJSON(w, 503, "Muita gente entrando agora. Tente de novo em instantes.", map[string]string{"retry-after": "5"})
-			return
-		}
-		if aerr != nil {
-			erroJSON(w, 500, "Erro interno.")
-			return
-		}
-		if !okConf || idConf != conta {
-			erroJSON(w, 401, "A senha atual não confere.")
+		senhaAtual, _ := j["senhaAtual"].(string)
+		if _, ok := s.confirmarSenhaAtual(w, req, conta, senhaAtual); !ok {
 			return
 		}
 	}
@@ -266,9 +229,7 @@ func (s *Servidor) apiRecuperarPedir(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	link := s.urlPublica + "/recuperar#redefinir=" + tok
-	if err := s.email.Enviar(req.Context(), MontarEmailRecuperacao(nome, emailDest, link)); err != nil {
-		fmt.Fprintf(os.Stderr, "Erro ao enviar e-mail de recuperação: %v\n", err)
-	}
+	s.enfileirarEmail(MontarEmailRecuperacao(nome, emailDest, link), "recuperação")
 	responderNeutro()
 }
 
@@ -324,10 +285,20 @@ func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Reques
 		return
 	}
 
-	// Expulsa imediatamente todas as abas WebSocket da conta, preservando chaves Eco e apps OAuth.
-	// RedefinirSenhaComToken já revogou sessoes e mfa_dispositivos no banco.
+	// Expulsa imediatamente todas as abas WebSocket da conta, invalida desafios MFA/códigos OAuth pendentes
+	// e dispensa agentes ativos (RedefinirSenhaComToken já revogou sessões, dispositivos, chaves eco_ e OAuth).
 	s.rede.EncerrarSessoesDaConta(conta, "")
-	s.porNome.Esquecer(strings.ToLower(nome))
+	s.mfa.RevogarDesafiosDaConta(conta)
+	if s.oauth != nil {
+		s.oauth.RevogarPendentesDaConta(conta)
+	}
+	s.mundo.Travar()
+	if p := s.mundo.Jogadores[conta]; p != nil {
+		s.mundo.DispensarAgente(p)
+	}
+	s.mundo.Destravar()
+	s.mcp.AcordarConta(conta)
+	s.porNome.Esquecer(chaveLoginNome(nome))
 	s.porNome.Esquecer("senha|" + strconv.FormatInt(conta, 10))
 	s.registrarSeguranca(conta, jogo.EventoSenhaRecuperada, s.rotuloDispositivo(req))
 	if origem == "propria" && s.cookies.LerConfianca(req) != "" {

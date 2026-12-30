@@ -45,6 +45,23 @@ func (f *enviadorFake) total() int {
 	return len(f.enviados)
 }
 
+func (f *enviadorFake) esperarNovo(t *testing.T, antes int) MensagemEmail {
+	t.Helper()
+	prazo := time.Now().Add(2 * time.Second)
+	for time.Now().Before(prazo) {
+		f.mu.Lock()
+		if len(f.enviados) > antes {
+			msg := f.enviados[len(f.enviados)-1]
+			f.mu.Unlock()
+			return msg
+		}
+		f.mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("e-mail não chegou na fila assíncrona (antes=%d, atual=%d)", antes, f.total())
+	return MensagemEmail{}
+}
+
 func extrairTokenDoLink(texto, marcador string) string {
 	idx := strings.Index(texto, marcador)
 	if idx < 0 {
@@ -259,14 +276,15 @@ func TestEmailVerificadoERecuperacaoSenhaFluxoCompleto(t *testing.T) {
 		t.Fatalf("senhaAtual errada deveria dar 401, deu %d", rErrS.StatusCode)
 	}
 
+	antesVer := fake.total()
 	rIni, bIni := st.req("POST", "/api/conta/email/iniciar", map[string]any{
 		"email": "Clara@Exemplo.COM", "senhaAtual": "senha inicial clara 2026",
 	}, map[string]string{"Origin": org, "Cookie": cookieClara})
 	if rIni.StatusCode != 200 {
 		t.Fatalf("iniciar verificação de e-mail: %d %s", rIni.StatusCode, bIni)
 	}
-	msgVer, ok := fake.ultimo()
-	if !ok || msgVer.Para != "clara@exemplo.com" {
+	msgVer := fake.esperarNovo(t, antesVer)
+	if msgVer.Para != "clara@exemplo.com" {
 		t.Fatalf("e-mail de verificação não enviado: %+v", msgVer)
 	}
 	tokVer := extrairTokenDoLink(msgVer.Texto, "/recuperar#verificar=")
@@ -292,11 +310,12 @@ func TestEmailVerificadoERecuperacaoSenhaFluxoCompleto(t *testing.T) {
 	}
 
 	// Pedido de recuperação pelo nome do personagem envia link para o e-mail verificado.
+	antesRec := fake.total()
 	rPed, bPed := st.req("POST", "/api/recuperar/pedir", map[string]any{"identificador": "ClaraRec"}, map[string]string{"Origin": org})
 	if rPed.StatusCode != 200 {
 		t.Fatalf("pedir recuperação: %d %s", rPed.StatusCode, bPed)
 	}
-	msgRec, _ := fake.ultimo()
+	msgRec := fake.esperarNovo(t, antesRec)
 	tokRec := extrairTokenDoLink(msgRec.Texto, "/recuperar#redefinir=")
 	if tokRec == "" || msgRec.Para != "clara@exemplo.com" {
 		t.Fatalf("e-mail de recuperação inválido: %+v", msgRec)
@@ -307,7 +326,7 @@ func TestEmailVerificadoERecuperacaoSenhaFluxoCompleto(t *testing.T) {
 		t.Fatalf("senha fraca deveria dar 400, deu %d", rFraca.StatusCode)
 	}
 
-	// Redefinição válida troca a senha, derruba sessão e WebSocket imediatamente e preserva chave MCP.
+	// Redefinição válida troca a senha, derruba sessão, WebSocket, chave MCP e tokens OAuth imediatamente.
 	rRed, bRed := st.req("POST", "/api/recuperar/redefinir", map[string]any{"token": tokRec, "novaSenha": "nova senha forte da clara"}, map[string]string{"Origin": org})
 	if rRed.StatusCode != 200 || !strings.Contains(string(bRed), `"ClaraRec"`) {
 		t.Fatalf("redefinir senha: %d %s", rRed.StatusCode, bRed)
@@ -318,8 +337,8 @@ func TestEmailVerificadoERecuperacaoSenhaFluxoCompleto(t *testing.T) {
 	if rReusoRec, _ := st.req("POST", "/api/recuperar/redefinir", map[string]any{"token": tokRec, "novaSenha": "outra senha qualquer 99"}, map[string]string{"Origin": org}); rReusoRec.StatusCode != 410 {
 		t.Fatalf("reuso de recuperação deveria dar 410, deu %d", rReusoRec.StatusCode)
 	}
-	if _, okCh := st.srv.banco.ContaDaChave(chaveMCP); !okCh {
-		t.Fatal("chave MCP não deveria ser derrubada pela recuperação de senha")
+	if _, okCh := st.srv.banco.ContaDaChave(chaveMCP); okCh {
+		t.Fatal("chave MCP deveria ser revogada pela recuperação de senha")
 	}
 	// Login com nova senha funciona; senha antiga falha.
 	if rAnt, _ := st.req("POST", "/api/entrar", map[string]any{"nome": "ClaraRec", "senha": "senha inicial clara 2026"}, map[string]string{"Origin": org}); rAnt.StatusCode != 401 {

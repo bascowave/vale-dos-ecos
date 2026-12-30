@@ -92,8 +92,9 @@ type Mcp struct {
 	cursoresEm         map[int64]int64 // timestamp da última consulta do cursor (sob a trava do mundo)
 	baldes             map[int64]*baldeChamadas
 	erros              map[int64]*baldeChamadas
-	aguardando         map[int64]bool // no máximo 1 aguardar simultâneo por conta (protegido por mu)
-	mu                 sync.Mutex     // protege baldes, erros e aguardando (lido fora da trava do mundo)
+	aguardando         map[int64]bool   // no máximo 1 aguardar simultâneo por conta (protegido por mu)
+	esperas            map[int64]func() // callback para acordar aguardar em voo da conta (protegido por mu)
+	mu                 sync.Mutex       // protege baldes, erros, aguardando e esperas (lido fora da trava do mundo)
 	toolsListSemFolego json.RawMessage
 	toolsListComFolego json.RawMessage
 	toolsModSemFolego  json.RawMessage // o mesmo catálogo, com a ferramenta moderar
@@ -121,6 +122,7 @@ func NewMcp(s *Servidor) *Mcp {
 		baldes:             map[int64]*baldeChamadas{},
 		erros:              map[int64]*baldeChamadas{},
 		aguardando:         map[int64]bool{},
+		esperas:            map[int64]func(){},
 		toolsListSemFolego: toolsSem,
 		toolsListComFolego: toolsCom,
 		toolsModSemFolego:  modSem,
@@ -240,6 +242,20 @@ func (m *Mcp) varrerExpirados(agora int64) {
 	m.srv.mundo.Destravar()
 }
 
+// AcordarConta interrompe imediatamente qualquer aguardar em andamento para a conta
+// (ex.: revogação de chave eco_, revogação OAuth, exclusão de conta ou encerramento).
+func (m *Mcp) AcordarConta(conta int64) {
+	if m == nil || conta == 0 {
+		return
+	}
+	m.mu.Lock()
+	fn := m.esperas[conta]
+	m.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+}
+
 // ServeHTTP atende POST /mcp (JSON-RPC 2.0, objeto único ou lote).
 func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	negar := func(status int, msg string, extra map[string]string) {
@@ -266,6 +282,7 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	var conta int64
 	var ok bool
 	var escopos map[string]bool
+	var viaOAuth bool
 	if len(chave) >= 36 && len(chave) <= 68 {
 		switch {
 		case reChaveMCP.MatchString(chave):
@@ -274,9 +291,13 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			if ac := m.srv.oauth.Acesso(chave); ac != nil {
 				conta = ac.Conta
 				escopos = ac.Escopos
+				viaOAuth = true
 				ok = true
 			}
 		}
+	}
+	if ok && m.srv.banco.ExclusaoMarcada(conta) {
+		ok = false
 	}
 	if !ok {
 		// Só quem falhou conta e é barrado: vários agentes podem sair pelo mesmo IP (conectores hospedados).
@@ -293,6 +314,20 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		negar(http.StatusUnauthorized, "Chave de agente ausente ou inválida. Gere uma no painel \"Eco\" do jogo e envie em Authorization: Bearer <chave>.", map[string]string{"www-authenticate": www})
 		return
+	}
+	validarCred := func() bool {
+		if m.srv.banco.ExclusaoMarcada(conta) {
+			return false
+		}
+		if viaOAuth {
+			if m.srv.oauth == nil {
+				return false
+			}
+			ac := m.srv.oauth.Acesso(chave)
+			return ac != nil && ac.Conta == conta
+		}
+		id, okCh := m.srv.banco.ContaDaChave(chave)
+		return okCh && id == conta
 	}
 	agora := m.srv.agoraMs()
 	if esgotado, retrySeg := m.taxaEsgotada(conta, agora); esgotado {
@@ -340,7 +375,16 @@ func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	emLote := len(msgs) > 1
 	respostas := []any{}
 	for _, item := range msgs {
-		if resp := m.despachar(item, conta, escopos, emLote, ctxReq); resp != nil {
+		resp, statusHTTP := m.despachar(item, conta, escopos, emLote, validarCred, ctxReq)
+		if statusHTTP == http.StatusUnauthorized {
+			negar(http.StatusUnauthorized, "Acesso revogado ou conta desativada.", nil)
+			return
+		}
+		if statusHTTP == http.StatusServiceUnavailable {
+			negar(http.StatusServiceUnavailable, "Servidor reiniciando.", map[string]string{"retry-after": "5"})
+			return
+		}
+		if resp != nil {
 			respostas = append(respostas, resp)
 		}
 	}
@@ -383,23 +427,24 @@ func rpcResultado(id any, resultado any) map[string]any {
 }
 
 // despachar processa uma mensagem JSON-RPC; nil = notificação sem resposta.
-func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, emLote bool, ctx context.Context) any {
+// statusHTTP != 0 sinaliza corte de transporte (401 credencial revogada em voo, 503 desligamento).
+func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, emLote bool, validarCred func() bool, ctx context.Context) (any, int) {
 	obj, ok := item.(map[string]any)
 	if !ok {
-		return rpcErro(nil, -32600, "Pedido inválido.")
+		return rpcErro(nil, -32600, "Pedido inválido."), 0
 	}
 	if v, tem := obj["jsonrpc"]; tem {
 		if s, ok := v.(string); !ok || s != "2.0" {
-			return rpcErro(obj["id"], -32600, "jsonrpc deve ser \"2.0\".")
+			return rpcErro(obj["id"], -32600, "jsonrpc deve ser \"2.0\"."), 0
 		}
 	}
 	metodo, _ := obj["method"].(string)
 	if metodo == "" {
-		return rpcErro(obj["id"], -32600, "Falta method.")
+		return rpcErro(obj["id"], -32600, "Falta method."), 0
 	}
 	id, temId := obj["id"]
 	if !temId || strings.HasPrefix(metodo, "notifications/") {
-		return nil // notificação: sem resposta
+		return nil, 0 // notificação: sem resposta
 	}
 	params, _ := obj["params"].(map[string]any)
 	switch metodo {
@@ -413,40 +458,45 @@ func (m *Mcp) despachar(item any, conta int64, escopos map[string]bool, emLote b
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "vale-dos-ecos", "version": "0.1.0"},
 			"instructions":    instrucoesMCP,
-		})
+		}), 0
 	case "ping":
-		return rpcResultado(id, map[string]any{})
+		return rpcResultado(id, map[string]any{}), 0
 	case "tools/list":
 		m.srv.mundo.Travar()
 		comFolego := m.srv.mundo.Folego
 		m.srv.mundo.Destravar()
-		if m.srv.mundo.Moderacao.Tem(conta) {
+		podeModerar := m.srv.mundo.Moderacao.Tem(conta) && (escopos == nil || escopos["vale:moderar"])
+		if podeModerar {
 			if comFolego {
-				return rpcResultado(id, m.toolsModComFolego)
+				return rpcResultado(id, m.toolsModComFolego), 0
 			}
-			return rpcResultado(id, m.toolsModSemFolego)
+			return rpcResultado(id, m.toolsModSemFolego), 0
 		}
 		if comFolego {
-			return rpcResultado(id, m.toolsListComFolego)
+			return rpcResultado(id, m.toolsListComFolego), 0
 		}
-		return rpcResultado(id, m.toolsListSemFolego)
+		return rpcResultado(id, m.toolsListSemFolego), 0
 	case "tools/call":
 		nome, _ := params["name"].(string)
 		args, _ := params["arguments"].(map[string]any)
 		if args == nil {
 			args = map[string]any{}
 		}
-		return rpcResultado(id, m.chamar(nome, args, conta, escopos, emLote, ctx))
+		res, statusHTTP := m.chamar(nome, args, conta, escopos, emLote, validarCred, ctx)
+		if statusHTTP != 0 {
+			return nil, statusHTTP
+		}
+		return rpcResultado(id, res), 0
 	case "resources/list":
-		return rpcResultado(id, map[string]any{"resources": []any{}})
+		return rpcResultado(id, map[string]any{"resources": []any{}}), 0
 	case "resources/templates/list":
-		return rpcResultado(id, map[string]any{"resourceTemplates": []any{}})
+		return rpcResultado(id, map[string]any{"resourceTemplates": []any{}}), 0
 	case "prompts/list":
-		return rpcResultado(id, map[string]any{"prompts": []any{}})
+		return rpcResultado(id, map[string]any{"prompts": []any{}}), 0
 	case "logging/setLevel":
-		return rpcResultado(id, map[string]any{})
+		return rpcResultado(id, map[string]any{}), 0
 	default:
-		return rpcErro(id, -32601, "Método não encontrado: "+metodo)
+		return rpcErro(id, -32601, "Método não encontrado: "+metodo), 0
 	}
 }
 
@@ -619,20 +669,21 @@ func (m *Mcp) situacao(p *jogo.Jogador) string {
 var errSemPersonagem = errors.New("Não consegui abrir seu personagem.")
 
 // chamar executa uma ferramenta pelo nome.
-func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[string]bool, emLote bool, ctx context.Context) (saida toolResult) {
+func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[string]bool, emLote bool, validarCred func() bool, ctx context.Context) (saida toolResult, statusHTTP int) {
+	somenteLeitura := escopos != nil && !escopos["vale:jogar"]
 	if nome == "aguardar" {
 		if emLote {
-			return erroMCP("aguardar não pode ser enviado em lote; envie em uma chamada separada.")
+			return erroMCP("aguardar não pode ser enviado em lote; envie em uma chamada separada."), 0
 		}
-		return m.toolAguardar(args, conta, ctx)
+		return m.toolAguardar(args, conta, somenteLeitura, validarCred, ctx)
 	}
 	if nome == "moderar" && m.srv.mundo.Moderacao.Tem(conta) {
-		return m.moderar(args, conta, escopos)
+		return m.moderar(args, conta, escopos), 0
 	}
 	// Leituras que fazem consultas SQL no banco rodam fora da trava global do tick.
 	if nome == "conquistas" {
 		if op, _ := args["operacao"].(string); op == "ranking" {
-			return m.toolConquistasRanking(args, conta)
+			return m.toolConquistasRanking(args, conta, somenteLeitura), 0
 		}
 		if f := m.srv.mundo.Feitos; f != nil && f.Mostra() {
 			m.srv.mundo.Travar()
@@ -644,14 +695,14 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 	if nome == "eventos" {
 		switch op, _ := args["operacao"].(string); op {
 		case "ranking":
-			return m.toolEventosRanking(args, conta)
+			return m.toolEventosRanking(args, conta, somenteLeitura), 0
 		case "resultados":
-			return m.toolEventosResultados(conta)
+			return m.toolEventosResultados(conta, somenteLeitura), 0
 		}
 	}
 	if nome == "mercado" {
 		if op, _ := args["operacao"].(string); op == "listar" || op == "minhas" {
-			return m.toolMercadoLeitura(op, args, conta)
+			return m.toolMercadoLeitura(op, args, conta, somenteLeitura), 0
 		}
 	}
 	var ofertasConferir []jogo.Oferta
@@ -677,6 +728,17 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			panic(errSemPersonagem)
 		}
 		p.AgenteEm = mundo.Agora
+		return p
+	}
+	// verEu atende leituras sem materializar personagem offline nem alterar AgenteEm quando o token é só vale:ler.
+	verEu := func() *jogo.Jogador {
+		if !somenteLeitura {
+			return eu()
+		}
+		p, _ := mundo.JogadorLeitura(conta)
+		if p == nil {
+			panic(errSemPersonagem)
+		}
 		return p
 	}
 	// agir é como eu, mas recusa quando falta escopo OAuth ou o humano está no comando.
@@ -707,7 +769,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 
 	switch nome {
 	case "observar":
-		p := eu()
+		p := verEu()
 		partes := []string{jogo.Observar(mundo, p) + m.andamento(p)}
 		if mundo.Eventos != nil {
 			partes = append(partes, jogo.LinhaDeEventos(mundo, p))
@@ -715,33 +777,35 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if c := m.conversa(p); c != "" {
 			partes = append(partes, c)
 		}
-		m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
-		return comDadosMCP(strings.Join(partes, "\n"), jogo.DadosObservar(mundo, p, m.cursores[p.D.ID]))
+		if !somenteLeitura {
+			m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
+		}
+		return comDadosMCP(strings.Join(partes, "\n"), jogo.DadosObservar(mundo, p, m.cursores[p.D.ID])), 0
 
 	case "guia":
 		tema, ok := args["tema"].(string)
 		if !ok || !contemTexto(jogo.TEMAS, tema) {
-			return erroMCP("tema inválido; opções: " + strings.Join(jogo.TEMAS, ", "))
+			return erroMCP("tema inválido; opções: " + strings.Join(jogo.TEMAS, ", ")), 0
 		}
-		txt := jogo.Guia(mundo, eu(), tema)
+		txt := jogo.Guia(mundo, verEu(), tema)
 		if tema == "planos" && mundo.Eventos != nil {
 			txt += guiaEventos
 		}
 		if tema == "planos" && mundo.Masmorra != nil {
 			txt += guiaMasmorras
 		}
-		return textoMCP(txt)
+		return textoMCP(txt), 0
 
 	case "objetivos":
-		j := jogo.Planejar(mundo, eu())
-		return comDadosMCP(jogo.ResumirPlanejamento(j), jogo.DadosObjetivos(j))
+		j := jogo.Planejar(mundo, verEu())
+		return comDadosMCP(jogo.ResumirPlanejamento(j), jogo.DadosObjetivos(j)), 0
 
 	case "conferir_plano":
 		plano, msgErro := parsePlanoConferir(args)
 		if msgErro != "" {
-			return erroMCP(msgErro)
+			return erroMCP(msgErro), 0
 		}
-		_, erros, avisos, conf := mundo.ConferirPlanoComOfertas(eu(), *plano, ofertasConferir)
+		_, erros, avisos, conf := mundo.ConferirPlanoComOfertas(verEu(), *plano, ofertasConferir)
 		linhas := []string{"O plano pode começar."}
 		if len(erros) > 0 {
 			linhas = append([]string{"O plano não começaria:"}, erros...)
@@ -752,12 +816,12 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				linhas = append(linhas, "- "+a)
 			}
 		}
-		return comDadosMCP(strings.Join(linhas, "\n"), jogo.DadosConferir(erros, avisos, conf))
+		return comDadosMCP(strings.Join(linhas, "\n"), jogo.DadosConferir(erros, avisos, conf)), 0
 
 	case "executar_plano":
 		plano, instintos, msgErro := parsePlanoAgente(args)
 		if msgErro != "" {
-			return erroMCP(msgErro)
+			return erroMCP(msgErro), 0
 		}
 		return agir(func(p *jogo.Jogador) toolResult {
 			var r jogo.Resultado
@@ -788,37 +852,37 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				Avisos:   avisos,
 				Plano:    jogo.DadosPlano(mundo, p),
 			})
-		})
+		}), 0
 
 	case "parar":
 		return agir(func(p *jogo.Jogador) toolResult {
 			mundo.Parar(p)
 			return textoMCP("Personagem parado.")
-		})
+		}), 0
 
 	case "falar":
 		texto, ok := args["texto"].(string)
 		if !ok || utf8.RuneCountInString(texto) < 1 || utf8.RuneCountInString(texto) > 200 {
-			return erroMCP("texto deve ter de 1 a 200 caracteres.")
+			return erroMCP("texto deve ter de 1 a 200 caracteres."), 0
 		}
 		canal := "vale"
 		if v, tem := args["canal"]; tem {
 			s, ok := v.(string)
 			if !ok || (s != "vale" && s != "grupo") {
-				return erroMCP("canal deve ser \"vale\" ou \"grupo\".")
+				return erroMCP("canal deve ser \"vale\" ou \"grupo\"."), 0
 			}
 			canal = s
 		}
 		return agir(func(p *jogo.Jogador) toolResult {
 			return responder(mundo.Falar(p, texto, true, canal == "grupo"), "Mensagem enviada.")
-		})
+		}), 0
 
 	case "grupo":
 		op, _ := args["operacao"].(string)
 		switch op {
 		case "ver", "convidar", "aceitar", "recusar", "sair", "expulsar":
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 		ver := func(p *jogo.Jogador) toolResult {
 			linhas := jogo.ResumirGrupo(mundo, p)
@@ -828,13 +892,13 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			return textoMCP(strings.Join(linhas, "\n"))
 		}
 		if op == "ver" {
-			return ver(eu())
+			return ver(verEu()), 0
 		}
 		var nome string
 		if v, tem := args["nome"]; tem {
 			s, ok := v.(string)
 			if !ok || utf8.RuneCountInString(s) < 1 || utf8.RuneCountInString(s) > 16 {
-				return erroMCP("nome deve ter de 1 a 16 caracteres.")
+				return erroMCP("nome deve ter de 1 a 16 caracteres."), 0
 			}
 			nome = s
 		}
@@ -871,25 +935,25 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				return textoMCP(fmt.Sprintf("Convite enviado a %s; vale por 2 minutos. Use aguardar para saber a resposta.", nome))
 			}
 			return ver(p)
-		})
+		}), 0
 
 	case "mercado":
 		op, _ := args["operacao"].(string)
 		switch op {
 		case "anunciar", "encomendar", "fechar", "cancelar":
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 		var item string
 		if v, tem := args["item"]; tem {
 			s, ok := v.(string)
 			if !ok || utf8.RuneCountInString(s) > 40 {
-				return erroMCP("item inválido.")
+				return erroMCP("item inválido."), 0
 			}
 			if s != "" {
 				id, achou := jogo.Resolver(jogo.ITENS, s)
 				if !achou {
-					return erroMCP(fmt.Sprintf("Item %q não existe; veja guia(tema: \"itens\").", s))
+					return erroMCP(fmt.Sprintf("Item %q não existe; veja guia(tema: \"itens\").", s)), 0
 				}
 				item = id
 			}
@@ -946,30 +1010,30 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				return textoMCP("")
 			}
 			return erroMCP(r.Erro)
-		})
+		}), 0
 
 	case "contratos":
 		op, _ := args["operacao"].(string)
 		switch op {
 		case "ver", "aceitar", "desistir", "aceitar_missao":
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 		if op == "ver" {
-			return textoMCP(jogo.VerQuadros(mundo, eu()))
+			return textoMCP(jogo.VerQuadros(mundo, verEu())), 0
 		}
 		var contrato *int64
 		if v, tem := args["contrato"]; tem {
 			n, ok := inteiroDe(v)
 			if !ok {
-				return erroMCP("contrato deve ser inteiro.")
+				return erroMCP("contrato deve ser inteiro."), 0
 			}
 			c := int64(n)
 			contrato = &c
 		}
 		quadro, _ := args["quadro"].(string)
 		if utf8.RuneCountInString(quadro) > 40 {
-			return erroMCP("quadro inválido.")
+			return erroMCP("quadro inválido."), 0
 		}
 		return agir(func(p *jogo.Jogador) toolResult {
 			var r jogo.Resultado
@@ -995,33 +1059,33 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				return textoMCP("")
 			}
 			return erroMCP(r.Erro)
-		})
+		}), 0
 
 	case "grimorio":
 		op, _ := args["operacao"].(string)
 		switch op {
 		case "listar", "salvar", "executar", "apagar":
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 		var nome string
 		if v, tem := args["nome"]; tem {
 			s, ok := v.(string)
 			if !ok || utf8.RuneCountInString(s) < 1 || utf8.RuneCountInString(s) > 40 {
-				return erroMCP("nome deve ter de 1 a 40 caracteres.")
+				return erroMCP("nome deve ter de 1 a 40 caracteres."), 0
 			}
 			nome = s
 		}
-		p := eu()
-		g := p.D.Grimorio
 		if op == "listar" {
+			p := verEu()
+			g := p.D.Grimorio
 			chaves := make([]string, 0, len(g))
 			for n := range g {
 				chaves = append(chaves, n)
 			}
 			sort.Strings(chaves)
 			if len(chaves) == 0 {
-				return textoMCP("Grimório vazio.")
+				return textoMCP("Grimório vazio."), 0
 			}
 			linhas := make([]string, 0, len(chaves))
 			for _, n := range chaves {
@@ -1029,10 +1093,10 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				passos, _ := json.Marshal(pl.Passos)
 				linhas = append(linhas, fmt.Sprintf("%q: %s, repetir %d", n, passos, pl.Repetir))
 			}
-			return textoMCP(strings.Join(linhas, "\n"))
+			return textoMCP(strings.Join(linhas, "\n")), 0
 		}
 		if nome == "" {
-			return erroMCP("Informe o nome do plano.")
+			return erroMCP("Informe o nome do plano."), 0
 		}
 		if op == "salvar" {
 			return agir(func(p *jogo.Jogador) toolResult {
@@ -1047,29 +1111,28 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				}
 				passos, _ := json.Marshal(pl.Passos)
 				return textoMCP(fmt.Sprintf("Guardado %q: %s, repetir %d.", nome, passos, pl.Repetir))
-			})
+			}), 0
 		}
-		pl, tem := g[nome]
-		if !tem {
-			chaves := make([]string, 0, len(g))
-			for n := range g {
-				chaves = append(chaves, n)
+		return agir(func(p *jogo.Jogador) toolResult {
+			g := p.D.Grimorio
+			pl, tem := g[nome]
+			if !tem {
+				chaves := make([]string, 0, len(g))
+				for n := range g {
+					chaves = append(chaves, n)
+				}
+				sort.Strings(chaves)
+				salvos := "nenhum"
+				if len(chaves) > 0 {
+					salvos = strings.Join(chaves, ", ")
+				}
+				return erroMCP(fmt.Sprintf("Não há plano %q. Salvos: %s.", nome, salvos))
 			}
-			sort.Strings(chaves)
-			salvos := "nenhum"
-			if len(chaves) > 0 {
-				salvos = strings.Join(chaves, ", ")
-			}
-			return erroMCP(fmt.Sprintf("Não há plano %q. Salvos: %s.", nome, salvos))
-		}
-		if op == "apagar" {
-			return agir(func(p *jogo.Jogador) toolResult {
+			if op == "apagar" {
 				delete(p.D.Grimorio, nome)
 				jogo.MarcarEuSujo(p, jogo.EuGrimorio)
 				return textoMCP(fmt.Sprintf("Plano %q apagado.", nome))
-			})
-		}
-		return agir(func(p *jogo.Jogador) toolResult {
+			}
 			copia := pl
 			copia.Nome = &nome
 			r := mundo.IniciarPlano(p, copia, "agente")
@@ -1077,19 +1140,19 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				return erroMCP(r.Erro)
 			}
 			return textoMCP(strings.Join(m.comecarPlano(p), "\n"))
-		})
+		}), 0
 
 	case "conquistas":
 		f := mundo.Feitos
 		if f == nil || !f.Mostra() {
-			return erroMCP("Conquistas estão desligadas neste servidor.")
+			return erroMCP("Conquistas estão desligadas neste servidor."), 0
 		}
-		p := eu()
+		p := verEu()
 		op := "proximas"
 		if v, tem := args["operacao"]; tem {
 			s, ok := v.(string)
 			if !ok {
-				return erroMCP("operacao inválida.")
+				return erroMCP("operacao inválida."), 0
 			}
 			if s != "" {
 				op = s
@@ -1098,17 +1161,17 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		switch op {
 		case "proximas", "obtidas", "todas":
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 		var familia jogo.Familia
 		if v, tem := args["familia"]; tem {
 			s, ok := v.(string)
 			if !ok {
-				return erroMCP("familia inválida.")
+				return erroMCP("familia inválida."), 0
 			}
 			if s != "" {
 				if _, valido := jogo.FAMILIAS[jogo.Familia(s)]; !valido {
-					return erroMCP("familia inválida.")
+					return erroMCP("familia inválida."), 0
 				}
 				familia = jogo.Familia(s)
 			}
@@ -1117,11 +1180,11 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if v, tem := args["raridade"]; tem {
 			s, ok := v.(string)
 			if !ok {
-				return erroMCP("raridade inválida.")
+				return erroMCP("raridade inválida."), 0
 			}
 			if s != "" {
 				if _, valido := jogo.RARIDADES[jogo.Raridade(s)]; !valido {
-					return erroMCP("raridade inválida.")
+					return erroMCP("raridade inválida."), 0
 				}
 				raridade = jogo.Raridade(s)
 			}
@@ -1129,28 +1192,28 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if v, tem := args["modo"]; tem {
 			s, ok := v.(string)
 			if !ok {
-				return erroMCP("modo inválido.")
+				return erroMCP("modo inválido."), 0
 			}
 			if s != "" {
 				if _, valido := jogo.MODOS_CONQUISTA[jogo.ModoConquista(s)]; !valido {
-					return erroMCP("modo inválido.")
+					return erroMCP("modo inválido."), 0
 				}
 			}
 		}
 		if v, tem := args["ordem"]; tem {
 			s, ok := v.(string)
 			if !ok {
-				return erroMCP("ordem inválida.")
+				return erroMCP("ordem inválida."), 0
 			}
 			if s != "" && s != "total" && s != "pontos" {
-				return erroMCP("ordem inválida.")
+				return erroMCP("ordem inválida."), 0
 			}
 		}
 		pagina := 1
 		if v, tem := args["pagina"]; tem {
 			n, ok := inteiroDe(v)
 			if !ok || n < 1 || n > 50 {
-				return erroMCP("pagina deve ser inteiro entre 1 e 50.")
+				return erroMCP("pagina deve ser inteiro entre 1 e 50."), 0
 			}
 			pagina = n
 		}
@@ -1224,13 +1287,13 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if paginas > 1 {
 			linhas = append(linhas, fmt.Sprintf("Página %d de %d.", n, paginas))
 		}
-		return textoMCP(strings.Join(linhas, "\n"))
+		return textoMCP(strings.Join(linhas, "\n")), 0
 
 	case "eventos":
 		if mundo.Eventos == nil {
-			return erroMCP("Os eventos estão desligados neste servidor.")
+			return erroMCP("Os eventos estão desligados neste servidor."), 0
 		}
-		p := eu()
+		p := verEu()
 		op := "calendario"
 		if v, tem := args["operacao"]; tem {
 			if s, ok := v.(string); ok && s != "" {
@@ -1239,7 +1302,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		}
 		switch op {
 		case "calendario":
-			return comDadosMCP(jogo.ResumirCalendario(mundo, p), jogo.DadosCalendario(mundo, p))
+			return comDadosMCP(jogo.ResumirCalendario(mundo, p), jogo.DadosCalendario(mundo, p)), 0
 		case "detalhe":
 			evID, _ := args["evento"].(string)
 			if _, ok := jogo.MODELOS[jogo.ModeloId(evID)]; !ok {
@@ -1247,19 +1310,19 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				for i, id := range jogo.IDS_MODELOS {
 					ids[i] = string(id)
 				}
-				return erroMCP("Informe o evento: " + strings.Join(ids, " ou ") + ".")
+				return erroMCP("Informe o evento: " + strings.Join(ids, " ou ") + "."), 0
 			}
-			return detalheDoEvento(mundo, eu(), evID)
+			return detalheDoEvento(mundo, p, evID), 0
 		default:
-			return erroMCP("operacao inválida.")
+			return erroMCP("operacao inválida."), 0
 		}
 	}
 
-	return erroMCP("Ferramenta desconhecida: " + nome)
+	return erroMCP("Ferramenta desconhecida: " + nome), 0
 }
 
 // toolConquistasRanking consulta o ranking de conquistas fora de mundo.Travar() (mesmo caminho do HTTP).
-func (m *Mcp) toolConquistasRanking(args map[string]any, conta int64) toolResult {
+func (m *Mcp) toolConquistasRanking(args map[string]any, conta int64, somenteLeitura bool) toolResult {
 	mundo := m.srv.mundo
 	f := mundo.Feitos
 	if f == nil || !f.Mostra() {
@@ -1324,13 +1387,23 @@ func (m *Mcp) toolConquistasRanking(args map[string]any, conta int64) toolResult
 	}
 
 	mundo.Travar()
-	p := mundo.Entrar(conta)
-	if p == nil {
-		mundo.Destravar()
-		return erroMCP(errSemPersonagem.Error())
+	var contaID int64
+	if somenteLeitura {
+		p, _ := mundo.JogadorLeitura(conta)
+		if p == nil {
+			mundo.Destravar()
+			return erroMCP(errSemPersonagem.Error())
+		}
+		contaID = p.D.ID
+	} else {
+		p := mundo.Entrar(conta)
+		if p == nil {
+			mundo.Destravar()
+			return erroMCP(errSemPersonagem.Error())
+		}
+		p.AgenteEm = mundo.Agora
+		contaID = p.D.ID
 	}
-	p.AgenteEm = mundo.Agora
-	contaID := p.D.ID
 	agora, moradores := mundo.SnapshotMoradores()
 	mundo.Destravar()
 
@@ -1362,7 +1435,7 @@ func (m *Mcp) toolConquistasRanking(args map[string]any, conta int64) toolResult
 }
 
 // toolEventosRanking consulta o ranking semanal de eventos reutilizando o cache de 10 s fora de m.mu.
-func (m *Mcp) toolEventosRanking(args map[string]any, conta int64) toolResult {
+func (m *Mcp) toolEventosRanking(args map[string]any, conta int64, somenteLeitura bool) toolResult {
 	mundo := m.srv.mundo
 	if mundo.Eventos == nil {
 		return erroMCP("Os eventos estão desligados neste servidor.")
@@ -1382,13 +1455,23 @@ func (m *Mcp) toolEventosRanking(args map[string]any, conta int64) toolResult {
 		faixa = jogo.Faixa(v)
 	}
 	mundo.Travar()
-	p := mundo.Entrar(conta)
-	if p == nil {
-		mundo.Destravar()
-		return erroMCP(errSemPersonagem.Error())
+	var contaID int64
+	if somenteLeitura {
+		p, _ := mundo.JogadorLeitura(conta)
+		if p == nil {
+			mundo.Destravar()
+			return erroMCP(errSemPersonagem.Error())
+		}
+		contaID = p.D.ID
+	} else {
+		p := mundo.Entrar(conta)
+		if p == nil {
+			mundo.Destravar()
+			return erroMCP(errSemPersonagem.Error())
+		}
+		p.AgenteEm = mundo.Agora
+		contaID = p.D.ID
 	}
-	p.AgenteEm = mundo.Agora
-	contaID := p.D.ID
 	mundo.Destravar()
 
 	todos := m.srv.rankingDeEventos(modo, faixa, false)
@@ -1397,18 +1480,25 @@ func (m *Mcp) toolEventosRanking(args map[string]any, conta int64) toolResult {
 }
 
 // toolEventosResultados consulta os resultados pessoais de eventos fora de m.mu.
-func (m *Mcp) toolEventosResultados(conta int64) toolResult {
+func (m *Mcp) toolEventosResultados(conta int64, somenteLeitura bool) toolResult {
 	mundo := m.srv.mundo
 	if mundo.Eventos == nil {
 		return erroMCP("Os eventos estão desligados neste servidor.")
 	}
 	mundo.Travar()
-	p := mundo.Entrar(conta)
+	var p *jogo.Jogador
+	if somenteLeitura {
+		p, _ = mundo.JogadorLeitura(conta)
+	} else {
+		p = mundo.Entrar(conta)
+		if p != nil {
+			p.AgenteEm = mundo.Agora
+		}
+	}
 	if p == nil {
 		mundo.Destravar()
 		return erroMCP(errSemPersonagem.Error())
 	}
-	p.AgenteEm = mundo.Agora
 	snap := mundo.Eventos.CapturarPessoal(p)
 	mundo.Destravar()
 
@@ -1417,7 +1507,7 @@ func (m *Mcp) toolEventosResultados(conta int64) toolResult {
 }
 
 // toolMercadoLeitura atende mercado(listar) e mercado(minhas) lendo o banco fora de m.mu.
-func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64) toolResult {
+func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64, somenteLeitura bool) toolResult {
 	mundo := m.srv.mundo
 	var item string
 	if v, tem := args["item"]; tem {
@@ -1435,14 +1525,24 @@ func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64) to
 	}
 	if op == "minhas" {
 		mundo.Travar()
-		p := mundo.Entrar(conta)
-		if p == nil {
-			mundo.Destravar()
-			return erroMCP(errSemPersonagem.Error())
+		var contaID int64
+		if somenteLeitura {
+			p, _ := mundo.JogadorLeitura(conta)
+			if p == nil {
+				mundo.Destravar()
+				return erroMCP(errSemPersonagem.Error())
+			}
+			contaID = p.D.ID
+		} else {
+			p := mundo.Entrar(conta)
+			if p == nil {
+				mundo.Destravar()
+				return erroMCP(errSemPersonagem.Error())
+			}
+			p.AgenteEm = mundo.Agora
+			contaID = p.D.ID
 		}
-		p.AgenteEm = mundo.Agora
 		agora := mundo.Agora
-		contaID := p.D.ID
 		mundo.Destravar()
 
 		ofertas, err := m.srv.banco.OfertasDeRapido(contaID)
@@ -1484,13 +1584,13 @@ func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64) to
 }
 
 // toolAguardar é a ferramenta aguardar: a espera acontece fora da trava do mundo.
-func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context) toolResult {
+func (m *Mcp) toolAguardar(args map[string]any, conta int64, somenteLeitura bool, validarCred func() bool, ctx context.Context) (toolResult, int) {
 	mundo := m.srv.mundo
 	segundos := 30
 	if v, tem := args["segundos"]; tem {
 		n, ok := inteiroDe(v)
 		if !ok || n < 1 || n > 50 {
-			return erroMCP("segundos deve ser inteiro entre 1 e 50.")
+			return erroMCP("segundos deve ser inteiro entre 1 e 50."), 0
 		}
 		segundos = n
 	}
@@ -1499,33 +1599,44 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 	m.mu.Lock()
 	if m.aguardando[conta] {
 		m.mu.Unlock()
-		return erroMCP("Já existe um aguardar em andamento para esta conta. Espere o anterior terminar antes de chamar de novo.")
+		return erroMCP("Já existe um aguardar em andamento para esta conta. Espere o anterior terminar antes de chamar de novo."), 0
 	}
 	m.aguardando[conta] = true
 	m.mu.Unlock()
 	defer func() {
 		m.mu.Lock()
 		delete(m.aguardando, conta)
+		delete(m.esperas, conta)
 		m.mu.Unlock()
 	}()
 
-	// Fase 1 (travado): garante o personagem, marca presença e registra o ouvinte —
+	// Fase 1 (travado): garante o personagem (se tiver vale:jogar), marca presença e registra o ouvinte —
 	// a menos que já haja um evento que acorda na hora.
 	var p *jogo.Jogador
 	var ouvinte *jogo.Ouvinte
 	var feito chan struct{}
+	var avisar func()
 	preCheio := false
 	semPersonagem := false
+	offlineLeitura := false
 	func() {
 		mundo.Travar()
 		defer mundo.Destravar()
-		p = mundo.Entrar(conta)
-		if p == nil {
-			semPersonagem = true
-			return
+		if somenteLeitura {
+			p = mundo.Jogadores[conta]
+			if p == nil {
+				offlineLeitura = true
+				return
+			}
+		} else {
+			p = mundo.Entrar(conta)
+			if p == nil {
+				semPersonagem = true
+				return
+			}
+			p.AgenteEm = mundo.Agora
+			m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 		}
-		p.AgenteEm = mundo.Agora
-		m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 		cursor := m.cursores[p.D.ID]
 		for _, e := range p.Eventos {
 			if e.Seq > cursor && acorDA[e.Tipo] {
@@ -1538,7 +1649,7 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 		}
 		feito = make(chan struct{})
 		var uma sync.Once
-		avisar := func() { uma.Do(func() { close(feito) }) }
+		avisar = func() { uma.Do(func() { close(feito) }) }
 		ouvinte = &jogo.Ouvinte{F: func(e jogo.Evento) {
 			if acorDA[e.Tipo] {
 				time.AfterFunc(60*time.Millisecond, avisar)
@@ -1547,18 +1658,64 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 		p.Ouvintes = append(p.Ouvintes, ouvinte)
 	}()
 
-	// Espera fora da trava (o await do TS).
+	if offlineLeitura {
+		return textoMCP("Seu personagem está fora do vale no momento."), 0
+	}
+	if avisar != nil {
+		m.mu.Lock()
+		m.esperas[conta] = avisar
+		m.mu.Unlock()
+		if validarCred != nil && !validarCred() {
+			avisar()
+		}
+	}
+
+	// Espera fora da trava (o await do TS), reagindo também a revogação/exclusão/parada.
 	if !preCheio && !semPersonagem {
 		timer := time.NewTimer(time.Duration(segundos) * time.Second)
 		select {
 		case <-feito:
 		case <-ctx.Done():
+		case <-m.srv.parar:
 		case <-timer.C:
 		}
 		timer.Stop()
 	}
 
-	// Fase 2 (travado): remove o ouvinte e monta a resposta.
+	parando := false
+	select {
+	case <-m.srv.parar:
+		parando = true
+	default:
+	}
+
+	// Fase 2: remove o ouvinte com segurança e revalida credencial + estado ativo antes de devolver dados.
+	removerOuvinte := func() {
+		if ouvinte == nil || p == nil {
+			return
+		}
+		ovs := p.Ouvintes
+		for i, o := range ovs {
+			if o == ouvinte {
+				p.Ouvintes = append(ovs[:i], ovs[i+1:]...)
+				break
+			}
+		}
+	}
+
+	if parando {
+		mundo.Travar()
+		removerOuvinte()
+		mundo.Destravar()
+		return toolResult{}, http.StatusServiceUnavailable
+	}
+	if validarCred != nil && !validarCred() {
+		mundo.Travar()
+		removerOuvinte()
+		mundo.Destravar()
+		return toolResult{}, http.StatusUnauthorized
+	}
+
 	var resultado toolResult
 	func() {
 		mundo.Travar()
@@ -1567,17 +1724,23 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 			resultado = erroMCP("Não consegui abrir seu personagem.")
 			return
 		}
-		if ouvinte != nil {
-			ovs := p.Ouvintes
-			for i, o := range ovs {
-				if o == ouvinte {
-					p.Ouvintes = append(ovs[:i], ovs[i+1:]...)
-					break
-				}
-			}
+		removerOuvinte()
+		if mundo.Jogadores[conta] != p {
+			resultado = erroMCP("Seu personagem saiu do vale durante a espera.")
+			return
 		}
-		p.AgenteEm = mundo.Agora
-		b := mundo.TomarBalanco(p)
+		var b *jogo.Balanco
+		if somenteLeitura {
+			if p.Balanco != nil {
+				cp := *p.Balanco
+				b = &cp
+			} else {
+				b = &jogo.Balanco{Desde: mundo.Agora}
+			}
+		} else {
+			p.AgenteEm = mundo.Agora
+			b = mundo.TomarBalanco(p)
+		}
 		seg := int64(math.Round(float64(mundo.Agora-b.Desde) / 1000))
 		if seg < 1 {
 			seg = 1
@@ -1589,7 +1752,18 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 				mencionado = m.conversa(p)
 			}
 		}
-		novos := m.novidades(p)
+		var novos []jogo.Evento
+		if somenteLeitura {
+			c := m.cursores[p.D.ID]
+			for _, e := range p.Eventos {
+				if e.Seq > c {
+					novos = append(novos, e)
+				}
+			}
+			novos = recentesComQuedas(novos, 12)
+		} else {
+			novos = m.novidades(p)
+		}
 		novosTxt := "- nada de especial"
 		if len(novos) > 0 {
 			linhas := make([]string, 0, len(novos))
@@ -1609,7 +1783,7 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, ctx context.Context
 		}
 		resultado = comDadosMCP(strings.Join(partes, "\n"), jogo.DadosAguardar(mundo, p, b, int(seg), novos))
 	}()
-	return resultado
+	return resultado, 0
 }
 
 // instintosParcial são os campos presentes em args.instintos (ponteiros).
