@@ -53,7 +53,7 @@ Configure no serviço `vale-dos-ecos` no Dokploy:
 - `PROXY_SEGREDO=<segredo-gerado>` (o mesmo valor configurado como Secret no Cloudflare Pages)
 - `DATABASE_URL=...` e chaves de MFA (`MFA_ENCRYPTION_KEYS`, `MFA_ENCRYPTION_ACTIVE`) conforme [docs/IMPLANTACAO-LOGIN.md](IMPLANTACAO-LOGIN.md)
 
-Quando `PROXY_SEGREDO` está definido, o servidor Go valida `X-Vale-Proxy-Segredo` em tempo constante e lê o IP real do jogador em `X-Vale-Client-IP` (preenchido pelo `_worker.js` a partir de `CF-Connecting-IP`), evitando que todos os jogadores da mesma região compartilhem o limite de 20 tentativas de login/MFA ou 60 falhas no MCP. Requisições sem o segredo (como o `HEALTHCHECK` interno em `127.0.0.1`) caem no fallback padrão (`X-Forwarded-For` / `RemoteAddr`).
+Quando `PROXY_SEGREDO` está definido, o servidor Go valida `X-Vale-Proxy-Segredo` em tempo constante e lê o IP real do jogador em `X-Vale-Client-IP` (preenchido pelo `_worker.js` a partir de `CF-Connecting-IP`), evitando que todos os jogadores da mesma região compartilhem o limite de 20 tentativas de login/MFA ou 60 falhas no MCP. Com o segredo definido, o `X-Forwarded-For` é ignorado: requisições sem o segredo (como o `HEALTHCHECK` interno em `127.0.0.1`) são identificadas pelo `RemoteAddr`. Por isso, se o segredo não for igual nos dois lados, todos os jogadores aparecem com o IP do proxy e dividem os mesmos limites. Sem `PROXY_SEGREDO` e com `PROXY=1`, vale o último IP do `X-Forwarded-For`.
 
 ## 4. Configuração no Cloudflare Pages e Traefik (Dokploy)
 
