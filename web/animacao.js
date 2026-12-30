@@ -32,27 +32,63 @@ const FOLHAS = {
 const IMPACTO_GRANDE = 380, VOLTA_GRANDE = 620, FIM_GRANDE = 880;
 const IMPACTO_PEQUENO = 90, VOLTA_PEQUENO = 220, FIM_PEQUENO = 450;
 
-/** Resolve quando todas as folhas carregaram ou falharam. */
+/** Carrega uma folha sob demanda de forma idempotente; nunca rejeita. */
 const carregar = f => {
+  if (!f) return Promise.resolve();
+  if (f._promessa) return f._promessa;
+  f._estado = 'carregando';
   const img = new Image(); img.src = `/arte/${f.arquivo}`;
-  return img.decode().then(() => { f.img = img; }, () => { /* fica o desenho parado */ });
+  f._promessa = img.decode().then(
+    () => { f.img = img; f._estado = 'pronta'; },
+    () => { f._estado = 'erro'; /* fica o desenho parado */ },
+  );
+  return f._promessa;
 };
-export const folhasProntas = Promise.all(Object.values(FOLHAS).map(carregar));
-/** Masmorras: só se baixa ao entrar numa sala. Os quadros próprios ficam em covil.js. */
+for (const f of Object.values(FOLHAS)) { f._estado = 'ocioso'; f._promessa = null; }
+/** Dispara o carregamento sob demanda de uma única folha, se existir. */
+export function garantirFolha(tipo) {
+  if (!Object.hasOwn(FOLHAS, tipo)) return Promise.resolve();
+  return carregar(FOLHAS[tipo]);
+}
+/** Dispara e aguarda o carregamento de todas as folhas registradas (ex.: wiki). */
+export function carregarTodasFolhas() {
+  return Promise.all([...new Set(Object.values(FOLHAS))].map(carregar));
+}
+/** Thenable preguiçoso: só dispara downloads se algum consumidor fizer await. */
+export const folhasProntas = {
+  then(ok, err) { return carregarTodasFolhas().then(ok, err); },
+  catch(err) { return carregarTodasFolhas().catch(err); },
+};
+/** Masmorras: apenas registra as entradas ociosas; cada folha baixa quando aparecer na sala ativa. */
 export function carregarFolhasDoCovil() {
   if (FOLHAS.escora_viva) return;
   Object.assign(FOLHAS, {
-    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 72, sombra: 28 },
-    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 22, sombra: 16 },
-    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 20, sombra: 15 },
-    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 68, sombra: 28 },
-    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 70, sombra: 24 },
+    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 72, sombra: 28, _estado: 'ocioso', _promessa: null },
+    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 22, sombra: 16, _estado: 'ocioso', _promessa: null },
+    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 20, sombra: 15, _estado: 'ocioso', _promessa: null },
+    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 68, sombra: 28, _estado: 'ocioso', _promessa: null },
+    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 70, sombra: 24, _estado: 'ocioso', _promessa: null },
   });
-  for (const k of ['escora_viva', 'covil_casulo', 'covil_raiz', 'contadora_cinzas', 'lanterneira_gelo']) carregar(FOLHAS[k]);
 }
 /** Os inimigos das missões usam o corpo de uma criatura do vale. */
 export function vestirComo(tipo, base) { if (FOLHAS[base]) FOLHAS[tipo] = FOLHAS[base]; }
-export const animacao = tipo => (Object.hasOwn(FOLHAS, tipo) && FOLHAS[tipo].img ? FOLHAS[tipo] : null);
+export const animacao = tipo => {
+  if (!Object.hasOwn(FOLHAS, tipo)) return null;
+  const f = FOLHAS[tipo];
+  if (f.img) return f;
+  garantirFolha(tipo);
+  return null;
+};
+/** Contagem das folhas distintas (deduplica aliases de vestirComo). */
+export function statsFolhas() {
+  const unicas = new Set(Object.values(FOLHAS));
+  let carregadas = 0, carregando = 0;
+  for (const f of unicas) {
+    if (f._estado === 'pronta' || f.img) carregadas++;
+    else if (f._estado === 'carregando') carregando++;
+  }
+  return { carregadas, carregando, total: unicas.size };
+}
 /** Atraso em ms até o quadro de impacto: 380 para grandes/chefes, 90 para menores, 45 sem folha. */
 export const atrasoContato = tipo => {
   const f = animacao(tipo);

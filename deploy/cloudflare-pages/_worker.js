@@ -19,6 +19,7 @@ const PREFIXOS_DINAMICOS = [
 
 const RE_DADOS_VERSIONADO = /^\/dados\.[A-Za-z0-9_-]+\.json$/;
 const RE_MAPA_VERSIONADO = /^\/mapa\.[A-Za-z0-9_-]+\.bin$/;
+const RE_MAPA_BLOCOS_VERSIONADO = /^\/mapa-blocos\.[A-Za-z0-9_-]+\.bin$/;
 
 export const HEADER_PROXY_IP = 'x-vale-client-ip';
 export const HEADER_PROXY_SEGREDO = 'x-vale-proxy-segredo';
@@ -35,7 +36,7 @@ export function deveEncaminhar(pathname) {
       return true;
     }
   }
-  return RE_DADOS_VERSIONADO.test(pathname) || RE_MAPA_VERSIONADO.test(pathname);
+  return RE_DADOS_VERSIONADO.test(pathname) || RE_MAPA_VERSIONADO.test(pathname) || RE_MAPA_BLOCOS_VERSIONADO.test(pathname);
 }
 
 export function validarOrigemBackend(valor) {

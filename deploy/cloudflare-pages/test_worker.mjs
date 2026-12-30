@@ -114,6 +114,7 @@ function testarRoteamentoEOrigem() {
     '/mercado.json',
     '/dados.012345abcdef.json',
     '/mapa.012345abcdef.bin',
+    '/mapa-blocos.012345abcdef.bin',
   ];
   for (const r of dinamicas) {
     assert.equal(deveEncaminhar(r), true, `deveria encaminhar ${r}`);
@@ -136,6 +137,7 @@ function testarRoteamentoEOrigem() {
     '/outro.json',
     '/outro.bin',
     '/dados..json',
+    '/mapa-blocos..bin',
     '/api',
   ];
   for (const r of estaticas) {

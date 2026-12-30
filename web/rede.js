@@ -2,6 +2,7 @@
 // ES Module vanilla (zero bundler, zero deps). Isola o estado de protocolo de J.ent
 // e entrega apenas Plain Objects `{}` / Arrays `[]` (exceto `mundo.chao: Uint8Array`).
 import * as P from './protocolo.js';
+import { desempacotarPacoteBlocos } from './blocos_mapa.js';
 
 const CACHE_PREFIXO = 'vale_mundo_';
 const CACHE_HASH_ATUAL = 'vale_mundo_hash';
@@ -1059,20 +1060,83 @@ export function criarRede(opts) {
       return doCache;
     }
 
-    // 3. Download paralelo `/dados.<ver>.json` + `/mapa.<ver>.bin`
+    // 3. Download paralelo `/dados.<ver>.json` + blocos iniciais (ou `/mapa.<ver>.bin` completo)
     const dadosUrl = hello.dadosUrl || `/dados.${hello.versao}.json`;
     const mapaUrl = hello.mapaUrl || `/mapa.${hello.versao}.bin`;
-    const [resDados, resMapa] = await Promise.all([fetch(dadosUrl), fetch(mapaUrl)]);
-    if (!resDados.ok || !resMapa.ok) {
-      const err = new Error(`falha ao baixar mundo (${resDados.status}/${resMapa.status})`);
-      err.httpStatus = !resDados.ok ? resDados.status : resMapa.status;
-      throw err;
+    const blocosUrl = hello.mapaBlocosUrl || '';
+    let dados;
+    let chao;
+    let blocosIniciais = null;
+    let mapaBlocosUsado = '';
+
+    if (blocosUrl) {
+      const qsIniciais = '4:4,5:4,6:4,4:5,5:5,6:5,4:6,5:6,6:6';
+      const [resDados, resBlocos] = await Promise.all([
+        fetch(dadosUrl),
+        fetch(`${blocosUrl}?b=${qsIniciais}&z=0`).catch(() => null),
+      ]);
+      if (!resDados.ok) {
+        const err = new Error(`falha ao baixar dados do mundo (${resDados.status})`);
+        err.httpStatus = resDados.status;
+        throw err;
+      }
+      dados = await resDados.json();
+      if (resBlocos && resBlocos.ok) {
+        try {
+          const pacote = desempacotarPacoteBlocos(await resBlocos.arrayBuffer());
+          const lado = dados.lado;
+          const tam = pacote.tamBloco;
+          chao = new Uint8Array(lado * lado);
+          blocosIniciais = [];
+          for (const bl of pacote.blocos) {
+            for (let dy = 0; dy < tam; dy++) {
+              const wy = bl.by * tam + dy;
+              if (wy >= lado) break;
+              for (let dx = 0; dx < tam; dx++) {
+                const wx = bl.bx * tam + dx;
+                if (wx >= lado) break;
+                chao[wy * lado + wx] = bl.tiles[dy * tam + dx];
+              }
+            }
+            blocosIniciais.push({ bx: bl.bx, by: bl.by, z: bl.z });
+          }
+          mapaBlocosUsado = blocosUrl;
+        } catch {
+          chao = null;
+          blocosIniciais = null;
+        }
+      }
+    } else {
+      const [resDados, resMapa] = await Promise.all([fetch(dadosUrl), fetch(mapaUrl)]);
+      if (!resDados.ok || !resMapa.ok) {
+        const err = new Error(`falha ao baixar mundo (${resDados.status}/${resMapa.status})`);
+        err.httpStatus = !resDados.ok ? resDados.status : resMapa.status;
+        throw err;
+      }
+      const [dadosJson, mapaBuf] = await Promise.all([resDados.json(), resMapa.arrayBuffer()]);
+      dados = dadosJson;
+      const mapaBytes = new Uint8Array(mapaBuf);
+      chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
+      salvarCacheMundo(hello, dados, mapaBytes);
     }
-    const [dados, mapaBuf] = await Promise.all([resDados.json(), resMapa.arrayBuffer()]);
-    const mapaBytes = new Uint8Array(mapaBuf);
-    const chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
-    salvarCacheMundo(hello, dados, mapaBytes);
+
+    if (!chao) {
+      const resMapa = await fetch(mapaUrl);
+      if (!resMapa.ok) {
+        const err = new Error(`falha ao baixar mapa (${resMapa.status})`);
+        err.httpStatus = resMapa.status;
+        throw err;
+      }
+      const mapaBytes = new Uint8Array(await resMapa.arrayBuffer());
+      chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
+      salvarCacheMundo(hello, dados, mapaBytes);
+    }
+
     const mundo = normalizarMundo(dados, chao, hello);
+    if (mapaBlocosUsado && blocosIniciais) {
+      mundo.mapaBlocosUrl = mapaBlocosUsado;
+      mundo.blocosIniciais = blocosIniciais;
+    }
     mundoMemoria = mundo;
     mundoMemoriaMeta = {
       mundoHash: hello.mundoHash,

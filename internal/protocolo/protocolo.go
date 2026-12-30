@@ -501,9 +501,10 @@ type HelloS struct {
 	EventosAtivo bool   `json:"eventosAtivo,omitempty"`
 	CovilAtivo   bool   `json:"covilAtivo,omitempty"`
 	FolegoAtivo  bool   `json:"folegoAtivo,omitempty"`
-	DadosURL     string `json:"dadosUrl,omitempty"`
-	MapaURL      string `json:"mapaUrl,omitempty"`
-	Epoch        uint16 `json:"epoch"`
+	DadosURL      string `json:"dadosUrl,omitempty"`
+	MapaURL       string `json:"mapaUrl,omitempty"`
+	MapaBlocosURL string `json:"mapaBlocosUrl,omitempty"`
+	Epoch         uint16 `json:"epoch"`
 	TickHz       uint8  `json:"tickHz"`
 	RoomID       uint32 `json:"roomId,omitempty"`
 }

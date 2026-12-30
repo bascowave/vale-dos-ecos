@@ -1,6 +1,6 @@
 // Wiki: lê os mesmos dados do jogo (wiki.json) e desenha cada verbete com a arte e o mapa de verdade.
 import { CORES_MINIMAPA, CRIATURA, ESTRUTURA, RECURSO, TAM_BLOCO, casa, desenharCardume, desenharFogueira, iconeUrl, pintarBloco, tela } from './pintura.js';
-import { animacao, desenharQuadro, folhasProntas, quadroDe, retratoAnimado } from './animacao.js';
+import { animacao, carregarTodasFolhas, desenharQuadro, quadroDe, retratoAnimado } from './animacao.js';
 import { carregarObras, chaoSobObras, desenharCasa, naNeve } from './construcoes.js';
 import { renderizarMapaBase } from './mapa_arte.js';
 import { el } from './dom.js';
@@ -409,7 +409,7 @@ function buscar() {
 
 for (const [id, nome] of SECOES) $('#secoes').append(el('a', { href: `#/${id}` }, nome));
 try {
-  const r = await fetch('/wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await Promise.all([folhasProntas, carregarObras()]);
+  const r = await fetch('/wiki.json'); if (!r.ok) throw new Error(r.status); D = await r.json(); await Promise.all([carregarTodasFolhas(), carregarObras()]);
   chao = Uint8Array.from(atob(D.chao), c => c.charCodeAt(0)); chaoVisto = chaoSobObras(chao, D.lado, D.casas); casas = D.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, D.lado, k)) }));
   ocupado = new Set(Object.values(D.ondeRecursos).flat().map(p => `${p[0]},${p[1]}`)); seres = new Set(Object.values(D.ondeCriaturas).flat().map(p => `${p[0]},${p[1]}`));
   mini = renderizarMapaBase(chao, D.lado, D.casas, D.estruturas, D.lugares, { cenario: D.cenario, ondeRecursos: D.ondeRecursos, moldura: false, rosa: false });

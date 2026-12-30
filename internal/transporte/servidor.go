@@ -66,6 +66,8 @@ const (
 	limiteNomeIP         = 10     // tentativas por par (personagem, IP desconhecido) a cada 10 min
 	gracaNomeSobAtaqueMs = 15_000 // sob ataque distribuído (>= limiteNome), libera 1 tentativa/15s para IP inédito
 	limiteSenhaConta     = 10     // tentativas de troca de senha por conta a cada 10 min
+	TamanhoBlocoMapa     = 16     // lado de cada bloco X/Y servido sob demanda em /mapa-blocos.<ver>.bin
+	maxBlocosPorReq      = 36     // limite de blocos por requisição (grade 6×6)
 )
 
 // recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
@@ -107,6 +109,9 @@ type Servidor struct {
 	cacheMapa       *recursoCache
 	rotaDados       string
 	rotaMapa        string
+	rotaMapaBlocos  string
+	blocosMapa      [][]byte
+	blocosLado      int
 	cacheConquistas *recursoCache
 
 	cfg Config
@@ -274,6 +279,8 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 	s.cacheWiki = novoRecursoCache(wiki, "application/json; charset=utf-8", "no-cache", true, false)
 	s.rotaDados = "/dados." + s.versao + ".json"
 	s.rotaMapa = "/mapa." + s.versao + ".bin"
+	s.rotaMapaBlocos = "/mapa-blocos." + s.versao + ".bin"
+	s.blocosLado, s.blocosMapa = fatiarMapaBlocos(m.Mapa.Chao, m.Mapa.Lado)
 	s.cacheDados = novoRecursoCache(dadosMundoJSON(m, s.versao), "application/json; charset=utf-8", "public, max-age=31536000, immutable", true, false)
 	s.cacheMapa = novoRecursoCache(empacotarMapa4Bit(m.Mapa.Chao), "application/octet-stream", "public, max-age=31536000, immutable", true, false)
 	if m.Feitos != nil && m.Feitos.Mostra() {
@@ -421,6 +428,7 @@ func montarPublicos() map[string]string {
 		"/atmosfera.js":            "atmosfera.js",
 		"/reflexo.js":              "reflexo.js",
 		"/mapa_arte.js":            "mapa_arte.js",
+		"/blocos_mapa.js":          "blocos_mapa.js",
 		"/itens.js":                "itens.js",
 		"/construcoes.js":          "construcoes.js",
 		"/dom.js":                  "dom.js",
@@ -639,6 +647,168 @@ func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 
 const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+const bytesBlocoMapa = (TamanhoBlocoMapa * TamanhoBlocoMapa) / 2 // 128 B (16×16 tiles em 4 bits)
+
+// fatiarMapaBlocos pré-computa no boot o mapa em blocos 16×16 de nibbles crus (2 tiles/byte).
+// Tiles além da borda (quando lado não é múltiplo de TamanhoBlocoMapa) são preenchidos com T.Agua.
+func fatiarMapaBlocos(chao []uint8, lado int) (int, [][]byte) {
+	if lado <= 0 || len(chao) == 0 {
+		return 0, nil
+	}
+	nb := (lado + TamanhoBlocoMapa - 1) / TamanhoBlocoMapa
+	blocos := make([][]byte, nb*nb)
+	for by := 0; by < nb; by++ {
+		for bx := 0; bx < nb; bx++ {
+			b := make([]byte, bytesBlocoMapa)
+			baseY := by * TamanhoBlocoMapa
+			baseX := bx * TamanhoBlocoMapa
+			k := 0
+			for dy := 0; dy < TamanhoBlocoMapa; dy++ {
+				y := baseY + dy
+				for dx := 0; dx < TamanhoBlocoMapa; dx++ {
+					x := baseX + dx
+					tile := jogo.T.Agua
+					if x < lado && y < lado {
+						if idx := y*lado + x; idx < len(chao) {
+							tile = chao[idx] & 0x0F
+						}
+					}
+					if k&1 == 0 {
+						b[k>>1] = tile
+					} else {
+						b[k>>1] |= tile << 4
+					}
+					k++
+				}
+			}
+			blocos[by*nb+bx] = b
+		}
+	}
+	return nb, blocos
+}
+
+func parseCoordBloco(s string, limite int) (int, bool) {
+	if len(s) == 0 || len(s) > 4 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if ch < '0' || ch > '9' {
+			return 0, false
+		}
+		n = n*10 + int(ch-'0')
+	}
+	if n < 0 || n >= limite {
+		return 0, false
+	}
+	return n, true
+}
+
+// servirMapaBlocos serve blocos X/Y/Z pré-computados no boot, sem tocar em m.mu.
+func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
+	if s.blocosLado <= 0 || len(s.blocosMapa) == 0 {
+		erroJSON(w, http.StatusNotFound, "Mapa em blocos indisponível.")
+		return
+	}
+	q := req.URL.Query()
+	if zs, ok := q["z"]; ok {
+		if len(zs) != 1 || zs[0] != "0" {
+			erroJSON(w, http.StatusBadRequest, "Camada z inválida.")
+			return
+		}
+	}
+	bs, ok := q["b"]
+	if !ok || len(bs) != 1 || bs[0] == "" {
+		erroJSON(w, http.StatusBadRequest, "Parâmetro b inválido.")
+		return
+	}
+	partes := strings.Split(bs[0], ",")
+	if len(partes) > maxBlocosPorReq {
+		erroJSON(w, http.StatusBadRequest, "Quantidade de blocos excede o limite.")
+		return
+	}
+	type coordBloco struct {
+		bx, by int
+		idx    int
+	}
+	visto := make(map[int]bool, len(partes))
+	unicos := make([]coordBloco, 0, len(partes))
+	for _, p := range partes {
+		sep := strings.IndexByte(p, ':')
+		if sep <= 0 || sep == len(p)-1 || strings.IndexByte(p[sep+1:], ':') >= 0 {
+			erroJSON(w, http.StatusBadRequest, "Coordenada de bloco inválida.")
+			return
+		}
+		bx, okX := parseCoordBloco(p[:sep], s.blocosLado)
+		by, okY := parseCoordBloco(p[sep+1:], s.blocosLado)
+		if !okX || !okY || bx > 255 || by > 255 {
+			erroJSON(w, http.StatusBadRequest, "Coordenada de bloco fora do mapa.")
+			return
+		}
+		idx := by*s.blocosLado + bx
+		if idx < 0 || idx >= len(s.blocosMapa) {
+			erroJSON(w, http.StatusBadRequest, "Coordenada de bloco fora do mapa.")
+			return
+		}
+		if visto[idx] {
+			continue
+		}
+		visto[idx] = true
+		unicos = append(unicos, coordBloco{bx: bx, by: by, idx: idx})
+	}
+	if len(unicos) == 0 {
+		erroJSON(w, http.StatusBadRequest, "Nenhum bloco informado.")
+		return
+	}
+
+	count := len(unicos)
+	raw := make([]byte, 4+count*(4+bytesBlocoMapa))
+	raw[0] = 1
+	raw[1] = uint8(TamanhoBlocoMapa)
+	raw[2] = uint8(count & 0xFF)
+	raw[3] = uint8((count >> 8) & 0xFF)
+	off := 4
+	for _, c := range unicos {
+		raw[off] = uint8(c.bx)
+		raw[off+1] = uint8(c.by)
+		raw[off+2] = 0 // z
+		raw[off+3] = 0 // flags
+		copy(raw[off+4:], s.blocosMapa[c.idx])
+		off += 4 + bytesBlocoMapa
+	}
+
+	sum := sha256.Sum256(raw)
+	etag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	w.Header().Set("content-type", "application/octet-stream")
+	w.Header().Set("cache-control", "public, max-age=31536000, immutable")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("referrer-policy", "no-referrer")
+	w.Header().Set("x-frame-options", "DENY")
+	w.Header().Set("permissions-policy", "camera=(), microphone=(), geolocation=()")
+	w.Header().Set("content-security-policy", csp)
+	w.Header().Set("etag", etag)
+	if len(raw) >= 256 {
+		w.Header().Set("vary", "Accept-Encoding")
+	}
+	if etagCombina(req.Header.Get("If-None-Match"), etag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	corpo := raw
+	if len(raw) >= 256 && aceitaGzip(req) {
+		if gz := comprimirGzipNivel(raw, gzip.BestSpeed); len(gz) > 0 {
+			w.Header().Set("content-encoding", "gzip")
+			corpo = gz
+		}
+	}
+	w.Header().Set("content-length", strconv.Itoa(len(corpo)))
+	w.WriteHeader(http.StatusOK)
+	if req.Method != http.MethodHead {
+		_, _ = w.Write(corpo)
+	}
+}
+
 func responderJSON(w http.ResponseWriter, status int, corpo any, extra ...map[string]string) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.Header().Set("cache-control", "no-store")
@@ -765,6 +935,9 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		return
 	case rota == s.rotaMapa && (req.Method == http.MethodGet || req.Method == http.MethodHead):
 		servirCache(w, req, s.cacheMapa)
+		return
+	case rota == s.rotaMapaBlocos && (req.Method == http.MethodGet || req.Method == http.MethodHead):
+		s.servirMapaBlocos(w, req)
 		return
 	case rota == "/mercado.json" && req.Method == http.MethodGet:
 		s.mundo.Travar()

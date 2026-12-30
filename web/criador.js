@@ -10,30 +10,49 @@ const GRUPOS = [
   ['Roupa', [['traje', 'Modelo'], ['corRoupa', 'Cor da roupa'], ['corCalca', 'Cor da calça']]],
 ];
 const ROSTO = new Set(['cabelo', 'barba']);
+const agendarMiniatura = typeof requestIdleCallback === 'function'
+  ? fn => requestIdleCallback(fn, { timeout: 80 })
+  : fn => requestAnimationFrame(fn);
+const cancelarMiniatura = id => {
+  if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id);
+  else cancelAnimationFrame(id);
+};
 
 // O que já foi escolhido sobrevive a um Esc ou a um recarregar. A senha nunca é guardada.
 const RASCUNHO = 'vale.rascunho';
 const lerRascunho = () => { try { const r = JSON.parse(sessionStorage.getItem(RASCUNHO)); return r?.a?.length === CAMPOS.length && r.a.every((v, i) => OPCOES[CAMPOS[i]][v] !== undefined) ? r : null; } catch { return null; } };
 /** As abas com todas as opções de visual. `aoMudar(a)` é chamado a cada escolha. */
 function montarAjustes(inicial, { equipado, aoMudar = () => {} } = {}) {
-  let a = [...inicial], aba = 0; const opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
+  let a = [...inicial], aba = 0, jobMini = null, geracao = 0; const opcoes = el('div', { class: 'opcoes' }), abas = el('div', { class: 'abas' });
+  const cancelarFila = () => { geracao++; if (jobMini !== null) { cancelarMiniatura(jobMini); jobMini = null; } };
   const escolher = (i, v) => { a[i] = v; const foco = document.activeElement?.dataset?.op; pintar(); aoMudar(a); opcoes.querySelector(`[data-op="${foco}"]`)?.focus(); };
-  function campo(chave, rotulo) {
+  function campo(chave, rotulo, filaMini) {
     const i = CAMPOS.indexOf(chave), cores = Array.isArray(OPCOES[chave][0]), atual = OPCOES[chave][a[i]];
     const botoes = OPCOES[chave].map((o, v) => {
       const nomeOp = cores ? o[0] : o, b = el('button', { type: 'button', class: cores ? 'cor' : ROSTO.has(chave) ? 'rosto' : 'fino', title: nomeOp, ariaLabel: nomeOp, ariaPressed: String(a[i] === v), onclick: () => escolher(i, v) });
       b.dataset.op = `${chave}-${v}`;
-      if (cores) b.style.background = o[1]; else if (ROSTO.has(chave)) b.append(busto(a.map((x, k) => (k === i ? v : x)), '', chave === 'barba' ? 16 : 24)); else b.append(nomeOp);
+      if (cores) b.style.background = o[1];
+      else if (ROSTO.has(chave)) filaMini.push(() => b.append(busto(a.map((x, k) => (k === i ? v : x)), '', chave === 'barba' ? 16 : 24)));
+      else b.append(nomeOp);
       return b;
     });
     return el('div', { class: 'escolha', role: 'group', ariaLabel: rotulo }, el('div', { class: 'linha' }, el('strong', {}, rotulo), el('span', { class: 'fraco' }, cores ? atual[0] : atual)), el('div', { class: 'botoes' }, botoes));
   }
+  function drenarFila(filaMini, gen) {
+    if (gen !== geracao) return;
+    const inicio = performance.now();
+    while (filaMini.length && performance.now() - inicio < 4) filaMini.shift()();
+    jobMini = filaMini.length ? agendarMiniatura(() => drenarFila(filaMini, gen)) : null;
+  }
   function pintar() {
+    cancelarFila();
+    const filaMini = [], gen = geracao;
     abas.replaceChildren(...GRUPOS.map(([r], n) => el('button', { type: 'button', ariaPressed: String(n === aba), onclick: () => { aba = n; pintar(); abas.children[n].focus(); } }, r)));
-    opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. A roupa inteira aparece quando você estiver sem armadura.') : '');
+    opcoes.replaceChildren(...GRUPOS[aba][1].map(([k, r]) => campo(k, r, filaMini)), aba === 2 && equipado?.armadura ? el('p', { class: 'fraco' }, 'A armadura equipada cobre a roupa. A roupa inteira aparece quando você estiver sem armadura.') : '');
+    if (filaMini.length) jobMini = agendarMiniatura(() => drenarFila(filaMini, gen));
   }
   pintar();
-  return { no: el('div', { class: 'ajustes' }, abas, opcoes), valor: () => [...a], sortear: () => { a = sortear(); pintar(); aoMudar(a); }, focar: () => abas.firstChild.focus({ preventScroll: true }) };
+  return { no: el('div', { class: 'ajustes' }, abas, opcoes), valor: () => [...a], sortear: () => { a = sortear(); pintar(); aoMudar(a); }, focar: () => abas.firstChild.focus({ preventScroll: true }), limpar: cancelarFila };
 }
 
 /** Muda o visual de quem já joga: chama `salvar(aparencia)`. Se falhar, a mensagem do erro aparece no próprio formulário. */
@@ -50,7 +69,7 @@ export function abrirCriador({ aparencia, equipado, salvar }) {
     ajustes.no,
     el('footer', {}, erro, el('div', { class: 'acoes' }, pronto)));
   const d = el('dialog', { id: 'criador', ariaLabel: 'Mudar visual' }, form);
-  d.addEventListener('close', () => { cancelAnimationFrame(quadro); d.remove(); });
+  d.addEventListener('close', () => { cancelAnimationFrame(quadro); ajustes.limpar(); d.remove(); });
   const animar = t => { quadro = requestAnimationFrame(animar); pintarRetrato(palco, ajustes.valor(), veste, t, !calmo && t % 6000 > 3500); };
   document.body.append(d); d.showModal(); animar(0); ajustes.focar();
   return d;
@@ -114,7 +133,7 @@ export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo
   if (cSenha) cuidarDaSenha(cSenha, olho, caps);
   const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };
   const tecla = e => { if (e.key === 'Escape' && !feito && !enviando) voltar.click(); };
-  function tirar() { guardar(); removeEventListener('pagehide', guardar); secao.removeEventListener('keydown', tecla); secao.remove(); document.body.classList.remove('registrando'); }
+  function tirar() { ajustes.limpar(); guardar(); removeEventListener('pagehide', guardar); secao.removeEventListener('keydown', tecla); secao.remove(); document.body.classList.remove('registrando'); }
   function fechar() { tirar(); aoVoltar(); }
   addEventListener('pagehide', guardar); secao.addEventListener('keydown', tecla);
   portal.append(secao); document.body.classList.add('registrando'); ir(0); mudou();
