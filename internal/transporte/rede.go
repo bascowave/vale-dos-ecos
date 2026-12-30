@@ -904,10 +904,14 @@ func inteiroAparencia(v any) (int, bool) {
 }
 
 func mapaAparenciaValido(m map[string]any) bool {
-	if len(m) == 0 {
+	if len(m) == 0 || len(m) > len(jogo.CAMPOS) {
 		return false
 	}
+	vistos := make([]bool, len(jogo.CAMPOS))
 	for k, raw := range m {
+		if len(k) > 48 {
+			return false
+		}
 		canon := strings.TrimSpace(k)
 		if canon == "" {
 			return false
@@ -926,9 +930,10 @@ func mapaAparenciaValido(m map[string]any) bool {
 				break
 			}
 		}
-		if idx < 0 {
+		if idx < 0 || vistos[idx] {
 			return false
 		}
+		vistos[idx] = true
 		limite := jogo.CAMPOS[idx].Opcoes
 		if n, ok := inteiroAparencia(raw); ok {
 			if n < 0 || n >= limite {
@@ -937,7 +942,7 @@ func mapaAparenciaValido(m map[string]any) bool {
 			continue
 		}
 		s, ok := raw.(string)
-		if !ok {
+		if !ok || len(s) > 48 {
 			return false
 		}
 		opcoes := jogo.APELIDOS_OPCOES[canon]

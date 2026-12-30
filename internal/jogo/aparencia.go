@@ -211,7 +211,7 @@ func CodificarVisualCodigo(a Aparencia) string {
 // Códigos legados de 9 campos recebem corDetalhe=0. Rejeita entradas vazias, malformadas ou fora dos limites.
 func DecodificarVisualCodigo(codigo string) (Aparencia, bool) {
 	s := strings.TrimSpace(codigo)
-	if s == "" {
+	if len(s) == 0 || len(s) > 512 {
 		return nil, false
 	}
 	if strings.HasPrefix(s, "v1-") {
@@ -234,7 +234,11 @@ func DecodificarVisualCodigo(codigo string) (Aparencia, bool) {
 		return nil, false
 	}
 	pares := strings.Split(query, "&")
+	if len(pares) > len(CAMPOS) {
+		return nil, false
+	}
 	out := make(Aparencia, len(CAMPOS))
+	vistos := make([]bool, len(CAMPOS))
 	reconhecidos := 0
 	for _, par := range pares {
 		if par == "" {
@@ -253,9 +257,10 @@ func DecodificarVisualCodigo(codigo string) (Aparencia, bool) {
 			return nil, false
 		}
 		campo, idx, ok := resolverChaveCampo(k)
-		if !ok {
+		if !ok || vistos[idx] {
 			return nil, false
 		}
+		vistos[idx] = true
 		var n int
 		if num, ok := inteiroEstrito(strings.TrimSpace(v)); ok {
 			n = num

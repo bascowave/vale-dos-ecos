@@ -111,11 +111,14 @@ function decodificarParamsVisual(qs) {
   const params = new URLSearchParams(qs);
   if (params.has('visual')) return decodificarVisualCompacto(params.get('visual') || '');
   const out = new Array(CAMPOS.length).fill(0);
+  const vistos = new Set();
   let achou = false;
   for (const [k, v] of params.entries()) {
     const nk = normTexto(k);
     const campo = Object.hasOwn(APELIDOS_CAMPOS, nk) ? APELIDOS_CAMPOS[nk] : '';
     if (!campo) continue;
+    if (vistos.has(campo)) return null;
+    vistos.add(campo);
     const idx = resolverOpcao(campo, v);
     if (idx < 0) return null;
     out[CAMPOS.indexOf(campo)] = idx;
@@ -125,7 +128,7 @@ function decodificarParamsVisual(qs) {
 }
 
 export function decodificarVisualLink(entrada) {
-  if (typeof entrada !== 'string') return null;
+  if (typeof entrada !== 'string' || entrada.length === 0 || entrada.length > 512) return null;
   const s = entrada.trim();
   if (!s) return null;
   const direto = decodificarVisualCompacto(s);

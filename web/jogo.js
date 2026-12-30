@@ -339,7 +339,9 @@ function receber(m) {
       quadroRanking.close();
       if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
-      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
+      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica();
+      if (visualDoLink) avisar('Visual do link carregado: abra Perfil → Mudar visual para experimentar.', 'bom');
+      break;
     case 'sessao_invalida': if (trocandoSenha) { sessaoCaiuNaTroca = true; break; } sessaoTerminou(); break;
     case 'eu': {
       const eq = m.equipado ?? {};
@@ -1298,17 +1300,18 @@ J.excluirConta = async () => {
 };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 let registro = null, emailAtivoPortal = false, visualDoLink = null;
-$('#criar').addEventListener('click', () => {
+function abrirCadastroNovo(inicialVisualExplicito = null) {
   baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
   let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
-  const inicialVisual = visualDoLink ?? decodificarVisualLink(location.hash || location.search);
+  const inicialVisual = inicialVisualExplicito ?? visualDoLink ?? decodificarVisualLink(location.hash || location.search);
   registro = abrirRegistro({
     nome, senha, emailAtivo: emailAtivoPortal, inicialVisual, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
     aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
-});
+}
+$('#criar').addEventListener('click', () => abrirCadastroNovo());
 /** A conta existe: a coluna sai, a praça comemora e só então se entra no jogo, com a introdução. */
 async function chegar(nome, resp = null) {
   visualDoLink = null;
@@ -1354,7 +1357,11 @@ $('#rever').addEventListener('click', () => {
   const rolagem = $('#portal').scrollTop; // a introdução desmonta a página e a rolagem se perde
   assistir(() => { $('#portal').scrollTop = rolagem; });
 });
-J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
+J.mudarVisual = () => {
+  const base = visualDoLink ?? J.eu.aparencia;
+  visualDoLink = null;
+  abrirCriador({ aparencia: base, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
+};
 const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
   async r => {
@@ -1434,7 +1441,11 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
 }
 async function iniciarPortalSocial() {
   const linkVisual = decodificarVisualLink(location.hash || location.search);
-  if (linkVisual && !J.dentro) visualDoLink = linkVisual;
+  if (linkVisual) visualDoLink = linkVisual;
+  const ret = lerRetornoSocial();
+  if (linkVisual && !J.dentro && !ret && !registro && location.hash !== '#ranking') {
+    abrirCadastroNovo(linkVisual);
+  }
   provedores().then(p => {
     const box = $('#acesso-social');
     if (box && (p.google || p.apple)) {
@@ -1453,7 +1464,6 @@ async function iniciarPortalSocial() {
     const recWrap = $('#link-recuperar-wrap');
     if (recWrap) recWrap.hidden = !p.email;
   });
-  const ret = lerRetornoSocial();
   if (!ret) return;
   if (ret.erro) {
     if (J.dentro) avisar(ret.erro, 'ruim');

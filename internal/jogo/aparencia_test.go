@@ -248,6 +248,9 @@ func TestAparenciaCorDetalheApelidosECodigo(t *testing.T) {
 		"cor_detalhe=10",
 		"cor_detalhe=-1",
 		"cor_detalhe=1&",
+		"detalhe=1&corDetalhe=2",
+		"corpo=0&pele=0&cabelo=0&corCabelo=0&olhos=0&barba=0&traje=0&corRoupa=0&corCalca=0&corDetalhe=0&detalhe=1",
+		"v1-" + strings.Repeat("0.", 300),
 	}
 	for _, s := range invalidos {
 		if got, ok := DecodificarVisualCodigo(s); ok {

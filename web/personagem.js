@@ -1,4 +1,5 @@
 // Personagens na tela: qual quadro mostrar, o desenho no mapa, as miniaturas e o retrato. Quem junta e pinta as peças é corpo.js.
+import { OPCOES } from './aparencia.js';
 import { LADO, QUADROS, SOLA, carregar, desenharArmaGrandeProcedural, montarParaCanvas, pontaDaVara, pronto } from './corpo.js';
 import { getStatsGPU } from './gpu_paleta.js';
 import { tela } from './pintura.js';
@@ -278,7 +279,8 @@ export function desenharPessoa(g, aparencia, eq, pose, x, y, Z, vira = false) {
   if (vara) { const [vx, vy] = vara; g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.beginPath(); g.moveTo(vx * Z, vy * Z); g.lineTo((vx + 2) * Z, (LADO - SOLA - 2) * Z); g.stroke(); }
   g.restore();
   if (pose.mov === 'golpe' || pose.mov === 'golpe_reverso') {
-    desenharArmaGrandeProcedural(g, eq?.arma, pose, x, y, Z, vira);
+    const corDetalheHex = aparencia?.[9] > 0 ? (OPCOES.corDetalhe[aparencia[9]]?.[1] || '') : '';
+    desenharArmaGrandeProcedural(g, eq?.arma, pose, x, y, Z, vira, corDetalheHex);
   }
 }
 

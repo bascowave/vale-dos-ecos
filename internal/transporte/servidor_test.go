@@ -166,6 +166,27 @@ func TestServidorIntegracao(t *testing.T) {
 		if resp.StatusCode != 400 {
 			t.Fatalf("aparência 8 campos deveria falhar: %d", resp.StatusCode)
 		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{"detalhe": 1, "corDetalhe": 2},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com apelido duplicado deveria falhar: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{strings.Repeat("k", 49): 0},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com chave >48 deveria falhar: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{"cor_detalhe": strings.Repeat("a", 49)},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com valor >48 deveria falhar: %d", resp.StatusCode)
+		}
+		if _, ok := aparenciaDoJSON(map[string]any{"cor_detalhe": "turquesa"}); !ok {
+			t.Fatalf("apelido único válido deveria ser aceito")
+		}
 		// corpo inválido e método errado
 		req, _ := http.NewRequest("POST", st.http.URL+"/api/registrar", strings.NewReader("{x"))
 		req.Header.Set("Content-Type", "application/json")
