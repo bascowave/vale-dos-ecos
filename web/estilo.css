@@ -72,13 +72,12 @@ a.btn-link.forte { background: var(--humano); border-color: #b97a26; color: var(
 a.btn-link.forte:hover { background: #ffe0a0; }
 a.btn-link.forte:active { box-shadow: inset 0 3px 0 #cf9038; }
 #porta.em-mfa :is(#acesso-social, #link-recuperar-wrap) { display: none; }
-#vivos { color: var(--fraco); }
 @media (max-height: 940px) and (min-width: 461px) { /* tela baixa: tudo cabe sem rolar */
   #portal { padding-block: 16px; gap: 11px; } #portal header { gap: 4px; } #portal h1 { font-size: 42px; } .chamada, .lenda { font-size: 17px; line-height: 1.25; } #portal > p { line-height: 1.3; }
   #porta { gap: 10px; padding: 12px 16px 14px; } #porta h2 { font-size: 26px; } #acesso, #acesso-mfa { gap: 9px; } #acesso-social { gap: 8px; } .btn-social { min-height: 44px; }
 }
 body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
-#portal { transition: translate .42s ease-in; } #criar { flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; padding-block: 0; font-size: 17px; overflow: hidden; } #criar:hover { border-color: var(--humano); } .turma { display: flex; align-self: flex-end; } .turma canvas { width: 48px; height: 48px; image-rendering: pixelated; } .turma canvas + canvas { margin-left: -14px; }
+#portal { transition: translate .42s ease-in; } #criar { flex: 1 1 100%; display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; padding-block: 0; font-size: 17px; overflow: hidden; } #criar:hover { border-color: var(--humano); }
 
 /* registro: a coluna alarga e o personagem aparece na praça, ao lado (vitrine.js) */
 @media (min-width: 821px) { .registrando #portal { width: 500px; } .registrando #portal::after { left: 500px; } }
@@ -108,7 +107,7 @@ body:not(.fora) #portal, body:not(.fora) #vitrine { display: none; }
   #registro .ajustes { min-height: 0; } #registro .acoes { position: sticky; bottom: calc(-32px - var(--pe)); margin: 0 -18px -18px; padding: 12px 18px; background: var(--fundo-solido); }
 }
 @media (max-width: 820px) and (orientation: landscape), (max-width: 820px) and (max-height: 560px) { #vitrine { display: none; } }
-@media (orientation: landscape) and (max-height: 500px) { #vitrine { display: none; } .fora #portal { justify-content: flex-start; } #portal .chamada { display: none; } #criar { flex: 1; min-height: 48px; } .turma canvas { width: 24px; height: 24px; } .turma canvas + canvas { margin-left: -6px; } }
+@media (orientation: landscape) and (max-height: 500px) { #vitrine { display: none; } .fora #portal { justify-content: flex-start; } #portal .chamada { display: none; } #criar { flex: 1; min-height: 48px; } }
 @media (min-width: 821px) and (max-width: 1240px), (max-height: 620px) { .parada-atual strong { font-size: 30px; } }
 
 /* interface */
@@ -726,6 +725,13 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   body:not(.fora) #som-btn { width: 34px; height: 34px; }
   body:not(.fora) #jogo:has(#painel:not([hidden])) ~ #som { display: none; }
 }
+/* passeio: o vale em tela cheia, só quando pedido */
+.passeando #portal { visibility: hidden; }
+#voltar-entrada { position: fixed; z-index: 3; top: calc(12px + var(--topo)); left: calc(12px + var(--esq)); min-height: 44px; background: var(--fundo-solido); }
+.passeando.fora:has(> #tela) #vitrine { display: flex; inset: auto 0 0; padding: 50px calc(16px + var(--dir)) calc(14px + var(--pe)) calc(16px + var(--esq)); }
+.passeando.fora:has(> #tela) #vitrine .trilho { display: flex; flex-wrap: wrap; }
+.passeando #vitrine .elenco { flex-wrap: wrap; }
+@media (max-height: 500px) { .passeando.fora:has(> #tela) #vitrine { padding-top: 24px; } .passeando.fora:has(> #tela) .parada-atual strong { font-size: 24px; } .passeando.fora:has(> #tela) .parada-atual p { font-size: 15px; } }
 /* Página de entrada: só para quem está fora e não está se registrando, partindo nem vendo a introdução.
    Nesses momentos o #portal volta a ser a coluna de cima, e é nela que o criador de personagem vive. */
 .topo, .cena-entrada, .jeitos { display: none; } .abre, .capa { display: contents; }
@@ -738,7 +744,7 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .topo a:hover { text-decoration: underline; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-wiki { width: 56px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-porta { width: 84px; border: 2px solid var(--borda-campo); border-radius: 4px; color: var(--texto); }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + 56px + 84px + 2 * var(--vao)); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + 56px + 84px + 2 * var(--vao)); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 48px; align-items: center; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .capa { display: block; min-width: 0; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { display: block; position: relative; height: 298px; overflow: hidden; border-radius: 4px; }
@@ -748,8 +754,8 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal h1 { font-size: 68px; line-height: 1.12; text-shadow: 0 5px 0 #8a4a35, 3px 0 0 var(--tinta), -3px 0 0 var(--tinta); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .chamada { display: block; max-width: 550px; font-size: 22px; line-height: 1.35; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #criar { display: inline-flex; min-height: 56px; margin-top: 22px; padding: 0 38px; font-size: 21px; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #vitrine { display: none; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .turma { display: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #vitrine { display: none; }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) .ver-vale { position: absolute; z-index: 1; top: 9px; right: 9px; min-height: 44px; padding: 0 12px; background: #2a1b33ee; font-size: 16px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo):has(#porta.em-mfa) #criar { display: none; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { gap: 14px; padding: 26px 28px 28px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta h2 { font-size: 30px; }
@@ -765,7 +771,6 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas p { max-width: 36ch; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas div:last-child h3 { color: var(--eco); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .formas small { font: 400 16px Texto, sans-serif; color: var(--fraco); white-space: nowrap; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #vivos { margin-top: 24px; text-align: center; } .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #vivos:empty { display: none; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .lenda { margin-top: 44px; padding: 27px 0 12px; border-top: 2px solid var(--linha); font-size: 21px; text-align: center; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .atalhos { text-align: center; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .atalhos a, .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #rever { display: inline-flex; align-items: center; min-height: 44px; }

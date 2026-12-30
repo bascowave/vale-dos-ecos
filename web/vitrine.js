@@ -98,6 +98,7 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
   function provar(a, comoSeChama = '') {
     if (!a) { if (registro) trocar(() => { registro = null; zoom = 0; atual = paradas[0]; desde = agora; medir(); }); return; }
     if (!registro) {
+      agora = performance.now(); // o desenho pode ter ficado parado atrás da página
       registro = { a, nome: comoSeChama, em: -1e9, pronto: false };
       trocar(() => { if (!registro) return; const v = paradas[0] ?? { x: 80, y: 80 }; Object.assign(registro, folga(v.x, v.y, 6, 2, 1), { pronto: true, t0: agora }); zoom = innerWidth > 820 && innerHeight > 500 ? 2 : 0; medir(); });
       return;
@@ -108,6 +109,9 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
   /** O personagem ficou pronto: a praça comemora. Resolve quando a cena termina. */
   function festejar() { if (!registro) return Promise.resolve(); festa = { t: agora }; return new Promise(r => { setTimeout(r, calmo ? 1400 : FESTA); }); }
   function encerrar() { registro = festa = troca = null; veu = 0; if (zoom) { zoom = 0; medir(); } atual = paradas[0] ?? null; desde = agora; }
+
+  /** O passeio vai aparecer: conta o tempo de agora, não de quando o desenho parou. */
+  function acordar() { agora = performance.now(); desde = agora; pintadoEm = -1e9; }
 
   // ---------- por quadro ----------
   /** Um passo por quadro. Devolve o centro da câmera em pixels do mundo, ou null para seguir quem o servidor mostra. */
@@ -200,5 +204,5 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
   }
   pausa.addEventListener('click', () => { parado = !parado; desde = agora; pintar(); });
 
-  return { camera, atores, esconde, noChao, noAr, cortina, provar, festejar, encerrar, zoom: () => zoom };
+  return { acordar, camera, atores, esconde, noChao, noAr, cortina, provar, festejar, encerrar, zoom: () => zoom };
 }

@@ -38,12 +38,12 @@
   </nav>
   <div class="abre">
     <div class="capa">
-      <div class="cena-entrada"><img src="/arte/entrada-vale.webp" width="640" height="360" loading="lazy" fetchpriority="high" alt="Da fogueira da vila à batalha nas ruínas, passando pela ponte."></div>
+      <div class="cena-entrada"><img src="/arte/entrada-vale.webp" width="640" height="360" loading="lazy" fetchpriority="high" alt="Da fogueira da vila à batalha nas ruínas, passando pela ponte."><button type="button" class="ver-vale">Ver o vale</button></div>
       <header>
         <h1>Vale dos Ecos</h1>
         <p class="chamada">Um RPG online em português. Explore o vale com outros jogadores. Quando sair, deixe seu Eco pescando.</p>
       </header>
-      <button type="button" id="criar" class="forte"><span class="turma" aria-hidden="true"></span>Criar personagem</button>
+      <button type="button" id="criar" class="forte">Criar personagem</button>
     </div>
     <section id="porta" aria-labelledby="porta-titulo">
       <h2 id="porta-titulo">Entrar no vale</h2>
@@ -65,12 +65,12 @@
       <div><img src="/arte/entrada-agente.webp" width="504" height="224" loading="lazy" alt="Grupo enfrentando uma criatura nas ruínas."><h3>Com um agente de IA <small>(opcional)</small></h3><p>Conecte seu próprio agente para jogar com seu personagem. Você pode retomar o controle quando quiser.</p></div>
     </div>
   </section>
-  <p id="vivos" aria-live="off"></p>
   <p class="lenda">No vale, o que se repete fica.</p>
   <p class="atalhos"><a href="/wiki#/historia">Ler a história do vale</a> · <button type="button" id="rever">Ver a introdução</button></p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia. <a href="/privacy">Privacidade</a> · <a href="/terms">Termos de uso</a>.</p>
 </main>
 
+<button type="button" id="voltar-entrada" hidden>Voltar à entrada</button>
 <section id="vitrine" aria-label="O vale agora" hidden>
   <div class="parada-atual"><strong></strong><p></p></div>
   <div class="trilho"><div class="elenco" role="group" aria-label="Lugares do passeio"></div><button type="button" class="pausa fino">Parar</button></div>
