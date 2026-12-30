@@ -14,7 +14,7 @@ import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
-import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, poseDe, statsCache } from './personagem.js';
+import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, limparCacheRender, poseDe, statsCache } from './personagem.js';
 import { getConfigGPU, setModoGPU } from './gpu_paleta.js';
 import { medidor } from './medidor.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
@@ -1368,6 +1368,7 @@ medidor.configurarAcoes({
   alternarGpu: valor => {
     const prox = valor === 'gpu' || valor === 'webgl' ? 'webgl' : valor === 'cpu' ? 'cpu' : (getConfigGPU().ativo ? 'cpu' : 'webgl');
     setModoGPU(prox);
+    limparCacheRender();
     return getConfigGPU().ativo ? 'gpu' : 'cpu';
   },
 });
@@ -1391,9 +1392,9 @@ medidor.registrarFonte('rede', () => {
   const st = typeof p?.stats === 'function' ? p.stats() : null;
   if (!st) return { status: rede.conectado() ? 'online' : 'offline' };
   return {
-    proto: st.protocolo || st.proto || '?',
+    proto: `${st.mode || '?'} (${st.state || '?'})`,
     resyncs: st.resyncs ?? 0,
-    erros: st.erros ?? 0,
+    erros: st.errors ?? 0,
   };
 });
 window.__VALE_RENDER__ = {

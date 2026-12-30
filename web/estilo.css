@@ -832,16 +832,27 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) :is(.mfa-confiar, .mfa-confiar ~ :not(.erro)) { order: 1; }
 }
 /* medidor de desempenho (?debug=true ou Alt+P) */
-#vale-perf { position: fixed; right: calc(12px + var(--dir)); bottom: calc(12px + var(--pe)); z-index: 40; width: min(296px, calc(100vw - 24px)); padding: 9px 10px; display: grid; gap: 6px; background: #22162be8; border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-size: 12.5px; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--texto); pointer-events: auto; }
+#vale-perf { position: fixed; right: calc(12px + var(--dir)); bottom: calc(12px + var(--pe)); z-index: 40; width: min(296px, calc(100vw - 24px)); max-height: calc(100vh - 24px - var(--pe)); overflow: auto; box-sizing: border-box; padding: 9px 10px; display: grid; gap: 6px; background: #22162be8; border: 2px solid var(--tinta); box-shadow: inset 0 0 0 2px var(--linha); border-radius: 5px; font-size: 12.5px; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--texto); pointer-events: auto; }
+#vale-perf[hidden] { display: none; }
 #vale-perf header { display: flex; align-items: center; gap: 5px; }
 #vale-perf header strong { margin-right: auto; font-size: 13px; color: var(--humano); }
 #vale-perf header button { padding: 2px 7px; font-size: 11.5px; }
+#vale-perf .vp-btns { display: flex; gap: 4px; align-items: center; }
+#vale-perf .vp-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+#vale-perf .vp-fps-wrap { display: flex; align-items: baseline; gap: 4px; }
+#vale-perf .vp-fps { font-size: 18px; line-height: 1.1; font-weight: 700; color: var(--fraco); }
+#vale-perf .vp-bom { color: var(--eco); }
+#vale-perf .vp-aviso { color: var(--humano); }
+#vale-perf .vp-ruim { color: var(--perigo); font-weight: 700; }
+#vale-perf .vp-sub { font-size: 11px; color: var(--fraco); }
 #vale-perf .vp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px 10px; padding-top: 5px; border-top: 1px solid var(--linha); }
 #vale-perf .vp-sec { display: grid; gap: 2px; padding-top: 5px; border-top: 1px solid var(--linha); }
-#vale-perf .vp-sec h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--eco); }
+#vale-perf .vp-sec[hidden], #vale-perf .vp-mem[hidden] { display: none; }
+#vale-perf .vp-sec h3 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--eco); }
 #vale-perf .vp-row { display: flex; justify-content: space-between; gap: 8px; }
 #vale-perf .vp-row span:first-child { color: var(--fraco); }
-#vale-perf .vp-ruim { color: var(--perigo); font-weight: 700; }
+#vale-perf .vp-row span:last-child { text-align: right; word-break: break-word; }
+#vale-perf .vp-mem { padding-top: 5px; border-top: 1px solid var(--linha); font-size: 11px; color: var(--fraco); }
 @media (max-width: 520px) { #vale-perf { left: 12px; right: 12px; width: auto; bottom: calc(64px + var(--pe)); } }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }

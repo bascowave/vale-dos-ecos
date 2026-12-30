@@ -341,72 +341,57 @@ function resetar() {
   if (visivel && refs) atualizarPainel();
 }
 
-function estiloBotao() {
-  return [
-    'appearance:none',
-    'border:1px solid rgba(214,224,218,0.22)',
-    'background:rgba(255,255,255,0.08)',
-    'color:#eef4f0',
-    'font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
-    'padding:3px 6px',
-    'border-radius:4px',
-    'cursor:pointer',
-  ].join(';');
-}
-
 function garantirPainel() {
   if (painel || !temDoc || !document.body) return painel;
 
   const btnGpu = el('button', {
     type: 'button',
-    style: estiloBotao(),
+    class: 'fino',
     title: 'Alternar modo GPU/CPU',
     onclick: () => acionarAlternarGpu(),
   }, 'GPU/CPU');
 
   const btnZerar = el('button', {
     type: 'button',
-    style: estiloBotao(),
+    class: 'fino',
     title: 'Zerar amostras',
     onclick: () => resetar(),
   }, 'Zerar');
 
   const btnFechar = el('button', {
     type: 'button',
-    style: estiloBotao(),
+    class: 'fino',
     title: 'Fechar (Alt+P)',
     ariaLabel: 'Fechar medidor',
     onclick: () => ocultar(true),
   }, '✕');
 
-  const valorFps = el('strong', { style: 'font-size:18px;line-height:1.1;color:#8be9a8' }, '-');
-  const valorResumo = el('span', { style: 'font-size:10px;color:#c9d6cf' }, 'méd - · p95 - · máx -');
-  const valorEngasgos = el('span', { style: 'font-size:10px;color:#f6c177' }, 'Engasgos (>33ms): 0');
+  const valorFps = el('strong', { class: 'vp-fps' }, '-');
+  const valorResumo = el('span', { class: 'vp-sub' }, 'méd - · p95 - · máx -');
+  const valorEngasgos = el('span', { class: 'vp-sub vp-aviso' }, 'Engasgos (>33ms): 0');
 
-  const listaFases = el('div', { style: 'display:grid;gap:2px' });
-  const blocoFontes = el('div', { style: 'display:none;gap:4px;border-top:1px solid rgba(255,255,255,0.12);padding-top:6px', hidden: true });
-  const blocoMemoria = el('div', { style: 'display:none;border-top:1px solid rgba(255,255,255,0.12);padding-top:6px;font-size:10px;color:#b8d0c4', hidden: true });
+  const listaFases = el('div', { class: 'vp-sec' });
+  const blocoFontes = el('div', { class: 'vp-sec', hidden: true });
+  const blocoMemoria = el('div', { class: 'vp-mem', hidden: true });
 
-  const cabecalho = el('header', {
-    style: 'display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(255,255,255,0.12);padding-bottom:6px',
-  },
-    el('span', { style: 'font-weight:700;font-size:11px;letter-spacing:0.04em;text-transform:uppercase;color:#f2f7f4' }, 'Desempenho'),
-    el('div', { style: 'display:flex;gap:4px;align-items:center' }, btnGpu, btnZerar, btnFechar),
+  const cabecalho = el('header', {},
+    el('strong', {}, 'Desempenho'),
+    el('div', { class: 'vp-btns' }, btnGpu, btnZerar, btnFechar),
   );
 
-  const secaoResumo = el('div', { style: 'display:grid;gap:2px' },
-    el('div', { style: 'display:flex;align-items:baseline;justify-content:space-between;gap:8px' },
-      el('div', { style: 'display:flex;align-items:baseline;gap:4px' },
+  const secaoResumo = el('div', {},
+    el('div', { class: 'vp-topo' },
+      el('div', { class: 'vp-fps-wrap' },
         valorFps,
-        el('span', { style: 'font-size:10px;color:#9cb0a5' }, 'FPS'),
+        el('span', { class: 'vp-sub' }, 'FPS'),
       ),
       valorEngasgos,
     ),
     valorResumo,
   );
 
-  const secaoFases = el('div', { style: 'display:grid;gap:3px;border-top:1px solid rgba(255,255,255,0.12);padding-top:6px' },
-    el('div', { style: 'font-size:10px;text-transform:uppercase;letter-spacing:0.05em;color:#9cb0a5' }, 'Fases (méd / últ ms)'),
+  const secaoFases = el('div', { class: 'vp-sec' },
+    el('h3', {}, 'Fases (méd / últ ms)'),
     listaFases,
   );
 
@@ -414,27 +399,6 @@ function garantirPainel() {
     id: 'vale-perf',
     ariaLabel: 'Medidor de desempenho',
     hidden: true,
-    style: [
-      'position:fixed',
-      'bottom:12px',
-      'right:12px',
-      'z-index:99999',
-      'width:270px',
-      'max-height:calc(100vh - 24px)',
-      'overflow:auto',
-      'box-sizing:border-box',
-      'display:none',
-      'gap:6px',
-      'padding:8px 10px',
-      'border-radius:8px',
-      'border:1px solid rgba(205,224,212,0.22)',
-      'background:rgba(14,20,18,0.88)',
-      'backdrop-filter:blur(6px)',
-      'color:#eef4f0',
-      'font:11px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace',
-      'font-variant-numeric:tabular-nums',
-      'box-shadow:0 8px 24px rgba(0,0,0,0.45)',
-    ].join(';'),
   }, cabecalho, secaoResumo, secaoFases, blocoFontes, blocoMemoria);
 
   document.body.appendChild(painel);
@@ -447,8 +411,6 @@ function atualizarBotaoGpu() {
   if (!refs) return;
   const modo = lerModoGpu();
   refs.btnGpu.disabled = !onAlternarGpu;
-  refs.btnGpu.style.opacity = onAlternarGpu ? '1' : '0.45';
-  refs.btnGpu.style.cursor = onAlternarGpu ? 'pointer' : 'default';
   if (modo === true || modo === 'gpu') refs.btnGpu.textContent = 'GPU';
   else if (modo === false || modo === 'cpu') refs.btnGpu.textContent = 'CPU';
   else if (typeof modo === 'string' && modo) refs.btnGpu.textContent = modo.toUpperCase();
@@ -462,9 +424,9 @@ function atualizarPainel() {
 
   atualizarBotaoGpu();
   refs.valorFps.textContent = q.amostra > 0 ? fmt(q.fps, 1) : '-';
-  refs.valorFps.style.color = q.amostra === 0
-    ? '#c9d6cf'
-    : q.fps >= 55 ? '#8be9a8' : q.fps >= 30 ? '#f6c177' : '#f28b82';
+  refs.valorFps.className = q.amostra === 0
+    ? 'vp-fps'
+    : q.fps >= 55 ? 'vp-fps vp-bom' : q.fps >= 30 ? 'vp-fps vp-aviso' : 'vp-fps vp-ruim';
   refs.valorResumo.textContent = q.amostra > 0
     ? `méd ${fmt(q.mediaMs, 1)} · p95 ${fmt(q.p95Ms, 1)} · máx ${fmt(q.maxMs, 1)} ms (${q.amostra}/${JANELA})`
     : `méd - · p95 - · máx - ms (0/${JANELA})`;
@@ -473,9 +435,9 @@ function atualizarPainel() {
   const linhasFase = [];
   for (const [chave, f] of Object.entries(snap.fases)) {
     linhasFase.push(
-      el('div', { style: 'display:flex;justify-content:space-between;gap:8px;font-size:10px' },
-        el('span', { style: 'color:#c9d6cf' }, rotuloFase(chave)),
-        el('span', { style: 'color:#eef4f0' }, f.amostra > 0 ? `${fmt(f.mediaMs, 2)} / ${fmt(f.ultimoMs, 2)}` : '-'),
+      el('div', { class: 'vp-row' },
+        el('span', {}, rotuloFase(chave)),
+        el('span', {}, f.amostra > 0 ? `${fmt(f.mediaMs, 2)} / ${fmt(f.ultimoMs, 2)}` : '-'),
       ),
     );
   }
@@ -484,25 +446,23 @@ function atualizarPainel() {
   const entradasFontes = Object.entries(snap.fontes);
   if (entradasFontes.length === 0) {
     refs.blocoFontes.hidden = true;
-    refs.blocoFontes.style.display = 'none';
     refs.blocoFontes.replaceChildren();
   } else {
     refs.blocoFontes.hidden = false;
-    refs.blocoFontes.style.display = 'grid';
     const itens = [];
     for (const [nome, dado] of entradasFontes) {
-      itens.push(el('div', { style: 'font-size:10px;text-transform:uppercase;letter-spacing:0.05em;color:#9cb0a5' }, nome));
+      itens.push(el('h3', {}, nome));
       if (dado && typeof dado === 'object' && !Array.isArray(dado)) {
         for (const [k, v] of Object.entries(dado)) {
           itens.push(
-            el('div', { style: 'display:flex;justify-content:space-between;gap:8px;font-size:10px' },
-              el('span', { style: 'color:#c9d6cf' }, k),
-              el('span', { style: 'color:#eef4f0;text-align:right;word-break:break-word' }, formatarValor(v)),
+            el('div', { class: 'vp-row' },
+              el('span', {}, k),
+              el('span', {}, formatarValor(v)),
             ),
           );
         }
       } else {
-        itens.push(el('div', { style: 'font-size:10px;color:#eef4f0' }, formatarValor(dado)));
+        itens.push(el('div', { class: 'vp-row' }, el('span', {}, formatarValor(dado))));
       }
     }
     refs.blocoFontes.replaceChildren(...itens);
@@ -511,11 +471,9 @@ function atualizarPainel() {
   if (snap.memoriaMB) {
     const tot = snap.memoriaMB.totalMB !== null ? ` / ${fmt(snap.memoriaMB.totalMB, 1)}` : '';
     refs.blocoMemoria.hidden = false;
-    refs.blocoMemoria.style.display = 'block';
     refs.blocoMemoria.textContent = `Memória JS: ${fmt(snap.memoriaMB.usadaMB, 1)}${tot} MB`;
   } else {
     refs.blocoMemoria.hidden = true;
-    refs.blocoMemoria.style.display = 'none';
   }
 }
 
@@ -536,7 +494,6 @@ function abrirPainelSePronto() {
     garantirPainel();
     if (painel) {
       painel.hidden = false;
-      painel.style.display = 'grid';
       atualizarPainel();
       iniciarTimer();
     }
@@ -559,7 +516,6 @@ function ocultar(persistir = true) {
   for (const st of fases.values()) st.aberta = false;
   if (painel) {
     painel.hidden = true;
-    painel.style.display = 'none';
   }
   return false;
 }

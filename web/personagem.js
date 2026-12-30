@@ -151,6 +151,18 @@ export function encerrarQuadroRender() {
   emQuadroRender = false;
 }
 
+/** Fecha todos os ImageBitmap em cache e limpa filas (ex.: ao alternar GPU/CPU). */
+export function limparCacheRender() {
+  for (const v of quente.values()) fecharEntrada(v);
+  for (const v of morno.values()) fecharEntrada(v);
+  quente.clear();
+  morno.clear();
+  filaBg.length = 0;
+  chavesNaFila.clear();
+  filaBitmap.length = 0;
+  chavesBitmap.clear();
+}
+
 export const statsCache = () => ({
   quente: quente.size,
   morno: morno.size,

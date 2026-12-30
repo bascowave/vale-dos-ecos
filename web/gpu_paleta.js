@@ -485,6 +485,7 @@ export function setModoGPU(modo) {
  * @returns {{ modoConfig: 'auto' | 'webgl' | 'cpu', ativo: boolean, webglOk: boolean, versaoGL: string | null }}
  */
 export function getConfigGPU() {
+  if (modoConfig !== 'cpu' && !tentouInit && typeof document !== 'undefined') garantirWebGL();
   return {
     modoConfig,
     ativo: modoConfig !== 'cpu' && webglOk && gl !== null,
@@ -499,6 +500,7 @@ export function getConfigGPU() {
  * @returns {{ modoConfig: 'auto' | 'webgl' | 'cpu', ativo: boolean, webglOk: boolean, versaoGL: string | null, opsGpu: number, opsCpu: number, errosGpu: number }}
  */
 export function getStatsGPU() {
+  if (modoConfig !== 'cpu' && !tentouInit && typeof document !== 'undefined') garantirWebGL();
   return {
     modoConfig,
     ativo: modoConfig !== 'cpu' && webglOk && gl !== null,
