@@ -296,9 +296,11 @@ func LinhaDoFolego(m *Mundo, p *Jogador) string {
 		return ""
 	}
 	renova := fmt.Sprintf(" Renova às 3 h de Brasília, em %s.", horasEMinutos(d.Renova))
-	if d.Vitorias > 0 {
-		renova += fmt.Sprintf(" Vitórias cheias em chefes e eventos hoje: %d de %d.", d.Vitorias, VITORIAS_CHEIAS)
+	renova += fmt.Sprintf(" Vitórias cheias restantes hoje, em chefes e eventos: %d de %d", d.Vitorias, VITORIAS_CHEIAS)
+	if d.Vitorias == 0 {
+		renova += "; até o dia virar, vale o prêmio comum"
 	}
+	renova += "."
 	switch {
 	case d.Rendimento == 100 && d.Descanso > 0:
 		return fmt.Sprintf("Fôlego: %s com rendimento cheio, %s com 50%% a mais de experiência pelo descanso.", horasEMinutos(d.Resta), horasEMinutos(d.Descanso)) + renova
