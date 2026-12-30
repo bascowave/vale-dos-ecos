@@ -121,7 +121,7 @@ func (m *Mercado) espacoNoCofreErr(p *Jogador) (int64, error) {
 		return 0, err
 	}
 	for _, o := range ofertas {
-		if o.Lado == LadoCompra || o.Lado == LadoVenda {
+		if o.Lado == LadoCompra {
 			s -= o.Quantidade
 		}
 	}
