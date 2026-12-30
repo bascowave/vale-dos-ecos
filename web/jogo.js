@@ -58,7 +58,7 @@ const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 9
 let dprEfetivo = dprTeto(), escalaTravada = false, cooldownDprAte = 0;
 let ultimoT = 0, ultimoP95 = 0, ultimoFps = 0, janelasLentas = 0, janelasLeves = 0, dtsSoma = 0;
 const dts = [], filaContato = [], relogioAcao = new Map(), tirosPend = new Map();
-let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
+let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map(), relogioComemorar = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const musica = criarMusica();
@@ -193,6 +193,7 @@ function podarTransientes(t = performance.now()) {
   podarTirosPend(t);
   for (const [id, b] of baloes) if (t > b.ate) baloes.delete(id);
   for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id);
+  for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id);
   for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k);
   for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id);
   covil.podar(t);
@@ -517,9 +518,11 @@ function efeito(f, t) {
     }
   } else if (f.k === 'nivel') {
     flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
+    if (f.i) relogioComemorar.set(f.i, t);
     if (f.i === J.id) som.marco('subir_nivel', { dist: 0 });
   } else if (f.k === 'conquista') {
     flutuantes.push({ x: f.x, y: f.y, s: 'Conquista épica', cor: cor.nivel, t, grande: 1 });
+    if (f.i) relogioComemorar.set(f.i, t);
     if (f.i === J.id) som.marco('conquista_epica', { dist: 0 });
   } else if (f.k === 'morte') {
     let pend = null;
@@ -943,7 +946,7 @@ function quadro(t) {
   if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
   gerenciadorBlocos?.encerrarQuadro();
   encerrarQuadroRender();
-  if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
+  if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -1008,8 +1011,10 @@ function desenharEntidade(e, x, y, t) {
   if (e.k === 'j') {
     if (covil.dentro() && covil.guardado(e)) return; // dentro do casulo
     const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
+    const emCombate = e.i === J.id && J.ent.get(J.eu?.alvo)?.k === 'c';
+    const comemorando = t - (relogioComemorar.get(e.i) ?? -1e9) < 1500;
     sombra(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6); g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
-    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore();
+    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando }), x, y, Z, e.dir < 0); g.restore();
     if (e.i === J.id && J.eu?.veneno && !morto) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (2 - f * 9) * Z, 2 * Z, 2 * Z); }
     return;
   }
