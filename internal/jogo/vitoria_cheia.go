@@ -45,11 +45,57 @@ func (m *Mundo) temVitoriaCheia(p *Jogador) bool {
 	return f != nil && f.Vitorias < VITORIAS_CHEIAS
 }
 
+func (m *Mundo) temVitoriaCheiaOffline(conta int64) bool {
+	if !m.Folego || m.Moradores[conta] {
+		return false
+	}
+	d, err := m.Banco.CarregarPersonagem(conta)
+	if err != nil || d == nil {
+		return false
+	}
+	dia := InicioDoDia(m.Agora)
+	if d.Folego == nil || dia > d.Folego.Dia {
+		return true
+	}
+	return d.Folego.Vitorias < VITORIAS_CHEIAS
+}
+
 func (m *Mundo) usarVitoriaCheia(p *Jogador) {
 	if f := m.folego(p); f != nil {
 		f.Vitorias++
 		MarcarEuSujo(p, EuFolego)
 	}
+}
+
+// consumirVitoriaCheiaNaTx incrementa e persiste Folego.Vitorias dentro da mesma transação que grava a recompensa,
+// tanto para jogadores online quanto para quem saiu do mundo antes do encerramento ou de uma retentativa.
+func (m *Mundo) consumirVitoriaCheiaNaTx(conta int64) error {
+	if !m.Folego || m.Moradores[conta] {
+		return nil
+	}
+	if p := m.Jogadores[conta]; p != nil {
+		if f := m.folego(p); f != nil {
+			f.Vitorias++
+			MarcarEuSujo(p, EuFolego)
+			return m.Banco.Salvar(p.D.ID, p.D)
+		}
+		return nil
+	}
+	d, err := m.Banco.CarregarPersonagem(conta)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return nil
+	}
+	dia := InicioDoDia(m.Agora)
+	if d.Folego == nil {
+		d.Folego = &Folego{Dia: dia}
+	} else {
+		d.Folego.virar(dia)
+	}
+	d.Folego.Vitorias++
+	return m.Banco.Salvar(conta, d)
 }
 
 // encher troca o prêmio comum do evento pelo da vitória cheia, sem nunca pagar menos.

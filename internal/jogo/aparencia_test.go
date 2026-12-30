@@ -145,6 +145,10 @@ func TestAparenciaPerfilHistoriaEControle(t *testing.T) {
 	if len([]rune(p.D.Frase)) != 80 {
 		t.Errorf("frase: %d caracteres", len([]rune(p.D.Frase)))
 	}
+	if !p.DBSujo {
+		t.Error("Personalizar deveria marcar DBSujo para persistência assíncrona")
+	}
+	w.mundo.SalvarTudo()
 	delete(w.mundo.Jogadores, p.D.ID)
 	f := w.mundo.Perfil("nina")
 	if f == nil {

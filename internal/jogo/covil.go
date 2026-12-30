@@ -536,6 +536,9 @@ func (cv *Covil) livrar(p *Jogador) {
 
 // Comecar inicia a luta com quem está na sala.
 func (cv *Covil) Comecar(p *Jogador) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	if !cv.Dentro(p) {
 		return Falha("Entre na sala primeiro.")
 	}
@@ -1060,6 +1063,8 @@ func (cv *Covil) NaLuta(_ string, p *Jogador) bool { return cv.Luta("", p) }
 // EntrarNaLuta: o primeiro golpe mirado na chefe começa a luta.
 func (cv *Covil) EntrarNaLuta(p *Jogador, _ string) Resultado {
 	switch {
+	case p.RenasceEm != 0:
+		return Falha("Você está caído.")
 	case !cv.Dentro(p):
 		return Falha("Entre na sala da masmorra para lutar.")
 	case cv.guardados[p] != nil:

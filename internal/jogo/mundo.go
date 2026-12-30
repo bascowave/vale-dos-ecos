@@ -499,8 +499,8 @@ func (m *Mundo) snapshotChefes() map[string]chefeSalvo {
 	return out
 }
 
-func (m *Mundo) salvarChefes() {
-	_ = m.Banco.Gravar("chefes", m.snapshotChefes())
+func (m *Mundo) salvarChefes() error {
+	return m.Banco.Gravar("chefes", m.snapshotChefes())
 }
 
 // Surgir põe no vale uma criatura de evento. Ela some com Remover; nunca renasce.
@@ -809,7 +809,11 @@ func (m *Mundo) Nivel(p *Jogador, per Pericia) int { return NivelDoXp(p.D.XP[per
 
 // Patente é o índice em PATENTES. Moradores não têm patente nem entram nos rankings.
 func (m *Mundo) patente(d *DadosPersonagem) *int {
-	if m.Moradores[d.ID] {
+	return m.patenteCom(d, m.Moradores[d.ID])
+}
+
+func (m *Mundo) patenteCom(d *DadosPersonagem, ehMorador bool) *int {
+	if ehMorador {
 		return nil
 	}
 	n := PatenteDaSoma(SomaDosNiveis(d.XP))
@@ -1197,8 +1201,77 @@ func (m *Mundo) Personalizar(p *Jogador, z Personalizacao) {
 	}
 	MarcarEuSujo(p, EuAparencia)
 	m.mudou(p)
-	if m.Banco.Salvar(p.D.ID, p.D) == nil {
-		p.DBSujo = false
+}
+
+// PerfilOnline monta o perfil público de um personagem online sem tocar no banco.
+func (m *Mundo) PerfilOnline(p *Jogador) *Perfil {
+	if p == nil || p.D == nil {
+		return nil
+	}
+	c := m.Controle(p)
+	ehMorador := m.Moradores[p.D.ID]
+	var tem map[string]LinhaConquista
+	if m.Feitos != nil && m.Feitos.Mostra() && !ehMorador {
+		tem = m.Feitos.vivo(p).tem
+	}
+	return m.MontarPerfil(p.D.ID, p.D, tem, &c, m.Agora, ehMorador)
+}
+
+// MontarPerfil monta o resumo público de um personagem a partir de dados já carregados (pode rodar fora de m.mu).
+// Clona mapas mutáveis (Equipado e Historia.Abates) para permitir serialização JSON fora de m.mu sem data race.
+func (m *Mundo) MontarPerfil(conta int64, d *DadosPersonagem, tem map[string]LinhaConquista, controle *string, agora int64, ehMorador bool) *Perfil {
+	if d == nil {
+		return nil
+	}
+	j := &Jogador{Corpo: Corpo{ID: "j" + strconv.FormatInt(conta, 10)}, D: d}
+	h := d.Historia
+	niveis := map[Pericia]int{}
+	for k, xp := range d.XP {
+		niveis[k] = NivelDoXp(xp)
+	}
+	hist := PerfilHistoria{Desde: agora, Abates: map[string]int{}}
+	if h != nil {
+		hist.Desde = h.Desde
+		if len(h.Abates) > 0 {
+			abates := make(map[string]int, len(h.Abates))
+			for k, v := range h.Abates {
+				abates[k] = v
+			}
+			hist.Abates = abates
+		}
+		hist.Mortes = h.Mortes
+		hist.Contratos = h.Contratos
+		hist.Missoes = h.Missoes
+		hist.Coletados = Contar(h.Itens)
+	}
+	equipado := make(map[Slot]string, len(d.Equipado))
+	for k, v := range d.Equipado {
+		equipado[k] = v
+	}
+	frase := ""
+	if d.Frase != "" {
+		frase = d.Frase
+	}
+	var conq *FichaConquistas
+	if m.Feitos != nil {
+		conq = m.Feitos.FichaCom(conta, d, tem, ehMorador)
+	}
+	return &Perfil{
+		ID:         "j" + strconv.FormatInt(conta, 10),
+		Nome:       d.Nome,
+		Frase:      frase,
+		Aparencia:  LerAparencia(d.Aparencia),
+		Equipado:   equipado,
+		Criado:     d.Criado,
+		Controle:   controle,
+		Niveis:     niveis,
+		Patente:    m.patenteCom(d, ehMorador),
+		Titulo:     d.Titulo,
+		VidaMaxima: m.VidaMaxima(j),
+		Ataque:     jsRound(m.Ataque(j)),
+		Defesa:     jsRound(m.Defesa(j)),
+		Historia:   hist,
+		Conquistas: conq,
 	}
 }
 
@@ -1208,64 +1281,19 @@ func (m *Mundo) Perfil(nome string) *Perfil {
 	if !ok || m.Banco.ExclusaoMarcada(conta) {
 		return nil
 	}
-	p := m.Jogadores[conta]
-	var d *DadosPersonagem
-	if p != nil {
-		d = p.D
-	} else {
-		d, _ = m.Banco.CarregarPersonagem(conta)
+	if p := m.Jogadores[conta]; p != nil {
+		return m.PerfilOnline(p)
 	}
+	d, _ := m.Banco.CarregarPersonagem(conta)
 	if d == nil {
 		return nil
 	}
-	j := p
-	if j == nil {
-		j = &Jogador{Corpo: Corpo{ID: "j" + strconv.FormatInt(conta, 10)}, D: d}
+	ehMorador := m.Moradores[conta]
+	var tem map[string]LinhaConquista
+	if m.Feitos != nil && m.Feitos.Mostra() && !ehMorador {
+		tem = m.Feitos.gravadas(conta)
 	}
-	h := d.Historia
-	niveis := map[Pericia]int{}
-	for k, xp := range d.XP {
-		niveis[k] = NivelDoXp(xp)
-	}
-	hist := PerfilHistoria{Desde: m.Agora, Abates: map[string]int{}}
-	if h != nil {
-		hist.Desde = h.Desde
-		hist.Abates = h.Abates
-		hist.Mortes = h.Mortes
-		hist.Contratos = h.Contratos
-		hist.Missoes = h.Missoes
-		hist.Coletados = Contar(h.Itens)
-	}
-	var controle *string
-	if p != nil {
-		c := m.Controle(p)
-		controle = &c
-	}
-	frase := ""
-	if d.Frase != "" {
-		frase = d.Frase
-	}
-	var conq *FichaConquistas
-	if m.Feitos != nil {
-		conq = m.Feitos.Ficha(conta, d)
-	}
-	return &Perfil{
-		ID:         "j" + strconv.FormatInt(conta, 10),
-		Nome:       d.Nome,
-		Frase:      frase,
-		Aparencia:  LerAparencia(d.Aparencia),
-		Equipado:   d.Equipado,
-		Criado:     d.Criado,
-		Controle:   controle,
-		Niveis:     niveis,
-		Patente:    m.patente(d),
-		Titulo:     d.Titulo,
-		VidaMaxima: m.VidaMaxima(j),
-		Ataque:     jsRound(m.Ataque(j)),
-		Defesa:     jsRound(m.Defesa(j)),
-		Historia:   hist,
-		Conquistas: conq,
-	}
+	return m.MontarPerfil(conta, d, tem, nil, m.Agora, ehMorador)
 }
 
 // Conectar avisa que um cliente chegou; devolve o balanço da ausência, se havia.
@@ -1384,15 +1412,17 @@ func clonarPlano(p Plano) Plano {
 		cp.Passos = make([]Passo, len(p.Passos))
 		for i, s := range p.Passos {
 			cp.Passos[i] = Passo{
-				Acao:       s.Acao,
-				Alvo:       clonarPtrStr(s.Alvo),
-				Item:       clonarPtrStr(s.Item),
-				Quantidade: clonarPtrInt(s.Quantidade),
-				Preco:      clonarPtrInt(s.Preco),
-				X:          clonarPtrInt(s.X),
-				Y:          clonarPtrInt(s.Y),
-				Segundos:   clonarPtrInt(s.Segundos),
-				Contrato:   clonarPtrInt64(s.Contrato),
+				Acao:        s.Acao,
+				Alvo:        clonarPtrStr(s.Alvo),
+				Item:        clonarPtrStr(s.Item),
+				Quantidade:  clonarPtrInt(s.Quantidade),
+				Preco:       clonarPtrInt(s.Preco),
+				X:           clonarPtrInt(s.X),
+				Y:           clonarPtrInt(s.Y),
+				Segundos:    clonarPtrInt(s.Segundos),
+				Contrato:    clonarPtrInt64(s.Contrato),
+				Dificuldade: clonarPtrStr(s.Dificuldade),
+				Time:        clonarPtrInt(s.Time),
 			}
 		}
 	}
@@ -1779,6 +1809,7 @@ type retratoMundo struct {
 	plano      *EstadoPlano
 	ganhos     *Balanco
 	sessao     *Sessao
+	folego     *Folego
 }
 
 func clonarXP(src map[Pericia]int) map[Pericia]int {
@@ -1847,6 +1878,11 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 		if p.D.Plano != nil {
 			ganhos = clonarBalanco(p.D.Plano.Ganhos)
 		}
+		var folego *Folego
+		if p.D.Folego != nil {
+			fcp := *p.D.Folego
+			folego = &fcp
+		}
 		antes = append(antes, retratoMundo{
 			p: p, ouro: p.D.Ouro, vida: p.D.Vida,
 			mochila: clonarMapaInt(p.D.Mochila), cofre: clonarMapaInt(p.D.Cofre),
@@ -1856,7 +1892,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
 			feitos:  clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
-			sessao: clonarSessao(p.D.Sessao),
+			sessao: clonarSessao(p.D.Sessao), folego: folego,
 		})
 	}
 	caixaAntes := make(map[string][2]int64, len(m.caixaDia))
@@ -1891,6 +1927,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			r.p.D.Feitos = r.feitos
 			r.p.Balanco = r.balanco
 			r.p.D.Sessao = r.sessao
+			r.p.D.Folego = r.folego
 			r.p.sessaoVer++
 			if r.plano != nil {
 				r.plano.Ganhos = r.ganhos
@@ -2288,6 +2325,10 @@ func (m *Mundo) largar(p *Jogador) {
 
 // Mover segura a direção (o humano andando).
 func (m *Mundo) Mover(p *Jogador, x, y int) {
+	if p.RenasceEm != 0 {
+		p.Direcao = nil
+		return
+	}
 	dx, dy := sinal(x), sinal(y)
 	if dx == 0 && dy == 0 {
 		p.Direcao = nil
@@ -2303,7 +2344,7 @@ func (m *Mundo) Mover(p *Jogador, x, y int) {
 
 // IrPara manda o personagem caminhar até um ponto.
 func (m *Mundo) IrPara(p *Jogador, x, y int) {
-	if !m.Mapa.Dentro(x, y) {
+	if p.RenasceEm != 0 || !m.Mapa.Dentro(x, y) {
 		return
 	}
 	m.assumir(p)
@@ -2313,7 +2354,7 @@ func (m *Mundo) IrPara(p *Jogador, x, y int) {
 	if m.Mapa.Livre(x, y) {
 		extra = 0
 	}
-	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); rota != nil {
+	if rota := m.Mapa.CaminhoComLimite(p.X, p.Y, x, y, extra, maxNosAStarManual); rota != nil {
 		p.Rota = rota
 		p.RotaPara = "manual"
 	}
@@ -2321,6 +2362,9 @@ func (m *Mundo) IrPara(p *Jogador, x, y int) {
 
 // Mirar aponta o foco para uma criatura, um recurso ou um monte no chão.
 func (m *Mundo) Mirar(p *Jogador, id string) {
+	if p.RenasceEm != 0 {
+		return
+	}
 	for _, s := range p.D.Chao {
 		if "s"+strconv.Itoa(s.ID) == id {
 			m.assumir(p)
@@ -2668,21 +2712,36 @@ func (m *Mundo) rotaSegura(p *Jogador, x, y, dist int, rigido bool) []int {
 // IniciarPlano valida e começa um plano, do humano ou de um agente.
 // Se breve=true, passa na frente do plano atual e o retoma ao encerrar.
 func (m *Mundo) IniciarPlano(p *Jogador, bruto Plano, origem string, breveOpt ...bool) Resultado {
-	return m.iniciarPlano(p, bruto, origem, nil, len(breveOpt) > 0 && breveOpt[0])
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.iniciarPlano(p, bruto, origem, nil, len(breveOpt) > 0 && breveOpt[0], abertas)
+}
+
+// IniciarPlanoComOfertas faz o mesmo que IniciarPlano usando ofertas pré-lidas fora de m.mu.
+func (m *Mundo) IniciarPlanoComOfertas(p *Jogador, bruto Plano, origem string, abertas []Oferta, breveOpt ...bool) Resultado {
+	return m.iniciarPlano(p, bruto, origem, nil, len(breveOpt) > 0 && breveOpt[0], abertas)
 }
 
 // IniciarPlanoComInstintos começa um plano e troca os instintos junto: a conferência já usa os novos,
 // e um plano recusado não muda nem os instintos nem o plano atual.
 func (m *Mundo) IniciarPlanoComInstintos(p *Jogador, bruto Plano, origem string, novos Instintos) Resultado {
-	return m.iniciarPlano(p, bruto, origem, &novos, false)
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.iniciarPlano(p, bruto, origem, &novos, false, abertas)
 }
 
-func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Instintos, breve bool) Resultado {
+// IniciarPlanoComInstintosEOfertas faz o mesmo que IniciarPlanoComInstintos usando ofertas pré-lidas fora de m.mu.
+func (m *Mundo) IniciarPlanoComInstintosEOfertas(p *Jogador, bruto Plano, origem string, novos Instintos, abertas []Oferta) Resultado {
+	return m.iniciarPlano(p, bruto, origem, &novos, false, abertas)
+}
+
+func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Instintos, breve bool, abertas []Oferta) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	instintos := p.D.Instintos
 	if novos != nil {
 		instintos = *novos
 	}
-	plano, erros, todos, conf := m.conferirPlanoCom(p, bruto, instintos)
+	plano, erros, todos, conf := m.conferirPlanoComOfertas(p, bruto, instintos, abertas)
 	if len(erros) > 0 {
 		return Falha(strings.Join(erros, "\n"))
 	}
@@ -2933,6 +2992,9 @@ func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultad
 
 // Equipar põe na mão a peça da mochila, devolvendo a anterior.
 func (m *Mundo) Equipar(p *Jogador, item string) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	i, ok := ITENS[item]
 	if !ok || i.Slot == "" {
 		nome := item
@@ -3152,7 +3214,27 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) error {
 	}
 	d.Ouro += l.Ouro
 	if l.Item != "" {
-		d.Cofre[l.Item] += l.N
+		noCofre := l.N
+		naMochila := l.NaMochila
+		if l.Devolucao && naMochila == 0 && noCofre > 0 {
+			livreCofre := maxInt(0, ESPACOS_COFRE-Contar(d.Cofre))
+			if noCofre > livreCofre {
+				naMochila = noCofre - livreCofre
+				noCofre = livreCofre
+			}
+		}
+		if noCofre > 0 {
+			if d.Cofre == nil {
+				d.Cofre = map[string]int{}
+			}
+			d.Cofre[l.Item] += noCofre
+		}
+		if naMochila > 0 {
+			if d.Mochila == nil {
+				d.Mochila = map[string]int{}
+			}
+			d.Mochila[l.Item] += naMochila
+		}
 	}
 	naSessao := func(s *Sessao) {
 		s.Retido += l.Retem
@@ -3174,7 +3256,7 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) error {
 	if p != nil {
 		m.anotar(p, contas)
 		m.naSessao(p, naSessao)
-		MarcarEuSujo(p, EuOuro|EuCofre)
+		MarcarEuSujo(p, EuOuro|EuCofre|EuInv)
 		if l.Aviso != "" {
 			m.Evento(p, "mercado", l.Aviso)
 		}
@@ -3481,8 +3563,13 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			p.X, p.Y = volta.X, volta.Y
 			p.D.X, p.D.Y = p.X, p.Y
 			p.Dur = 0
+			p.Rota = nil
+			p.RotaPara = ""
+			p.Foco = nil
+			p.Direcao = nil
+			m.largar(p)
 			p.Mudou |= MudVida
-			MarcarEuSujo(p, EuVitals|EuFlags)
+			MarcarEuSujo(p, EuVitals|EuFlags|EuAlvo)
 			m.reposicionar(p)
 		}
 		return
@@ -3595,11 +3682,22 @@ func (m *Mundo) passoJogador(p *Jogador) {
 }
 
 func (m *Mundo) seguirRota(p *Jogador) {
+	if p.RenasceEm != 0 || len(p.Rota) == 0 {
+		p.Rota = nil
+		p.RotaPara = ""
+		return
+	}
 	k := p.Rota[0]
 	p.Rota = p.Rota[1:]
 	x := k % m.Mapa.Lado
 	y := k / m.Mapa.Lado
-	m.andar(p, x-p.X, y-p.Y, PASSO, PASSO_DIAGONAL)
+	dx, dy := x-p.X, y-p.Y
+	if absInt(dx) > 1 || absInt(dy) > 1 || (dx == 0 && dy == 0) || !m.Mapa.PodePasso(p.X, p.Y, dx, dy) {
+		p.Rota = nil
+		p.RotaPara = ""
+		return
+	}
+	m.andar(p, dx, dy, PASSO, PASSO_DIAGONAL)
 }
 
 // aproximar: anda rumo ao alvo. Devolve "chegou", "indo" ou "impossivel".
@@ -3978,13 +4076,24 @@ func (m *Mundo) abater(c *CriaturaViva) {
 	m.mudou(c)
 	// O abate de um chefe vai para o disco junto com o saque.
 	if def.Chefe {
-		_ = m.Banco.Transacao(func() error {
+		if err := m.Banco.Transacao(func() error {
 			for _, j := range lutaram {
-				_ = m.Banco.Salvar(j.D.ID, j.D)
+				if err := m.Banco.Salvar(j.D.ID, j.D); err != nil {
+					return err
+				}
 			}
-			m.salvarChefes()
-			return nil
-		})
+			return m.salvarChefes()
+		}); err != nil {
+			m.Falhas++
+			for _, j := range lutaram {
+				MarcarDBSujo(j)
+			}
+			fmt.Fprintf(os.Stderr, "Não foi possível gravar o abate do chefe %s; nova tentativa no próximo salvamento: %v\n", c.Tipo, err)
+		} else {
+			for _, j := range lutaram {
+				j.DBSujo = false
+			}
+		}
 	}
 }
 

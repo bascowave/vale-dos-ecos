@@ -137,6 +137,7 @@ type Banco struct {
 	antesSalvarFn    func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
 	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
 	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
+	txGravPend       map[int64]uint64     // sequências pendentes na transação atual, aplicadas só após Commit (txMu)
 	aoFechar         []func()             // ganchos chamados em Fechar() antes de fechar b.DB (protegido por mu)
 	redefMu          sync.Mutex           // protege redefEmCurso
 	redefEmCurso     map[string]struct{}  // hashes de token recuperar_senha em voo (antes de NaVez)
@@ -242,8 +243,25 @@ func (b *Banco) ProxSeqGravacao() uint64 {
 	return b.gravSeq.Add(1)
 }
 
+func (b *Banco) gravAtual(id int64) uint64 {
+	v := b.gravPorID[id]
+	if p := b.txGravPend[id]; p > v {
+		return p
+	}
+	return v
+}
+
 func (b *Banco) marcarGravacao(id int64, seq uint64) {
 	if seq == 0 {
+		return
+	}
+	if b.tx != nil {
+		if b.txGravPend == nil {
+			b.txGravPend = make(map[int64]uint64, 8)
+		}
+		if seq > b.txGravPend[id] {
+			b.txGravPend[id] = seq
+		}
 		return
 	}
 	if b.gravPorID == nil {
@@ -791,10 +809,12 @@ func (b *Banco) Transacao(fn func() error) error {
 			return fmt.Errorf("banco: BEGIN: %w", err)
 		}
 		b.tx = tx
+		b.txGravPend = nil
 		b.txOwner.Store(gid)
 		defer func() {
 			b.txOwner.Store(0)
 			b.tx = nil
+			b.txGravPend = nil
 		}()
 		if err := semPanico(fn); err != nil {
 			_ = tx.Rollback()
@@ -803,6 +823,16 @@ func (b *Banco) Transacao(fn func() error) error {
 		if err := tx.Commit(); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("banco: COMMIT: %w", err)
+		}
+		if len(b.txGravPend) > 0 {
+			if b.gravPorID == nil {
+				b.gravPorID = make(map[int64]uint64, len(b.txGravPend))
+			}
+			for id, seq := range b.txGravPend {
+				if seq > b.gravPorID[id] {
+					b.gravPorID[id] = seq
+				}
+			}
 		}
 		return nil
 	})
@@ -1046,6 +1076,23 @@ func (b *Banco) ContaPorNome(nome string) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// ContaPorNomeRapido busca o id da conta pelo nome no pool somente leitura (fora de m.mu).
+func (b *Banco) ContaPorNomeRapido(nome string) (int64, bool) {
+	q := `SELECT id FROM contas WHERE nome = ?`
+	if b.pg {
+		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
+	}
+	var id int64
+	var ok bool
+	_ = b.comLeitura(func(db *sql.DB) error {
+		if err := db.QueryRow(b.q(q), nome).Scan(&id); err == nil {
+			ok = true
+		}
+		return nil
+	})
+	return id, ok
 }
 
 // NomeDaConta devolve o nome da conta.
@@ -1360,6 +1407,19 @@ func (b *Banco) TemChave(conta int64) bool {
 	return true
 }
 
+// TemChaveRapido consulta no pool somente leitura se a conta tem chave de agente (fora de m.mu).
+func (b *Banco) TemChaveRapido(conta int64) bool {
+	var tem bool
+	_ = b.comLeitura(func(db *sql.DB) error {
+		var um int
+		if err := db.QueryRow(b.q(`SELECT 1 FROM chaves WHERE conta = ?`), conta).Scan(&um); err == nil {
+			tem = true
+		}
+		return nil
+	})
+	return tem
+}
+
 // ContaDaChave devolve a conta dona da chave, se existir.
 // Usa cache em memória (chavesCache) com fallback no pool somente leitura.
 func (b *Banco) ContaDaChave(chave string) (int64, bool) {
@@ -1617,6 +1677,31 @@ func (b *Banco) CarregarPersonagem(id int64) (*DadosPersonagem, error) {
 	return d, nil
 }
 
+// CarregarPersonagemRapido lê e desserializa a ficha no pool somente leitura (fora de m.mu).
+func (b *Banco) CarregarPersonagemRapido(id int64) (*DadosPersonagem, error) {
+	var dados string
+	var naoAchou bool
+	err := b.comLeitura(func(db *sql.DB) error {
+		e := db.QueryRow(b.q(`SELECT dados FROM personagens WHERE id = ?`), id).Scan(&dados)
+		if errors.Is(e, sql.ErrNoRows) {
+			naoAchou = true
+			return nil
+		}
+		return e
+	})
+	if err != nil {
+		return nil, fmt.Errorf("banco: carregar personagem %d: %w", id, err)
+	}
+	if naoAchou {
+		return nil, nil
+	}
+	var d *DadosPersonagem
+	if err := json.Unmarshal([]byte(dados), &d); err != nil {
+		return nil, fmt.Errorf("banco: ficha do personagem %d ilegível: %w", id, err)
+	}
+	return d, nil
+}
+
 type resumoRankingHistoria struct {
 	Abates map[string]int `json:"abates,omitempty"`
 }
@@ -1754,6 +1839,9 @@ func (b *Banco) Salvar(id int64, dados any) error {
 	now := agora()
 	seq := b.ProxSeqGravacao()
 	return b.Transacao(func() error {
+		if seq > 0 && b.gravAtual(id) > seq {
+			return nil
+		}
 		if _, err := b.exec(`INSERT INTO personagens (id, dados, salvo, plano_ativo) VALUES (?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET dados = excluded.dados, salvo = excluded.salvo, plano_ativo = excluded.plano_ativo`,
 			id, string(texto), now, b.boolVal(planoAtivo)); err != nil {
@@ -1822,10 +1910,10 @@ func (b *Banco) SalvarLoteComSeq(lista []*DadosPersonagem, seq uint64) error {
 	now := agora()
 	return b.Transacao(func() error {
 		filtrados := itens
-		if seq > 0 && len(b.gravPorID) > 0 {
+		if seq > 0 && (len(b.gravPorID) > 0 || len(b.txGravPend) > 0) {
 			filtrados = make([]itemLoteBanco, 0, len(itens))
 			for _, it := range itens {
-				if b.gravPorID[it.id] > seq {
+				if b.gravAtual(it.id) > seq {
 					continue
 				}
 				filtrados = append(filtrados, it)
@@ -2202,14 +2290,36 @@ func (b *Banco) CriarOferta(lado Lado, dono int64, item string, quantidade, prec
 	return id, nil
 }
 
-// BaixarOferta tira quantidade da oferta; se a oferta acabar (quantidade <=
-// quantidade pedida), apaga a linha.
+// BaixarOferta tira exatamente quantidade da oferta; se zerar, apaga a linha.
+// Falha se a oferta não existir ou não tiver saldo suficiente.
 func (b *Banco) BaixarOferta(id, quantidade int64) error {
-	if _, err := b.exec(`DELETE FROM ofertas WHERE id = ? AND quantidade <= ?`, id, quantidade); err != nil {
+	if quantidade <= 0 {
+		return fmt.Errorf("banco: baixar oferta %d: quantidade inválida %d", id, quantidade)
+	}
+	resDel, err := b.exec(`DELETE FROM ofertas WHERE id = ? AND quantidade = ?`, id, quantidade)
+	if err != nil {
 		return fmt.Errorf("banco: baixar oferta: %w", err)
 	}
-	if _, err := b.exec(`UPDATE ofertas SET quantidade = quantidade - ? WHERE id = ?`, quantidade, id); err != nil {
+	apagadas, err := resDel.RowsAffected()
+	if err != nil {
 		return fmt.Errorf("banco: baixar oferta: %w", err)
+	}
+	if apagadas == 1 {
+		return nil
+	}
+	if apagadas > 1 {
+		return fmt.Errorf("banco: baixar oferta %d: %d linhas apagadas", id, apagadas)
+	}
+	resUpd, err := b.exec(`UPDATE ofertas SET quantidade = quantidade - ? WHERE id = ? AND quantidade > ?`, quantidade, id, quantidade)
+	if err != nil {
+		return fmt.Errorf("banco: baixar oferta: %w", err)
+	}
+	atualizadas, err := resUpd.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("banco: baixar oferta: %w", err)
+	}
+	if atualizadas != 1 {
+		return fmt.Errorf("banco: baixar oferta %d: oferta inexistente ou saldo insuficiente para %d", id, quantidade)
 	}
 	return nil
 }

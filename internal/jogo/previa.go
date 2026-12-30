@@ -39,7 +39,13 @@ type PreviaPlano struct {
 
 // PreverPlano confere e estima um plano. Não muda nada no personagem.
 func (m *Mundo) PreverPlano(p *Jogador, bruto Plano) PreviaPlano {
-	plano, erros, avisos, conf := m.conferirPlanoParaPrevia(p, bruto)
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.PreverPlanoComOfertas(p, bruto, abertas)
+}
+
+// PreverPlanoComOfertas faz o mesmo que PreverPlano usando ofertas já lidas fora de m.mu.
+func (m *Mundo) PreverPlanoComOfertas(p *Jogador, bruto Plano, abertas []Oferta) PreviaPlano {
+	plano, erros, avisos, conf := m.conferirPlanoComOfertasCom(p, bruto, p.D.Instintos, abertas, true)
 	v := PreviaPlano{Pode: len(erros) == 0, Avisos: []AvisoPrevia{}, Passos: []PassoPrevia{}, Ganho: novoGanho(), Premissas: []string{}}
 	doPasso := map[string]AvisoPrevia{}
 	for _, c := range conf {

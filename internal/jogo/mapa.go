@@ -160,6 +160,9 @@ type Mapa struct {
 	custo   []float32
 	veio    []int32
 	visto   []uint32
+	fechado []uint32
+	heapNos []int
+	heapPri []float64
 	rodada  uint32
 	alcance []uint8 // até onde se chega a pé; só existe com o mapa pronto
 }
@@ -169,6 +172,10 @@ const (
 	// Cresce apenas para Leste (x: 160..191) e Sul (y: 160..191), preservando (0..159, 0..159) e a Vila em (80, 80).
 	MAPA_LADO        = 192
 	mapaLadoOriginal = 160
+
+	// Tetos de expansões do A* para evitar travar m.mu em caminhos bloqueados ou cliques extremos.
+	maxNosAStarPadrao = 12_000
+	maxNosAStarManual = 4_000
 )
 
 func NewMapa(seed ...uint32) *Mapa {
@@ -191,6 +198,9 @@ func NewMapa(seed ...uint32) *Mapa {
 	m.custo = make([]float32, n)
 	m.veio = make([]int32, n)
 	m.visto = make([]uint32, n)
+	m.fechado = make([]uint32, n)
+	m.heapNos = make([]int, 0, 256)
+	m.heapPri = make([]float64, 0, 256)
 	m.gerar(sd)
 	m.plantar(sd)
 	m.cobrir(sd)
@@ -1005,12 +1015,21 @@ func (m *Mapa) Caminho(ax, ay, bx, by int, dist ...int) []int {
 	if len(dist) > 0 {
 		d = dist[0]
 	}
-	return m.CaminhoComPerigo(ax, ay, bx, by, d, nil, false)
+	return m.caminhoComPerigoLimite(ax, ay, bx, by, d, nil, false, maxNosAStarPadrao)
+}
+
+// CaminhoComLimite é como Caminho mas impõe um teto explícito de nós expandidos no A*.
+func (m *Mapa) CaminhoComLimite(ax, ay, bx, by, dist, maxNos int) []int {
+	return m.caminhoComPerigoLimite(ax, ay, bx, by, dist, nil, false, maxNos)
 }
 
 // CaminhoComPerigo é o A* em 8 direções evitando casas marcadas em `perigo`.
 // Com `rigido`, não entra nelas (exceto se já partir do perigo); sem ele, aplica custo extra.
 func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido bool) []int {
+	return m.caminhoComPerigoLimite(ax, ay, bx, by, dist, perigo, rigido, maxNosAStarPadrao)
+}
+
+func (m *Mapa) caminhoComPerigoLimite(ax, ay, bx, by, dist int, perigo []uint8, rigido bool, maxNos int) []int {
 	perto := func(x, y int) bool {
 		dx, dy := absInt(x-bx), absInt(y-by)
 		if dy > dx {
@@ -1026,7 +1045,16 @@ func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido
 	}
 	lado := m.Lado
 	custo, veio, visto := m.custo, m.veio, m.visto
+	if len(m.fechado) != len(visto) {
+		m.fechado = make([]uint32, len(visto))
+	}
+	fechado := m.fechado
 	m.rodada++
+	if m.rodada == 0 {
+		clear(visto)
+		clear(fechado)
+		m.rodada = 1
+	}
 	r := m.rodada
 	h := func(x, y int) float64 {
 		dx, dy := absInt(x-bx), absInt(y-by)
@@ -1036,8 +1064,8 @@ func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido
 		}
 		return mx + float64(0.414*mn)
 	}
-	nos := make([]int, 0, 64)
-	pri := make([]float64, 0, 64)
+	nos := m.heapNos[:0]
+	pri := m.heapPri[:0]
 	por := func(k int, p float64) {
 		i := len(nos)
 		nos = append(nos, k)
@@ -1083,14 +1111,23 @@ func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido
 		}
 		return topo
 	}
+	defer func() {
+		m.heapNos = nos[:0]
+		m.heapPri = pri[:0]
+	}()
 	ini := m.I(ax, ay)
 	proibe := rigido && !(len(perigo) > ini && perigo[ini] != 0)
 	custo[ini] = 0
 	visto[ini] = r
 	veio[ini] = -1
 	por(ini, h(ax, ay))
+	expandidos := 0
 	for len(nos) > 0 {
 		k := tirar()
+		if fechado[k] == r {
+			continue
+		}
+		fechado[k] = r
 		x, y := k%lado, k/lado
 		if perto(x, y) {
 			c := make([]int, 0, 16)
@@ -1102,12 +1139,19 @@ func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido
 			}
 			return c
 		}
+		expandidos++
+		if maxNos > 0 && expandidos >= maxNos {
+			return nil
+		}
 		for dy := -1; dy <= 1; dy++ {
 			for dx := -1; dx <= 1; dx++ {
 				if (dx == 0 && dy == 0) || !m.PodePasso(x, y, dx, dy) {
 					continue
 				}
 				q := m.I(x+dx, y+dy)
+				if fechado[q] == r {
+					continue
+				}
 				ruim := len(perigo) > q && perigo[q] != 0
 				if ruim && proibe {
 					continue
