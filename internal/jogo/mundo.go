@@ -1059,7 +1059,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		d.X, d.Y = e.X, e.Y
 	}
 	var soltaEm int64
-	if d.Plano != nil && d.Plano.Situacao == "pausado" {
+	if d.Plano != nil && (d.Plano.Situacao == "pausado" || d.Plano.Pausar) {
 		soltaEm = m.Agora + voltaDoHumano
 	}
 	p := &Jogador{
@@ -1213,7 +1213,7 @@ func (m *Mundo) Desconectar(p *Jogador) {
 	p.Direcao = nil
 	p.D.UltimaPresenca = m.Agora
 	p.D.Ausencia = novoBalanco(m.Agora)
-	if p.Assumido || (p.D.Plano != nil && p.D.Plano.Situacao == "pausado") {
+	if p.Assumido || (p.D.Plano != nil && (p.D.Plano.Situacao == "pausado" || p.D.Plano.Pausar)) {
 		p.SoltaEm = m.Agora + voltaDoHumano
 	}
 	if m.Banco.Salvar(p.D.ID, p.D) == nil {
@@ -4503,7 +4503,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 			return true
 		}
 	}
-	if p.D.Plano != nil && p.D.Plano.Recolher != "" {
+	if p.D.Plano != nil && (p.D.Plano.Recolher != "" || p.D.Plano.Pausar) {
 		return false
 	}
 	a := p.Agressor

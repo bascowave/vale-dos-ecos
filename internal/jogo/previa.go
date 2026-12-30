@@ -149,5 +149,8 @@ func (m *Mundo) pausarAqui(p *Jogador) {
 		texto = "Plano em pausa. Não achei caminho até um lugar seguro: cuide da vida."
 	}
 	m.assumir(p)
+	if p.Conexoes == 0 && p.SoltaEm == 0 {
+		p.SoltaEm = m.Agora + voltaDoHumano
+	}
 	m.Evento(p, "plano", texto)
 }

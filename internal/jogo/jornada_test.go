@@ -2,6 +2,7 @@ package jogo
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -186,6 +187,189 @@ func TestPausaSegura(t *testing.T) {
 	w.mundo.Retomar(p)
 	if p.D.Plano.Situacao != "rodando" || w.mundo.AgentePode(p) != "" {
 		t.Fatal("devolver deveria soltar o plano")
+	}
+}
+
+// prepararPlanoNaLuta deixa o personagem no campo, lutando por um plano de caça, como quem já saiu da vila.
+func prepararPlanoNaLuta(t *testing.T, w *ambiente, nome, origem string) *Jogador {
+	t.Helper()
+	p := w.jogador(nome)
+	p.D.AgentePermitido = true
+	if r := w.mundo.IniciarPlano(p, plano([]Passo{passoDe("cacar", "rato", 400)}, 0), origem); !r.Ok {
+		t.Fatal(r.Erro)
+	}
+	w.avancar(300, func() bool { return !w.mundo.Mapa.Seguro(p.X, p.Y) && w.mundo.Atividade(p) == AtividadeLutando })
+	if p.D.Plano == nil || p.D.Plano.Situacao != "rodando" {
+		t.Fatalf("%s: plano não ficou rodando na luta", nome)
+	}
+	return p
+}
+
+// Quem cai da conexão enquanto o personagem caminha para pausar não pode ficar pausado para sempre: o Eco retoma
+// cerca de 1 minuto depois, como quem caiu já em pausa. Vale para plano humano e de agente.
+func TestPausaQuedaAntesOuDepoisDeChegar(t *testing.T) {
+	for _, antes := range []bool{true, false} {
+		for _, origem := range []string{"humano", "agente"} {
+			t.Run(fmt.Sprintf("antes=%v/%s", antes, origem), func(t *testing.T) {
+				w := novoMundo(t)
+				p := prepararPlanoNaLuta(t, w, "Queda", origem)
+				w.mundo.Conectar(p)
+				if r := w.mundo.PausarEmSeguranca(p); !r.Ok {
+					t.Fatal(r.Erro)
+				}
+				if antes {
+					w.mundo.Desconectar(p)
+				}
+				w.avancar(180, func() bool { return p.D.Plano.Situacao == "pausado" })
+				if p.D.Plano.Situacao != "pausado" {
+					t.Fatalf("não pausou: %+v", p.D.Plano)
+				}
+				if !antes {
+					w.mundo.Desconectar(p)
+				}
+				caiuEm := w.mundo.Agora
+				if antes {
+					caiuEm = p.SoltaEm - voltaDoHumano // a queda armou a retomada na hora de cair
+				}
+				if p.SoltaEm != caiuEm+voltaDoHumano {
+					t.Fatalf("retomada não armada para ~1 min após a queda: SoltaEm=%d agora=%d caiuEm=%d", p.SoltaEm, w.mundo.Agora, caiuEm)
+				}
+				// Antes do prazo, continua em pausa.
+				if resta := caiuEm + voltaDoHumano - w.mundo.Agora - 500; resta > 0 {
+					w.avancar(float64(resta) / 1000)
+				}
+				if p.D.Plano.Situacao != "pausado" {
+					t.Fatalf("retomou antes do prazo: %+v", p.D.Plano)
+				}
+				w.avancar(2)
+				if p.D.Plano.Situacao != "rodando" || p.D.Plano.Pausar || p.Assumido {
+					t.Fatalf("não retomou depois do prazo: situação=%s pausar=%v assumido=%v soltaEm=%d", p.D.Plano.Situacao, p.D.Plano.Pausar, p.Assumido, p.SoltaEm)
+				}
+				if origem == "agente" && w.mundo.AgentePode(p) != "" {
+					t.Fatalf("plano de agente ficou trancado: %s", w.mundo.AgentePode(p))
+				}
+			})
+		}
+	}
+}
+
+// Reconectar antes do prazo cancela a retomada automática: o plano segue em pausa esperando a pessoa.
+func TestPausaQuedaReconectarCancelaRetomada(t *testing.T) {
+	w := novoMundo(t)
+	p := prepararPlanoNaLuta(t, w, "Volta", "humano")
+	w.mundo.Conectar(p)
+	w.mundo.PausarEmSeguranca(p)
+	w.mundo.Desconectar(p)
+	w.avancar(180, func() bool { return p.D.Plano.Situacao == "pausado" })
+	if p.SoltaEm == 0 {
+		t.Fatal("queda não armou a retomada")
+	}
+	w.avancar(20)
+	w.mundo.Conectar(p)
+	if p.SoltaEm != 0 {
+		t.Fatal("reconectar não cancelou a retomada")
+	}
+	w.avancar(120)
+	if p.D.Plano.Situacao != "pausado" || p.D.Plano.Pausar {
+		t.Fatalf("plano não ficou em pausa: %+v", p.D.Plano)
+	}
+}
+
+// Servidor reiniciado com a pausa pedida e ninguém conectado também não fica parado para sempre.
+func TestPausaServidorReiniciadoComPausar(t *testing.T) {
+	for _, origem := range []string{"humano", "agente"} {
+		t.Run(origem, func(t *testing.T) {
+			banco, _ := Abrir(":memory:")
+			t.Cleanup(func() { banco.Fechar() })
+			w := novoMundoEm(t, banco)
+			p := prepararPlanoNaLuta(t, w, "Reinicio", origem)
+			w.mundo.Conectar(p)
+			if r := w.mundo.PausarEmSeguranca(p); !r.Ok {
+				t.Fatal(r.Erro)
+			}
+			if !p.D.Plano.Pausar || p.D.Plano.Situacao != "rodando" {
+				t.Fatalf("pausa não ficou pedida: %+v", p.D.Plano)
+			}
+			if err := banco.Salvar(p.D.ID, p.D); err != nil {
+				t.Fatal(err)
+			}
+			w2 := novoMundoEm(t, banco)
+			p2 := w2.mundo.Entrar(p.D.ID)
+			if p2 == nil || p2.D.Plano == nil {
+				t.Fatal("não entrou com o plano salvo")
+			}
+			if p2.SoltaEm == 0 {
+				t.Fatalf("reinício não armou a retomada: pausar=%v pausado=%v", p2.D.Plano.Pausar, p2.D.Plano.Situacao == "pausado")
+			}
+			w2.avancar(30)
+			if p2.D.Plano.Situacao == "rodando" {
+				t.Fatalf("retomou antes do prazo: %+v", p2.D.Plano)
+			}
+			w2.avancar(40)
+			if p2.D.Plano.Situacao != "rodando" || p2.D.Plano.Pausar || p2.Assumido {
+				t.Fatalf("não retomou depois do prazo: situação=%s pausar=%v assumido=%v soltaEm=%d", p2.D.Plano.Situacao, p2.D.Plano.Pausar, p2.Assumido, p2.SoltaEm)
+			}
+			if origem == "agente" && w2.mundo.AgentePode(p2) != "" {
+				t.Fatalf("plano de agente ficou trancado depois do reinício: %s", w2.mundo.AgentePode(p2))
+			}
+		})
+	}
+}
+
+// Pausar em luta com Revidar ligado larga a luta e vai ao lugar seguro; o recuo por vida baixa e a cura continuam.
+func TestPausaEmLutaNaoRevidar(t *testing.T) {
+	for _, revidar := range []bool{true, false} {
+		t.Run(fmt.Sprintf("revidar=%v", revidar), func(t *testing.T) {
+			w := novoMundo(t)
+			p := prepararPlanoNaLuta(t, w, "Luta", "humano")
+			p.D.Instintos.Revidar = revidar
+			var c *CriaturaViva
+			for _, q := range w.mundo.Criaturas {
+				if p.Foco != nil && q.ID == p.Foco.ID {
+					c = q
+				}
+			}
+			if c == nil {
+				t.Fatal("sem criatura no foco")
+			}
+			c.Vida = 100000
+			w.avancar(10, func() bool { return p.Agressor != nil })
+			x, y, v := p.X, p.Y, p.D.Vida
+			if r := w.mundo.PausarEmSeguranca(p); !r.Ok {
+				t.Fatal(r.Erro)
+			}
+			w.avancar(20, func() bool { return p.D.Plano.Situacao == "pausado" })
+			if p.D.Plano.Situacao != "pausado" || !w.mundo.Mapa.Seguro(p.X, p.Y) {
+				t.Fatalf("não pausou em segurança: situação=%s andou=%d vida %.0f -> %.0f foco=%+v", p.D.Plano.Situacao, cheb(x, y, p.X, p.Y), v, p.D.Vida, p.Foco)
+			}
+			if p.Foco != nil {
+				t.Fatalf("continuou com alvo na pausa: %+v", p.Foco)
+			}
+		})
+	}
+}
+
+// Durante a ida para pausar, o recuo por vida baixa e a cura continuam valendo mesmo com Revidar ligado.
+func TestPausaEmLutaMantemRecuoECura(t *testing.T) {
+	w := novoMundo(t)
+	p := prepararPlanoNaLuta(t, w, "Recuo", "humano")
+	p.D.Instintos.Revidar = true
+	p.D.Instintos.Esquivar = false
+	p.D.Instintos.CurarAbaixo, p.D.Instintos.FugirAbaixo = 99, 95
+	p.D.Mochila["lambari_assado"] = 1
+	p.ComerEm = 0
+	if r := w.mundo.PausarEmSeguranca(p); !r.Ok {
+		t.Fatal(r.Erro)
+	}
+	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.3
+	antes := p.D.Mochila["lambari_assado"]
+	p.LivreEm = 0 // sem a recarga do golpe, para o instinto responder já no próximo tique
+	w.avancar(float64(TICK) / 1000)
+	if !p.Fuga {
+		t.Fatalf("recuo por vida baixa não disparou durante a pausa: vida=%.0f fuga=%v", p.D.Vida, p.Fuga)
+	}
+	if p.D.Mochila["lambari_assado"] >= antes {
+		t.Fatalf("cura não aconteceu durante a pausa: %d -> %d", antes, p.D.Mochila["lambari_assado"])
 	}
 }
 
