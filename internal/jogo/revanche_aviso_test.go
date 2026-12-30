@@ -95,7 +95,7 @@ func TestRevancheIndisponivelNaExecucao(t *testing.T) {
 	p.Eventos = nil
 	ouro, vida, pao := p.D.Ouro, p.D.Vida, p.D.Mochila["pao"]
 	texto, como := executarSemConferir(t, a, p, passoRevanche("gosma_mae"))
-	if como != "plano_falhou" || !strings.Contains(texto, "sem luta: Você já venceu a revanche") {
+	if como != "plano_falhou" || !strings.Contains(texto, "Nenhuma luta aconteceu. Passo 1, sem luta: Você já venceu a revanche") {
 		t.Fatalf("plano só de desafio: %s %q", como, texto)
 	}
 	if p.D.Ouro != ouro || p.D.Vida != vida || p.D.Mochila["pao"] != pao {

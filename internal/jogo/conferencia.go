@@ -326,14 +326,17 @@ func ConferirSequencia(plano Plano, d Partida) []Conferido {
 				anota(AvisoCondicional, fmt.Sprintf("a mochila precisa de espaço para os materiais de %s.", nome))
 			}
 			certo := faz(false) >= float64(q)
+			liberou := 0
 			for _, i := range ings {
 				need := c.Ingredientes[i] * q
-				entraram -= min(certos[i], need)
+				liberou += min(certos[i], need)
 				tirar(i, float64(need), true)
 			}
-			entraram += q
+			// Fabricar nunca aumenta a conta: o que veio do cofre não se sabe se fica na mochila.
+			contado := min(q, liberou)
+			entraram -= liberou - contado
 			if certo && Guardavel(k) {
-				certos[k] += q
+				certos[k] += contado
 			}
 			somar(k, float64(q), float64(q))
 			xp[PericiaOficio].min += float64(q * c.XP)

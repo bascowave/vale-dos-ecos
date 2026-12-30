@@ -962,7 +962,11 @@ func (m *Mundo) semLutaEmTudo(p *Jogador, e *EstadoPlano) string {
 			return ""
 		}
 	}
-	return strings.Join(m.pendenciasAoFim(p, e), " ")
+	frases := m.pendenciasAoFim(p, e)
+	for i, s := range frases {
+		frases[i] = "P" + strings.TrimPrefix(s, "p") // cada uma vem depois de um ponto: "Passo 1, ..."
+	}
+	return strings.Join(frases, " ")
 }
 
 // conferirDesafios avisa dos passos de desafio que a execução pularia.
