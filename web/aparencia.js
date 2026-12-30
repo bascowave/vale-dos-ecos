@@ -152,7 +152,7 @@ export function decodificarVisualLink(entrada) {
       if (qParams) return qParams;
     }
   }
-  if (s.includes('=')) return decodificarParamsVisual(s);
+  if (iHash < 0 && iQuery < 0 && s.includes('=')) return decodificarParamsVisual(s);
   return null;
 }
 export const sortear = () => {
