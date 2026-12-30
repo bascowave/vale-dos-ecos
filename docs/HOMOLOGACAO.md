@@ -20,6 +20,10 @@ Roteiro para conferir esta entrega num servidor separado, com contas criadas par
 | Desconectar | Eco → Agente de IA → Desconectar | próxima chamada dá 401 e o plano do agente para |
 | Rota | aceitar pedidos da mesma criatura e abrir Missões | uma caçada só, contando para todos |
 | Andamento | começar uma rotina e abrir Eco | previsto e real mudam sem recarregar |
+| Prévia | Eco → Fabricar sem material → Conferir | diz o que impede e não deixa começar; nada muda no personagem |
+| Pausa segura | rotina longe da vila → Pausar | vai a um lugar seguro, pausa, e Retomar segue do mesmo passo |
+| Primeiros passos | conta nova; depois Pular e Eco → Guia → Mostrar no cartão | o cartão some, volta e mantém o que já foi feito |
+| Sessão | jogar, reiniciar o servidor e abrir Perícias → Sessão | os números continuam de onde estavam |
 | Guarda | rotina com "Jogar na defensiva" | contorna criaturas fortes e volta sem comida |
 
 ## Voltar atrás

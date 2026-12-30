@@ -790,6 +790,9 @@ func Observar(m *Mundo, p *Jogador) string {
 		fmt.Sprintf("Instintos: %s", instintosJSON(p.D.Instintos)),
 	)
 	l2 = append(l2, ResumirGrupo(m, p)...)
+	if s := m.DizerSessao(p); s != "" {
+		l2 = append(l2, "Sessão: "+s)
+	}
 	l2 = append(l2, "Contratos e missões em andamento:")
 	if len(contratos) > 0 {
 		l2 = append(l2, contratos...)

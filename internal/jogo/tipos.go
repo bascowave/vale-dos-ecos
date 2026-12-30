@@ -126,56 +126,57 @@ type Monte struct {
 	Largado bool   `json:"largado,omitempty"`
 }
 
-// PrimeirosLista são os quatro primeiros passos mostrados a quem acabou de chegar.
-var PrimeirosLista = []string{"andar", "coletar", "rotina", "contrato"}
+// PrimeirosLista são as lições de quem acabou de chegar, na ordem em que a tela as sugere (veja jornada.go).
+var PrimeirosLista = []string{"andar", "combate", "cura", "coletar", "fabricar", "contrato", "rotina", "equipar"}
 
 // DadosPersonagem é o que fica salvo no banco para cada personagem.
 //
 // Jogador.D aponta para a cópia viva deste struct (ponteiro, para que promoções de
 // nível, dano e gravações enxerguem o mesmo estado sem cópias).
 type DadosPersonagem struct {
-	ID              int64              `json:"id"`
-	Nome            string             `json:"nome"`
-	X               int                `json:"x"`
-	Y               int                `json:"y"`
-	Vida            float64            `json:"vida"`
-	Ouro            int64              `json:"ouro"`
-	Aparencia       Aparencia          `json:"aparencia"`
-	Criado          int64              `json:"criado"`
-	XP              map[Pericia]int    `json:"xp"`
-	Mochila         map[string]int     `json:"mochila"`
-	Cofre           map[string]int     `json:"cofre"`
-	Equipado        map[Slot]string    `json:"equipado"`
+	ID                   int64              `json:"id"`
+	Nome                 string             `json:"nome"`
+	X                    int                `json:"x"`
+	Y                    int                `json:"y"`
+	Vida                 float64            `json:"vida"`
+	Ouro                 int64              `json:"ouro"`
+	Aparencia            Aparencia          `json:"aparencia"`
+	Criado               int64              `json:"criado"`
+	XP                   map[Pericia]int    `json:"xp"`
+	Mochila              map[string]int     `json:"mochila"`
+	Cofre                map[string]int     `json:"cofre"`
+	Equipado             map[Slot]string    `json:"equipado"`
 	Contratos            []Contrato         `json:"contratos"`
 	ProximoContrato      int64              `json:"proximoContrato"`
 	ContratosCiclo       int                `json:"contratosCiclo,omitempty"`       // ciclo de contratos das cotas diárias abaixo
 	ContratosHoje        int                `json:"contratosHoje,omitempty"`        // contratos concluídos no ciclo atual (máx. CONTRATOS_POR_DIA)
 	ContratosGrandesHoje int                `json:"contratosGrandesHoje,omitempty"` // contratos "Trabalho de fôlego" concluídos no ciclo atual
 	Quadros              map[string]*Quadro `json:"quadros,omitempty"`
-	Grimorio        map[string]Plano   `json:"grimorio"`
-	Plano           *EstadoPlano       `json:"plano"`
-	Interrompido    *EstadoPlano       `json:"interrompido,omitempty"`
-	UltimoPlano     *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
-	Instintos       Instintos          `json:"instintos"`
-	AgentePermitido bool               `json:"agentePermitido"`
-	Ausencia        *Balanco           `json:"ausencia"`
-	UltimaPresenca  int64              `json:"ultimaPresenca"`
-	Alforjes        int                `json:"alforjes,omitempty"`
-	Frase           string             `json:"frase,omitempty"`
-	Historia        *HistoriaDeVida    `json:"historia,omitempty"`
-	Primeiros       *[]string          `json:"primeiros,omitempty"`
-	XpModo          XpPorModo          `json:"xpModo,omitempty"`
-	Chao            []Monte            `json:"chao,omitempty"`
-	ProximoMonte    int                `json:"proximoMonte,omitempty"`
-	Fragmentos      int                `json:"fragmentos,omitempty"`
-	Titulos         []string           `json:"titulos,omitempty"`
-	Titulo          string             `json:"titulo,omitempty"`
-	Feitos          *DadosFeitos       `json:"feitos,omitempty"`
-	Folego          *Folego            `json:"folego,omitempty"`
-	Curva           int                `json:"curva,omitempty"` // curva em que a experiência está contada (veja curva.go)
-	Desgaste        map[string]float64 `json:"desgaste,omitempty"`
-	Revanches       map[string]int     `json:"revanches,omitempty"`       // desafio id -> ciclo em que venceu a revanche
-	RevanchesAtivas map[string]bool    `json:"revanchesAtivas,omitempty"` // desafios marcados para enfrentar à mão
+	Grimorio             map[string]Plano   `json:"grimorio"`
+	Plano                *EstadoPlano       `json:"plano"`
+	Interrompido         *EstadoPlano       `json:"interrompido,omitempty"`
+	UltimoPlano          *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
+	Instintos            Instintos          `json:"instintos"`
+	AgentePermitido      bool               `json:"agentePermitido"`
+	Ausencia             *Balanco           `json:"ausencia"`
+	UltimaPresenca       int64              `json:"ultimaPresenca"`
+	Alforjes             int                `json:"alforjes,omitempty"`
+	Frase                string             `json:"frase,omitempty"`
+	Historia             *HistoriaDeVida    `json:"historia,omitempty"`
+	Primeiros            *[]string          `json:"primeiros,omitempty"`
+	Sessao               *Sessao            `json:"sessao,omitempty"` // ausente em ficha antiga: começa na próxima entrada
+	XpModo               XpPorModo          `json:"xpModo,omitempty"`
+	Chao                 []Monte            `json:"chao,omitempty"`
+	ProximoMonte         int                `json:"proximoMonte,omitempty"`
+	Fragmentos           int                `json:"fragmentos,omitempty"`
+	Titulos              []string           `json:"titulos,omitempty"`
+	Titulo               string             `json:"titulo,omitempty"`
+	Feitos               *DadosFeitos       `json:"feitos,omitempty"`
+	Folego               *Folego            `json:"folego,omitempty"`
+	Curva                int                `json:"curva,omitempty"` // curva em que a experiência está contada (veja curva.go)
+	Desgaste             map[string]float64 `json:"desgaste,omitempty"`
+	Revanches            map[string]int     `json:"revanches,omitempty"`       // desafio id -> ciclo em que venceu a revanche
+	RevanchesAtivas      map[string]bool    `json:"revanchesAtivas,omitempty"` // desafios marcados para enfrentar à mão
 }
 
 // Corpo é o que toda entidade do mundo tem em comum (o "corpo" do TS).
@@ -277,6 +278,9 @@ const (
 	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 	EuTudoMask uint32 = EuHotMask | EuColdMask
 
+	// euJornadaMask é o que pode mudar o próximo objetivo (veja jornada.go).
+	euJornadaMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuContratos | EuQuadros | EuCofre | EuPrimeiros | EuEquipado
+
 	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
 )
 
@@ -305,6 +309,9 @@ func MarcarEuSujo(p *Jogador, bits uint32) {
 	}
 	p.EuSujo |= bits
 	p.Sujo = true
+	if bits&euJornadaMask != 0 {
+		p.jornadaVer++
+	}
 	if bits&euPersistMask != 0 {
 		p.DBSujo = true
 	}
@@ -348,15 +355,15 @@ type Jogador struct {
 	AvisoChaoEm int64
 	Recentes    []Plano
 	// Temporizadores
-	Dur       int
-	LivreEm   int64
+	Dur           int
+	LivreEm       int64
 	GolpeEm       int64
 	ComerEm       int64
 	CombateEm     int64
 	FolegoLutaAte int64 // janela do ciclo do último golpe em criatura sujeita a fôlego (fecha kiting)
 	RenasceEm     int64
-	RegenEm   int64
-	Alvo      int64 // reservado
+	RegenEm       int64
+	Alvo          int64 // reservado
 
 	// Rastreamento leve para detectar transições automáticas (ex: expiração de AgenteEm)
 	grupoID        int64
@@ -364,6 +371,8 @@ type Jogador struct {
 	ultimoAlvo     string
 	ultimaAcao     string
 	ultimasFlags   uint8
+	sessaoVer      uint64 // veja VersaoSessao
+	jornadaVer     uint64 // sobe quando muda algo que o próximo objetivo leva em conta
 }
 
 // GrupoID devolve o ID do grupo atual do jogador (0 = solo), sem consultar mapa.
@@ -504,6 +513,11 @@ type Lancamento struct {
 	N         int
 	Devolucao bool
 	Aviso     string
+	// Retem é o ouro que vai para uma encomenda (negativo quando volta ou é pago): não é gasto nem ganho.
+	Retem int64
+	// Vendeu diz o que saiu de um anúncio neste lançamento: os itens já tinham deixado o cofre.
+	Vendeu   string
+	Vendidos int
 }
 
 // Demanda é o quanto o povoado ainda quer de um item (histórico de preços).

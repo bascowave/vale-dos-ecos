@@ -158,6 +158,8 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 
 - A intenção e cada passo do plano do agente aparecem na tela.
 - Andar ou clicar no mapa pausa o plano e bloqueia o agente até você clicar em **Devolver**. O botão **Assumir** faz o mesmo sem mover o personagem. Se a sua conexão cair, o Eco espera 1 minuto antes de retomar.
+- **Pausar** leva o personagem a um lugar seguro antes de parar. Enquanto isso, o agente não recebe ordens novas.
+- Todo plano montado na tela passa pela prévia: ela mostra os passos, o tempo, o que rende e o que impede, antes de começar.
 - Pedidos curtos dos painéis, como guardar, vender ou fabricar, passam na frente da rotina, que continua depois.
 - Dá para proibir o controle por agente ou revogar a chave a qualquer momento.
 

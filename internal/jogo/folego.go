@@ -123,9 +123,13 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 	antesRestaMin := minutosDe(f.resta())
 	antesDescMin := minutosDe(min64(f.Descanso, f.resta()))
 	if antes == 1 {
+		if f.Descanso > 0 && f.Descanso <= dt {
+			p.D.Sessao.remedir()
+		}
 		f.Descanso = max64i(0, f.Descanso-dt)
 	}
 	f.Gasto += dt
+	m.naSessao(p, func(s *Sessao) { s.Folego += dt })
 	p.Sujo = true
 	MarcarDBSujo(p)
 	depois := f.rende()
@@ -140,6 +144,7 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 
 // remedirRitmo faz o ritmo do passo valer só do rendimento novo em diante.
 func remedirRitmo(p *Jogador) {
+	p.D.Sessao.remedir()
 	if e := p.D.Plano; e != nil && e.PrimeiroEm != nil {
 		v := e.AtivoPasso
 		e.PrimeiroEm, e.FeitoAntes = &v, e.Feito

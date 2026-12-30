@@ -855,6 +855,7 @@ func (m *Mundo) gastar(p *Jogador, s Slot) {
 	}
 	antes := p.D.Desgaste[k]
 	depois := antes + 100.0/DURA_GOLPES
+	m.naSessao(p, func(s *Sessao) { mais(&s.Desgaste, k, 100.0/DURA_GOLPES) })
 	if depois > 100-1e-6 {
 		m.quebrar(p, s, k)
 		return
@@ -873,6 +874,7 @@ func (m *Mundo) gastar(p *Jogador, s Slot) {
 func (m *Mundo) quebrar(p *Jogador, s Slot, k string) {
 	delete(p.D.Equipado, s)
 	delete(p.D.Desgaste, k)
+	m.naSessao(p, func(q *Sessao) { q.Quebras++ })
 	forca := func(i string) float64 {
 		return float64(ITENS[i].Ataque) + float64(ITENS[i].Defesa) + ITENS[i].Rapidez
 	}
@@ -1035,6 +1037,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	}
 	sanear(d)
 	acertarCurva(d)
+	acertarPrimeiros(d)
 	var ap Aparencia
 	ap = LerAparencia(d.Aparencia)
 	d.Aparencia = ap
@@ -1056,7 +1059,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		d.X, d.Y = e.X, e.Y
 	}
 	var soltaEm int64
-	if d.Plano != nil && d.Plano.Situacao == "pausado" {
+	if d.Plano != nil && (d.Plano.Situacao == "pausado" || d.Plano.Pausar) {
 		soltaEm = m.Agora + voltaDoHumano
 	}
 	p := &Jogador{
@@ -1091,6 +1094,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	}
 	p.ultimoControle = m.Controle(p)
 	p.ultimasFlags = p.FlagsBitmask(m.Agora)
+	m.retomarSessao(p)
 	m.Contratos.Renovar(p)
 	m.Jogadores[conta] = p
 	m.por(p)
@@ -1209,7 +1213,7 @@ func (m *Mundo) Desconectar(p *Jogador) {
 	p.Direcao = nil
 	p.D.UltimaPresenca = m.Agora
 	p.D.Ausencia = novoBalanco(m.Agora)
-	if p.Assumido || (p.D.Plano != nil && p.D.Plano.Situacao == "pausado") {
+	if p.Assumido || (p.D.Plano != nil && (p.D.Plano.Situacao == "pausado" || p.D.Plano.Pausar)) {
 		p.SoltaEm = m.Agora + voltaDoHumano
 	}
 	if m.Banco.Salvar(p.D.ID, p.D) == nil {
@@ -1409,6 +1413,7 @@ func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
 	}
 	cp.Ausencia = clonarBalanco(d.Ausencia)
 	cp.Historia = clonarHistoria(d.Historia)
+	cp.Sessao = clonarSessao(d.Sessao)
 	if d.Primeiros != nil {
 		pr := append([]string(nil), (*d.Primeiros)...)
 		cp.Primeiros = &pr
@@ -1695,6 +1700,7 @@ type retratoMundo struct {
 	balanco    *Balanco
 	plano      *EstadoPlano
 	ganhos     *Balanco
+	sessao     *Sessao
 }
 
 func clonarXP(src map[Pericia]int) map[Pericia]int {
@@ -1772,6 +1778,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
 			feitos:  clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
+			sessao: clonarSessao(p.D.Sessao),
 		})
 	}
 	caixaAntes := make(map[string][2]int64, len(m.caixaDia))
@@ -1805,6 +1812,8 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			r.p.D.Historia = r.historia
 			r.p.D.Feitos = r.feitos
 			r.p.Balanco = r.balanco
+			r.p.D.Sessao = r.sessao
+			r.p.sessaoVer++
 			if r.plano != nil {
 				r.plano.Ganhos = r.ganhos
 			}
@@ -1918,6 +1927,11 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 		p.D.XpModo[Modo(modo)][per] += xp
 	}
 	m.anotar(p, func(b *Balanco) { b.XP[per] += xp })
+	m.naSessao(p, func(s *Sessao) {
+		mais(&s.XP, per, xp)
+		mais(&s.Janela.XP, per, xp)
+		s.modo(modo).XP += xp
+	})
 	depois := m.Nivel(p, per)
 	if depois > antes {
 		if per == PericiaCombate {
@@ -1950,9 +1964,14 @@ func (m *Mundo) GanharXp(p *Jogador, per Pericia, xp int, modoOpt ...string) {
 func (m *Mundo) GanharOuro(p *Jogador, n int64, origemOpt ...string) {
 	if n != 0 {
 		p.D.Ouro += n
+		origem := ""
+		if len(origemOpt) > 0 {
+			origem = origemOpt[0]
+		}
 		m.anotar(p, func(b *Balanco) { b.Ouro += n })
-		if len(origemOpt) > 0 && origemOpt[0] != "" {
-			m.MedirOuro(p, origemOpt[0], n)
+		m.naSessao(p, func(s *Sessao) { s.ouro(origem, n) })
+		if origem != "" {
+			m.MedirOuro(p, origem, n)
 		}
 		MarcarEuSujo(p, EuOuro)
 	}
@@ -1963,6 +1982,7 @@ func (m *Mundo) GastarOuro(p *Jogador, n int64, origem string) {
 	if n != 0 {
 		p.D.Ouro -= n
 		m.anotar(p, func(b *Balanco) { b.Ouro -= n })
+		m.naSessao(p, func(s *Sessao) { s.ouro(origem, -n) })
 		if origem != "" {
 			m.MedirOuro(p, origem, -n)
 		}
@@ -1990,6 +2010,7 @@ func (m *Mundo) MedirOuro(p *Jogador, origem string, n int64) {
 func (m *Mundo) Guardar(p *Jogador, item string, n int) {
 	p.D.Cofre[item] += n
 	m.anotar(p, func(b *Balanco) { b.Itens[item] += n })
+	m.naSessao(p, func(s *Sessao) { mais(&s.Conseguidos, item, n) })
 	MarcarEuSujo(p, EuCofre)
 }
 
@@ -2011,12 +2032,22 @@ func (m *Mundo) PrecoAlforje(p *Jogador) *int {
 func (m *Mundo) Espaco(p *Jogador) int { return m.Capacidade(p) - Contar(p.D.Mochila) }
 
 // receber: guarda na mochila o que couber e devolve quanto coube.
-func (m *Mundo) receber(p *Jogador, item string, n int) int {
+func (m *Mundo) receber(p *Jogador, item string, n int) int { return m.receberComo(p, item, n, false) }
+
+// receberComo separa, na sessão, o que foi comprado do que foi conseguido.
+func (m *Mundo) receberComo(p *Jogador, item string, n int, comprado bool) int {
 	cabe := minInt(n, m.Espaco(p))
 	if cabe > 0 {
 		p.D.Mochila[item] += cabe
 		MarcarEuSujo(p, EuInv)
 		m.anotar(p, func(b *Balanco) { b.Itens[item] += cabe })
+		m.naSessao(p, func(s *Sessao) {
+			if comprado {
+				mais(&s.Comprados, item, cabe)
+			} else {
+				mais(&s.Conseguidos, item, cabe)
+			}
+		})
 		for _, r := range RECURSOS {
 			if r.Item == item {
 				m.Primeiro(p, "coletar")
@@ -2143,8 +2174,11 @@ func (m *Mundo) assumir(p *Jogador) {
 		p.Assumido = true
 		m.Evento(p, "humano", "Você assumiu o controle. O agente espera até você devolver.")
 	}
-	if e != nil && e.Situacao == "rodando" {
-		e.Situacao = "pausado"
+	if e != nil {
+		e.Pausar = false
+		if e.Situacao == "rodando" {
+			e.Situacao = "pausado"
+		}
 	}
 	if p.D.Interrompido != nil {
 		p.D.Interrompido.Situacao = "pausado"
@@ -2258,6 +2292,9 @@ func (m *Mundo) AgentePode(p *Jogador) string {
 	if p.Assumido {
 		return "O humano assumiu o controle do personagem. Espere ele devolver (use aguardar) e não insista."
 	}
+	if p.D.Plano != nil && p.D.Plano.Pausar {
+		return "O humano pediu para pausar em um lugar seguro. Espere ele devolver o controle (use aguardar)."
+	}
 	return ""
 }
 
@@ -2277,7 +2314,18 @@ func (m *Mundo) conferirPlanoCom(p *Jogador, bruto Plano, instintos Instintos) (
 	return m.conferirPlanoComOfertas(p, bruto, instintos, abertas)
 }
 
+// conferirPlanoParaPrevia é a conferência da prévia mostrada ao jogador: as mesmas regras, com avisos escritos para
+// quem não tem a guarda do plano à mão e com a checagem do que a venda cobre.
+func (m *Mundo) conferirPlanoParaPrevia(p *Jogador, bruto Plano) (Plano, []string, []string, []Conferido) {
+	abertas, _ := m.Banco.OfertasDe(p.D.ID)
+	return m.conferirPlanoComOfertasCom(p, bruto, p.D.Instintos, abertas, true)
+}
+
 func (m *Mundo) conferirPlanoComOfertas(p *Jogador, bruto Plano, instintos Instintos, abertas []Oferta) (Plano, []string, []string, []Conferido) {
+	return m.conferirPlanoComOfertasCom(p, bruto, instintos, abertas, false)
+}
+
+func (m *Mundo) conferirPlanoComOfertasCom(p *Jogador, bruto Plano, instintos Instintos, abertas []Oferta, previa bool) (Plano, []string, []string, []Conferido) {
 	plano, erros, avisos := PrepararPlano(bruto, func(per Pericia) int { return m.Nivel(p, per) })
 	if len(erros) > 0 {
 		return plano, erros, avisos, []Conferido{}
@@ -2313,9 +2361,12 @@ func (m *Mundo) conferirPlanoComOfertas(p *Jogador, bruto Plano, instintos Insti
 	}
 	conf := ConferirSequencia(plano, partida)
 	conf = append(conf, conferirEspaco(plano, partida)...)
-	m.conferirAlvos(p, plano, &conf)
-	sort.SliceStable(conf, func(i, j int) bool { return conf[i].Passo < conf[j].Passo })
+	m.conferirAlvos(p, plano, &conf, previa)
 	m.conferirEventos(p, plano, &conf)
+	if previa {
+		conf = append(conf, m.conferirVendaNaPrevia(p, plano)...)
+	}
+	sort.SliceStable(conf, func(i, j int) bool { return conf[i].Passo < conf[j].Passo })
 	outErros := []string{}
 	outAvisos := append([]string{}, avisos...)
 	for _, c := range conf {
@@ -2367,7 +2418,7 @@ func (m *Mundo) conferirEventos(p *Jogador, plano Plano, r *[]Conferido) {
 	}
 }
 
-func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
+func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido, previa bool) {
 	g := plano.Guarda
 	combate := m.Nivel(p, PericiaCombate)
 	vistos := map[string]bool{}
@@ -2417,7 +2468,11 @@ func (m *Mundo) conferirAlvos(p *Jogador, plano Plano, r *[]Conferido) {
 			}
 			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoImpossivel, Texto: fmt.Sprintf("Passo %d (%s): nenhum ponto de %s cabe na guarda deste plano. %s", n+1, s.Acao, nome, dica)})
 		} else if g == nil && len(bons) < len(todos) {
-			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoRisco, Menor: float64(len(bons)) > float64(len(todos))*0.67, Texto: fmt.Sprintf("Passo %d (%s): %d de %d pontos de %s ficam perto de criaturas agressivas bem acima do seu nível (%s). Para ficar longe delas, use a guarda do plano.", n+1, s.Acao, len(todos)-len(bons), len(todos), nome, lugaresDe(ruins))})
+			texto := fmt.Sprintf("Passo %d (%s): %d de %d pontos de %s ficam perto de criaturas agressivas bem acima do seu nível (%s). Para ficar longe delas, use a guarda do plano.", n+1, s.Acao, len(todos)-len(bons), len(todos), nome, lugaresDe(ruins))
+			if previa {
+				texto = fmt.Sprintf("Passo %d (%s): Há criaturas fortes perto de alguns pontos de %s. Fique de olho na vida.", n+1, s.Acao, nome)
+			}
+			*r = append(*r, Conferido{Passo: n + 1, Tipo: AvisoRisco, Menor: float64(len(bons)) > float64(len(todos))*0.67, Texto: texto})
 		}
 	}
 }
@@ -2671,6 +2726,17 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 		m.Moderacao.planoFalhou(p, texto)
 	}
 	m.Evento(p, "plano_"+como, texto)
+	if !fim.Breve || como == "falhou" {
+		m.naSessao(p, func(s *Sessao) {
+			f := FimDePlano{Como: como, Texto: texto, Em: m.Agora}
+			if fim.Plano.Nome != nil {
+				f.Nome = *fim.Plano.Nome
+			}
+			if s.Fins = append(s.Fins, f); len(s.Fins) > maxFins {
+				s.Fins = s.Fins[len(s.Fins)-maxFins:]
+			}
+		})
+	}
 	volta := p.D.Interrompido
 	if volta == nil {
 		return
@@ -2713,6 +2779,7 @@ func (m *Mundo) Retomar(p *Jogador) {
 	p.Foco = nil
 	if p.D.Plano != nil {
 		p.D.Plano.Situacao = "rodando"
+		p.D.Plano.Pausar = false
 	}
 	if p.D.Interrompido != nil {
 		p.D.Interrompido.Situacao = "rodando"
@@ -2811,6 +2878,7 @@ func (m *Mundo) Equipar(p *Jogador, item string) Resultado {
 		p.D.Mochila[antes]++
 	}
 	p.D.Equipado[i.Slot] = item
+	m.Primeiro(p, "equipar")
 	MarcarEuSujo(p, EuEquipado|EuInv)
 	m.tocarLook(p)
 	return Resultado{Ok: true}
@@ -2867,12 +2935,18 @@ func (m *Mundo) Comer(p *Jogador, item string) Resultado {
 	m.TirarDe(p.D.Mochila, item, 1)
 	m.anotar(p, func(b *Balanco) { b.comeu(item, 1) })
 	p.ComerEm = m.Agora + RECARGA_COMIDA
+	antes := p.D.Vida
 	p.D.Vida = math.Min(float64(m.VidaMaxima(p)), p.D.Vida+float64(i.Cura))
+	m.naSessao(p, func(s *Sessao) {
+		mais(&s.Usados, item, 1)
+		s.Curado += math.Max(0, p.D.Vida-antes)
+	})
 	if i.Antidoto {
 		p.Veneno = nil
 	}
 	m.efeito(p.X, p.Y, map[string]any{"k": "cura", "i": p.ID, "v": i.Cura})
 	p.Mudou |= MudVida
+	m.Primeiro(p, "cura")
 	MarcarEuSujo(p, EuVitals|EuInv|EuFlags)
 	m.mudou(p)
 	return Resultado{Ok: true}
@@ -2968,6 +3042,7 @@ func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
 	ouro, f := m.Orcar(item, n)
 	m.demanda[item] = Demanda{Fator: f, Em: m.Agora}
 	m.TirarDe(p.D.Mochila, item, n)
+	m.naSessao(p, func(s *Sessao) { mais(&s.Vendidos, item, n) })
 	MarcarEuSujo(p, EuInv)
 	m.GanharOuro(p, ouro, "mercadora")
 	return ouro
@@ -2999,8 +3074,26 @@ func (m *Mundo) Lancar(conta int64, l Lancamento) {
 	if l.Item != "" {
 		d.Cofre[l.Item] += l.N
 	}
+	naSessao := func(s *Sessao) {
+		s.Retido += l.Retem
+		if n := l.Ouro + l.Retem; n > 0 {
+			s.Recebido += n
+		} else {
+			s.Pago -= n
+		}
+		if l.Item != "" && !l.Devolucao {
+			mais(&s.Comprados, l.Item, l.N)
+		}
+		if l.Vendeu != "" {
+			mais(&s.Vendidos, l.Vendeu, l.Vendidos)
+		}
+	}
+	if p == nil && d.Sessao != nil {
+		naSessao(d.Sessao)
+	}
 	if p != nil {
 		m.anotar(p, contas)
+		m.naSessao(p, naSessao)
 		MarcarEuSujo(p, EuOuro|EuCofre)
 		if l.Aviso != "" {
 			m.Evento(p, "mercado", l.Aviso)
@@ -3245,6 +3338,7 @@ func (m *Mundo) cronometrar(p *Jogador) {
 	}
 	p.Relogio = m.Agora
 	m.respirar(p, dt)
+	m.passarSessao(p, dt)
 	if e == nil || e.Situacao != "rodando" {
 		return
 	}
@@ -3369,7 +3463,9 @@ func (m *Mundo) passoJogador(p *Jogador) {
 			if m.Mapa.Seguro(p.X, p.Y) {
 				reg = 0.07
 			}
+			antes := p.D.Vida
 			p.D.Vida = math.Min(float64(max), p.D.Vida+float64(max)*reg)
+			m.naSessao(p, func(s *Sessao) { s.Descansou += p.D.Vida - antes })
 			p.Mudou |= MudVida
 			MarcarEuSujo(p, EuVitals)
 			m.mudou(p)
@@ -3521,6 +3617,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 			c.Danos = map[int64]float64{}
 		}
 		c.Danos[p.D.ID] += dano
+		m.naSessao(p, func(s *Sessao) { s.Dano += dano })
 		if c.Alvo == nil {
 			c.Alvo = p
 		}
@@ -3813,6 +3910,11 @@ func (m *Mundo) abater(c *CriaturaViva) {
 
 func (m *Mundo) creditarAbate(j *Jogador, tipo string) {
 	m.anotar(j, func(b *Balanco) { b.Abates[tipo]++ })
+	m.naSessao(j, func(s *Sessao) {
+		mais(&s.Abates, tipo, 1)
+		s.modo(m.Controle(j)).Abates++
+	})
+	m.Primeiro(j, "combate")
 	MarcarDBSujo(j)
 	m.Contratos.Registrar(j, "cacar", tipo)
 	ep := j.D.Plano
@@ -3879,6 +3981,8 @@ func (m *Mundo) acalmar(c *CriaturaViva) {
 }
 
 func (m *Mundo) ferir(p *Jogador, dano float64, tipo, k, de string) {
+	sofreu := math.Max(0, math.Min(dano, p.D.Vida))
+	m.naSessao(p, func(s *Sessao) { s.Sofrido += sofreu })
 	p.D.Vida -= dano
 	f := map[string]any{"k": k, "i": p.ID, "v": dano}
 	if de != "" {
@@ -4055,6 +4159,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	m.anotar(p, func(b *Balanco) {
 		b.Mortes++
 	})
+	m.naSessao(p, func(s *Sessao) { s.Quedas++ })
 	m.efeito(p.X, p.Y, map[string]any{"k": "queda", "i": p.ID})
 	defTipo, _ := Ficha(tipo)
 	if p.SalaID != SalaMundo {
@@ -4416,7 +4521,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 			return true
 		}
 	}
-	if p.D.Plano != nil && p.D.Plano.Recolher != "" {
+	if p.D.Plano != nil && (p.D.Plano.Recolher != "" || p.D.Plano.Pausar) {
 		return false
 	}
 	a := p.Agressor
@@ -4622,6 +4727,12 @@ func (m *Mundo) conduzir(p *Jogador) {
 	passo := e.Plano.Passos[e.Indice]
 	falhar := func(texto string) {
 		m.EncerrarPlano(p, "falhou", fmt.Sprintf("Passo %d falhou: %s", e.Indice+1, texto))
+	}
+	if e.Pausar {
+		if m.Mapa.Seguro(p.X, p.Y) || m.aproximar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, 3) != "indo" {
+			m.pausarAqui(p)
+		}
+		return
 	}
 	if e.Recolher != "" {
 		if m.Mapa.Seguro(p.X, p.Y) || m.aproximar(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y, 3) != "indo" {
@@ -4884,7 +4995,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 			return
 		}
 		m.GastarOuro(p, custo, "mercadora")
-		m.receber(p, item, n)
+		m.receberComo(p, item, n, true)
 		if n < q { // os passos seguintes contam com a quantidade pedida
 			falhar(textoCompra("comprou", item, n, q, "não cabe mais na mochila"))
 			return
@@ -5520,7 +5631,7 @@ func (m *Mundo) abastecer(p *Jogador, e *EstadoPlano, g *Guarda) bool {
 			custo := int64(n * preco)
 			m.GastarOuro(p, custo, "mercadora")
 			e.GastoComida += int(custo)
-			m.receber(p, "pao", n)
+			m.receberComo(p, "pao", n, true)
 			m.Evento(p, "reabastecer", fmt.Sprintf("Comprou %d× %s por %d de ouro (%d de %d do orçamento de comida).", n, ITENS["pao"].Nome, custo, e.GastoComida, g.OrcamentoComida))
 		}
 	}
@@ -5569,8 +5680,10 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 		if temIng() {
 			for k, n := range ing {
 				m.TirarDe(p.D.Mochila, k, n)
+				m.naSessao(p, func(s *Sessao) { mais(&s.Usados, k, n) })
 			}
 			MarcarEuSujo(p, EuInv)
+			m.Primeiro(p, "fabricar")
 			if r.Ouro != 0 {
 				m.GastarOuro(p, int64(r.Ouro), "oficina")
 			}

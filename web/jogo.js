@@ -228,6 +228,7 @@ function receber(m) {
     }
     case 'entrou':
       vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
+      if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
     case 'sessao_invalida': if (trocandoSenha) { sessaoCaiuNaTroca = true; break; } sessaoTerminou(); break;
@@ -296,6 +297,10 @@ function receber(m) {
     case 'mercado': J.mercado = m; paineis.atualizar(); break;
     case 'conquistas': paineis.conquistasChegaram(m); break;
     case 'progresso': J.progresso = m.p; paineis.andou(); break;
+    case 'sessao': paineis.sessaoChegou(m); break;
+    case 'jornada': paineis.jornadaChegou(m); break;
+    case 'licoes': paineis.licoesChegaram(m); break;
+    case 'previa': paineis.planos.chegou(m); break;
     case 'rota': J.rota = m; paineis.rotaChegou(); break;
     case 'ocorrencias': paineis.ev.chegou(m); paineis.agenda.pintar(); break;
     case 'chefes': paineis.agenda.chegou(m); break;

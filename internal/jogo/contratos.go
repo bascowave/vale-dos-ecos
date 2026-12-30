@@ -840,6 +840,7 @@ func (c *Contratos) Entregar(p *Jogador, id string) int {
 			}
 			// prêmio vai direto ao cofre, mesmo cheio: não pode se perder
 			p.D.Cofre[k] = p.D.Cofre[k] + x
+			w.naSessao(p, func(s *Sessao) { mais(&s.Conseguidos, k, x) })
 		}
 		w.Evento(p, "missao", fmt.Sprintf("%s: “%s”", h.Quem, m.Fim))
 		premios := []string{}
@@ -994,6 +995,7 @@ func (c *Contratos) tomar(p *Jogador, item string, n int) {
 	if n > daMochila {
 		c.mundo.TirarDe(p.D.Cofre, item, n-daMochila)
 	}
+	c.mundo.naSessao(p, func(s *Sessao) { mais(&s.Entregues, item, n) })
 	MarcarEuSujo(p, EuInv|EuCofre)
 }
 

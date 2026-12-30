@@ -205,7 +205,8 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 		if lado == LadoVenda {
 			m.entregarDe(p, item, f.Aberto)
 		} else {
-			m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -int64(f.Aberto) * int64(preco)})
+			fica := int64(f.Aberto) * int64(preco)
+			m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -fica, Retem: fica})
 		}
 		id, err := m.banco.CriarOferta(lado, p.D.ID, item, int64(f.Aberto), int64(preco), m.mundo.Agora, m.mundo.Agora+PRAZO_ANUNCIO)
 		if err != nil {
@@ -497,7 +498,7 @@ func (m *Mercado) devolver(o Oferta, aviso string) {
 	if o.Lado == LadoVenda {
 		m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: int(o.Quantidade), Devolucao: true, Aviso: aviso})
 	} else {
-		m.mundo.Lancar(o.Dono, Lancamento{Ouro: o.Quantidade * o.Preco, Aviso: aviso})
+		m.mundo.Lancar(o.Dono, Lancamento{Ouro: o.Quantidade * o.Preco, Retem: -o.Quantidade * o.Preco, Aviso: aviso})
 	}
 }
 
@@ -517,11 +518,12 @@ func (m *Mercado) negociar(p *Jogador, o Oferta, n int) int64 {
 	_ = m.banco.RegistrarNegocio(o.Item, int64(n), o.Preco, comprador, m.mundo.Agora)
 	if vendi {
 		m.entregarDe(p, o.Item, n)
+		m.mundo.naSessao(p, func(s *Sessao) { mais(&s.Vendidos, o.Item, n) })
 		m.mundo.Lancar(p.D.ID, Lancamento{Ouro: recebe})
-		m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: n, Aviso: fmt.Sprintf("Encomenda atendida por %s: %s a %d cada, no seu cofre.", p.D.Nome, oQue, o.Preco)})
+		m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: n, Retem: -total, Aviso: fmt.Sprintf("Encomenda atendida por %s: %s a %d cada, no seu cofre.", p.D.Nome, oQue, o.Preco)})
 		return recebe
 	}
 	m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -total, Item: o.Item, N: n})
-	m.mundo.Lancar(o.Dono, Lancamento{Ouro: recebe, Aviso: fmt.Sprintf("%s comprou %s: +%d de ouro (taxa já descontada).", p.D.Nome, oQue, recebe)})
+	m.mundo.Lancar(o.Dono, Lancamento{Ouro: recebe, Vendeu: o.Item, Vendidos: n, Aviso: fmt.Sprintf("%s comprou %s: +%d de ouro (taxa já descontada).", p.D.Nome, oQue, recebe)})
 	return total
 }

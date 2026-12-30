@@ -179,6 +179,8 @@ type EstadoPlano struct {
 	SemAlvoDesde *int64              `json:"semAlvoDesde,omitempty"`
 	Recolher     string              `json:"recolher,omitempty"`
 	Breve        bool                `json:"breve,omitempty"`
+	// Pausar pede a pausa segura: ir a um lugar seguro e aí parar (veja previa.go).
+	Pausar bool `json:"pausar,omitempty"`
 	// FeitoAntes é quanto o passo já tinha feito quando o fôlego mudou: o ritmo medido conta dali.
 	FeitoAntes int `json:"feitoAntes,omitempty"`
 	// Pendencias são os passos que seguiram sem fazer tudo, por índice. O fim do plano as repete; as de contrato
