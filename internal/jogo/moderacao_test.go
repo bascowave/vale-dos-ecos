@@ -2,6 +2,7 @@ package jogo
 
 import (
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -24,6 +25,36 @@ func comModeracao(t *testing.T) (*ambiente, *Moderacao, *Jogador) {
 		t.Fatalf("cargo: %v, faltam %v", md.contas, faltam)
 	}
 	return w, md, basco
+}
+
+// Tem é chamado do HTTP e do MCP fora de m.mu enquanto uma exclusão pode tirar a conta do mapa.
+func TestModeracaoTemERemoverContaEmParalelo(t *testing.T) {
+	_, md, basco := comModeracao(t)
+	id := basco.D.ID
+	var wg sync.WaitGroup
+	parar := make(chan struct{})
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-parar:
+					return
+				default:
+					_ = md.Tem(id)
+				}
+			}
+		}()
+	}
+	for i := 0; i < 500; i++ {
+		md.removerConta(id)
+	}
+	close(parar)
+	wg.Wait()
+	if md.Tem(id) {
+		t.Fatal("conta excluída continuou com cargo de moderadora")
+	}
 }
 
 func TestModeracaoNilNaoTemCargoNemQuebra(t *testing.T) {
