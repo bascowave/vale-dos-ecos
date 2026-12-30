@@ -9,6 +9,7 @@ import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './co
 import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
+import { el } from './dom.js';
 import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
@@ -232,6 +233,7 @@ function receber(m) {
     }
     case 'entrou':
       fecharPasseio(false); vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
+      quadroRanking.close();
       if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
@@ -1176,6 +1178,31 @@ function fecharPasseio(devolverFoco = true) {
   if (devolverFoco) $('.ver-vale').focus({ preventScroll: true });
 }
 $('.ver-vale').addEventListener('click', passear);
+// Ranking da entrada: só é pedido quando alguém abre. Está no endereço (#ranking) para o Voltar do aparelho fechar.
+const quadroRanking = $('#ranking');
+let pedidoRanking = 0;
+async function buscarRankingGeral() {
+  const pedido = ++pedidoRanking, corpo = $('#ranking-corpo');
+  corpo.replaceChildren(el('p', { class: 'fraco' }, 'Carregando ranking…'));
+  let linhas = null;
+  try { const r = await fetch('/api/ranking?lista=geral'); if (r.ok) linhas = (await r.json()).linhas; } catch { /* sem rede: oferece tentar de novo */ }
+  if (pedido !== pedidoRanking) return;
+  if (!linhas) corpo.replaceChildren(el('p', { role: 'alert' }, 'Não foi possível carregar o ranking.'), el('button', { type: 'button', onclick: () => { $('#ranking-fechar').focus(); buscarRankingGeral(); } }, 'Tentar de novo'));
+  else if (!linhas.length) corpo.replaceChildren(el('p', { class: 'fraco' }, 'Ainda não há posições.'));
+  else corpo.replaceChildren(el('ol', {}, linhas.map(p => el('li', {}, el('span', {}, `${p.pos}. ${p.nome}`), el('span', { class: 'fraco' }, `soma ${p.valor}`)))));
+}
+function rankingPeloEndereco() {
+  const quer = location.hash === '#ranking' && !J.id && document.body.classList.contains('fora');
+  if (quer && !quadroRanking.open) { buscarRankingGeral(); quadroRanking.showModal(); } else if (!quer && quadroRanking.open) quadroRanking.close();
+}
+$('.ir-ranking').addEventListener('click', e => { e.preventDefault(); history.pushState({ ranking: true }, '', '#ranking'); rankingPeloEndereco(); });
+$('#ranking-fechar').addEventListener('click', () => quadroRanking.close());
+quadroRanking.addEventListener('close', () => {
+  if (location.hash === '#ranking') { if (history.state?.ranking) history.back(); else history.replaceState(null, '', location.pathname + location.search); }
+  if (!J.id) $('.ir-ranking').focus({ preventScroll: true });
+});
+addEventListener('popstate', rankingPeloEndereco);
+addEventListener('hashchange', rankingPeloEndereco);
 $('#voltar-entrada').addEventListener('click', () => fecharPasseio());
 $('#rever').addEventListener('click', assistir);
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
@@ -1311,6 +1338,7 @@ async function iniciarPortalSocial() {
   }
 }
 if (J.dentro) document.body.classList.remove('fora');
+rankingPeloEndereco();
 sincronizarMusica();
 faixa(); carregarFolhas(); carregarObras();
 iniciarPortalSocial().finally(() => conectar());

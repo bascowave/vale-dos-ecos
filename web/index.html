@@ -34,6 +34,7 @@
   <nav class="topo" aria-label="Atalhos">
     <img src="/icone.svg" width="44" height="44" alt="">
     <a href="/wiki" class="ir-wiki">Wiki</a>
+    <a href="#ranking" class="ir-ranking">Ranking</a>
     <a href="#porta" class="ir-porta">Entrar</a>
   </nav>
   <div class="abre">
@@ -70,6 +71,11 @@
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia. <a href="/privacy">Privacidade</a> · <a href="/terms">Termos de uso</a>.</p>
 </main>
 
+<dialog id="ranking" aria-labelledby="ranking-titulo">
+  <h2 id="ranking-titulo">Ranking geral</h2>
+  <div id="ranking-corpo" aria-live="polite"></div>
+  <button type="button" id="ranking-fechar">Fechar</button>
+</dialog>
 <button type="button" id="voltar-entrada" hidden>Voltar à entrada</button>
 <section id="vitrine" aria-label="O vale agora" hidden>
   <div class="parada-atual"><strong></strong><p></p></div>

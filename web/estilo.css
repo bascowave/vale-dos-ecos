@@ -725,6 +725,15 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   body:not(.fora) #som-btn { width: 34px; height: 34px; }
   body:not(.fora) #jogo:has(#painel:not([hidden])) ~ #som { display: none; }
 }
+/* ranking da entrada */
+#ranking { margin: auto; width: min(420px, calc(100% - 32px)); max-height: min(640px, calc(100dvh - 32px)); padding: 18px; color: var(--texto); background: var(--fundo-solido); border: 2px solid var(--linha); border-radius: 5px; }
+#ranking[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; }
+#ranking::backdrop { background: #160d1ccc; }
+#ranking h2 { font-size: 26px; font-weight: 500; }
+#ranking-corpo { overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 44px; padding-right: 8px; }
+#ranking ol { list-style: none; padding: 0; } #ranking li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 2px; border-bottom: 1px solid var(--linha); } #ranking li span:last-child { white-space: nowrap; }
+#ranking button { min-height: 44px; }
+
 /* passeio: o vale em tela cheia, só quando pedido */
 .passeando #portal { visibility: hidden; }
 #voltar-entrada { position: fixed; z-index: 3; top: calc(12px + var(--topo)); left: calc(12px + var(--esq)); min-height: 44px; background: var(--fundo-solido); }
@@ -735,16 +744,17 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 /* Página de entrada: só para quem está fora e não está se registrando, partindo nem vendo a introdução.
    Nesses momentos o #portal volta a ser a coluna de cima, e é nela que o criador de personagem vive. */
 .topo, .cena-entrada, .jeitos { display: none; } .abre, .capa { display: contents; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 68px; --margem: 24px; --vao: 26px; --be: max(var(--margem) + var(--esq), (100% - 1120px) / 2); --bd: max(var(--margem) + var(--dir), (100% - 1120px) / 2); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 68px; --margem: 24px; --vao: 26px; --l-wiki: 56px; --l-ranking: 84px; --l-porta: 84px; --be: max(var(--margem) + var(--esq), (100% - 1120px) / 2); --bd: max(var(--margem) + var(--dir), (100% - 1120px) / 2); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { display: block; inset: 0; width: 100%; padding: calc(var(--cab) + var(--topo) + 30px) var(--bd) calc(32px + var(--pe)) var(--be); background: var(--tinta); font-size: 18px; scroll-padding-top: calc(var(--cab) + var(--topo) + 8px); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal::after { display: none; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo { position: fixed; inset: 0 0 auto; z-index: 2; display: flex; align-items: center; gap: var(--vao); height: calc(var(--cab) + var(--topo)); padding: var(--topo) var(--bd) 0 var(--be); background: var(--tinta); border-bottom: 2px solid var(--linha); font-weight: 700; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo img { margin-right: auto; image-rendering: pixelated; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .topo a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; text-decoration: none; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .topo a:hover { text-decoration: underline; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-wiki { width: 56px; }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-porta { width: 84px; border: 2px solid var(--borda-campo); border-radius: 4px; color: var(--texto); }
-.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + 56px + 84px + 2 * var(--vao)); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-wiki { width: var(--l-wiki); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-ranking { width: var(--l-ranking); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-porta { width: var(--l-porta); border: 2px solid var(--borda-campo); border-radius: 4px; color: var(--texto); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + var(--l-wiki) + var(--l-ranking) + var(--l-porta) + 3 * var(--vao)); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 48px; align-items: center; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .capa { display: block; min-width: 0; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { display: block; position: relative; height: 298px; overflow: hidden; border-radius: 4px; }
@@ -783,7 +793,8 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #porta { padding: 18px 20px 20px; }
 }
 @media (max-width: 740px) {
-  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 56px; --margem: 18px; --vao: 16px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 56px; --margem: 18px; --vao: 14px; --l-wiki: 44px; --l-ranking: 72px; --l-porta: 72px; }
+  .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo { font-size: 17px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { padding-top: calc(var(--cab) + var(--topo)); }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .topo img { width: 36px; height: 36px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { grid-template-columns: minmax(0, 1fr); gap: 26px; }
