@@ -1041,7 +1041,21 @@ func (c *ControladorMFA) ExecutarValidacaoConta(conta int64, validar func() erro
 	f.emCurso++
 	c.mu.Unlock()
 
+	// Se validar entrar em pânico, a vaga volta mesmo assim.
+	devolvida := false
+	defer func() {
+		if devolvida {
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		f.emCurso--
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, conta)
+		}
+	}()
 	err := validar()
+	devolvida = true
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -1191,7 +1205,25 @@ func (c *ControladorMFA) ExecutarDesafio(token string, validar func(DesafioMFA) 
 	copia := *d
 	c.mu.Unlock()
 
+	// Se validar entrar em pânico, as vagas voltam mesmo assim.
+	devolvida := false
+	defer func() {
+		if devolvida {
+			return
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		d.emCurso--
+		f.emCurso--
+		if d.emCurso == 0 && (d.concluido || d.Tentativas >= MFAMaxTentativasDesafio) {
+			delete(c.desafios, h)
+		}
+		if f.n == 0 && f.emCurso == 0 {
+			delete(c.falhas, copia.Conta)
+		}
+	}()
 	err := validar(copia)
+	devolvida = true
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
