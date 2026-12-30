@@ -61,13 +61,15 @@ export function abrirCriador({ aparencia, equipado, salvar }) {
  * Em modo social (`social: { cadastro, email }`), o passo 2 pede apenas o nome do personagem, sem senha local.
  * `criar(...)` pode falhar: a mensagem aparece no formulário. Quando dá certo, chama `aoConcluir(nome)`.
  */
-export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoMudar, aoConcluir, aoVoltar }) {
+export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo = false, criar, aoMudar, aoConcluir, aoVoltar }) {
   const rascunho = lerRascunho(), portal = document.querySelector('#portal'); nome ||= rascunho?.nome ?? '';
   const modoSocial = !!social;
-  let passo = 0, feito = false, enviando = false;
+  let passo = 0, feito = false, enviando = false, respCriar = null;
   const cNome = el('input', { id: 'novo-nome', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true, minLength: 3, maxLength: 16, pattern: '\\p{L}[\\p{L}\\p{N}_]{2,15}', title: 'De 3 a 16 letras, números ou _, começando por letra', spellcheck: false, value: nome, oninput: () => { cNome.removeAttribute('aria-invalid'); mudou(); } }); cNome.setAttribute('aria-describedby', 'dica-nome registro-erro');
   const cSenha = !modoSocial ? el('input', { name: 'new-password', type: 'password', autocomplete: 'new-password', required: true, minLength: 8, maxLength: 200, value: senha, id: 'nova-senha' }) : null;
   if (cSenha) { cSenha.setAttribute('aria-describedby', 'dica-senha caps-novo registro-erro'); cSenha.addEventListener('input', () => cSenha.removeAttribute('aria-invalid')); }
+  const cEmail = !modoSocial && emailAtivo ? el('input', { id: 'novo-email', name: 'email', type: 'email', autocomplete: 'email', autocapitalize: 'none', maxLength: 254, spellcheck: false, placeholder: 'voce@exemplo.com' }) : null;
+  if (cEmail) { cEmail.setAttribute('aria-describedby', 'dica-email registro-erro'); cEmail.addEventListener('input', () => cEmail.removeAttribute('aria-invalid')); }
   const olho = !modoSocial ? el('button', { type: 'button', class: 'fino', ariaLabel: 'Mostrar senha' }, 'Mostrar') : null;
   const caps = !modoSocial ? el('span', { class: 'fraco', id: 'caps-novo', role: 'status' }) : null;
   const erro = el('p', { id: 'registro-erro', class: 'erro', role: 'alert' });
@@ -78,7 +80,8 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
   const visual = el('fieldset', { ariaLabel: 'Visual' }, el('button', { type: 'button', class: 'sortear', onclick: ajustes.sortear }, 'Sortear visual'), ajustes.no);
   const conta = el('fieldset', { ariaLabel: modoSocial ? 'Nome do personagem' : 'Nome e senha' },
     el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-nome' }, 'Nome do personagem'), cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')),
-    !modoSocial && el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem.'), caps));
+    !modoSocial && el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem.'), caps),
+    cEmail && el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-email' }, 'E-mail de recuperação (opcional)'), cEmail, el('span', { class: 'fraco', id: 'dica-email' }, 'Opcional: enviaremos um link para confirmar e permitir recuperar sua senha.')));
   const voltar = el('button', { type: 'button', onclick: () => (passo ? ir(0) : fechar()) }, 'Voltar'), pronto = el('button', { class: 'forte' });
 
   function ir(n, focar = true) {
@@ -91,21 +94,22 @@ export function abrirRegistro({ nome = '', senha = '', social = null, criar, aoM
     ev.preventDefault(); if (!passo) { ir(1); return; } if (enviando) return;
     enviando = true; erro.textContent = ''; pronto.textContent = 'Criando…'; voltar.disabled = true; const quem = cNome.value.trim();
     try {
+      const emailCad = cEmail ? cEmail.value.trim() : '';
       const payload = modoSocial
         ? { nome: quem, aparencia: ajustes.valor(), cadastro: social.cadastro }
-        : { nome: quem, senha: cSenha.value, aparencia: ajustes.valor() };
-      await criar(payload); feito = true;
+        : { nome: quem, senha: cSenha.value, aparencia: ajustes.valor(), ...(emailCad ? { email: emailCad } : {}) };
+      respCriar = await criar(payload); feito = true;
     } catch (x) {
       erro.textContent = x.message; pronto.textContent = 'Entrar no vale';
       if (modoSocial && x.status === 410) {
         erro.replaceChildren(x.message, ' ', el('button', { type: 'button', class: 'fino', onclick: () => fechar() }, 'Voltar e entrar de novo'));
       } else {
-        const alvo = modoSocial || x.status === 409 ? cNome : cSenha;
+        const alvo = (cEmail && /e-mail/i.test(x.message)) ? cEmail : (modoSocial || x.status === 409 ? cNome : cSenha);
         alvo.setAttribute('aria-invalid', 'true');
         alvo.focus();
       }
     }
-    enviando = false; voltar.disabled = false; if (feito) { if (cSenha) cSenha.value = ''; aoConcluir(quem); }
+    enviando = false; voltar.disabled = false; if (feito) { if (cSenha) cSenha.value = ''; aoConcluir(quem, respCriar); }
   } }, passos, titulo, avisoSocial, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
   if (cSenha) cuidarDaSenha(cSenha, olho, caps);
   const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };

@@ -10,7 +10,8 @@
 // HIBP_ATIVO (1|0, padrão 1; desliga a consulta de senhas vazadas em ambientes isolados),
 // MFA_ENCRYPTION_KEYS / MFA_ENCRYPTION_ACTIVE (cofre AES-256-GCM para segredos TOTP; opcional até ativar MFA),
 // GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (opcionais; ligam o login com Google OIDC),
-// EMAIL_REMETENTE e EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST (opcionais; ligam e-mail verificado e recuperação),
+// EMAIL_REMETENTE e EMAIL_BREVO_API_KEY (ou BREVO_API_KEY), EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
+// (opcionais; ligam e-mail verificado e recuperação com fallback automático; EMAIL_PROVEDOR ordena/restringe),
 // MASMORRAS=1 (abre as entradas das masmorras: Covil das Raízes, Cofre das Cinzas e Mina Congelada),
 // COVIL=1 (o mesmo, com nível e equipamento emprestados; só em 127.0.0.1, com banco próprio),
 // MODERADORES (contas que enxergam o vale inteiro, separadas por vírgula),
@@ -94,6 +95,32 @@ func prepararCofreMFA(banco *jogo.Banco, getenv func(string) string) (*jogo.Cofr
 		return nil, 0, err
 	}
 	return cofre, recifrados, nil
+}
+
+func lerConfigEmail(getenv func(string) string) transporte.ConfigEmail {
+	brevoKey := strings.TrimSpace(getenv("EMAIL_BREVO_API_KEY"))
+	if brevoKey == "" {
+		brevoKey = strings.TrimSpace(getenv("BREVO_API_KEY"))
+	}
+	portaSMTP := 587
+	if v := strings.TrimSpace(getenv("EMAIL_SMTP_PORT")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			portaSMTP = n
+		}
+	}
+	return transporte.ConfigEmail{
+		Remetente:    getenv("EMAIL_REMETENTE"),
+		Provedor:     getenv("EMAIL_PROVEDOR"),
+		BrevoAPIKey:  brevoKey,
+		BrevoURL:     getenv("EMAIL_BREVO_URL"),
+		ResendAPIKey: getenv("EMAIL_RESEND_API_KEY"),
+		ResendURL:    getenv("EMAIL_RESEND_URL"),
+		SMTPHost:     getenv("EMAIL_SMTP_HOST"),
+		SMTPPort:     portaSMTP,
+		SMTPUser:     getenv("EMAIL_SMTP_USER"),
+		SMTPPass:     getenv("EMAIL_SMTP_PASS"),
+		SMTPTLS:      getenv("EMAIL_SMTP_TLS"),
+	}
 }
 
 func main() {
@@ -210,20 +237,17 @@ func main() {
 	}
 	povo := jogo.NewMoradores(mundo, banco, moradores)
 
-	cfgEmail := transporte.ConfigEmail{
-		Remetente:    os.Getenv("EMAIL_REMETENTE"),
-		ResendAPIKey: os.Getenv("EMAIL_RESEND_API_KEY"),
-		ResendURL:    os.Getenv("EMAIL_RESEND_URL"),
-		SMTPHost:     os.Getenv("EMAIL_SMTP_HOST"),
-		SMTPPort:     envInt("EMAIL_SMTP_PORT", 587),
-		SMTPUser:     os.Getenv("EMAIL_SMTP_USER"),
-		SMTPPass:     os.Getenv("EMAIL_SMTP_PASS"),
-		SMTPTLS:      os.Getenv("EMAIL_SMTP_TLS"),
-	}
+	cfgEmail := lerConfigEmail(os.Getenv)
 	envEmail, err := transporte.NewEnviadorEmail(cfgEmail)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	if envEmail != nil {
+		fmt.Printf("E-mail transacional: %s\n", transporte.DescreverEnviadorEmail(envEmail))
+		if strings.TrimSpace(os.Getenv("URL_PUBLICA")) == "" && host != "127.0.0.1" && host != "localhost" && host != "::1" {
+			fmt.Fprintln(os.Stderr, "Aviso: envio de e-mail configurado, mas URL_PUBLICA está vazia; links de verificação e recuperação ficarão desativados até definir URL_PUBLICA.")
+		}
 	}
 
 	cfgApple := transporte.ConfigApple{

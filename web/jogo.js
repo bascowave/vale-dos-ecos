@@ -1155,22 +1155,23 @@ J.excluirConta = async () => {
   });
 };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
-let registro = null;
+let registro = null, emailAtivoPortal = false;
 $('#criar').addEventListener('click', () => {
   baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
   let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
   registro = abrirRegistro({
-    nome, senha, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
+    nome, senha, emailAtivo: emailAtivoPortal, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
     aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
 });
 /** A conta existe: a coluna sai, a praça comemora e só então se entra no jogo, com a introdução. */
-async function chegar(nome) {
+async function chegar(nome, resp = null) {
   aguardandoIntro = true; guardarDentro(true); document.activeElement?.blur(); document.body.classList.add('partindo', 'chegando');
   $('#chegada strong').textContent = nome; $('#dito').textContent = `${nome} chegou ao vale.`; som.marco('conquista_epica');
   await vitrine.festejar(); registro?.tirar(); registro = null; entrou(); assistir();
+  if (resp?.emailConfirmacao) setTimeout(() => avisar('Se esse e-mail puder ser usado, enviamos um link de confirmação.', 'bom'), 600);
 }
 function passear() { document.body.classList.add('passeando'); $('#voltar-entrada').hidden = false; cam.pronta = false; vitrine.acordar(); $('#voltar-entrada').focus(); }
 function fecharPasseio(devolverFoco = true) {
@@ -1300,6 +1301,7 @@ async function iniciarPortalSocial() {
       }));
       box.hidden = false;
     }
+    emailAtivoPortal = !!p.email;
     const recWrap = $('#link-recuperar-wrap');
     if (recWrap) recWrap.hidden = !p.email;
   });

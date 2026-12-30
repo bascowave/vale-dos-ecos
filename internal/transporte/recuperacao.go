@@ -30,6 +30,27 @@ func (s *Servidor) emailAtivo() bool {
 	return s.email != nil && s.urlPublica != ""
 }
 
+// enfileirarVerificacaoCadastro cria e enfileira o link de confirmação de e-mail opcional
+// informado durante /api/registrar, sem revelar se o endereço já está em uso por outra conta.
+func (s *Servidor) enfileirarVerificacaoCadastro(req *http.Request, conta int64, nome, emailNorm string) {
+	if emailNorm == "" || !s.emailAtivo() {
+		return
+	}
+	if s.excedeu(req, "email_ver", limiteEmailIP) {
+		return
+	}
+	if s.banco.EmailVerificadoEmUso(emailNorm, conta) {
+		return
+	}
+	tok, err := s.banco.CriarTokenRecuperacao(conta, jogo.TipoVerificarEmail, emailNorm, prazoVerificarEmail)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Erro ao criar token de verificação no cadastro: %v\n", err)
+		return
+	}
+	link := s.urlPublica + "/recuperar#verificar=" + tok
+	s.enfileirarEmail(MontarEmailVerificacao(nome, emailNorm, link), "verificação")
+}
+
 func (s *Servidor) apiEmailIniciar(w http.ResponseWriter, req *http.Request, token string, conta int64) {
 	if !s.exigirStepUp(w, conta, token, "Confirme o código do autenticador para definir ou alterar o e-mail de recuperação.") {
 		return
