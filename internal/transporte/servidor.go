@@ -1789,9 +1789,11 @@ func (s *Servidor) Rodar(ctx context.Context) error {
 			return e
 		}
 	}
-	// Encerrar na ordem segura: sinaliza parada (acorda aguardar e laços), drena HTTP em voo,
-	// fecha WebSockets, espera os laços de fundo e só então fecha mundo e banco.
+	// Encerrar na ordem segura: sinaliza parada (acorda aguardar e laços), fecha WebSockets (o
+	// jogo já parou), drena HTTP em voo, fecha quem entrou nesse meio-tempo, espera os laços de
+	// fundo e só então fecha mundo e banco.
 	s.Parar()
+	s.rede.Fechar()
 	ctx2, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = s.srv.Shutdown(ctx2)
