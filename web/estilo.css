@@ -755,6 +755,7 @@ body:not(.fora) #som { top: 12px; right: 184px; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-ranking { width: var(--l-ranking); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .ir-porta { width: var(--l-porta); border: 2px solid var(--borda-campo); border-radius: 4px; color: var(--texto); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som { top: calc((var(--cab) - 44px) / 2 + var(--topo)); right: calc(var(--bd) + var(--l-wiki) + var(--l-ranking) + var(--l-porta) + 3 * var(--vao)); }
+.fora:has(> #tela):not(.registrando, .em-intro, .partindo, .passeando) #som-pop { position: fixed; top: calc(var(--cab) + var(--topo) + 4px); right: var(--bd); }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .abre { display: grid; grid-template-columns: minmax(0, 1fr) 368px; gap: 48px; align-items: center; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .capa { display: block; min-width: 0; }
 .fora:has(> #tela):not(.registrando, .em-intro, .partindo) .cena-entrada { display: block; position: relative; height: 298px; overflow: hidden; border-radius: 4px; }
@@ -814,6 +815,7 @@ body:not(.fora) #som { top: 12px; right: 184px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal .lenda { margin-top: 28px; font-size: 19px; }
 }
 @media (max-width: 370px) { .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --vao: 10px; } }
+@media (max-width: 340px) { .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --margem: 12px; --vao: 6px; } }
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 661px) {
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) { --cab: 50px; }
   .fora:has(> #tela):not(.registrando, .em-intro, .partindo) #portal { padding-top: calc(var(--cab) + var(--topo) + 10px); }

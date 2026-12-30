@@ -95,12 +95,12 @@ function destravarSom() {
 for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
 const baixarIntroducao = () => import('./introducao.js');
-async function assistir() {
+async function assistir(depois) {
   if (intro) { aguardandoIntro = false; return; }
   try {
     const { criarIntroducao } = await baixarIntroducao();
     if (!intro) {
-      intro = criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; aguardandoIntro = false; sincronizarMusica(); } });
+      intro = criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; aguardandoIntro = false; sincronizarMusica(); depois?.(); } });
     }
     aguardandoIntro = false;
     sincronizarMusica();
@@ -193,8 +193,9 @@ function reconectar() { faixa(); rede.reconectar(); }
 function guardarDentro(sim) { J.dentro = sim; if (sim) localStorage.setItem('vale.dentro', '1'); else localStorage.removeItem('vale.dentro'); }
 function sessaoTerminou() {
   semSessao = true;
+  const jaFora = !J.id && !J.dentro; // nunca entrou: não há o que desfazer, e o passeio ou o criador abertos continuam
   if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.';
-  recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' });
+  recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); if (!jaFora) paraFora(); enviar({ t: 'assistir' });
 }
 let trocandoSenha = false, sessaoCaiuNaTroca = false;
 function receber(m) {
@@ -1189,7 +1190,7 @@ async function buscarRankingGeral() {
   if (pedido !== pedidoRanking) return;
   if (!linhas) corpo.replaceChildren(el('p', { role: 'alert' }, 'Não foi possível carregar o ranking.'), el('button', { type: 'button', onclick: () => { $('#ranking-fechar').focus(); buscarRankingGeral(); } }, 'Tentar de novo'));
   else if (!linhas.length) corpo.replaceChildren(el('p', { class: 'fraco' }, 'Ainda não há posições.'));
-  else corpo.replaceChildren(el('ol', {}, linhas.map(p => el('li', {}, el('span', {}, `${p.pos}. ${p.nome}`), el('span', { class: 'fraco' }, `soma ${p.valor}`)))));
+  else corpo.replaceChildren(el('ol', {}, linhas.map(p => el('li', {}, el('span', {}, `${p.pos}. ${p.nome}`), el('span', { class: 'fraco' }, `${p.valor} ${p.valor === 1 ? 'nível' : 'níveis'}`)))));
 }
 function rankingPeloEndereco() {
   const quer = location.hash === '#ranking' && !J.id && document.body.classList.contains('fora');
@@ -1199,12 +1200,15 @@ $('.ir-ranking').addEventListener('click', e => { e.preventDefault(); history.pu
 $('#ranking-fechar').addEventListener('click', () => quadroRanking.close());
 quadroRanking.addEventListener('close', () => {
   if (location.hash === '#ranking') { if (history.state?.ranking) history.back(); else history.replaceState(null, '', location.pathname + location.search); }
-  if (!J.id) $('.ir-ranking').focus({ preventScroll: true });
+  if (!J.id) $(passeando() ? '#voltar-entrada' : '.ir-ranking').focus({ preventScroll: true });
 });
 addEventListener('popstate', rankingPeloEndereco);
 addEventListener('hashchange', rankingPeloEndereco);
 $('#voltar-entrada').addEventListener('click', () => fecharPasseio());
-$('#rever').addEventListener('click', assistir);
+$('#rever').addEventListener('click', () => {
+  const rolagem = $('#portal').scrollTop; // a introdução desmonta a página e a rolagem se perde
+  assistir(() => { $('#portal').scrollTop = rolagem; });
+});
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
@@ -1266,10 +1270,11 @@ somMudo.addEventListener('click', () => {
   pintarSom();
 });
 document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
-addEventListener('keydown', e => { if (e.code !== 'Escape') return; if (!somPop.hidden) fecharSom(); else fecharPasseio(); }); // o som fecha primeiro
+addEventListener('keydown', e => { if (e.code !== 'Escape' || quadroRanking.open) return; if (!somPop.hidden) fecharSom(); else fecharPasseio(); }); // o som fecha primeiro
 pintarSom();
 function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
+  fecharPasseio(false);
   let antes = ''; $('#acesso-erro').textContent = '';
   registro = abrirRegistro({
     nome: nomeSugerido || '',
@@ -1316,6 +1321,7 @@ async function iniciarPortalSocial() {
       });
     } else if (r.estado === 'mfa' || r.mfa) {
       semSessao = true; guardarDentro(false); document.body.classList.add('fora');
+      fecharPasseio(false);
       resetarAcesso.mostrarMfa(r, r.nome);
     } else if (r.estado === 'entrou') {
       semSessao = false; guardarDentro(true); recemEntrou = true;
