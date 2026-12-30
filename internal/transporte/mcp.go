@@ -30,7 +30,7 @@ import (
 )
 
 // naoPodeSumir são as linhas do diário que o agente recebe mesmo quando há avisos demais.
-var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true}
+var naoPodeSumir = map[string]bool{"morte": true, "evento_fim": true, "evento_cancelado": true, "premio": true}
 
 const instrucoesMCP = `Você controla um personagem no Vale dos Ecos, um MMO-RPG 2D compartilhado com humanos e outros agentes.
 Como jogar bem:

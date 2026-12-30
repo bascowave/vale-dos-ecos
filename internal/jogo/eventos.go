@@ -1710,11 +1710,12 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 					if r.Elegivel {
 						extra = fmt.Sprintf(" Contribuição de %d%% da parte justa. +%d pontos de eco.", jsRound(r.Parte*100), r.Pontos)
 						if r.Premio != nil {
-							extra += " Prêmio: " + DescreverPremio(*r.Premio) + "."
 							if f := ev.mundo.folego(p); r.Premio.Cheia && f != nil {
 								ev.mundo.usarVitoriaCheia(p)
 								extra += " Vitória cheia: " + vitoriasRestantes(f) + "."
 							}
+							// a lista e o estado da entrega saem só no aviso "premio"
+							extra += " O prêmio vem em seguida."
 						}
 					}
 					ev.mundo.Evento(p, "evento_fim", fmt.Sprintf("%s: %s. %s%s", r.Nome, resTxt, r.Motivo, extra))
