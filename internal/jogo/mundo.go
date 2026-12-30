@@ -2354,7 +2354,7 @@ func (m *Mundo) IrPara(p *Jogador, x, y int) {
 	if m.Mapa.Livre(x, y) {
 		extra = 0
 	}
-	if rota := m.Mapa.CaminhoComLimite(p.X, p.Y, x, y, extra, maxNosAStarManual); rota != nil {
+	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); rota != nil {
 		p.Rota = rota
 		p.RotaPara = "manual"
 	}

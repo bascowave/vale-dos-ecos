@@ -172,10 +172,6 @@ const (
 	// Cresce apenas para Leste (x: 160..191) e Sul (y: 160..191), preservando (0..159, 0..159) e a Vila em (80, 80).
 	MAPA_LADO        = 192
 	mapaLadoOriginal = 160
-
-	// Tetos de expansões do A* para evitar travar m.mu em caminhos bloqueados ou cliques extremos.
-	maxNosAStarPadrao = 12_000
-	maxNosAStarManual = 4_000
 )
 
 func NewMapa(seed ...uint32) *Mapa {
@@ -1015,21 +1011,13 @@ func (m *Mapa) Caminho(ax, ay, bx, by int, dist ...int) []int {
 	if len(dist) > 0 {
 		d = dist[0]
 	}
-	return m.caminhoComPerigoLimite(ax, ay, bx, by, d, nil, false, maxNosAStarPadrao)
-}
-
-// CaminhoComLimite é como Caminho mas impõe um teto explícito de nós expandidos no A*.
-func (m *Mapa) CaminhoComLimite(ax, ay, bx, by, dist, maxNos int) []int {
-	return m.caminhoComPerigoLimite(ax, ay, bx, by, dist, nil, false, maxNos)
+	return m.CaminhoComPerigo(ax, ay, bx, by, d, nil, false)
 }
 
 // CaminhoComPerigo é o A* em 8 direções evitando casas marcadas em `perigo`.
 // Com `rigido`, não entra nelas (exceto se já partir do perigo); sem ele, aplica custo extra.
+// Cada casa é expandida no máximo uma vez: o pior caso é o número de casas do mapa.
 func (m *Mapa) CaminhoComPerigo(ax, ay, bx, by, dist int, perigo []uint8, rigido bool) []int {
-	return m.caminhoComPerigoLimite(ax, ay, bx, by, dist, perigo, rigido, maxNosAStarPadrao)
-}
-
-func (m *Mapa) caminhoComPerigoLimite(ax, ay, bx, by, dist int, perigo []uint8, rigido bool, maxNos int) []int {
 	perto := func(x, y int) bool {
 		dx, dy := absInt(x-bx), absInt(y-by)
 		if dy > dx {
@@ -1121,7 +1109,6 @@ func (m *Mapa) caminhoComPerigoLimite(ax, ay, bx, by, dist int, perigo []uint8, 
 	visto[ini] = r
 	veio[ini] = -1
 	por(ini, h(ax, ay))
-	expandidos := 0
 	for len(nos) > 0 {
 		k := tirar()
 		if fechado[k] == r {
@@ -1138,10 +1125,6 @@ func (m *Mapa) caminhoComPerigoLimite(ax, ay, bx, by, dist int, perigo []uint8, 
 				c[i], c[j] = c[j], c[i]
 			}
 			return c
-		}
-		expandidos++
-		if maxNos > 0 && expandidos >= maxNos {
-			return nil
 		}
 		for dy := -1; dy <= 1; dy++ {
 			for dx := -1; dx <= 1; dx++ {
