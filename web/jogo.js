@@ -14,7 +14,9 @@ import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
-import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, poseDe } from './personagem.js';
+import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, poseDe, statsCache } from './personagem.js';
+import { getConfigGPU, setModoGPU } from './gpu_paleta.js';
+import { medidor } from './medidor.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
@@ -261,6 +263,7 @@ function receber(m) {
           const novo = { ...n, px: n.x, py: n.y, ax: n.x, ay: n.y, t0: 0, dir: 1, ate: 0 };
           J.ent.set(n.i, novo);
           marcarRecurso(novo, 1);
+          if (novo.k === 'j' && novo.a) enfileirarPreAquecimento(novo.a, { arma: novo.q?.[0], armadura: novo.q?.[1] });
           continue;
         }
         const eraRec = a.k === 'r';
@@ -669,6 +672,7 @@ function quadro(t) {
   const rawDt = ultimoT ? t - ultimoT : 16.67;
   const dt = Math.min(250, Math.max(1, rawDt));
   ultimoT = t;
+  if (!document.hidden && rawDt > 0 && rawDt <= 250) medidor.registrarQuadro(rawDt);
   if (!document.hidden && rawDt > 0 && rawDt <= 250) {
     dts.push(rawDt);
     dtsSoma += rawDt;
@@ -704,6 +708,8 @@ function quadro(t) {
   desvio.x += (livre.x - desvio.x) * f; desvio.y += (livre.y - desvio.y) * f; arrastar(t);
   const [ox, oy] = origem(), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
   const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
+  iniciarQuadroRender();
+  medidor.inicio('terreno');
   g.fillStyle = '#4a97b0'; g.fillRect(0, 0, W, H);
   let novos = 0;
   for (let by = Math.floor(-oy / B); by * B + oy < H; by++) for (let bx = Math.floor(-ox / B); bx * B + ox < W; bx++) {
@@ -725,6 +731,8 @@ function quadro(t) {
   }
   const prado = covil.dentro() ? null : J.mundo.lugares?.find(l => l.id === 'prado');
   if (prado) for (let y = Math.max(0, y0, prado.y - prado.raio); y < Math.min(n, y1, prado.y + prado.raio); y++) for (let x = Math.max(0, x0, prado.x - prado.raio); x < Math.min(n, x1, prado.x + prado.raio); x++) if (chao[y * n + x] === 0 && temSulco(prado, x, y, azar)) desenharSulco(g, X(x), Y(y), Z);
+  medidor.fim('terreno');
+  medidor.inicio('entidades');
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
   const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
@@ -763,8 +771,11 @@ function quadro(t) {
   for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
   const atores = entrada ? vitrine.atores(t) : []; for (const a of atores) pilha.push({ z: a.z, f: () => a.f(g, X, Y, Z, sombra) });
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
+  medidor.fim('entidades');
+  medidor.inicio('luz');
   const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16, J.eu?.quadros);
   luz(t, X, Y, ar); ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
+  medidor.fim('luz');
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   for (const a of atores) if (a.eco) ondas(X(a.x), Y(a.y), t);
   const escolhido = J.ent.get(J.eu?.alvo) ?? (tocado?.i && t < tocado.ate ? J.ent.get(tocado.i) : null); if (escolhido && (escolhido.k === 'c' || escolhido.k === 'r')) moldura(escolhido, X(escolhido.px), Y(escolhido.py), t);
@@ -815,7 +826,8 @@ function quadro(t) {
     g.globalAlpha = 1;
   }
   if (entrada) { vitrine.noAr(g, t, X, Y, Z, (s, x, y, cor) => contorno(s, x, y, cor, 13)); vitrine.cortina(g, W, H); }
-  if (t - caido > 200) { caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); }
+  if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
+  encerrarQuadroRender();
   if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
@@ -1351,6 +1363,39 @@ sincronizarMusica();
 faixa(); carregarFolhas(); carregarObras();
 iniciarPortalSocial().finally(() => conectar());
 requestAnimationFrame(quadro);
+medidor.configurarAcoes({
+  modoGpu: () => (getConfigGPU().ativo ? 'gpu' : 'cpu'),
+  alternarGpu: valor => {
+    const prox = valor === 'gpu' || valor === 'webgl' ? 'webgl' : valor === 'cpu' ? 'cpu' : (getConfigGPU().ativo ? 'cpu' : 'webgl');
+    setModoGPU(prox);
+    return getConfigGPU().ativo ? 'gpu' : 'cpu';
+  },
+});
+medidor.registrarFonte('personagens', () => {
+  const s = statsCache();
+  return {
+    pintura: s.gpu.ativo ? `GPU (${s.gpu.versaoGL})` : 'CPU',
+    cache: `${s.quente + s.morno}/${s.limite}`,
+    acertos: `${s.hits}/${s.hits + s.misses}`,
+    bitmaps: s.bitmaps,
+    fila: s.filaPendente,
+  };
+});
+medidor.registrarFonte('render', () => ({
+  escala: `DPR ${dprEfetivo} · Z${Z}`,
+  entidades: J.ent.size,
+  blocosPintados: blocos.size,
+}));
+medidor.registrarFonte('rede', () => {
+  const p = window.__VALE_PROTO__;
+  const st = typeof p?.stats === 'function' ? p.stats() : null;
+  if (!st) return { status: rede.conectado() ? 'online' : 'offline' };
+  return {
+    proto: st.protocolo || st.proto || '?',
+    resyncs: st.resyncs ?? 0,
+    erros: st.erros ?? 0,
+  };
+});
 window.__VALE_RENDER__ = {
   stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1) }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },
