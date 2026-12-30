@@ -1,5 +1,5 @@
 // Personagens na tela: qual quadro mostrar, o desenho no mapa, as miniaturas e o retrato. Quem junta e pinta as peças é corpo.js.
-import { LADO, QUADROS, SOLA, carregar, montarParaCanvas, pontaDaVara, pronto } from './corpo.js';
+import { LADO, QUADROS, SOLA, carregar, desenharArmaGrandeProcedural, montarParaCanvas, pontaDaVara, pronto } from './corpo.js';
 import { getStatsGPU } from './gpu_paleta.js';
 import { tela } from './pintura.js';
 
@@ -204,32 +204,68 @@ export const CONTATO_BATIDA = 410;
 export const CICLO_COLETA = 950;
 export const CONTATO_COLETA = 520;
 
+/** Tabela declarativa de ciclos de animação (reaproveita quadros e frame holds sem inflar pessoa.bin). */
+export const CICLOS = {
+  parado: { base: 'parado', seq: [0, 0, 1, 2, 2, 3], ms: 220 },
+  combate_parado: { base: 'bater', seq: [0, 0, 1, 0], ms: 240 },
+  andar: { base: 'andar', seq: [0, 1, 2, 3, 4, 5], ms: 90 },
+  golpe: { base: 'golpe', seq: [1, 2, 2, 3, 4], dur: 360 },
+  golpe_reverso: { base: 'golpe', seq: [4, 3, 2, 2, 1], dur: 360 },
+  bater: { base: 'bater', tempos: [[0, 0], [220, 1], [410, 2], [580, 3]] },
+  comemorar: { base: 'bater', seq: [1, 1, 0, 1, 1], ms: 160 },
+};
+
 const ACOES = { corte: ['bater', 'machado'], mineracao: ['bater', 'picareta'], pesca: ['pescar'], oficio: ['oficio'], coleta: ['coleta'] };
-const BATIDA = [[0, 0], [220, 1], [410, 2], [580, 3]]; // 0..220 prepara, 220..410 ergue, 410..580 contato Q19, 580..950 recolhe
+
+function quadroDoCiclo(nome, t, { fase = 0, calmo = false } = {}) {
+  const c = CICLOS[nome], frames = QUADROS[c.base];
+  if (!frames?.length) return 0;
+  if (calmo) return frames[c.seq[0]] ?? frames[0];
+  const n = c.seq.length;
+  const idx = c.seq[((Math.floor(t / c.ms + fase) % n) + n) % n];
+  return frames[idx] ?? frames[0];
+}
+
 /**
- * Quadro e ferramenta do momento. `golpe` e `ferido`: ms desde que deu e levou o último golpe. `acao`: a perícia em uso.
- * `fase` desencontra a respiração de quem está lado a lado. `tAcao`: ms desde o início determinístico da ação.
+ * Quadro, ferramenta, movimento e progresso do golpe no momento. `golpe` e `ferido`: ms desde que deu e levou o último golpe.
+ * `acao`: a perícia em uso. `fase` desencontra a respiração de quem está lado a lado. `tAcao`: ms desde o início determinístico da ação.
  */
-export function poseDe(t, { anda = false, golpe = Infinity, ferido = Infinity, acao = '', morto = false, fase = 0, calmo = false, tAcao = null } = {}) {
-  if (!pronto()) return { q: 0 };
+export function poseDe(t, { anda = false, golpe = Infinity, ferido = Infinity, acao = '', morto = false, fase = 0, calmo = false, tAcao = null, emCombate = false, comemorando = false, combo = 0 } = {}) {
+  if (!pronto()) return { q: 0, ferramenta: undefined, mov: 'parado', progressoGolpe: 0 };
   const Q = QUADROS;
-  if (morto) return { q: Q.queda[0] };
-  if (golpe < 360) return { q: Q.golpe[golpe < ATRASO_GOLPE_PESSOA ? 1 : golpe < 150 ? 2 : golpe < 250 ? 3 : 4] };
-  if (ferido < 260) return { q: Q.dano[ferido < 130 ? 0 : 1] };
-  if (anda) return { q: Q.andar[Math.floor(t / 90) % 6] };
+  if (morto) return { q: Q.queda[0], ferramenta: undefined, mov: 'queda', progressoGolpe: 0 };
+  if (golpe < CICLOS.golpe.dur) {
+    const mov = combo
+      ? ((combo & 1) ? 'golpe_reverso' : 'golpe')
+      : ((Math.floor(Math.max(0, t - golpe) / CICLOS.golpe.dur) & 1) ? 'golpe_reverso' : 'golpe');
+    const c = CICLOS[mov];
+    let idxSeq = 0;
+    if (golpe >= ATRASO_GOLPE_PESSOA) {
+      const rest = c.seq.length - 1;
+      const frac = (golpe - ATRASO_GOLPE_PESSOA) / Math.max(1, c.dur - ATRASO_GOLPE_PESSOA);
+      idxSeq = 1 + Math.min(rest - 1, Math.floor(frac * rest));
+    }
+    const progressoGolpe = Math.max(0, Math.min(1, golpe / c.dur));
+    return { q: Q[c.base][c.seq[idxSeq]], ferramenta: undefined, mov, progressoGolpe };
+  }
+  if (ferido < 260) return { q: Q.dano[ferido < 130 ? 0 : 1], ferramenta: undefined, mov: 'dano', progressoGolpe: 0 };
+  if (anda) return { q: quadroDoCiclo('andar', t), ferramenta: undefined, mov: 'andar', progressoGolpe: 0 };
+  if (comemorando) return { q: quadroDoCiclo('comemorar', t, { fase, calmo }), ferramenta: undefined, mov: 'comemorar', progressoGolpe: 0 };
   const a = ACOES[acao];
   if (a) {
     const [mov, ferramenta] = a;
-    if (calmo) return { q: Q[mov][0], ferramenta };
+    if (calmo) return { q: Q[mov][0], ferramenta, mov, progressoGolpe: 0 };
     if (mov === 'bater') {
       const u = tAcao != null ? ((tAcao % CICLO_BATIDA) + CICLO_BATIDA) % CICLO_BATIDA : (t + fase * 170) % CICLO_BATIDA;
-      return { q: Q[mov][BATIDA.findLast(([de]) => u >= de)[1]], ferramenta };
+      const idx = CICLOS.bater.tempos.findLast(([de]) => u >= de)[1];
+      return { q: Q[CICLOS.bater.base][idx], ferramenta, mov: 'bater', progressoGolpe: u / CICLO_BATIDA };
     }
-    if (mov === 'pescar') return { q: Q[mov][Math.floor((tAcao != null ? tAcao : t) / 700 + (tAcao != null ? 0 : fase)) % 2], ferramenta };
+    if (mov === 'pescar') return { q: Q[mov][Math.floor((tAcao != null ? tAcao : t) / 700 + (tAcao != null ? 0 : fase)) % 2], ferramenta, mov, progressoGolpe: 0 };
     const u = tAcao != null ? ((tAcao % CICLO_COLETA) + CICLO_COLETA) % CICLO_COLETA : (t + fase * 170) % CICLO_COLETA;
-    return { q: Q[mov][u < CONTATO_COLETA ? 0 : 1], ferramenta };
+    return { q: Q[mov][u < CONTATO_COLETA ? 0 : 1], ferramenta, mov, progressoGolpe: 0 };
   }
-  return { q: Q.parado[calmo ? 0 : Math.floor(t / 260 + fase) % 4] };
+  const mov = emCombate ? 'combate_parado' : 'parado';
+  return { q: quadroDoCiclo(mov, t, { fase, calmo }), ferramenta: undefined, mov, progressoGolpe: 0 };
 }
 
 /** Desenha com a sola no pé da casa em (x, y), na escala Z. */
@@ -240,6 +276,9 @@ export function desenharPessoa(g, aparencia, eq, pose, x, y, Z, vira = false) {
   g.drawImage(img, 0, 0, l, l);
   if (vara) { const [vx, vy] = vara; g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.beginPath(); g.moveTo(vx * Z, vy * Z); g.lineTo((vx + 2) * Z, (LADO - SOLA - 2) * Z); g.stroke(); }
   g.restore();
+  if ((pose.mov === 'golpe' || pose.mov === 'golpe_reverso' || pose.mov === 'bater') && (!pose.ferramenta || pose.ferramenta === eq?.arma)) {
+    desenharArmaGrandeProcedural(g, eq?.arma, pose, x, y, Z, vira);
+  }
 }
 
 /** Cabeça e ombros, para miniaturas ampliadas pelo CSS. `lado`: 24 mostra o penteado inteiro; 18 e 16, só o rosto. */
