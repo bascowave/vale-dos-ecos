@@ -20,6 +20,8 @@ const AR = {
   // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.
   picos: { luz: [196, 212, 242], brilho: 0.6, ar: nevasca, depois: q => ((q?.abrigo?.missao ?? 0) >= 4 ? { luz: [210, 222, 244], ar: neve } : null) },
   abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
+  fenda: { luz: [224, 198, 228], brilho: 0.72, ar: ressonancia },
+  fundicao_velha: { luz: [246, 222, 198], brilho: 0.52, ar: fagulhas, raio: 9 },
 };
 
 /** O ar em (x, y), com a força de 0 a 1: cresce aos poucos, da borda do lugar até 30% para dentro. */
@@ -137,6 +139,18 @@ function polen(g, t, ox, oy, W, H, Z, forca) {
   for (let i = 0; i < quantos; i++) {
     const c = azar(i, 3, 107), x = volta(ox + azar(i, 1, 107) * L + (s * (6 + c * 5) + Math.sin(s * 0.7) * 6) * Z, L) - 20 * Z, y = volta(oy + azar(i, 2, 107) * A + Math.sin(s * (0.8 + c) + i) * 5 * Z, A) - 20 * Z;
     g.globalAlpha = forca * (0.45 + 0.4 * Math.sin(s * (0.9 + c) + i)); g.fillStyle = i % 3 ? '#fff6c8' : '#ffd84a'; g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
+  }
+  g.globalAlpha = 1;
+}
+/** Centelhas roxo-âmbar que sobem devagar do basalto vitrificado da Fenda do Sino, sem nunca tapar a luta. */
+function ressonancia(g, t, ox, oy, W, H, Z, forca) {
+  const L = W + 40 * Z, A = H + 40 * Z, quantos = Math.round(W * H / (Z * Z) / 1700), s = t / 1000;
+  for (let i = 0; i < quantos; i++) {
+    const c = azar(i, 3, 109), x = volta(ox + azar(i, 1, 109) * L + Math.sin(s * (0.9 + c) + i) * 6 * Z, L) - 20 * Z;
+    const y = volta(oy + azar(i, 2, 109) * A - s * (7 + c * 8) * Z, A) - 20 * Z;
+    g.globalAlpha = forca * Math.sin(volta(s / (3.2 + c * 2) + c, 1) * Math.PI) * 0.82;
+    g.fillStyle = i % 3 === 0 ? '#ffd46c' : i % 3 === 1 ? '#de9ef8' : '#f08a3c';
+    g.fillRect(Math.round(x / Z) * Z, Math.round(y / Z) * Z, Z, Z);
   }
   g.globalAlpha = 1;
 }

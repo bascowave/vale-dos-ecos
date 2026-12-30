@@ -38,7 +38,7 @@ func contratoTeste(mudar ...func(*Contrato)) Contrato {
 func mestreContratos(t *testing.T, p *Jogador) {
 	t.Helper()
 	for k := range p.D.XP {
-		p.D.XP[k] = XpDoNivel(40)
+		p.D.XP[k] = XpDoNivel(NIVEL_MAXIMO)
 	}
 }
 
@@ -406,7 +406,7 @@ func TestMissoesTodoQuadroTemHistoriaValida(t *testing.T) {
 				t.Errorf("%s: missão sem ouro", onde)
 			}
 			for _, n := range ExigenciaDaMissao(m) {
-				if n > 40 {
+				if n > NIVEL_MAXIMO {
 					t.Errorf("%s: exigência acima do nível máximo: %d", onde, n)
 				}
 			}

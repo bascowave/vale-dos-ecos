@@ -68,8 +68,11 @@ func TestMapa192PreservaOriginalEExpandeLesteSul(t *testing.T) {
 			}
 		}
 	}
-	if recOrig != 453 || criaOrig != 174 || len(m.Casas) != 26 || len(m.Estruturas) != 28 || len(m.Cenario) != 218 {
-		t.Fatalf("quadrante original 0..159 alterado: recOrig=%d criaOrig=%d casas=%d estruturas=%d cenario=%d",
+	// Preservação da população original em 0..159 (453 recursos e 174 criaturas intactos),
+	// 29 casas (26 originais + 3 da Fundição Velha), 30 estruturas (28 + quadro/Belchior),
+	// 234 cenários (218 + 4 da Fundição Velha + 12 da Fenda do Sino) e campo aberto expandido.
+	if recOrig != 453 || criaOrig != 174 || len(m.Casas) != 29 || len(m.Estruturas) != 30 || len(m.Cenario) != 234 {
+		t.Fatalf("quadrante original 0..159 ou contagem de estruturas alterados: recOrig=%d criaOrig=%d casas=%d estruturas=%d cenario=%d",
 			recOrig, criaOrig, len(m.Casas), len(m.Estruturas), len(m.Cenario))
 	}
 	if criaExp < 20 || recExp < 28 {

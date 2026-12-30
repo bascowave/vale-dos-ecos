@@ -65,6 +65,8 @@ var ordemDesafios = []Desafio{
 	{"quebra_escora", "Quebra-Escora", "goblin", "minas", 29, "Escora tua, teto meu!", "Cai! Cai! CAI!", "Essa... até que é boa."},
 	{"voz_da_lama", "Voz da Lama", "gosma", "brejo", 30, "...sul... arde... vou...", "NÃO ESQUECER! NÃO ESQUECER!", "...pode..."},
 	{"carregador", "O Carregador", "golem_gelo", "costa", 35, "Onde... ponho?", "PESADO. PESADO. PESADO!", "Posso... largar."},
+	{"brasa_velha", "Brasa-Velha", "cao_cinza", "ruinas", 43, "Rrrr... ainda queima.", "CINZA! FOGO NA ROCHA!", "Apagou..."},
+	{"badalo_rachado", "Badalo-Rachado", "colosso_sino", "picos", 46, "BONG. BONG.", "BONG! BONG! BONG!", "Bong... calou."},
 }
 
 func (d Desafio) GetNome() string { return d.Nome }
@@ -126,6 +128,11 @@ func (d Desafio) Valor() ValorDaVitoria {
 func (d Desafio) ComidaRecomendada() string {
 	temVeneno := CRIATURAS[d.Base].Veneno != nil
 	switch {
+	case d.Nivel >= 39:
+		if temVeneno {
+			return "Elixir do Eco (corta veneno) ou Peixe-eco assado"
+		}
+		return "Peixe-eco assado ou Elixir do Eco"
 	case d.Nivel >= 26:
 		if temVeneno {
 			return "Elixir do sal (corta veneno) ou Peixe-lua assado"

@@ -21,6 +21,7 @@ var MINUTOS_DA_VITORIA = map[string]int{
 	string(ModeloInvasaoPrado): 45,
 	"guardiao":                 30,
 	"soberano":                 60,
+	"eco_sino":                 60,
 }
 
 // ValorDaVitoria é a experiência e o ouro de uma vitória cheia.

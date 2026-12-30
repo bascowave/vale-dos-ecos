@@ -369,5 +369,96 @@
   "l": 16,
   "a": 16,
   "regiao": "Itens"
+ },
+ "espada_eco": {
+  "x": 48,
+  "y": 160,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "cota_eco": {
+  "x": 64,
+  "y": 160,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "machado_eco": {
+  "x": 0,
+  "y": 176,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "picareta_eco": {
+  "x": 16,
+  "y": 176,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "vara_eco": {
+  "x": 32,
+  "y": 176,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "foice_eco": {
+  "x": 48,
+  "y": 176,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "peixe_eco": {
+  "x": 64,
+  "y": 176,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "peixe_eco_assado": {
+  "x": 0,
+  "y": 192,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "flor_eco": {
+  "x": 16,
+  "y": 192,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "elixir_eco": {
+  "x": 32,
+  "y": 192,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "cinza_viva": {
+  "x": 48,
+  "y": 192,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "nucleo_eco": {
+  "x": 64,
+  "y": 192,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
+ },
+ "badalo_sino": {
+  "x": 0,
+  "y": 208,
+  "l": 16,
+  "a": 16,
+  "regiao": "Itens"
  }
 }

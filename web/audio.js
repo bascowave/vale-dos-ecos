@@ -327,6 +327,13 @@ const FX={
       M(dt,[[f*.32,.18,.18,pn]],.42,{q:12,r:.52});
     });
   }],
+  chefe_eco_sino:[.92,.88,2.4,.62,({T,N,FM,M})=>{
+    T(0,.62,64,32,.88,{ak:.002,s:1,r:.44});
+    FM(0,.84,220,218,606,520,18,.58,{h:6400,p:-.22,r:.68});
+    FM(.005,.76,440,436,1212,480,16,.44,{h:8200,p:.28,r:.72});
+    M(.006,[[330,.66,.34,-.48],[554.4,.58,.28,.48],[880,.46,.22,0]],.56,{q:16,r:.72});
+    N(0,.18,.52,2200,{ft:BP,h1:740,q:2.6,ak:.002,p:-.4,p1:.4,r:.48,o:.12});
+  }],
   chefe_ferido:[.24,.76,2.2,.38,({T,N,FM,M})=>{
     T(0,.11,148,46,.88,{ak:.0015,hd:.012,s:1,r:.24});
     N(0,.022,.62,4600,{ft:HP,q:1.2,ak:.0012,p:.25,r:.3,o:.09});
@@ -379,26 +386,26 @@ const GRP=['Combate','Coleta','Consumo e ofício','Criaturas','Interface e marco
 const SONS=[
 ['golpe_leve','Golpe leve','golpe',0,0,'Impacto 0ms + ar paralelo','desarmado:Desarmado|espada_treino:Espada treino:1.08:.96'],
 ['golpe_metal','Golpe metálico','golpe',0,0,'Ferro 0ms + crunch + 4 modais','espada_cobre:Cobre:.94|espada_ferro:Ferro:1.06'],
-['golpe_nobre','Golpe nobre','golpe',0,0,'Prata 0ms + arco lunar + faíscas','espada_lua:Prata-lua|espada_estelar:Estelita:1.12'],
+['golpe_nobre','Golpe nobre','golpe',0,0,'Prata 0ms + arco lunar + faíscas','espada_lua:Prata-lua|espada_estelar:Estelita:1.12|espada_eco:Ecolita:1.22'],
 ['def_couro','Defesa couro','defesa',0,0,'Couro 0ms + estalo de tira','sem_armadura:Sem armadura:.92|gibao_couro:Gibão|manto_seda:Seda:1.15:.9|ponto_evento:Mourão/Nico:.88'],
-['def_metal','Defesa metálica','defesa',0,0,'Escudo 0ms + rebite + 5 modais','cota_ferro:Cota ferro:.95|cota_lua:Cota lua:1.08|cota_estelar:Cota estelita:1.2'],
-['col_corte','Corte madeira','coleta',0,1,'Machadada 0ms + 2 estalos fibra','pinheiro:Pinheiro:1.06|carvalho:Carvalho|arvore_aroeira:Aroeira:.95|arvore_brasa:Pau-brasa:.9|arvore_cedro:Cedro:.86'],
+['def_metal','Defesa metálica','defesa',0,0,'Escudo 0ms + rebite + 5 modais','cota_ferro:Cota ferro:.95|cota_lua:Cota lua:1.08|cota_estelar:Cota estelita:1.2|cota_eco:Cota ecolita:1.28'],
+['col_corte','Corte madeira','coleta',0,1,'Machadada 0ms + 2 estalos fibra','pinheiro:Pinheiro:1.06|carvalho:Carvalho|arvore_aroeira:Aroeira:.95|arvore_brasa:Pau-brasa:.9|arvore_cedro:Cedro:.86|arvore_sino:Árvore-sino:.82'],
 ['col_minerio','Picareta comum','coleta',0,1,'Picaretada 0ms + 3 pedrinhas','cobre:Cobre:1.06|ferro:Ferro:.96|hulha:Hulha:.88'],
-['col_pesca','Pesca','coleta',0,1,'Fisgada 0ms + mergulho + 3 bolhas','cardume_lambari:Lambari:1.06|cardume_dourado:Dourado|cardume_tucunare:Tucunaré:.95|cardume_lua:Peixe-lua:.9'],
-['col_erva','Colheita erva','coleta',0,1,'Caule 0ms + 2 farfalhares','erva_sol:Erva-do-sol:1.06|flor_noturna:Flor-noturna|arnica:Arnica:.95|lirio:Lírio-de-sal:.9'],
-['comida_solida','Comida sólida','consumo',0,2,'2 mordidas crocantes + engolir','pao:Pão:1.04|lambari_assado:Peixe assado:.96'],
-['bebida_cura','Poção / tônico','consumo',0,2,'Rolha 0ms + 2 goles + acorde cura','pocao_vida:Poção:.95|tonico:Tônico:1.04|elixir:Elixir:1.12'],
+['col_pesca','Pesca','coleta',0,1,'Fisgada 0ms + mergulho + 3 bolhas','cardume_lambari:Lambari:1.06|cardume_dourado:Dourado|cardume_tucunare:Tucunaré:.95|cardume_lua:Peixe-lua:.9|cardume_eco:Peixe-eco:.85'],
+['col_erva','Colheita erva','coleta',0,1,'Caule 0ms + 2 farfalhares','erva_sol:Erva-do-sol:1.06|flor_noturna:Flor-noturna|arnica:Arnica:.95|lirio:Lírio-de-sal:.9|flor_eco:Flor-de-eco:.86'],
+['comida_solida','Comida sólida','consumo',0,2,'2 mordidas crocantes + engolir','pao:Pão:1.04|lambari_assado:Peixe assado:.96|peixe_eco_assado:Peixe-eco assado:.92'],
+['bebida_cura','Poção / tônico','consumo',0,2,'Rolha 0ms + 2 goles + acorde cura','pocao_vida:Poção:.95|tonico:Tônico:1.04|elixir:Elixir:1.12|elixir_eco:Elixir do Eco:1.18'],
 ['oficio_fogo','Fogueira','oficio',0,2,'Labareda 0ms + 3 estalos','fogueira:Assar/preparar'],
-['oficio_forja','Forja','oficio',0,2,'Bigorna 0ms + repique + vapor','barra_cobre:Cobre:1.05|espada_ferro:Ferro/Aço:.98|espada_estelar:Estelita:.9|conserto:Conserto:1.1:.92'],
+['oficio_forja','Forja','oficio',0,2,'Bigorna 0ms + repique + vapor','barra_cobre:Cobre:1.05|espada_ferro:Ferro/Aço:.98|espada_estelar:Estelita:.9|espada_eco:Ecolita:.84|conserto:Conserto:1.1:.92'],
 ['oficio_bancada','Bancada','oficio',0,2,'Malho 0ms + plaina + 2º toque','bancada:Fabricar peça'],
-['mob_fera','Mob: Fera','mob',0,3,'Mordida 0ms + rosno FM vocal','rato:Rato:1.42:.88|lobo:Lobo|lobo_branco:Lobo-branco:.92|urso:Urso:.7:1.05|lobo_alfa:Lobo Alfa:.76:1.08|ferido:Ferido:1.22:.7'],
+['mob_fera','Mob: Fera','mob',0,3,'Mordida 0ms + rosno FM vocal','rato:Rato:1.42:.88|lobo:Lobo|lobo_branco:Lobo-branco:.92|cao_cinza:Cão-de-cinza:.86:1.04|urso:Urso:.7:1.05|lobo_alfa:Lobo Alfa:.76:1.08|ferido:Ferido:1.22:.7'],
 ['mob_viscoso','Mob: Viscoso','mob',0,3,'Squelch 0ms + 3 bolhas','gosma:Gosma|aranha:Aranha:1.26:.95|caranguejo:Caranguejo:.85:1.02|covil_casulo:Casulo:.92:.95|ferido:Ferido:1.22:.7'],
 ['mob_osso','Mob: Osso','mob',0,3,'Estalo 0ms + 3 ossos + lâmina','goblin:Goblin:1.05:.96|esqueleto:Esqueleto:.92|arqueiro:Arqueiro:1.16:.94|espantalho:Espantalho:.8:1.04|ferido:Ferido:1.22:.7'],
-['mob_colosso','Mob: Colosso','mob',0,3,'Pisão 0ms + arrasto rocha/gelo','golem:Golem:.82:1.06|golem_gelo:Golem gelo:1.08|rondante:Rondante:1.2:.94|covil_raiz:Raiz:.9|ferido:Ferido:1.22:.7'],
+['mob_colosso','Mob: Colosso','mob',0,3,'Pisão 0ms + arrasto rocha/gelo','golem:Golem:.82:1.06|golem_gelo:Golem gelo:1.08|colosso_sino:Colosso do Sino:.76:1.08|rondante:Rondante:1.2:.94|covil_raiz:Raiz:.9|ferido:Ferido:1.22:.7'],
 ['chefe_ferido','Chefe ferido','mob',0,3,'Impacto seco 0ms + ressonância curta','ferido:Hit chefe'],
 ['ui_clique','Clique UI','ui',0,4,'Trava seca 0ms','clique:Clique'],
 ['sino_marco','Sino de marco','marco',0,4,'Sino/harpa p/ 8 fanfarras','ui_abrir:Abrir painel|saque_item:Saque item|moedas_venda:Moedas/venda|missao_pronta:Missão/contrato|subir_nivel:Subir nível|subir_patente:Nova patente|conquista_epica:Conquista épica|evento_vitoria:Vitória'],
-['col_minerio_raro','Minério raro','coleta',1,5,'Fratura 0ms + 4 sinos cristal','prata_lua:Prata-lua|estelita:Estelita:1.12:1.04'],
+['col_minerio_raro','Minério raro','coleta',1,5,'Fratura 0ms + 4 sinos cristal','prata_lua:Prata-lua|estelita:Estelita:1.12:1.04|ecolita:Ecolita:1.2:1.06'],
 ['tiro_flecha','Tiro de flecha','perigo',1,5,'Twang 0ms + assobio pan','tiro:Flecha'],
 ['veneno','Veneno','perigo',1,5,'Ferrão ácido 0ms + 3 bolhas','veneno:Veneno'],
 ['aviso_aoe','Aviso em área','perigo',1,5,'2 pulsos urgentes 0/+150ms','aviso:Alerta'],
@@ -408,12 +415,13 @@ const SONS=[
 ['chefe_guardiao','Guardião de Cinzas','chefe',1,5,'Impacto 0ms + rugido + trompa','guardiao:Guardião|contadora_cinzas:Contadora:1.12'],
 ['chefe_soberano','Soberano do Inverno','chefe',1,5,'Gelo 0ms + brado + 5 cristais','soberano:Soberano|lanterneira_gelo:Lanterneira:1.15'],
 ['chefe_escora','Escora Viva','chefe',1,5,'Tremor 0ms + chicote + brasa','escora_viva:Escora Viva'],
+['chefe_eco_sino','Eco do Sino','chefe',1,5,'Badalada 0ms + brado + ressonância','eco_sino:Eco do Sino'],
 ['evento_derrota','Derrota / fúria','marco',1,5,'Trovão 0ms + cadência','derrota:Derrota|furia:Fúria:1.22:1.04'],
 ['sussurro_vale','Sussurro do Vale','marco',1,5,'Sopro 18ms + coro cristal','sussurro:Sussurro'],
 ].map(([id,nome,familia,ex,gi,desc,pr])=>({id,nome,familia,tipo:ex?'exclusivo':'compartilhado',grupo:GRP[gi],desc,presets:pr.split('|').map(x=>{const[a,b,r,g]=x.split(':');return{id:a,nome:b,rate:+(r||1),ganho:+(g||1)};})}));
 const MS={},PM={},MOB={},CHF={};
 for(const s of SONS){MS[s.id]=s;for(const p of s.presets){if(s.familia!='oficio'&&p.id!='ferido'&&!PM[p.id])PM[p.id]=[s.id,p.rate,p.ganho];if(s.familia=='mob'&&p.id!='ferido')MOB[p.id]=[s.id,p.rate];if(s.familia=='chefe')CHF[p.id]=[s.id,p.rate];}}
-const DB=Object.fromEntries('rebenta_forno:goblin surdo:golem gosma_mae:gosma tres_patas:lobo papa_farinha:urso orelha_rasgada:lobo fiandeira:aranha desgarrado:lobo_branco capataz:goblin primeiro_turno:golem olho_so:arqueiro porta_estandarte:esqueleto tecela_do_oeste:aranha mensageiro:rondante escavador:golem velha_couraca:caranguejo dono_da_trilha:urso vigia_da_neve:golem_gelo sineiro:esqueleto moedor:golem sem_coleira:lobo_branco quebra_escora:goblin voz_da_lama:gosma carregador:golem_gelo'.split(' ').map(x=>x.split(':')));
+const DB=Object.fromEntries('rebenta_forno:goblin surdo:golem gosma_mae:gosma tres_patas:lobo papa_farinha:urso orelha_rasgada:lobo fiandeira:aranha desgarrado:lobo_branco capataz:goblin primeiro_turno:golem olho_so:arqueiro porta_estandarte:esqueleto tecela_do_oeste:aranha mensageiro:rondante escavador:golem velha_couraca:caranguejo dono_da_trilha:urso vigia_da_neve:golem_gelo sineiro:esqueleto moedor:golem sem_coleira:lobo_branco quebra_escora:goblin voz_da_lama:gosma carregador:golem_gelo brasa_velha:cao_cinza badalo_rachado:colosso_sino'.split(' ').map(x=>x.split(':')));
 const MARCOS={
   ui_abrir:[[.67,0,.58],[1,.068,.48]],saque_item:[[.75,0,.68],[1,.072,.8]],
   moedas_venda:[[1.12,0,.72],[1.5,.068,.8],[1.68,.136,.66]],
@@ -600,10 +608,10 @@ export function criarAudio(opcoes={}){
   }
   const byP=(k,fb,o={})=>{const m=PM[k]||fb;return tocarBuffer(m[0],{...o,rate:m[1]*(o.rate??1),ganho:(m[2]??1)*(o.ganho??1)});};
   const espada=(a,o)=>byP(a,['golpe_leve',1,1],o),escudo=(a,o)=>byP(a,['def_couro',.92,1],o);
-  const coleta=(p,r='',o={})=>p=='mineracao'&&/lua|estel/.test(r)?byP(/estel/.test(r)?'estelita':'prata_lua',['col_minerio_raro',1,1],o):byP(r,{corte:['col_corte',1,1],mineracao:['col_minerio',1,1],pesca:['col_pesca',1,1]}[p]||['col_erva',1,1],o);
+  const coleta=(p,r='',o={})=>p=='mineracao'&&/lua|estel|ecol/.test(r)?byP(/ecol/.test(r)?'ecolita':/estel/.test(r)?'estelita':'prata_lua',['col_minerio_raro',1,1],o):byP(r,{corte:['col_corte',1,1],mineracao:['col_minerio',1,1],pesca:['col_pesca',1,1]}[p]||['col_erva',1,1],o);
   const oficio=(e,o={})=>tocarBuffer(e=='fogueira'?'oficio_fogo':e=='forja'||e=='conserto'?'oficio_forja':'oficio_bancada',{...o,rate:e=='conserto'?1.1:o.rate??1});
-  const consumir=(i='',o={})=>tocarBuffer(/pocao|tonico|elixir/.test(i)?'bebida_cura':'comida_solida',{...o,rate:/elixir/.test(i)?1.12:/tonico/.test(i)?1.04:/pocao/.test(i)?.95:/pao/.test(i)?1.04:1});
-  const CHF_HIT={escora_viva:.92,guardiao:1,contadora_cinzas:1.1,soberano:1.06,lanterneira_gelo:1.18};
+  const consumir=(i='',o={})=>tocarBuffer(/pocao|tonico|elixir/.test(i)?'bebida_cura':'comida_solida',{...o,rate:/elixir_eco/.test(i)?1.18:/elixir/.test(i)?1.12:/tonico/.test(i)?1.04:/pocao/.test(i)?.95:/pao/.test(i)?1.04:1});
+  const CHF_HIT={escora_viva:.92,guardiao:1,contadora_cinzas:1.1,soberano:1.06,lanterneira_gelo:1.18,eco_sino:.96};
   const resM=c=>{const k=String(c||'').toLowerCase();return CHF[k]?[...CHF[k],1]:MOB[k]?[...MOB[k],1]:DB[k]?[...MOB[DB[k]],.86]:['mob_fera',1,1];};
   const mobAtaque=(c,o={})=>{const[id,r,g]=resM(c);return tocarBuffer(id,{...o,rate:r*g*(o.rate??1)});};
   const mobFerido=(c,o={})=>{

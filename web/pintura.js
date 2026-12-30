@@ -67,6 +67,31 @@ oAANaaaaNoopgvgpooNoo...
 ..oNooggo..ooo..oggo....
 ..oNooAAo.......oAAo....
 ..ooooooo.......oooo....`;
+const ECO_SINO = `
+........o..oo..o........
+.......oeooewooeo.......
+......oeeoeeeeoeeo......
+.....ooBBoaaaaaoBBoo....
+......oBaaowaawoaaBo....
+......ooaaaaaaaaaaoo....
+.....oBBBBBeweBBBBBoo...
+....oBbbbbbewebbbbbBo...
+...oBbbbbbewbbebbbbbBo..
+..oBbbbbbebbbbewbbbbbBo.
+.oBBBBbebbBbbbebbbBBBBoo
+.oaaaoBBBbbbewbbbBBBoaa.
+.oAaaobbbbbewebbbbbboAao
+..ooaobbbbbewbbbbbbboao.
+...oo.oBBBBewBBBBBBoo...
+.....oaaaoaeweaoaaao....
+....oaaaaoaeweaoaaaao...
+....oAAAAoeeeeeoAAAAo...
+....oAAAAoooooooAAAAo...
+....oaaao.......oaaao...
+....oBBBo.......oBBBo...
+...oBbbbBo.....oBbbbBo..
+...oBBBBBo.....oBBBBBo..
+...ooooooo.....ooooooo..`;
 export const CRIATURA = {
   rato: sprite(`
 ................
@@ -291,6 +316,41 @@ orRoorrr
 ...oooo.`, { r: '#a9d8ee', R: '#6fa3cc', y: '#f4feff' }),
   guardiao: sprite(GUARDIAO, { a: '#7b6e8a', A: '#594d66', f: '#ff8a3c', c: '#9c4349', C: '#6e2f38' }),
   soberano: sprite(SOBERANO, { a: '#6b96c2', A: '#42618f', N: '#2b3d63', g: '#f6fafc', w: '#f6fafc', c: '#8cc4e8', p: '#c5d7e6', v: '#cdeeff' }),
+  cao_cinza: sprite(`
+................
+................
+.............o..
+...........ooao.
+....f.....oaaaao
+o..ff.....oafaao
+ao.f..ooooaaaaok
+aao.ooffffaaawo.
+.oaoaaaaaaaaoo..
+..oaaaaaaaaao...
+..oaAaaaaaaao...
+..oAaaaaaAaao...
+..oAaoooooAao...
+..oao....oao....
+..oao....oao....
+..oo.....oo.....`, { a: '#7a6c84', A: '#473558', f: '#f69a3a' }),
+  colosso_sino: M(`
+........
+.....ooo
+....obbb
+....obyy
+..ooobBb
+.orrrrrr
+orrrreRr
+orRoreer
+orroreRr
+orRoorrr
+.oo.orrR
+....orrr
+...orrro
+...orRo.
+...orro.
+...oooo.`, { r: '#604a72', R: '#473558', b: '#e4a448', B: '#8e522e', e: '#c86ee8', y: '#ffd46c' }),
+  eco_sino: sprite(ECO_SINO, { a: '#604a72', A: '#473558', b: '#e4a448', B: '#8e522e', e: '#c86ee8', w: '#ffd46c' }),
   lobo_alfa: sprite(`
 ................
 .............o..
@@ -886,11 +946,11 @@ oyoowyyyyyYoo.yo
 ........
 ........`, true, {}],
 };
-const COBRE = { c: '#dd8450', C: '#aa5a3a' }, FERRO = { c: '#b7c0ca', C: '#808b9a' }, ACO = { c: '#8499bd', C: '#50648c' }, LUA = { c: '#cdeaf6', C: '#86b6d6' }, ESTELAR = { c: '#a998f5', C: '#6a56c4' };
+const COBRE = { c: '#dd8450', C: '#aa5a3a' }, FERRO = { c: '#b7c0ca', C: '#808b9a' }, ACO = { c: '#8499bd', C: '#50648c' }, LUA = { c: '#cdeaf6', C: '#86b6d6' }, ESTELAR = { c: '#a998f5', C: '#6a56c4' }, ECOLITA = { c: '#d88cf4', C: '#7c38a8', w: '#ffe49c' };
 const ICONES = {
   madeira_pinho: ['tora', { b: '#a8713f', B: '#7d4f2c', y: '#e8bd7c' }], madeira_carvalho: ['tora', { b: '#7c5238', B: '#573726', y: '#d3a068' }], madeira_aroeira: ['tora', { b: '#8a5f52', B: '#5f3d3c', y: '#e3a58a' }], madeira_brasa: ['tora', { b: '#9c3b35', B: '#6f2732', y: '#f08a4a' }],
-  minerio_cobre: ['minerio', COBRE], minerio_ferro: ['minerio', { c: '#d9b9a4', C: '#a97e6c' }], hulha: ['minerio', { c: '#4c5f8f', C: '#1f1826' }], minerio_lua: ['minerio', LUA], minerio_estelar: ['minerio', ESTELAR], madeira_cedro: ['tora', { b: '#cfc4cc', B: '#9a8d9c', y: '#fff3e2' }],
-  barra_estelar: ['barra', ESTELAR],
+  minerio_cobre: ['minerio', COBRE], minerio_ferro: ['minerio', { c: '#d9b9a4', C: '#a97e6c' }], hulha: ['minerio', { c: '#4c5f8f', C: '#1f1826' }], minerio_lua: ['minerio', LUA], minerio_estelar: ['minerio', ESTELAR], minerio_eco: ['minerio', { c: '#de9ef8', C: '#f2a83b', g: '#544162', G: '#3b2b4a' }], madeira_cedro: ['tora', { b: '#cfc4cc', B: '#9a8d9c', y: '#fff3e2' }], madeira_sino: ['tora', { b: '#5c4166', B: '#3d2a4a', y: '#f2b63d' }],
+  barra_estelar: ['barra', ESTELAR], barra_eco: ['barra', ECOLITA],
   gosma: ['gota', { c: '#8ed07a', C: '#569a5c' }], presa: ['presa', { c: '#f4ead2', C: '#cdb99a' }], osso: ['osso', { c: '#efe6cf' }],
   barra_cobre: ['barra', { ...COBRE, w: '#f4b183' }], barra_ferro: ['barra', FERRO], barra_aco: ['barra', ACO], barra_lua: ['barra', LUA],
   pao: ['pao'],
@@ -1030,7 +1090,8 @@ const tocoPinho = toco('#e8bd7c'), tocoCarvalho = toco('#d3a068'), tocoBrasa = t
 export const RECURSO = { // [cheio, esgotado]
   pinheiro: [conifera('#6fa866', '#467f5a', '#2f5d52'), tocoPinho],
   arvore_cedro: [conifera('#f4f8fb', '#a9c4cf', '#5f8794'), toco('#fff3e2')],
-  estelita: [pedra('#c3b5ff', '#7a66d8'), pedraVazia], lirio: [planta('#f6f1ff', '#ff9db0'), plantaVazia],
+  arvore_sino: [frondosa('#e4a448', '#8e5268', '#4b2a58', '#ffe49c'), toco('#f2b63d')],
+  estelita: [pedra('#c3b5ff', '#7a66d8'), pedraVazia], ecolita: [pedra('#de9ef8', '#f2a83b'), pedraVazia], lirio: [planta('#f6f1ff', '#ff9db0'), plantaVazia], flor_eco: [planta('#de9ef8', '#ffd46c'), plantaVazia],
   carvalho: [frondosa('#a9b84c', '#748f3e', '#4d6a38'), tocoCarvalho],
   arvore_aroeira: [frondosa('#5f9a78', '#3f6f66', '#2c4a52', '#e58a86'), toco('#e3a58a')],
   arvore_brasa: [frondosa('#ec8a48', '#c4503e', '#86333f', '#ffd36b'), tocoBrasa],
@@ -1038,7 +1099,7 @@ export const RECURSO = { // [cheio, esgotado]
   arnica: [planta('#f0743c', '#ffe08a'), plantaVazia], erva_sol: [planta('#f7cf4e', '#e07a35'), plantaVazia], flor_noturna: [planta('#a98bee', '#f3e6a2'), plantaVazia],
 };
 
-const CARDUME = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5' };
+const CARDUME = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5', cardume_eco: '#ffd46c' };
 /** Peixes rodando na água. (sx, sy) é a casa, para cada cardume girar no seu tempo. */
 export function desenharCardume(g, tipo, x, y, Z, t, sx, sy, cor = CARDUME[tipo]) {
   const c = cor;
@@ -1114,9 +1175,9 @@ const CHAO = [ // [sombra, base, luz]
   ['#7fab55', '#8dba5c', '#a2ca68'], ['#4f8354', '#5b915a', '#6da262'], ['#b98a56', '#cb9c62', '#dbb074'], ['#dcc283', '#ead397', '#f5e3b1'],
   ['#3f86a3', '#4a97b0', '#5ba9bd'], ['#8b8390', '#9a929d', '#aba3ab'], ['#6f6579', '#81778a', '#968c9c'], ['#6f6461', '#82756f', '#958880'],
   ['#4d4148', '#5f5157', '#77686a'], ['#5d7355', '#6b8159', '#7c9263'], ['#bfa788', '#cfb897', '#dcc8a8'], ['#8dba5c', '#8dba5c', '#8dba5c'], ['#8d5c39', '#a26d43', '#b58052'],
-  ['#cddbe6', '#e2ecf3', '#f6fafc'],
+  ['#cddbe6', '#e2ecf3', '#f6fafc'], ['#43344f', '#544162', '#6d5377'],
 ].map(l => l.map(rgb));
-const T = { agua: 4, penhasco: 6, muro: 8, praca: 10, tabua: 12, casa: 11 };
+const T = { agua: 4, penhasco: 6, muro: 8, praca: 10, tabua: 12, casa: 11, fenda: 14 };
 const tufo = (a, b) => sprite(`
 a...a..
 .a.a..a
@@ -1146,6 +1207,14 @@ a....
 ...aa`, { a: '#857c8a' })] },
   7: { chance: 0.24, l: [seixo('#a3958c', '#665a58', '#574b4c'), seixo('#6f6461', '#5b4f4f', '#4a3f43'), tufo('#8f8468', '#6c6252')] },
   13: { chance: 0.16, l: [seixo('#ffffff', '#b9cbd8', '#a3b7c6'), tufo('#c3d3de', '#a9bdcb')] },
+  14: { chance: 0.24, l: [seixo('#886a96', '#544162', '#3c2c48'), sprite(`
+..a..
+.aAa.
+..a..`, { a: '#b868e0', A: '#ffd46c' }), sprite(`
+a....
+.b.a.
+..b..
+...aa`, { a: '#9e5b8a', b: '#e4a448' })] },
   9: { chance: 0.36, l: [tufo('#8aa36a', '#566b4c'), tufo('#4f6448', '#43563f'), sprite(`
 ..b..
 ..b.b
@@ -1181,6 +1250,12 @@ export function pintarBloco(chao, lado, bx, by) {
       luz += (azar(Math.floor((X + (f % 2) * 6) / 12), Y >> 3, 17) - 0.5) * 18;
     } else if (t === T.tabua) { if (lx % 5 === 0) luz = -30; if (ly === 0 || ly === 15) luz = -14; }
     else if (t === 7) { if ((lx === 0 || ly === 0) && grao > 0.25) luz = -20; }
+    else if (t === T.fenda) { // basalto vitrificado com veios roxo-âmbar
+      const veio = Math.abs(ruido(X / 13 + 7, Y / 13 - 3, 23) - 0.5);
+      if (veio < 0.022) { [r, v, b] = [232, 166, 76]; luz = 8; }
+      else if (veio < 0.048) { [r, v, b] = [148, 86, 188]; luz = 4; }
+      else if ((lx === 0 || ly === 0) && grao > 0.65) luz = -14;
+    }
     else if (t === T.penhasco || t === T.muro) { // topo claro e face escura voltada para baixo
       const abaixo = em(tx, ty + 1) !== em(tx, ty);
       if (abaixo && ly > 5) { luz = -34 - (ly - 5) * 2 + (ruido(X / 3, Y / 9, 19) - 0.5) * 34; if (t === T.muro && ((ly - 6) % 5 === 0 || (X + ((ly - 6) / 5 | 0) * 5) % 9 === 0)) luz -= 16; }
