@@ -4,7 +4,7 @@ Este guia configura cópias externas automáticas e **criptografadas** do Postgr
 
 ## 1. Arquitetura em 2 camadas (ambas criptografadas)
 
-1. **Camada local (VPS / Docker):** dump verificado (`pg_dump -Fc` + `pg_restore --list`) cifrado imediatamente com chave pública assimétrica **`age`** (`vale-*.dump.age`, `umask 077`, diretórios `0700`; nenhum `.dump` em texto claro permanece em disco). Em produção no Dokploy, **não** mantenha sidecar local gravando `.dump` em claro — cifre com `age` ou remova o sidecar após validar o envio criptografado ao R2.
+1. **Camada local (VPS / Docker):** dump verificado (`pg_dump -Fc` + `pg_restore --list`) cifrado imediatamente com chave pública assimétrica **`age`** (`vale-*.dump.age`, `umask 077`, diretórios `0700`; nenhum `.dump` novo fica em texto claro; os antigos, de antes da cifra, continuam no disco até a rotação e podem ser apagados à mão). Em produção no Dokploy, **não** mantenha sidecar local gravando `.dump` em claro — cifre com `age` ou remova o sidecar após validar o envio criptografado ao R2.
 2. **Camada off-site (Cloudflare R2):** cópia a cada 12 horas enviada para um bucket privado fora do servidor, **criptografada ponta-a-ponta** antes do upload (`rclone crypt` no Dokploy ou `age` no `deploy/backup-pg.sh`), com retenção máxima de `30 dias` e trava temporária contra exclusão/sobrescrita (**Bucket Lock**).
 
 ## 2. Configuração do bucket R2 (Free Tier 10 GB-mês)

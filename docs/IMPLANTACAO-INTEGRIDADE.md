@@ -18,10 +18,12 @@ Entrega pequena, sem recurso novo para quem joga: conferência de itens e quanti
 Na VPS com `deploy/docker-compose.vps.yml` (ou apontando `DATABASE_URL` direta), use o script de backup que gera um arquivo `pg_dump -Fc` e já valida o catálogo com `pg_restore --list`:
 
 ```sh
-./deploy/backup-pg.sh
+BACKUP_AGE_RECIPIENT="age1..." ./deploy/backup-pg.sh
 ```
 
-- [ ] Backup `.dump` gerado e validado por `pg_restore --list`, com contagem de personagens conferida (`SELECT COUNT(*) FROM personagens;`).
+Sem a chave pública `age`, o script para com erro e não gera backup (veja a seção 6 de [BACKUP-CLOUDFLARE-R2.md](BACKUP-CLOUDFLARE-R2.md)).
+
+- [ ] Backup `.dump.age` gerado e validado por `pg_restore --list`, com contagem de personagens conferida (`SELECT COUNT(*) FROM personagens;`).
 - [ ] Cópia levada para fora do servidor (cifrada). Ela contém hashes de senha e de chave: trate como segredo e não ponha no Git. Para cópia off-site automática no Cloudflare R2 (Dokploy ou `backup-pg.sh`), veja [docs/BACKUP-CLOUDFLARE-R2.md](BACKUP-CLOUDFLARE-R2.md).
 
 ### Ambiente com SQLite (`BANCO`)

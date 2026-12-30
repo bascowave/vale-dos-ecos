@@ -22,7 +22,7 @@
 #   BACKUP_SEM_CIFRA=1 ./deploy/backup-pg.sh
 #
 # Cron diário recomendado (03:15 UTC):
-#   15 3 * * * cd /opt/vale-dos-ecos && ./deploy/backup-pg.sh >> /var/log/vale-backup.log 2>&1
+#   15 3 * * * cd /opt/vale-dos-ecos && BACKUP_AGE_RECIPIENT="age1..." ./deploy/backup-pg.sh >> /var/log/vale-backup.log 2>&1
 
 set -euo pipefail
 umask 077
@@ -46,6 +46,14 @@ R2_PREFIX="${R2_PREFIX:-postgres/${PG_DB}}"
 R2_REGION="${R2_REGION:-auto}"
 R2_ACCESS_KEY_ID="${R2_ACCESS_KEY_ID:-}"
 R2_SECRET_ACCESS_KEY="${R2_SECRET_ACCESS_KEY:-}"
+
+# Zero ou negativo apagaria todos os backups, até o recém-criado; "08" ou "7d" nunca apagaria nada.
+validar_retencao() {
+	if [[ ! "${RETENCAO_DIARIA}" =~ ^[1-9][0-9]{0,3}$ || ! "${RETENCAO_SEMANAL}" =~ ^[1-9][0-9]{0,3}$ ]]; then
+		echo "Erro: RETENCAO_DIARIA e RETENCAO_SEMANAL devem ser números inteiros de 1 a 9999." >&2
+		exit 1
+	fi
+}
 
 validar_cripto() {
 	if [[ "${BACKUP_SEM_CIFRA}" == "1" ]]; then
@@ -180,6 +188,7 @@ preparar_url() {
 	URL_SEM_SENHA="${esquema}${usuario}${resto}"
 }
 
+validar_retencao
 validar_cripto
 validar_r2
 preparar_url
@@ -191,12 +200,13 @@ chmod 700 "${BACKUP_DIR}" "${DAILY_DIR}" "${WEEKLY_DIR}"
 
 # Sobras de um processo morto à força (podem estar em claro). Só temporários deste script,
 # parados há mais de 60 minutos; nunca .dump nem .dump.age.
-find "${DAILY_DIR}" -maxdepth 1 -type f \( -name 'vale-*.tmp' -o -name 'vale-*.tmp.*' \) -mmin +60 -exec rm -f {} +
+find "${DAILY_DIR}" "${WEEKLY_DIR}" -maxdepth 1 -type f \( -name 'vale-*.tmp' -o -name 'vale-*.tmp.*' \) -mmin +60 -exec rm -f {} +
 
 STAMP="$(date -u +%Y-%m-%d_%H%M%SZ)"
 DOW="$(date -u +%u)" # 7 = domingo
 TMP_FILE="$(mktemp "${DAILY_DIR}/vale-${STAMP}.tmp.XXXXXX")"
 AGE_TMP_FILE=""
+WEEKLY_TMP_FILE=""
 
 cleanup() {
 	if [[ -n "${TMP_FILE}" ]]; then
@@ -204,6 +214,9 @@ cleanup() {
 	fi
 	if [[ -n "${AGE_TMP_FILE}" ]]; then
 		rm -f "${AGE_TMP_FILE}"
+	fi
+	if [[ -n "${WEEKLY_TMP_FILE}" ]]; then
+		rm -f "${WEEKLY_TMP_FILE}"
 	fi
 }
 trap cleanup EXIT
@@ -254,7 +267,11 @@ echo "[$(date -u +%FT%TZ)] Backup diário verificado: ${FINAL_FILE} (${SIZE})"
 WEEKLY_FILE=""
 if [[ "${DOW}" == "7" ]]; then
 	WEEKLY_FILE="${WEEKLY_DIR}/vale-week-${STAMP}${SUFIXO_EXT}"
-	cp -p "${FINAL_FILE}" "${WEEKLY_FILE}"
+	# Copia para um temporário: com o disco cheio, uma cópia cortada não pode passar por backup bom.
+	WEEKLY_TMP_FILE="$(mktemp "${WEEKLY_DIR}/vale-week-${STAMP}.tmp.XXXXXX")"
+	cp -p "${FINAL_FILE}" "${WEEKLY_TMP_FILE}"
+	mv -f "${WEEKLY_TMP_FILE}" "${WEEKLY_FILE}"
+	WEEKLY_TMP_FILE=""
 	echo "[$(date -u +%FT%TZ)] Cópia semanal salva: ${WEEKLY_FILE}"
 fi
 

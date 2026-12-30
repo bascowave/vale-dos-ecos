@@ -14,7 +14,7 @@ O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha ne
 
 ## 2. Cópia cifrada
 
-**Em produção com PostgreSQL (`DATABASE_URL`):** gere e valide o dump com `./deploy/backup-pg.sh` (`pg_dump -Fc` + `pg_restore --list`) e cifre o arquivo `.dump` fora do servidor (ex.: `age` ou `gpg`) antes de enviar para armazenamento externo.
+**Em produção com PostgreSQL (`DATABASE_URL`):** gere e valide o dump com `BACKUP_AGE_RECIPIENT="age1..." ./deploy/backup-pg.sh` (`pg_dump -Fc` + `pg_restore --list`), que já entrega o arquivo cifrado (`.dump.age`) pronto para armazenamento externo. Sem a chave pública `age`, o script para com erro e não gera backup.
 
 **Em bancos SQLite (`BANCO`):** na sua máquina, com a cópia `.db` já baixada:
 
@@ -58,7 +58,7 @@ SELECT COUNT(*) FROM mfa_totp WHERE ativo = 1;
 - **Se o resultado for maior que `0` (já há contas com MFA ativo):**
   1. **Prefira corrigir para frente (hotfix / roll-forward)** em vez de subir um binário que ignora MFA.
   2. **Se o rollback de emergência para uma versão sem MFA for inevitável:**
-     - Pare o servidor (ou coloque o acesso em modo de manutenção) antes da troca e faça backup completo do banco (`./deploy/backup-pg.sh` ou `copia-cifrada`).
+     - Pare o servidor (ou coloque o acesso em modo de manutenção) antes da troca e faça backup completo do banco (`BACKUP_AGE_RECIPIENT="age1..." ./deploy/backup-pg.sh` ou `copia-cifrada`).
      - **Não apague** as tabelas `mfa_totp`, `mfa_codigos` e `mfa_dispositivos` nem descarte `MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE` do cofre externo, para que o MFA volte a valer integralmente ao retornar à versão corrigida.
      - Liste as contas afetadas antes da troca e avise explicitamente que o segundo fator ficará temporariamente suspenso durante a janela de rollback (ou mantenha o jogo em manutenção até subir o hotfix com MFA):
        ```sql
