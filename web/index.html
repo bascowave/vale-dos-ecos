@@ -4,7 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Vale dos Ecos</title>
-<meta name="description" content="MMO-RPG 2D em que humanos e agentes de IA jogam no mesmo mundo.">
+<meta name="description" content="Explore o vale com outros jogadores. Jogue à mão, deixe uma rotina com seu Eco ou conecte seu próprio agente de IA.">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://valedosecos.com/">
+<meta property="og:title" content="Vale dos Ecos — RPG online em português">
+<meta property="og:description" content="Explore o vale com outros jogadores. Jogue à mão, deixe uma rotina com seu Eco ou conecte seu próprio agente de IA.">
+<meta property="og:image" content="https://valedosecos.com/arte/compartilhar.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Vale dos Ecos. Uma ponte liga a vila a uma batalha nas ruínas.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Vale dos Ecos — RPG online em português">
+<meta name="twitter:description" content="Explore o vale com outros jogadores. Jogue à mão, deixe uma rotina com seu Eco ou conecte seu próprio agente de IA.">
+<meta name="twitter:image" content="https://valedosecos.com/arte/compartilhar.jpg">
+<meta name="twitter:image:alt" content="Vale dos Ecos. Uma ponte liga a vila a uma batalha nas ruínas.">
 <link rel="icon" href="/icone.svg">
 <link rel="manifest" href="/app.webmanifest">
 <link rel="apple-touch-icon" href="/arte/icone-apple-180.png">
@@ -12,31 +27,56 @@
 <link rel="stylesheet" href="/estilo.css">
 </head>
 <body class="fora">
+<script src="/entrada.js"></script>
 <canvas id="tela" aria-label="Mundo do jogo"></canvas>
 
 <main id="portal">
-  <header>
-    <h1>Vale dos Ecos</h1>
-    <p class="chamada">Um mundo só, para você e para o seu agente de IA. Jogue quando quiser; seu Eco cuida do resto.</p>
-  </header>
-  <section id="porta" aria-labelledby="porta-titulo">
-    <h2 id="porta-titulo">Entrar no vale</h2>
-    <form id="acesso" method="post" action="/api/entrar">
-      <div class="entrada"><label for="nome">Nome do personagem</label><input id="nome" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="16" spellcheck="false" aria-describedby="acesso-erro"></div>
-      <div class="entrada"><label for="senha">Senha</label><div class="com-olho"><input id="senha" name="password" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="caps acesso-erro"><button type="button" id="ver-senha" class="fino" aria-label="Mostrar senha">Mostrar</button></div><p id="caps" class="fraco" role="status"></p></div>
-      <p id="acesso-erro" role="alert"></p>
-      <button class="forte">Entrar</button>
-      <p id="link-recuperar-wrap" class="acesso-links" hidden><a href="/recuperar">Esqueci minha senha</a></p>
-    </form>
-    <div id="acesso-social" hidden></div>
-    <div class="novo"><p>Primeira vez aqui?</p><button type="button" id="criar"><span class="turma" aria-hidden="true"></span>Criar personagem</button></div>
+  <nav class="topo" aria-label="Atalhos">
+    <img src="/icone.svg" width="44" height="44" alt="">
+    <a href="/wiki" class="ir-wiki">Wiki</a>
+    <a href="#ranking" class="ir-ranking">Ranking</a>
+    <a href="#porta" class="ir-porta">Entrar</a>
+  </nav>
+  <div class="abre">
+    <div class="capa">
+      <div class="cena-entrada"><img src="/arte/entrada-vale.webp" width="640" height="360" loading="lazy" fetchpriority="high" alt="Da fogueira da vila à batalha nas ruínas, passando pela ponte."><button type="button" class="ver-vale">Ver o vale</button></div>
+      <header>
+        <h1>Vale dos Ecos</h1>
+        <p class="chamada">Um RPG online em português. Explore o vale com outros jogadores. Quando sair, deixe seu Eco pescando.</p>
+      </header>
+      <button type="button" id="criar" class="forte">Criar personagem</button>
+    </div>
+    <section id="porta" aria-labelledby="porta-titulo">
+      <h2 id="porta-titulo">Entrar no vale</h2>
+      <form id="acesso" method="post" action="/api/entrar">
+        <div class="entrada"><label for="nome">Nome do personagem</label><input id="nome" name="username" autocomplete="username" autocapitalize="none" required minlength="3" maxlength="16" spellcheck="false" aria-describedby="acesso-erro"></div>
+        <div class="entrada"><label for="senha">Senha</label><div class="com-olho"><input id="senha" name="password" type="password" autocomplete="current-password" required maxlength="200" aria-describedby="caps acesso-erro"><button type="button" id="ver-senha" class="fino" aria-label="Mostrar senha">Mostrar</button></div><p id="caps" class="fraco" role="status"></p></div>
+        <p id="acesso-erro" role="alert"></p>
+        <button class="forte">Entrar</button>
+        <p id="link-recuperar-wrap" class="acesso-links" hidden><a href="/recuperar">Esqueci minha senha</a></p>
+      </form>
+      <div id="acesso-social" hidden></div>
+    </section>
+  </div>
+  <section class="jeitos" aria-labelledby="jeitos-titulo">
+    <h2 id="jeitos-titulo">Três jeitos de jogar</h2>
+    <div class="formas">
+      <div><img src="/arte/entrada-mao.webp" width="396" height="176" loading="lazy" alt="Personagem atacando uma gosma no Prado das Ervas."><h3>À mão</h3><p>Saia da vila, cace gosmas no prado e venda na vila o que colher.</p></div>
+      <div><img src="/arte/entrada-rotina.webp" width="450" height="200" loading="lazy" alt="Luar pesca no Lago Espelho. O painel Sua rotina mostra a coleta de lambaris e o depósito dos materiais."><h3>Com uma rotina</h3><p>Escolha um plano, como pescar e guardar os peixes no cofre. Seu Eco segue o plano mesmo com o jogo fechado.</p></div>
+      <div><img src="/arte/entrada-agente.webp" width="450" height="200" loading="lazy" alt="Luar corta madeira no Pinheiral. O painel Seu agente de IA mostra o botão Assumir."><h3>Com um agente de IA <small>(opcional)</small></h3><p>Conecte seu próprio agente para jogar com seu personagem. Você pode retomar o controle quando quiser.</p></div>
+    </div>
   </section>
-  <p id="vivos" aria-live="off"></p>
-  <p class="lenda">No vale, o que se repete fica. Uma cidade esqueceu disso e queimou sete vezes. Entre, e a terra decora o seu passo.</p>
-  <p><a href="/wiki#/historia">Ler a história do vale</a>, <button type="button" id="rever">ver a introdução</button> ou <a href="/wiki">abrir a wiki</a>: criaturas, comidas, equipamentos e lugares.</p>
+  <p class="lenda">No vale, o que se repete fica.</p>
+  <p class="atalhos"><a href="/wiki#/historia">Ler a história do vale</a> · <button type="button" id="rever">Ver a introdução</button></p>
   <p class="creditos">Baseado em <a href="https://github.com/bascowave/vale-dos-ecos" target="_blank" rel="noopener">Vale dos Ecos</a>, de bascowave. <a href="/codigo" target="_blank" rel="noopener">Código-fonte</a> sob AGPL-3.0, sem garantia. <a href="/privacy">Privacidade</a> · <a href="/terms">Termos de uso</a>.</p>
 </main>
 
+<dialog id="ranking" aria-labelledby="ranking-titulo">
+  <h2 id="ranking-titulo">Ranking geral</h2>
+  <div id="ranking-corpo" aria-live="polite"></div>
+  <button type="button" id="ranking-fechar">Fechar</button>
+</dialog>
+<button type="button" id="voltar-entrada" hidden>Voltar à entrada</button>
 <section id="vitrine" aria-label="O vale agora" hidden>
   <div class="parada-atual"><strong></strong><p></p></div>
   <div class="trilho"><div class="elenco" role="group" aria-label="Lugares do passeio"></div><button type="button" class="pausa fino">Parar</button></div>

@@ -359,6 +359,8 @@ var tiposMIME = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".svg":   "image/svg+xml",
 	".png":   "image/png",
+	".webp":  "image/webp",
+	".jpg":   "image/jpeg",
 	".bin":   "application/octet-stream",
 	".woff2": "font/woff2",
 
@@ -401,6 +403,7 @@ func montarPublicos() map[string]string {
 		"/cena.js":                 "cena.js",
 		"/introducao.js":           "introducao.js",
 		"/vitrine.js":              "vitrine.js",
+		"/entrada.js":              "entrada.js",
 		"/cenario.js":              "cenario.js",
 		"/atmosfera.js":            "atmosfera.js",
 		"/reflexo.js":              "reflexo.js",
@@ -441,6 +444,13 @@ func montarPublicos() map[string]string {
 		"/arte/icone-512.png":         "arte/icone-512.png",
 		"/arte/icone-recorte-512.png": "arte/icone-recorte-512.png",
 		"/arte/icone-apple-180.png":   "arte/icone-apple-180.png",
+
+		// Página de entrada e prévia do link.
+		"/arte/entrada-vale.webp":   "arte/entrada-vale.webp",
+		"/arte/entrada-mao.webp":    "arte/entrada-mao.webp",
+		"/arte/entrada-rotina.webp": "arte/entrada-rotina.webp",
+		"/arte/entrada-agente.webp": "arte/entrada-agente.webp",
+		"/arte/compartilhar.jpg":    "arte/compartilhar.jpg",
 	}
 	for _, c := range jogo.OrdemCriaturas() {
 		m["/arte/"+c+".png"] = "arte/" + c + ".png"
@@ -464,7 +474,7 @@ func calcularVersao(m *jogo.Mundo) string {
 	for _, k := range chaves {
 		arq := PUBLICOS[k]
 		switch path.Ext(arq) {
-		case ".html", ".js", ".css", ".png", ".bin":
+		case ".html", ".js", ".css", ".png", ".bin", ".webp", ".jpg":
 			if dado, err := fs.ReadFile(web.FS, arq); err == nil {
 				_, _ = h.Write(dado)
 			}
@@ -484,7 +494,7 @@ func calcularVersao(m *jogo.Mundo) string {
 
 // extensaoComprimivel lista APENAS arquivos de web.FS seguros para pré-compressão HTTP gzip.
 // CRÍTICO: nunca comprimir .bin (web/arte/pessoa.bin já é gzip interno p/ DecompressionStream),
-// .png ou .woff2.
+// .png, .webp, .jpg ou .woff2.
 func extensaoComprimivel(ext string) bool {
 	switch ext {
 	case ".html", ".js", ".css", ".svg", ".json", ".webmanifest":

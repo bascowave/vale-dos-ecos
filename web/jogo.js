@@ -9,12 +9,12 @@ import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './co
 import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
+import { el } from './dom.js';
 import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from './excluir.js';
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
-import { sortear } from './aparencia.js';
-import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, busto, desenharPessoa, poseDe } from './personagem.js';
+import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, poseDe } from './personagem.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
@@ -78,6 +78,9 @@ J.covilEmLuta = () => covil.emLuta?.();
 let intro = null, aguardandoIntro = false;
 const vitrine = criarVitrine(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], alvo: () => alvoCam, lugarDe, medir });
 const naEntrada = () => !J.id && !intro && document.body.classList.contains('fora');
+/** Nestes momentos o #portal é a coluna de sempre, com o vale ao lado. Fora deles, a página de entrada é opaca. */
+const emColuna = () => ['registrando', 'partindo', 'em-intro'].some(c => document.body.classList.contains(c));
+const passeando = () => document.body.classList.contains('passeando');
 function sincronizarMusica() {
   const modo = document.body.classList.contains('fora') || intro || aguardandoIntro ? 'login' : 'jogo';
   musica.definirModo(modo);
@@ -92,12 +95,12 @@ function destravarSom() {
 for (const g of GESTOS) addEventListener(g, destravarSom, { passive: true });
 /** A introdução só é baixada por quem vai criar um personagem ou pede para rever. Se não vier, joga-se sem ela. */
 const baixarIntroducao = () => import('./introducao.js');
-async function assistir() {
+async function assistir(depois) {
   if (intro) { aguardandoIntro = false; return; }
   try {
     const { criarIntroducao } = await baixarIntroducao();
     if (!intro) {
-      intro = criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; aguardandoIntro = false; sincronizarMusica(); } });
+      intro = criarIntroducao(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], aoFim: () => { intro = null; aguardandoIntro = false; sincronizarMusica(); depois?.(); } });
     }
     aguardandoIntro = false;
     sincronizarMusica();
@@ -173,7 +176,6 @@ function onVisibilidade(oculto) {
   podarTransientes(performance.now());
   if (oculto) { filaContato.length = 0; tirosPend.clear(); som.pararTudo(); return; }
   paineis.aoVoltarFoco(true);
-  if (!J.id) vivos();
 }
 
 const rede = criarRede({
@@ -191,8 +193,9 @@ function reconectar() { faixa(); rede.reconectar(); }
 function guardarDentro(sim) { J.dentro = sim; if (sim) localStorage.setItem('vale.dentro', '1'); else localStorage.removeItem('vale.dentro'); }
 function sessaoTerminou() {
   semSessao = true;
+  const jaFora = !J.id && !J.dentro; // nunca entrou: não há o que desfazer, e o passeio ou o criador abertos continuam
   if (J.dentro) $('#acesso-erro').textContent = recemEntrou ? 'O navegador não guardou a sessão. Libere os cookies deste endereço e entre de novo.' : 'Sua sessão terminou. Entre de novo.';
-  recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); paraFora(); enviar({ t: 'assistir' });
+  recemEntrou = false; guardarDentro(false); if (J.id) paineis.fechar(); if (!jaFora) paraFora(); enviar({ t: 'assistir' });
 }
 let trocandoSenha = false, sessaoCaiuNaTroca = false;
 function receber(m) {
@@ -230,7 +233,8 @@ function receber(m) {
       break;
     }
     case 'entrou':
-      vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
+      fecharPasseio(false); vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
+      quadroRanking.close();
       if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
       paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
@@ -688,6 +692,7 @@ function quadro(t) {
   for (const e of J.ent.values()) if (e.t0) { const f = Math.min(1, (t - e.t0) / e.dur); e.px = e.ax + (e.x - e.ax) * f; e.py = e.ay + (e.y - e.ay) * f; if (f === 1) e.t0 = 0; }
   processarContatos(t);
   sincronizarColetas(t);
+  if (naEntrada() && !emColuna() && !passeando()) return; // ninguém vê o canvas atrás da página: não gasta bateria
   const eu = J.ent.get(J.id), foco = eu ? { x: eu.px, y: eu.py } : alvoCam;
   const naCena = intro?.camera() ?? cena.camera(t, eu ? { x: eu.px * 16 + 8, y: eu.py * 16 + 4 } : null);
   const entrada = naEntrada(), naVitrine = entrada && !naCena ? vitrine.camera(t) : null;
@@ -695,7 +700,7 @@ function quadro(t) {
     const fx = foco.x * 16 + 8, fy = foco.y * 16 + 4;
     if (!cam.pronta || Math.hypot(fx - cam.x, fy - cam.y) > 400) { cam.x = fx; cam.y = fy; cam.pronta = true; } else { const s = 1 - Math.exp(-dt / (eu ? 86 : 310)); cam.x += (fx - cam.x) * s; cam.y += (fy - cam.y) * s; }
   }
-  const f = calmo || !eu ? 1 : (1 - Math.exp(-dt / 75)); if (!eu && !naCena) livre = vagaDaEntrada();
+  const f = calmo || !eu ? 1 : (1 - Math.exp(-dt / 75)); if (!eu && !naCena) livre = emColuna() ? vagaDaEntrada() : { x: 0, y: 0 }; // no passeio, a câmera fica no centro
   desvio.x += (livre.x - desvio.x) * f; desvio.y += (livre.y - desvio.y) * f; arrastar(t);
   const [ox, oy] = origem(), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
   const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
@@ -1077,7 +1082,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.nome = ''; J.chaveNova = ''; J.temChave = false; J.ausencia = null; J.mercado = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { fecharPasseio(false); registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.nome = ''; J.chaveNova = ''; J.temChave = false; J.ausencia = null; J.mercado = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 let carregandoAcesso = false;
 J.carregarAcesso = async (forcar = false) => {
@@ -1157,7 +1162,7 @@ $('#criar').addEventListener('click', () => {
   registro = abrirRegistro({
     nome, senha, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
-    aoVoltar: () => { registro = null; vitrine.provar(null); $('#criar').focus({ preventScroll: true }); },
+    aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
 });
@@ -1167,8 +1172,43 @@ async function chegar(nome) {
   $('#chegada strong').textContent = nome; $('#dito').textContent = `${nome} chegou ao vale.`; som.marco('conquista_epica');
   await vitrine.festejar(); registro?.tirar(); registro = null; entrou(); assistir();
 }
-for (let k = 0; k < 3; k++) $('#criar .turma').append(busto(sortear()));
-$('#rever').addEventListener('click', assistir);
+function passear() { document.body.classList.add('passeando'); $('#voltar-entrada').hidden = false; cam.pronta = false; vitrine.acordar(); $('#voltar-entrada').focus(); }
+function fecharPasseio(devolverFoco = true) {
+  if (!passeando()) return;
+  document.body.classList.remove('passeando'); $('#voltar-entrada').hidden = true; vitrine.encerrar();
+  if (devolverFoco) $('.ver-vale').focus({ preventScroll: true });
+}
+$('.ver-vale').addEventListener('click', passear);
+// Ranking da entrada: só é pedido quando alguém abre. Está no endereço (#ranking) para o Voltar do aparelho fechar.
+const quadroRanking = $('#ranking');
+let pedidoRanking = 0;
+async function buscarRankingGeral() {
+  const pedido = ++pedidoRanking, corpo = $('#ranking-corpo');
+  corpo.replaceChildren(el('p', { class: 'fraco' }, 'Carregando ranking…'));
+  let linhas = null;
+  try { const r = await fetch('/api/ranking?lista=geral'); if (r.ok) linhas = (await r.json()).linhas; } catch { /* sem rede: oferece tentar de novo */ }
+  if (pedido !== pedidoRanking) return;
+  if (!linhas) corpo.replaceChildren(el('p', { role: 'alert' }, 'Não foi possível carregar o ranking.'), el('button', { type: 'button', onclick: () => { $('#ranking-fechar').focus(); buscarRankingGeral(); } }, 'Tentar de novo'));
+  else if (!linhas.length) corpo.replaceChildren(el('p', { class: 'fraco' }, 'Ainda não há posições.'));
+  else corpo.replaceChildren(el('ol', {}, linhas.map(p => el('li', {}, el('span', {}, `${p.pos}. ${p.nome}`), el('span', { class: 'fraco' }, `${p.valor} ${p.valor === 1 ? 'nível' : 'níveis'}`)))));
+}
+function rankingPeloEndereco() {
+  const quer = location.hash === '#ranking' && !J.id && document.body.classList.contains('fora');
+  if (quer && !quadroRanking.open) { buscarRankingGeral(); quadroRanking.showModal(); } else if (!quer && quadroRanking.open) quadroRanking.close();
+}
+$('.ir-ranking').addEventListener('click', e => { e.preventDefault(); history.pushState({ ranking: true }, '', '#ranking'); rankingPeloEndereco(); });
+$('#ranking-fechar').addEventListener('click', () => quadroRanking.close());
+quadroRanking.addEventListener('close', () => {
+  if (location.hash === '#ranking') { if (history.state?.ranking) history.back(); else history.replaceState(null, '', location.pathname + location.search); }
+  if (!J.id) $(passeando() ? '#voltar-entrada' : '.ir-ranking').focus({ preventScroll: true });
+});
+addEventListener('popstate', rankingPeloEndereco);
+addEventListener('hashchange', rankingPeloEndereco);
+$('#voltar-entrada').addEventListener('click', () => fecharPasseio());
+$('#rever').addEventListener('click', () => {
+  const rolagem = $('#portal').scrollTop; // a introdução desmonta a página e a rolagem se perde
+  assistir(() => { $('#portal').scrollTop = rolagem; });
+});
 J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
 const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
@@ -1184,9 +1224,6 @@ const resetarAcesso = ligarAcesso(
     }
   },
 );
-async function vivos() {
-  if (J.id || document.hidden) return; try { const v = await (await fetch('/api/estado')).json(), n = (q, um, mais) => (q ? `${q} ${q === 1 ? um : mais}` : ''); const l = [n(v.humanos + v.rotinas, 'jogador', 'jogadores'), n(v.agentes, 'agente de IA', 'agentes de IA'), n(v.moradores, 'morador', 'moradores')].filter(Boolean); $('#vivos').textContent = l.length ? `No vale agora: ${l.join(', ')}.` : ''; } catch { /* tenta de novo depois */ }
-}
 // ---------- controle de som (efeitos e música) ----------
 const somBtn = $('#som-btn'), somPop = $('#som-pop'), somFaixa = $('#som-faixa'), somSfxVol = $('#som-vol'), somSfxPct = $('#som-pct'), somVol = $('#som-mus-vol'), somPct = $('#som-mus-pct'), somMudo = $('#som-mudo');
 let timerSom = null, ultimoCliqueSom = -1e9;
@@ -1233,17 +1270,18 @@ somMudo.addEventListener('click', () => {
   pintarSom();
 });
 document.addEventListener('pointerdown', e => { if (!somPop.hidden && !e.target.closest?.('#som')) fecharSom(); });
-addEventListener('keydown', e => { if (e.code === 'Escape' && !somPop.hidden) fecharSom(); });
+addEventListener('keydown', e => { if (e.code !== 'Escape' || quadroRanking.open) return; if (!somPop.hidden) fecharSom(); else fecharPasseio(); }); // o som fecha primeiro
 pintarSom();
 function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
+  fecharPasseio(false);
   let antes = ''; $('#acesso-erro').textContent = '';
   registro = abrirRegistro({
     nome: nomeSugerido || '',
     social: { cadastro, provedor: provedor || 'google', email: email || '' },
     criar: m => pedir('/api/auth/social/completar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
-    aoVoltar: () => { registro = null; vitrine.provar(null); $('#criar').focus({ preventScroll: true }); },
+    aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
 }
@@ -1283,6 +1321,7 @@ async function iniciarPortalSocial() {
       });
     } else if (r.estado === 'mfa' || r.mfa) {
       semSessao = true; guardarDentro(false); document.body.classList.add('fora');
+      fecharPasseio(false);
       resetarAcesso.mostrarMfa(r, r.nome);
     } else if (r.estado === 'entrou') {
       semSessao = false; guardarDentro(true); recemEntrou = true;
@@ -1305,8 +1344,9 @@ async function iniciarPortalSocial() {
   }
 }
 if (J.dentro) document.body.classList.remove('fora');
+rankingPeloEndereco();
 sincronizarMusica();
-faixa(); setInterval(vivos, 5000); vivos(); carregarFolhas(); carregarObras();
+faixa(); carregarFolhas(); carregarObras();
 iniciarPortalSocial().finally(() => conectar());
 requestAnimationFrame(quadro);
 window.__VALE_RENDER__ = {
