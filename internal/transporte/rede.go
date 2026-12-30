@@ -36,7 +36,7 @@ import (
 
 const (
 	maxConexoes         = 1000
-	maxConexoesPorIP    = 20
+	maxConexoesPorIP    = 50
 	maxConexoesPorConta = 5
 	limiteWSHandshake   = 60
 	maxFalhasEntrarWS   = 5
