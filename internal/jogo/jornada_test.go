@@ -413,6 +413,143 @@ func TestPreviaAvisoCriaturasFortes(t *testing.T) {
 	}
 }
 
+// Plano que se repete e gasta material que ele mesmo não repõe avisa para quantas voltas o estoque dá.
+func TestPreviaMaterialQueAcabaNasVoltas(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Material")
+	p.D.Mochila["minerio_cobre"] = 13
+	fabrica := func(repetir int) Plano {
+		return plano([]Passo{passoItem("fabricar", "barra_cobre", 6)}, repetir)
+	}
+	avisosDe := func(pl Plano) []AvisoPrevia {
+		v := w.mundo.PreverPlano(p, pl)
+		if !v.Pode {
+			t.Fatalf("o aviso não deveria impedir começar: %+v", v.Avisos)
+		}
+		return v.Avisos
+	}
+	tem := func(l []AvisoPrevia, texto string) *AvisoPrevia {
+		for i := range l {
+			if strings.Contains(l[i].Texto, texto) {
+				return &l[i]
+			}
+		}
+		return nil
+	}
+	if a := tem(avisosDe(fabrica(0)), "O material dá para 1 volta. Depois disso, o plano para."); a == nil {
+		t.Fatal("plano sem fim com 13 minérios e 12 por volta deveria avisar que dá para 1 volta")
+	} else if a.Tipo == AvisoImpossivel || a.Passo != 0 {
+		t.Fatalf("aviso do material deveria ser condicional e do plano todo: %+v", a)
+	}
+	if a := tem(avisosDe(fabrica(5)), "O material dá para 1 volta. Depois disso, o plano para."); a == nil {
+		t.Fatal("plano de 5 voltas com estoque para 1 deveria avisar")
+	}
+	p.D.Cofre["minerio_cobre"] = 12 // 25 no total: dá para 2 voltas
+	if a := tem(avisosDe(fabrica(5)), "O material dá para 2 voltas. Depois disso, o plano para."); a == nil {
+		t.Fatal("plano de 5 voltas com estoque para 2 deveria avisar que dá para 2")
+	}
+	if a := tem(avisosDe(fabrica(2)), "O material"); a != nil {
+		t.Fatalf("estoque para todas as voltas pedidas não deveria avisar: %q", a.Texto)
+	}
+	// Repõe o que gasta: coleta o minério antes de fabricar.
+	repõe := plano([]Passo{passoDe("coletar", "cobre", 12), passoItem("fabricar", "barra_cobre", 6)}, 0)
+	if a := tem(avisosDe(repõe), "O material"); a != nil {
+		t.Fatalf("plano que repõe o material não deveria avisar: %q", a.Texto)
+	}
+}
+
+// Plano que depende da venda para pagar uma compra: avisa quando a venda pode não cobrir; não deixa começar pela
+// prévia quando dá para ter certeza de que não cobre. ConferirPlano (MCP) continua aceitando.
+func TestPreviaVendaParaPagarCompra(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Ouro")
+	p.D.Ouro = 15
+	p.D.Mochila = map[string]int{}
+	venderComprar := plano([]Passo{{Acao: "vender"}, passoItem("comprar", "vara_tosca", 1)})
+	if _, erros, _, _ := w.mundo.ConferirPlano(p, venderComprar); len(erros) != 0 {
+		t.Fatalf("ConferirPlano (MCP) não deveria mudar o que aceita: %v", erros)
+	}
+	v := w.mundo.PreverPlano(p, venderComprar)
+	if v.Pode {
+		t.Fatalf("sem nada vendável e com 15 de ouro, não deveria poder começar: %+v", v.Avisos)
+	}
+	achou := false
+	for _, a := range v.Avisos {
+		if a.Tipo == AvisoImpossivel && strings.Contains(a.Texto, "venda") && strings.Contains(a.Texto, "25") {
+			achou = true
+		}
+	}
+	if !achou {
+		t.Fatalf("faltou aviso impossível dizendo que a venda não cobre a compra: %+v", v.Avisos)
+	}
+	// Cofre não conta para a venda: a venda é da mochila.
+	p.D.Cofre["minerio_cobre"] = 100
+	if v := w.mundo.PreverPlano(p, venderComprar); v.Pode {
+		t.Fatalf("cofre não é vendido diretamente; não deveria poder começar: %+v", v.Avisos)
+	}
+	// Venda incerta (saque de caça) pode cobrir: avisa, mas deixa começar.
+	incerto := plano([]Passo{passoDe("cacar", "rato", 5), {Acao: "vender"}, passoItem("comprar", "vara_tosca", 1)})
+	vi := w.mundo.PreverPlano(p, incerto)
+	if !vi.Pode {
+		t.Fatalf("venda incerta deveria continuar podendo começar: %+v", vi.Avisos)
+	}
+	achou = false
+	for _, a := range vi.Avisos {
+		if a.Tipo == AvisoCondicional && strings.Contains(strings.ToLower(a.Texto), "venda") && strings.Contains(strings.ToLower(a.Texto), "pode não cobrir") {
+			achou = true
+		}
+	}
+	if !achou {
+		t.Fatalf("faltou aviso de que a venda pode não cobrir a compra: %+v", vi.Avisos)
+	}
+	// Venda garantida que cobre: pode começar, sem aviso de venda.
+	p.D.Mochila["minerio_cobre"] = 10
+	vc := w.mundo.PreverPlano(p, venderComprar)
+	if !vc.Pode {
+		t.Fatalf("venda garantida que cobre deveria poder começar: %+v", vc.Avisos)
+	}
+	for _, a := range vc.Avisos {
+		if strings.Contains(strings.ToLower(a.Texto), "venda") {
+			t.Fatalf("venda garantida que cobre não deveria avisar: %+v", a)
+		}
+	}
+}
+
+// O próximo objetivo de um contrato aceito mostra quanto ele paga, sem mudar o tamanho nem o prêmio.
+func TestObjetivoDeContratoAceitoMostraPremio(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Contrato")
+	p.D.Primeiros = nil
+	p.D.Mochila = map[string]int{}
+	p.D.Cofre = map[string]int{}
+	var aceito *Contrato
+	for i := range p.D.Contratos {
+		c := &p.D.Contratos[i]
+		if c.Aceito || w.mundo.Contratos.travaCota(p, c.Tamanho, false) != "" {
+			continue
+		}
+		if r := w.mundo.Contratos.Aceitar(p, c.ID); r.Ok {
+			aceito = c
+			break
+		}
+	}
+	if aceito == nil {
+		t.Fatal("nenhum contrato pôde ser aceito")
+	}
+	antes := *aceito
+	o := DadosJornada(w.mundo, p).Objetivo
+	if o == nil || o.Tipo != "contrato" || o.Estado != "aceito" {
+		t.Fatalf("próximo objetivo deveria ser o contrato aceito: %+v", o)
+	}
+	esperado := fmt.Sprintf("Paga %d de ouro.", antes.Ouro)
+	if !strings.Contains(o.Texto, esperado) {
+		t.Fatalf("objetivo sem o prêmio %q: %+v", esperado, o)
+	}
+	if aceito.Ouro != antes.Ouro || aceito.Quantidade != antes.Quantidade || aceito.XP != antes.XP {
+		t.Fatalf("aceitar mudou o contrato: antes=%+v depois=%+v", antes, *aceito)
+	}
+}
+
 func BenchmarkJornada(b *testing.B) {
 	banco, _ := Abrir(":memory:")
 	defer banco.Fechar()
