@@ -251,7 +251,7 @@ func MontarEmailRecuperacao(nome, para, link string) MensagemEmail {
 		Para:    para,
 		Assunto: "Recuperar acesso no Vale dos Ecos",
 		Texto: fmt.Sprintf(
-			"Olá, %s.\n\nRecebemos um pedido para redefinir a senha do seu personagem no Vale dos Ecos. Abra o link abaixo em até 15 minutos (ele vale uma única vez):\n\n%s\n\nAo redefinir a senha, todas as sessões abertas em navegadores são encerradas na hora. Se você não pediu isso, ignore esta mensagem e sua senha continuará igual.",
+			"Olá, %s.\n\nRecebemos um pedido para redefinir a senha do seu personagem no Vale dos Ecos. Abra o link abaixo em até 15 minutos (ele vale uma única vez):\n\n%s\n\nAo redefinir a senha, as sessões abertas em navegadores, a chave do agente e os aplicativos conectados são desligados na hora; depois é preciso conectar o agente de novo. Se você não pediu isso, ignore esta mensagem e sua senha continuará igual.",
 			nome, link,
 		),
 	}

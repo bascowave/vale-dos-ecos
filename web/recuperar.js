@@ -98,7 +98,7 @@ function montarRedefinir(token) {
         nova.inp.value = confirma.inp.value = '';
         mostrarAviso('Senha redefinida', [
           r.nome ? `A senha de ${r.nome} foi atualizada.` : 'Sua senha foi atualizada.',
-          'Todas as sessões abertas em navegadores foram encerradas na hora. Suas chaves de agente e aplicativos conectados continuam funcionando.',
+          'Sessões abertas em navegadores, a chave do agente e os aplicativos conectados foram desligados na hora. Depois é preciso conectar o agente de novo.',
         ], el('a', { class: 'btn-link forte', href: '/' }, 'Entrar no vale'));
         return;
       } catch (x) {
@@ -114,7 +114,7 @@ function montarRedefinir(token) {
     },
   },
   el('h2', {}, 'Nova senha'),
-  el('p', {}, 'Escolha uma nova senha para voltar ao vale. Todas as sessões abertas em navegadores serão encerradas.'),
+  el('p', {}, 'Escolha uma nova senha para voltar ao vale. Ao salvar, as sessões abertas em navegadores, a chave do agente e os aplicativos conectados serão desligados; depois é preciso conectar o agente de novo.'),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'rec-nova' }, 'Nova senha'), el('div', { class: 'com-olho' }, nova.inp, nova.olho), el('span', { class: 'fraco', id: 'rec-dica' }, '8 caracteres ou mais; uma frase curta funciona bem.'), nova.caps),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'rec-conf' }, 'Confirmar nova senha'), el('div', { class: 'com-olho' }, confirma.inp, confirma.olho), confirma.caps),
   erro,
