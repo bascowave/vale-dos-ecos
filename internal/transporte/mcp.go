@@ -872,7 +872,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 
 	case "parar":
 		return agir(func(p *jogo.Jogador) toolResult {
-			mundo.Parar(p)
+			if mundo.PararPeloAgente(p) {
+				return textoMCP("Plano interrompido em situação de perigo. O Eco ainda se cura, se defende e recua se precisar; use observar para acompanhar.")
+			}
 			return textoMCP("Personagem parado.")
 		}), 0
 
@@ -2106,7 +2108,7 @@ func ferramentasMCP(comEventos, comMasmorras, comConquistas, comFolego bool) []m
 		},
 		{
 			"name": "parar", "title": "Parar",
-			"description": "Interrompe o plano atual e deixa o personagem parado.",
+			"description": "Interrompe o plano atual e deixa o personagem parado. Sem plano, os instintos dele seguem valendo: ele se cura, se defende e, se correr perigo, recua para a vila.",
 			"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}},
 			"_meta":       metaJogar,
 			"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},

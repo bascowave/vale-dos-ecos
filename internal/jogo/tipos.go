@@ -351,6 +351,7 @@ type Jogador struct {
 	Conexoes    int
 	AgenteEm    int64
 	Assumido    bool
+	EmGuarda    bool  // parado pelo agente: sem plano, mas os instintos seguem até alguém dar outra ordem
 	SoltaEm     int64 // quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
 	Relogio     int64 // última vez que o tempo do plano foi contado
 	Eventos     []Evento

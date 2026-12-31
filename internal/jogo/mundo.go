@@ -2340,6 +2340,7 @@ func (m *Mundo) assumir(p *Jogador) {
 	p.Foco = nil
 	p.Rota = nil
 	p.Fuga = false
+	p.EmGuarda = false
 	p.Guardando = false
 	p.EsperaAte = 0
 	m.largar(p)
@@ -2870,6 +2871,7 @@ func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Inst
 	p.Guardando = false
 	p.EsperaAte = 0
 	p.Evitar = map[string]int64{}
+	p.EmGuarda = false
 	m.largar(p)
 	p.D.Plano = &EstadoPlano{
 		Plano:    plano,
@@ -2978,11 +2980,48 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 
 // Parar interrompe o que estiver em curso.
 func (m *Mundo) Parar(p *Jogador) {
+	p.EmGuarda = false
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil
 	m.largar(p)
 	m.EncerrarPlano(p, "parado", "Plano interrompido.")
+}
+
+// PararPeloAgente encerra o plano e deixa o personagem em guarda. O agente responde em segundos, tarde demais para uma
+// luta: o Eco continua se curando, se defendendo e recuando sozinho. Diz se havia perigo na hora.
+func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
+	emPerigo = p.RenasceEm == 0 && (p.Agressor != nil || p.Fuga)
+	recuava := p.Fuga
+	m.Parar(p)
+	if p.D.Plano == nil { // senão o plano que esperava voltou, e quem cuida é ele
+		p.EmGuarda = true
+		p.Fuga = recuava
+	}
+	return emPerigo
+}
+
+// guardar é o passo de quem o agente parou. Quem os instintos não enfrentam não fica batendo num alvo parado.
+func (m *Mundo) guardar(p *Jogador) bool {
+	if m.instintos(p) {
+		return true
+	}
+	a := p.Agressor
+	if p.SalaID != SalaMundo || a == nil || p.Foco != nil || m.Mapa.Seguro(p.X, p.Y) || (p.D.Instintos.Revidar && m.enfrenta(p, a)) {
+		return false
+	}
+	p.Fuga = true
+	p.Rota = nil
+	m.largar(p)
+	m.Evento(p, "fuga", "Parado, mas em perigo: recuando para a vila.")
+	MarcarEuSujo(p, EuFlags)
+	return true
+}
+
+// enfrenta diz se o nível do agressor deixa os instintos revidarem.
+func (m *Mundo) enfrenta(p *Jogador, a *CriaturaViva) bool {
+	def, ok := Ficha(a.Tipo)
+	return ok && def.Nivel <= m.Nivel(p, PericiaCombate)+6
 }
 
 // Retomar devolve o controle ao Eco.
@@ -3754,6 +3793,9 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	}
 	rodando := p.D.Plano != nil && p.D.Plano.Situacao == "rodando"
 	if rodando && m.instintos(p) {
+		return
+	}
+	if p.EmGuarda && p.D.Plano == nil && m.guardar(p) {
 		return
 	}
 	if p.Foco != nil {
@@ -4840,7 +4882,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 	}
 	a := p.Agressor
 	if a != nil && i.Revidar && (p.Foco == nil || p.Foco.Tipo != "atacar") && cheb(p.X, p.Y, a.X, a.Y) <= 2 {
-		if defA, ok := Ficha(a.Tipo); ok && defA.Nivel <= m.Nivel(p, PericiaCombate)+6 {
+		if m.enfrenta(p, a) {
 			m.largar(p)
 			p.Rota = nil
 			p.Foco = &Foco{Tipo: "atacar", ID: a.ID, Auto: true}
