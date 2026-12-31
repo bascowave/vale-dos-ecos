@@ -3077,6 +3077,9 @@ func (m *Mundo) LargarItem(p *Jogador, item string, qtd *int) Resultado {
 	if p.RenasceEm != 0 {
 		return Falha("Você está caído.")
 	}
+	if p.SalaID != SalaMundo {
+		return Falha("Não dá para largar itens dentro da masmorra.")
+	}
 	if len(p.D.Chao) >= MaxNoChao {
 		return Falha("Você já tem coisas demais no chão. Pegue algumas antes.")
 	}
@@ -3202,12 +3205,15 @@ func (m *Mundo) PrecoDeVenda(item string) int64 {
 // Orcar diz quanto a mercadora paga agora por n unidades e o novo fator de demanda.
 func (m *Mundo) Orcar(item string, n int) (int64, float64) {
 	f := m.fator(item)
+	if n <= 0 {
+		return 0, f
+	}
 	total := 0.0
 	for k := 0; k < n; k++ {
 		total += float64(ITENS[item].Preco) * f
 		f = math.Max(0.25, f*0.99)
 	}
-	return int64(math.Max(1, math.Floor(total))), f
+	return int64(math.Floor(total)), f
 }
 
 // venderNpc: a mercadora paga menos a cada unidade: farm em massa derruba o próprio preço.
@@ -3217,7 +3223,9 @@ func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
 	m.TirarDe(p.D.Mochila, item, n)
 	m.naSessao(p, func(s *Sessao) { mais(&s.Vendidos, item, n) })
 	MarcarEuSujo(p, EuInv)
-	m.GanharOuro(p, ouro, "mercadora")
+	if ouro > 0 {
+		m.GanharOuro(p, ouro, "mercadora")
+	}
 	return ouro
 }
 
@@ -5177,7 +5185,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 				total += n
 			}
 		}
-		if ouro != 0 {
+		if total > 0 {
 			e.Avancou = true
 			nomeV := "itens"
 			if passo.Item != nil {
@@ -5196,6 +5204,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 		item := ""
 		if passo.Item != nil {
 			item = *passo.Item
+		}
+		itLoja, okLoja := ITENS[item]
+		if !okLoja || itLoja.Loja <= 0 {
+			falhar("a mercadora não vende esse item.")
+			return
 		}
 		q := 1
 		if passo.Quantidade != nil {

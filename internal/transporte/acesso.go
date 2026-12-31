@@ -119,6 +119,16 @@ func (l *Limitador) Reservar(chave string, limite int) bool {
 	defer l.mu.Unlock()
 	now := l.agora()
 	t := l.contas[chave]
+	if t == nil && len(l.contas) >= maxEntradasLimitador {
+		for k, v := range l.contas {
+			if now-v.em >= l.janela {
+				delete(l.contas, k)
+			}
+		}
+		if len(l.contas) >= maxEntradasLimitador {
+			return false
+		}
+	}
 	if t == nil || now-t.em >= l.janela {
 		t = &tentativa{n: 0, em: now}
 		l.contas[chave] = t
@@ -442,6 +452,9 @@ func (c *Cookies) Origem(req *http.Request, publica string) string {
 			return "outra"
 		}
 		return "nenhuma"
+	}
+	if len(vals) > 1 {
+		return "outra"
 	}
 	o := vals[0]
 	if publica != "" && o == publica {

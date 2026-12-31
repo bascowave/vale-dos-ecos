@@ -384,6 +384,26 @@ func (b *Banco) DesvincularIdentidadeSocial(conta int64, provedor string) (bool,
 	return removeu, err
 }
 
+// EmailVerificadoDaConta devolve nome e e-mail verificado da conta (se existir) no pool de leitura.
+func (b *Banco) EmailVerificadoDaConta(conta int64) (string, string, bool) {
+	if conta <= 0 {
+		return "", "", false
+	}
+	var nome string
+	var email sql.NullString
+	var ok bool
+	_ = b.comLeitura(func(db *sql.DB) error {
+		if err := db.QueryRowContext(context.Background(), b.q(`SELECT nome, email FROM contas WHERE id = ? AND email_verificado_em IS NOT NULL AND email IS NOT NULL`), conta).Scan(&nome, &email); err == nil && strings.TrimSpace(email.String) != "" {
+			ok = true
+		}
+		return nil
+	})
+	if !ok {
+		return "", "", false
+	}
+	return nome, strings.TrimSpace(email.String), true
+}
+
 // ContaPorEmailVerificado busca a conta dona de um e-mail já verificado.
 func (b *Banco) ContaPorEmailVerificado(email string) (int64, string, bool) {
 	norm, ok := NormalizarEmail(email)

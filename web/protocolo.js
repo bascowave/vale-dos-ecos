@@ -765,15 +765,48 @@ export function decodificarCabecalho(raw) {
 }
 
 /**
- * Descomprime bytes RFC 1951 deflate-raw usando DecompressionStream nativo.
+ * Descomprime bytes RFC 1951 deflate-raw usando DecompressionStream nativo
+ * com limite estrito em streaming (interrompe antes de alocar > MAX_FRAME).
  * @param {Uint8Array} comp
  * @returns {Promise<Uint8Array>}
  */
 export async function descomprimirDeflateRaw(comp) {
-  const stream = new Response(comp).body.pipeThrough(new DecompressionStream('deflate-raw'));
-  const ab = await new Response(stream).arrayBuffer();
-  if (ab.byteLength > MAX_FRAME) throw new RangeError('payload descomprimido excede MAX_FRAME');
-  return new Uint8Array(ab);
+  const ds = new DecompressionStream('deflate-raw');
+  const writer = ds.writable.getWriter();
+  const reader = ds.readable.getReader();
+  const escrever = (async () => {
+    try {
+      await writer.write(comp);
+      await writer.close();
+    } catch {
+      // Cancelamento do leitor ao detectar bomba de descompressão fecha o writer.
+    }
+  })();
+  const partes = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > MAX_FRAME) {
+        await reader.cancel().catch(() => {});
+        throw new RangeError('payload descomprimido excede MAX_FRAME');
+      }
+      partes.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+    await escrever.catch(() => {});
+  }
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const p of partes) {
+    out.set(p, off);
+    off += p.byteLength;
+  }
+  return out;
 }
 
 /**

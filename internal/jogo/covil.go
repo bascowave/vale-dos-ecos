@@ -507,7 +507,63 @@ func (cv *Covil) embora(p *Jogador) {
 	cv.masmorra.levar(p, e.X, e.Y)
 	if cv.Estado == CovilEspera {
 		cv.acertarTime()
+	} else if cv.Estado == CovilLuta {
+		cv.reescalarCompanheiros()
 	}
+}
+
+// reescalarCompanheiros rebaixa o nível e equipamento dos bots em luta se quem
+// ficou na sala tiver média menor do que o nível inicial (impede carregar novatos
+// entrando com um veterano para gerar bots de nível alto e abandonando em seguida).
+func (cv *Covil) reescalarCompanheiros() {
+	if len(cv.bots) == 0 {
+		return
+	}
+	gente := cv.pessoas()
+	if len(gente) == 0 {
+		return
+	}
+	soma := 0
+	for _, q := range gente {
+		soma += cv.mundo.Nivel(q, PericiaCombate)
+	}
+	alvo := max(cv.dif().Nivel, (soma+len(gente)/2)/len(gente))
+	for _, r := range cv.bots {
+		atual := cv.mundo.Nivel(r.p, PericiaCombate)
+		if atual <= alvo {
+			continue
+		}
+		vidaMaxAntes := float64(cv.mundo.VidaMaxima(r.p))
+		frac := 1.0
+		if vidaMaxAntes > 0 {
+			frac = r.p.D.Vida / vidaMaxAntes
+		}
+		comidaRestante := cv.comida(r.p)
+		for k := range r.p.D.Mochila {
+			if ITENS[k].Cura > 0 {
+				delete(r.p.D.Mochila, k)
+			}
+		}
+		r.p.D.XP[PericiaCombate] = XpDoNivel(alvo)
+		vestir(r.p.D, alvo)
+		for k := range r.p.D.Mochila {
+			if ITENS[k].Cura > 0 {
+				if comidaRestante <= 0 {
+					delete(r.p.D.Mochila, k)
+				} else if r.p.D.Mochila[k] > comidaRestante {
+					r.p.D.Mochila[k] = comidaRestante
+				}
+			}
+		}
+		novaMax := float64(cv.mundo.VidaMaxima(r.p))
+		if r.p.D.Vida > 0 {
+			r.p.D.Vida = math.Min(novaMax, math.Max(1, math.Round(novaMax*frac)))
+		}
+		r.p.LookVer++
+		r.p.Mudou |= MudVida | MudMaxVidaLv | MudLook
+		cv.mundo.mudou(r.p)
+	}
+	cv.mudou()
 }
 
 func (cv *Covil) retirar(p *Jogador) {

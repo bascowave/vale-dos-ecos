@@ -20,11 +20,67 @@ func (s *Servidor) rotuloDispositivo(req *http.Request) string {
 	return jogo.ResumirDispositivo(req.UserAgent())
 }
 
+func tituloAlertaEmailSeguranca(tipo string) (string, bool) {
+	switch tipo {
+	case jogo.EventoSenhaAlterada:
+		return "Senha alterada", true
+	case jogo.EventoSenhaRecuperada:
+		return "Senha redefinida por recuperação", true
+	case jogo.EventoMFAAtivado:
+		return "Verificação em duas etapas ativada", true
+	case jogo.EventoMFADesativado:
+		return "Verificação em duas etapas desativada", true
+	case jogo.EventoMFARecuperacaoUsado:
+		return "Código de recuperação do autenticador usado", true
+	case jogo.EventoChaveEcoCriada:
+		return "Nova chave de agente gerada", true
+	case jogo.EventoSocialVinculado:
+		return "Conta social vinculada", true
+	case jogo.EventoSocialDesvinculado:
+		return "Conta social desvinculada", true
+	case jogo.EventoExclusaoAgendada:
+		return "Exclusão da conta agendada", true
+	default:
+		return "", false
+	}
+}
+
+const (
+	// Limites de alertas de segurança por e-mail por conta: protegem a cota diária do provedor
+	// (ex.: 300/dia no plano gratuito da Brevo) contra rajadas sem bloquear avisos críticos distintos.
+	limiteAlertaEmailTipoHora = 2
+	limiteAlertaEmailContaDia = 10
+)
+
+func (s *Servidor) podeEnviarAlertaEmail(conta int64, tipo string) bool {
+	chaveTipo := strconv.FormatInt(conta, 10) + "|" + tipo
+	chaveDia := strconv.FormatInt(conta, 10)
+	if s.alertaEmailHora != nil && !s.alertaEmailHora.Reservar(chaveTipo, limiteAlertaEmailTipoHora) {
+		return false
+	}
+	if s.alertaEmailDia != nil && !s.alertaEmailDia.Reservar(chaveDia, limiteAlertaEmailContaDia) {
+		if s.alertaEmailHora != nil {
+			s.alertaEmailHora.Devolver(chaveTipo)
+		}
+		return false
+	}
+	return true
+}
+
 func (s *Servidor) registrarSeguranca(conta int64, tipo, detalhe string) {
 	if s == nil || s.banco == nil || conta <= 0 {
 		return
 	}
 	_ = s.banco.RegistrarEventoSeguranca(conta, tipo, detalhe, s.agoraMs())
+	if s.email != nil {
+		if titulo, critico := tituloAlertaEmailSeguranca(tipo); critico {
+			if nome, dest, ok := s.banco.EmailVerificadoDaConta(conta); ok {
+				if s.podeEnviarAlertaEmail(conta, tipo) {
+					s.enfileirarEmail(MontarEmailAlertaSeguranca(nome, dest, titulo, detalhe), "alerta:"+tipo)
+				}
+			}
+		}
+	}
 }
 
 // apiDispositivosLeitura atende GET/POST /api/conta/dispositivos para qualquer conta (com ou sem MFA).

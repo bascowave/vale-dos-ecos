@@ -60,8 +60,10 @@ type Config struct {
 }
 
 const (
-	limiteNome       = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
-	limiteSenhaConta = 10 // tentativas de troca de senha por conta a cada 10 min
+	limiteNome             = 30              // senhas erradas por personagem a cada 10 min, somando todos os IPs
+	limiteSenhaConta       = 10              // tentativas de troca de senha por conta a cada 10 min
+	ttlSessaoTemporariaMs  = 15 * 60 * 1000  // 15 min para sessões temporárias ("Usar outro personagem" no OAuth)
+	hstsCabecalho          = "max-age=31536000; includeSubDomains"
 )
 
 // recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
@@ -125,10 +127,12 @@ type Servidor struct {
 	rankEv   map[string]cacheRankingEv
 
 	// Fila assíncrona limitada para envio de e-mails (elimina oráculo de timing em recuperação/verificação).
-	emailMu      sync.Mutex
-	emailFila    chan tarefaEmail
-	emailFechado bool
-	emailWG      sync.WaitGroup
+	emailMu         sync.Mutex
+	emailFila       chan tarefaEmail
+	emailFechado    bool
+	emailWG         sync.WaitGroup
+	alertaEmailHora *Limitador
+	alertaEmailDia  *Limitador
 }
 
 type tarefaEmail struct {
@@ -214,6 +218,8 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		versao:     calcularVersao(m),
 	}
 	if envEmail != nil {
+		s.alertaEmailHora = NewLimitador(umaHoraMs, agoraFn)
+		s.alertaEmailDia = NewLimitador(umDiaMs, agoraFn)
 		s.emailFila = make(chan tarefaEmail, 128)
 		s.emailWG.Add(1)
 		go s.lacoEmails()
@@ -291,6 +297,12 @@ func (s *Servidor) Parar() {
 		}
 		if s.regDia != nil {
 			s.regDia.Parar()
+		}
+		if s.alertaEmailHora != nil {
+			s.alertaEmailHora.Parar()
+		}
+		if s.alertaEmailDia != nil {
+			s.alertaEmailDia.Parar()
 		}
 		if s.oauth != nil {
 			s.oauth.Parar()
@@ -624,7 +636,7 @@ func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 	}
 }
 
-const csp = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+const csp = "default-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 func responderJSON(w http.ResponseWriter, status int, corpo any, extra ...map[string]string) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
@@ -696,6 +708,15 @@ func (w *respWriter) Unwrap() http.ResponseWriter {
 
 // handler é o http.Handler do servidor.
 func (s *Servidor) handler(w http.ResponseWriter, req *http.Request) {
+	if !s.cookies.aberto(req) {
+		w.Header().Set("strict-transport-security", hstsCabecalho)
+	}
+	if ehLocal(s.cfg.Host) && !hostValido(req) {
+		w.Header().Set("x-content-type-options", "nosniff")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte("Host recusado."))
+		return // proteção contra DNS rebinding (inclusive em /ws): recusa hosts estranhos
+	}
 	if req.URL.Path == "/ws" {
 		s.rede.handleWS(w, req)
 		return
@@ -1275,7 +1296,8 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			if temMFA {
 				querCookie, _ := j["cookie"].(bool)
-				s.entrarComMFA(w, req, conta, querCookie, origem)
+				temporaria, _ := j["temporaria"].(bool)
+				s.entrarComMFAOpcoes(w, req, conta, querCookie, origem, false, temporaria)
 				return
 			}
 			if voltou, aerr = s.banco.CancelarExclusao(conta); aerr != nil {
@@ -1296,8 +1318,14 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			responderJSON(w, 200, map[string]any{"nome": nomeDono, "voltou": voltou}, map[string]string{"set-cookie": setCookie})
 			return
 		}
-		token, err := s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
-		if err != nil {
+		var token string
+		var errSess error
+		if temporaria, _ := j["temporaria"].(bool); temporaria {
+			token, errSess = s.banco.CriarSessaoTemporaria(conta, 0, s.rotuloDispositivo(req), s.agoraMs(), ttlSessaoTemporariaMs)
+		} else {
+			token, errSess = s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
+		}
+		if errSess != nil {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}

@@ -873,6 +873,7 @@ type DesafioMFA struct {
 	Conta       int64
 	Finalidade  string // ex.: "login", "oauth", "stepup"
 	Cookie      bool
+	Temporaria  bool
 	Voltou      bool
 	PedidoOAuth string
 	CriadoEm    int64

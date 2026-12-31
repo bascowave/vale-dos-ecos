@@ -131,10 +131,14 @@ func (s *Servidor) responderErroMFA(w http.ResponseWriter, err error) {
 // entrarComMFA conduz o segundo passo do login em /api/entrar para contas com MFA ativo.
 // Navegador confiável (30 dias) pula o segundo fator apenas na entrada e cria sessão sem mfa_em.
 func (s *Servidor) entrarComMFA(w http.ResponseWriter, req *http.Request, conta int64, querCookie bool, origem string) {
-	s.entrarComMFAComEstado(w, req, conta, querCookie, origem, false)
+	s.entrarComMFAOpcoes(w, req, conta, querCookie, origem, false, false)
 }
 
 func (s *Servidor) entrarComMFAComEstado(w http.ResponseWriter, req *http.Request, conta int64, querCookie bool, origem string, incluirEstado bool) {
+	s.entrarComMFAOpcoes(w, req, conta, querCookie, origem, incluirEstado, false)
+}
+
+func (s *Servidor) entrarComMFAOpcoes(w http.ResponseWriter, req *http.Request, conta int64, querCookie bool, origem string, incluirEstado bool, temporaria bool) {
 	podeConfiar := querCookie && origem == "propria"
 	now := s.agoraMs()
 
@@ -174,6 +178,7 @@ func (s *Servidor) entrarComMFAComEstado(w http.ResponseWriter, req *http.Reques
 		Conta:      conta,
 		Finalidade: "login",
 		Cookie:     podeConfiar,
+		Temporaria: temporaria && !podeConfiar,
 	})
 	if err != nil {
 		s.responderErroMFA(w, err)
@@ -275,7 +280,12 @@ func (s *Servidor) verificarMFALogin(w http.ResponseWriter, req *http.Request, o
 		return
 	}
 
-	token, err := s.banco.CriarSessaoDetalhada(d.Conta, now, rotulo, now)
+	var token string
+	if d.Temporaria {
+		token, err = s.banco.CriarSessaoTemporaria(d.Conta, now, rotulo, now, ttlSessaoTemporariaMs)
+	} else {
+		token, err = s.banco.CriarSessaoDetalhada(d.Conta, now, rotulo, now)
+	}
 	if err != nil {
 		erroJSON(w, http.StatusInternalServerError, "Erro interno.")
 		return
@@ -578,6 +588,10 @@ func (s *Servidor) ativarCadastroMFA(w http.ResponseWriter, req *http.Request, t
 	}
 	now := s.agoraMs()
 	_, _ = s.banco.MarcarSessaoMFA(token, now)
+	// Revoga demais sessões pré-MFA para que um invasor com cookie antigo não permaneça autenticado.
+	if _, errRev := s.banco.RevogarOutrasSessoes(conta, token); errRev == nil {
+		s.rede.EncerrarSessoesDaConta(conta, token)
+	}
 	s.registrarSeguranca(conta, jogo.EventoMFAAtivado, s.rotuloDispositivo(req))
 	responderJSON(w, http.StatusOK, map[string]any{
 		"ok":        true,

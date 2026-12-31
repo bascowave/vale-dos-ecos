@@ -331,10 +331,34 @@ export function criarPaineis(J) {
 
   let xpAnterior = null, ultimoGanho = null, periciaAtiva = 'combate', lugarSig = '', alvoSig = '', agirSig = '', chipsSig = '';
   const ABREV_SLOT = { arma: 'Esp.', armadura: 'Cota', machado: 'Mac.', picareta: 'Pic.', vara: 'Vara', foice: 'Foice' };
-  const ICO_CICLO = {
-    dia: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="4" width="4" height="4" fill="#ffd27a"/><rect x="3" y="5" width="6" height="2" fill="#ffd27a"/><rect x="5" y="3" width="2" height="6" fill="#ffd27a"/><rect x="5" y="0" width="2" height="2" fill="#ffd27a"/><rect x="5" y="10" width="2" height="2" fill="#ffd27a"/><rect x="0" y="5" width="2" height="2" fill="#ffd27a"/><rect x="10" y="5" width="2" height="2" fill="#ffd27a"/><rect x="2" y="2" width="1" height="1" fill="#ffeec2"/><rect x="9" y="2" width="1" height="1" fill="#ffeec2"/><rect x="2" y="9" width="1" height="1" fill="#ffeec2"/><rect x="9" y="9" width="1" height="1" fill="#ffeec2"/></svg>',
-    noite: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="2" width="4" height="2" fill="#9cc9ff"/><rect x="3" y="4" width="3" height="4" fill="#9cc9ff"/><rect x="4" y="8" width="4" height="2" fill="#9cc9ff"/><rect x="8" y="3" width="1" height="1" fill="#fff6e0"/></svg>',
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const RETS_CICLO = {
+    dia: [
+      [4, 4, 4, 4, '#ffd27a'], [3, 5, 6, 2, '#ffd27a'], [5, 3, 2, 6, '#ffd27a'],
+      [5, 0, 2, 2, '#ffd27a'], [5, 10, 2, 2, '#ffd27a'], [0, 5, 2, 2, '#ffd27a'], [10, 5, 2, 2, '#ffd27a'],
+      [2, 2, 1, 1, '#ffeec2'], [9, 2, 1, 1, '#ffeec2'], [2, 9, 1, 1, '#ffeec2'], [9, 9, 1, 1, '#ffeec2'],
+    ],
+    noite: [
+      [4, 2, 4, 2, '#9cc9ff'], [3, 4, 3, 4, '#9cc9ff'], [4, 8, 4, 2, '#9cc9ff'], [8, 3, 1, 1, '#fff6e0'],
+    ],
   };
+  function criarIconeCiclo(noite) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'lg-ico');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [x, y, w, h, fill] of noite ? RETS_CICLO.noite : RETS_CICLO.dia) {
+      const r = document.createElementNS(SVG_NS, 'rect');
+      r.setAttribute('x', String(x));
+      r.setAttribute('y', String(y));
+      r.setAttribute('width', String(w));
+      r.setAttribute('height', String(h));
+      r.setAttribute('fill', fill);
+      svg.append(r);
+    }
+    return svg;
+  }
   function atualizarBarraXp(e, euEnt) {
     const z = euEnt?.z, pAcao = z && J.mundo.pericias[z] ? z : null;
     if (pAcao) periciaAtiva = pAcao;
@@ -417,9 +441,8 @@ export function criarPaineis(J) {
       if (sig !== lugarSig) {
         lugarSig = sig;
         fl.classList.toggle('seguro', seguro);
-        const ico = document.createElement('span'); ico.innerHTML = noite ? ICO_CICLO.noite : ICO_CICLO.dia;
         fl.replaceChildren(
-          el('div', { class: 'lg-linha1' }, ico.firstChild, el('span', {}, nomeL)),
+          el('div', { class: 'lg-linha1' }, criarIconeCiclo(noite), el('span', {}, nomeL)),
           el('div', { class: 'lg-linha2' },
             el('span', { class: seguro ? 'lg-seg' : '' }, faixaL),
             el('span', { class: 'so-desktop' }, `(${euEnt.x}, ${euEnt.y}) · ${noite ? 'Noite' : 'Dia'}`)));

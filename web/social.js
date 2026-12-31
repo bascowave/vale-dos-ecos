@@ -44,6 +44,16 @@ export function lerRetornoSocial() {
   return { ticket, erro: '' };
 }
 
+const HOSTS_LOOPBACK_SOCIAL = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+function urlSocialSegura(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:') return u.toString();
+    if (u.protocol === 'http:' && location.protocol === 'http:' && HOSTS_LOOPBACK_SOCIAL.has(u.hostname.toLowerCase())) return u.toString();
+  } catch { /* inválida */ }
+  return '';
+}
+
 /** Inicia o fluxo social (Google OIDC ou Sign in with Apple) no servidor e redireciona. */
 export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', outro = false, origem = '', senhaAtual = '' } = {}) {
   const nome = nomeProvedor(provedor);
@@ -53,7 +63,9 @@ export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', ou
   const { url } = acao === 'vincular'
     ? await garantirStepUp(chamar, { motivo: `Confirme o código do autenticador para conectar sua conta ${nome}.` })
     : await chamar();
-  location.assign(url);
+  const destino = urlSocialSegura(url);
+  if (!destino) throw new Error(`Endereço de autenticação ${nome} inválido.`);
+  location.assign(destino);
 }
 
 /** Inicia o fluxo Google OIDC no servidor (com cookie SameSite=Lax temporário) e redireciona. */

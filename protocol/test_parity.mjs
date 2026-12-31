@@ -309,4 +309,15 @@ for (const bad of [
   assert.equal(semAtor.tick.fx[4].t, '');
 }
 
+// 11. O4-11 (B8): descomprimirDeflateRaw interrompe bomba de descompressao em streaming (> MAX_FRAME)
+{
+  const { deflateRawSync } = await import('node:zlib');
+  const bomba = deflateRawSync(new Uint8Array(P.MAX_FRAME + 65536)); // zeros comprimem para ~1 KiB
+  assert.ok(bomba.byteLength < 8192, 'bomba deveria ser pequena comprimida');
+  await assert.rejects(
+    () => P.descomprimirDeflateRaw(bomba),
+    err => err instanceof RangeError && /MAX_FRAME/.test(err.message),
+  );
+}
+
 console.log(`VEP-v2 parity OK (${vectors.frames.length} golden vectors + deflate-raw + desafios + fuzz)`);

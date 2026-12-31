@@ -26,11 +26,12 @@ jobs:
     timeout-minutes: 20
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
 
@@ -50,8 +51,9 @@ jobs:
           fi
           status=$(curl -sS -o /tmp/dokploy.json -w "%{http_code}" --max-time 20 \
             -X POST -H "Content-Type: application/json" -d '{}' "$DOKPLOY_DEPLOY_WEBHOOK")
-          cat /tmp/dokploy.json
-          echo ""
+          tam=$(wc -c < /tmp/dokploy.json 2>/dev/null || echo 0)
+          echo "Webhook do Dokploy respondeu HTTP ${status} (${tam} bytes)."
+          rm -f /tmp/dokploy.json
           if [ "$status" != "200" ]; then
             echo "::error::Webhook do Dokploy retornou HTTP $status"
             exit 1
@@ -62,7 +64,7 @@ jobs:
         run: node deploy/cloudflare-pages/conferir_origem.mjs dist/cloudflare-pages https://origem.valedosecos.com 720
 
       - name: Publicar no Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

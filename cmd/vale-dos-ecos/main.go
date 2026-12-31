@@ -20,6 +20,8 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -30,6 +32,20 @@ import (
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 	"github.com/bascowave/vale-dos-ecos/internal/transporte"
 )
+
+func executarHealthcheck(endereco string) error {
+	cli := &http.Client{Timeout: 3 * time.Second}
+	resp, err := cli.Get(endereco)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthcheck respondeu HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
 
 func envInt(nome string, padrao int) int {
 	if v := os.Getenv(nome); v != "" {
@@ -98,6 +114,13 @@ func prepararCofreMFA(banco *jogo.Banco, getenv func(string) string) (*jogo.Cofr
 
 func main() {
 	porta := envInt("PORT", 3737)
+	if len(os.Args) > 1 && (os.Args[1] == "-healthcheck" || os.Args[1] == "--healthcheck") {
+		if err := executarHealthcheck(fmt.Sprintf("http://127.0.0.1:%d/api/estado", porta)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	host := os.Getenv("HOST")
 	if host == "" {
 		host = "127.0.0.1"

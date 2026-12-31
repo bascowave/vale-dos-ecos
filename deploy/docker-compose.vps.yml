@@ -18,10 +18,25 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     mem_limit: 4g
     shm_size: 256m
+    pids_limit: 256
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /run/postgresql:size=16m,noexec,nosuid
+      - /tmp:size=64m,noexec,nosuid
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-vale}
       POSTGRES_USER: ${POSTGRES_USER:-vale}
@@ -35,7 +50,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./postgresql.conf:/etc/postgresql/postgresql.conf:ro
     networks:
-      - vale_net
+      - db_net
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vale} -d ${POSTGRES_DB:-vale}"]
       interval: 10s
@@ -50,6 +65,14 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     mem_limit: 2g
+    pids_limit: 256
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
     stop_grace_period: 30s
     depends_on:
       postgres:
@@ -94,13 +117,24 @@ services:
       EMAIL_SMTP_PASS: "${EMAIL_SMTP_PASS:-}"
       EMAIL_SMTP_TLS: "${EMAIL_SMTP_TLS:-starttls}"
     networks:
-      - vale_net
+      - frontend_net
+      - db_net
     logging: *default-logging
 
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     mem_limit: 512m
+    pids_limit: 128
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
     depends_on:
       vale-dos-ecos:
         condition: service_healthy
@@ -115,12 +149,15 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks:
-      - vale_net
+      - frontend_net
     logging: *default-logging
 
 networks:
-  vale_net:
+  frontend_net:
     driver: bridge
+  db_net:
+    driver: bridge
+    internal: true
 
 volumes:
   pgdata:

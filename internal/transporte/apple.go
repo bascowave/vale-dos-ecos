@@ -173,6 +173,7 @@ func NewClienteApple(cfg ConfigApple) (*ClienteApple, error) {
 		issuer:   issuer,
 		http:     cli,
 		agora:    agoraFn,
+		chaves:   map[string]crypto.PublicKey{},
 	}, nil
 }
 
@@ -312,7 +313,7 @@ func LerCallbackApple(req *http.Request) (*CallbackApple, error) {
 
 // TrocarEValidar troca o authorization_code pelo id_token no endpoint da Apple e valida assinatura e claims.
 func (a *ClienteApple) TrocarEValidar(ctx context.Context, code, redirectURI, nonceEsperado, nomeCallback string) (*ClaimsApple, error) {
-	if strings.TrimSpace(code) == "" || strings.TrimSpace(redirectURI) == "" {
+	if strings.TrimSpace(code) == "" || strings.TrimSpace(redirectURI) == "" || strings.TrimSpace(nonceEsperado) == "" {
 		return nil, ErrAppleTokenInvalido
 	}
 	clientSecret, err := a.GerarClientSecret()
@@ -326,7 +327,9 @@ func (a *ClienteApple) TrocarEValidar(ctx context.Context, code, redirectURI, no
 	form.Set("grant_type", "authorization_code")
 	form.Set("redirect_uri", redirectURI)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.tokenURL, strings.NewReader(form.Encode()))
+	reqCtx, cancel := context.WithTimeout(ctx, appleTimeoutHTTP)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, a.tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +426,7 @@ func (a *ClienteApple) ValidarIDToken(ctx context.Context, idToken, nonceEsperad
 		Iss            string `json:"iss"`
 		Sub            string `json:"sub"`
 		Aud            any    `json:"aud"`
+		Azp            string `json:"azp"`
 		Exp            int64  `json:"exp"`
 		Iat            int64  `json:"iat"`
 		Nonce          string `json:"nonce"`
@@ -433,44 +437,59 @@ func (a *ClienteApple) ValidarIDToken(ctx context.Context, idToken, nonceEsperad
 	if err := json.Unmarshal(payBytes, &pay); err != nil {
 		return nil, ErrAppleTokenInvalido
 	}
-	if pay.Iss != a.issuer || strings.TrimSpace(pay.Sub) == "" {
+	sub := strings.TrimSpace(pay.Sub)
+	if pay.Iss != a.issuer || sub == "" || len(sub) > 255 {
 		return nil, ErrAppleTokenInvalido
 	}
-	if !appleConfereAud(pay.Aud, a.clientID) {
+	if !appleConfereAud(pay.Aud, pay.Azp, a.clientID) {
 		return nil, ErrAppleTokenInvalido
 	}
 	nowUnix := a.agora().Unix()
-	if pay.Exp == 0 || nowUnix > pay.Exp+int64(appleToleranciaExp/time.Second) {
+	if pay.Exp <= 0 || nowUnix > pay.Exp+int64(appleToleranciaExp/time.Second) {
 		return nil, ErrAppleTokenInvalido
 	}
-	if pay.Iat > 0 && pay.Iat > nowUnix+int64(appleToleranciaIat/time.Second) {
+	if pay.Iat <= 0 || pay.Iat > nowUnix+int64(appleToleranciaIat/time.Second) {
 		return nil, ErrAppleTokenInvalido
 	}
-	if nonceEsperado != "" {
-		// Apple devolve o nonce literal passado em /auth/authorize; aceita também SHA-256 hex caso usado pelo cliente.
-		esperadoHash := jogo.Resumo(nonceEsperado)
-		if !jogo.Iguais([]byte(pay.Nonce), []byte(nonceEsperado)) && !jogo.Iguais([]byte(pay.Nonce), []byte(esperadoHash)) {
-			return nil, ErrAppleTokenInvalido
-		}
+	if strings.TrimSpace(nonceEsperado) == "" {
+		return nil, ErrAppleTokenInvalido
+	}
+	// Apple devolve o nonce literal passado em /auth/authorize; aceita também SHA-256 hex caso usado pelo cliente.
+	esperadoHash := jogo.Resumo(nonceEsperado)
+	if !jogo.Iguais([]byte(pay.Nonce), []byte(nonceEsperado)) && !jogo.Iguais([]byte(pay.Nonce), []byte(esperadoHash)) {
+		return nil, ErrAppleTokenInvalido
+	}
+	emailNorm := ""
+	if norm, ok := jogo.NormalizarEmail(pay.Email); ok {
+		emailNorm = norm
 	}
 	return &ClaimsApple{
-		Sujeito:         strings.TrimSpace(pay.Sub),
-		Email:           strings.TrimSpace(strings.ToLower(pay.Email)),
-		EmailVerificado: appleBoolFlex(pay.EmailVerified),
+		Sujeito:         sub,
+		Email:           emailNorm,
+		EmailVerificado: appleBoolFlex(pay.EmailVerified) && emailNorm != "",
 		EmailPrivado:    appleBoolFlex(pay.IsPrivateEmail),
 	}, nil
 }
 
-func appleConfereAud(aud any, clientID string) bool {
+func appleConfereAud(aud any, azp, clientID string) bool {
 	switch v := aud.(type) {
 	case string:
 		return v == clientID
 	case []any:
+		achou := false
 		for _, item := range v {
 			if s, ok := item.(string); ok && s == clientID {
-				return true
+				achou = true
+				break
 			}
 		}
+		if !achou {
+			return false
+		}
+		if len(v) > 1 {
+			return azp == clientID
+		}
+		return true
 	}
 	return false
 }
@@ -519,7 +538,9 @@ func (a *ClienteApple) chavePublica(ctx context.Context, kid string) (crypto.Pub
 }
 
 func (a *ClienteApple) buscarJWKS(ctx context.Context) (map[string]crypto.PublicKey, time.Duration, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.jwksURL, nil)
+	reqCtx, cancel := context.WithTimeout(ctx, appleTimeoutHTTP)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, a.jwksURL, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -540,6 +561,7 @@ func (a *ClienteApple) buscarJWKS(ctx context.Context) (map[string]crypto.Public
 		Keys []struct {
 			Kty string `json:"kty"`
 			Kid string `json:"kid"`
+			Use string `json:"use"`
 			N   string `json:"n"`
 			E   string `json:"e"`
 			Crv string `json:"crv"`
@@ -552,21 +574,21 @@ func (a *ClienteApple) buscarJWKS(ctx context.Context) (map[string]crypto.Public
 	}
 	chaves := make(map[string]crypto.PublicKey, len(doc.Keys))
 	for _, k := range doc.Keys {
-		if k.Kid == "" {
+		if k.Kid == "" || (k.Use != "" && k.Use != "sig") {
 			continue
 		}
 		switch k.Kty {
 		case "RSA":
 			nb, err1 := base64.RawURLEncoding.DecodeString(k.N)
 			eb, err2 := base64.RawURLEncoding.DecodeString(k.E)
-			if err1 != nil || err2 != nil || len(nb) == 0 || len(eb) == 0 {
+			if err1 != nil || err2 != nil || len(nb) < 128 || len(eb) == 0 || len(eb) > 8 {
 				continue
 			}
-			eVal := int(new(big.Int).SetBytes(eb).Int64())
-			if eVal <= 1 {
+			eVal := new(big.Int).SetBytes(eb)
+			if !eVal.IsInt64() || eVal.Int64() < 3 {
 				continue
 			}
-			chaves[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(nb), E: eVal}
+			chaves[k.Kid] = &rsa.PublicKey{N: new(big.Int).SetBytes(nb), E: int(eVal.Int64())}
 		case "EC":
 			if k.Crv != "P-256" {
 				continue
@@ -583,6 +605,9 @@ func (a *ClienteApple) buscarJWKS(ctx context.Context) (map[string]crypto.Public
 			}
 			chaves[k.Kid] = &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
 		}
+	}
+	if len(chaves) == 0 {
+		return nil, 0, ErrAppleTokenInvalido
 	}
 	ttl := appleTTLDoCacheControl(resp.Header.Get("Cache-Control"))
 	return chaves, ttl, nil

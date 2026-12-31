@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,31 @@ type ConfigEmail struct {
 }
 
 func contemQuebra(s string) bool {
-	return strings.ContainsAny(s, "\r\n")
+	return strings.ContainsAny(s, "\r\n\x00")
+}
+
+func validarDestinatarioEmail(para string) (string, error) {
+	p := strings.TrimSpace(para)
+	if p == "" || contemQuebra(p) || strings.ContainsAny(p, ",;") {
+		return "", errors.New("email: destinatário inválido")
+	}
+	addr, err := mail.ParseAddress(p)
+	if err != nil || addr == nil || addr.Address == "" || addr.Address != p || contemQuebra(addr.Address) {
+		return "", errors.New("email: destinatário inválido")
+	}
+	return addr.Address, nil
+}
+
+func validarURLEndpointEmail(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" || contemQuebra(s) {
+		return "", errors.New("email: URL do provedor inválida")
+	}
+	u, err := url.Parse(s)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" || u.Hostname() == "" || u.User != nil {
+		return "", errors.New("email: URL do provedor deve usar https://")
+	}
+	return u.String(), nil
 }
 
 // NewEnviadorEmail cria o enviador configurado. Devolve (nil, nil) quando o envio não está habilitado.
@@ -78,9 +103,20 @@ func NewEnviadorEmail(cfg ConfigEmail) (EnviadorEmail, error) {
 		if endpoint == "" {
 			endpoint = resendURLPadrao
 		}
-		cli := cfg.HTTPClient
-		if cli == nil {
-			cli = &http.Client{Timeout: emailTimeout}
+		endpoint, err = validarURLEndpointEmail(endpoint)
+		if err != nil {
+			return nil, err
+		}
+		cli := &http.Client{Timeout: emailTimeout}
+		if cfg.HTTPClient != nil {
+			copia := *cfg.HTTPClient
+			if copia.Timeout <= 0 {
+				copia.Timeout = emailTimeout
+			}
+			cli = &copia
+		}
+		cli.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		}
 		return &enviadorResend{
 			remetente: rem,
@@ -123,12 +159,13 @@ type enviadorResend struct {
 }
 
 func (e *enviadorResend) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if contemQuebra(msg.Para) || contemQuebra(msg.Assunto) {
+	dest, err := validarDestinatarioEmail(msg.Para)
+	if err != nil || contemQuebra(msg.Assunto) || contemQuebra(e.remetente) {
 		return errors.New("email: cabeçalho inválido")
 	}
 	corpo, err := json.Marshal(map[string]any{
 		"from":    e.remetente,
-		"to":      []string{msg.Para},
+		"to":      []string{dest},
 		"subject": msg.Assunto,
 		"text":    msg.Texto,
 	})
@@ -151,6 +188,9 @@ func (e *enviadorResend) Enviar(ctx context.Context, msg MensagemEmail) error {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("email resend: redirecionamento bloqueado (status %d)", resp.StatusCode)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("email resend: status %d", resp.StatusCode)
 	}
@@ -168,7 +208,8 @@ type enviadorSMTP struct {
 }
 
 func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if contemQuebra(msg.Para) || contemQuebra(msg.Assunto) || contemQuebra(e.remetenteCab) {
+	dest, err := validarDestinatarioEmail(msg.Para)
+	if err != nil || contemQuebra(msg.Assunto) || contemQuebra(e.remetenteCab) {
 		return errors.New("email: cabeçalho inválido")
 	}
 	endereco := net.JoinHostPort(e.host, strconv.Itoa(e.porta))
@@ -176,7 +217,6 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	tlsCfg := &tls.Config{ServerName: e.host, MinVersion: tls.VersionTLS12}
 
 	var conn net.Conn
-	var err error
 	if e.modoTLS == "tls" {
 		td := &tls.Dialer{NetDialer: dialer, Config: tlsCfg}
 		conn, err = td.DialContext(ctx, "tcp", endereco)
@@ -212,7 +252,7 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	if err := cli.Mail(e.remetenteAddr); err != nil {
 		return fmt.Errorf("email smtp MAIL FROM: %w", err)
 	}
-	if err := cli.Rcpt(msg.Para); err != nil {
+	if err := cli.Rcpt(dest); err != nil {
 		return fmt.Errorf("email smtp RCPT TO: %w", err)
 	}
 	w, err := cli.Data()
@@ -221,7 +261,7 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	}
 	textoNorm := strings.ReplaceAll(strings.ReplaceAll(msg.Texto, "\r\n", "\n"), "\n", "\r\n")
 	payload := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n",
-		e.remetenteCab, msg.Para, msg.Assunto, textoNorm)
+		e.remetenteCab, dest, msg.Assunto, textoNorm)
 	if _, err := w.Write([]byte(payload)); err != nil {
 		_ = w.Close()
 		return fmt.Errorf("email smtp escrever: %w", err)
@@ -253,6 +293,23 @@ func MontarEmailRecuperacao(nome, para, link string) MensagemEmail {
 		Texto: fmt.Sprintf(
 			"Olá, %s.\n\nRecebemos um pedido para redefinir a senha do seu personagem no Vale dos Ecos. Abra o link abaixo em até 15 minutos (ele vale uma única vez):\n\n%s\n\nAo redefinir a senha, as sessões abertas em navegadores, a chave do agente e os aplicativos conectados são desligados na hora; depois é preciso conectar o agente de novo. Se você não pediu isso, ignore esta mensagem e sua senha continuará igual.",
 			nome, link,
+		),
+	}
+}
+
+// MontarEmailAlertaSeguranca cria um aviso automático para eventos críticos da conta.
+func MontarEmailAlertaSeguranca(nome, para, tituloEvento, detalhe string) MensagemEmail {
+	assunto := strings.NewReplacer("\r", " ", "\n", " ", "\x00", "").Replace("Aviso de segurança: " + tituloEvento + " · Vale dos Ecos")
+	extra := ""
+	if d := strings.TrimSpace(detalhe); d != "" {
+		extra = "\nDetalhe: " + d
+	}
+	return MensagemEmail{
+		Para:    para,
+		Assunto: assunto,
+		Texto: fmt.Sprintf(
+			"Olá, %s.\n\nRegistramos uma alteração de segurança na sua conta do Vale dos Ecos:\nEvento: %s%s\n\nSe foi você, não é preciso fazer nada. Se você não reconhece essa ação, troque sua senha imediatamente, revogue as outras sessões em Perfil → Segurança da conta e confira suas chaves de agente e contas vinculadas.",
+			nome, tituloEvento, extra,
 		),
 	}
 }

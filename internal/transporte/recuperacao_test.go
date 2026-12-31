@@ -88,7 +88,7 @@ func TestEnviadorResendESMTPLocal(t *testing.T) {
 	// Resend HTTP mockado.
 	var authRecebido string
 	var payload map[string]any
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authRecebido = r.Header.Get("Authorization")
 		_ = json.NewDecoder(r.Body).Decode(&payload)
 		w.WriteHeader(200)
