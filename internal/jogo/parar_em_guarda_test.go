@@ -266,3 +266,22 @@ func TestPararPeloAgenteRecuaDoArqueiro(t *testing.T) {
 		t.Error("ficou parado levando flecha")
 	}
 }
+
+func TestPararPeloAgenteEmLugarSeguroNaoGastaComida(t *testing.T) {
+	w := novoMundo(t)
+	p := w.jogador("Vila")
+	w.mundo.IniciarPlano(p, plano([]Passo{{Acao: "esperar", Segundos: ptrInt(60)}}), "agente")
+	p.D.Mochila = map[string]int{"dourado_assado": 5}
+	w.mundo.PararPeloAgente(p)
+	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.35
+	vida := p.D.Vida
+	p.AgenteEm = w.mundo.Agora // sem agente por perto ele sairia do vale
+	w.avancar(20)
+	if p.D.Mochila["dourado_assado"] != 5 || p.D.Vida <= vida || p.Fuga {
+		t.Errorf("comida %d, vida %.0f -> %.0f, fuga=%v", p.D.Mochila["dourado_assado"], vida, p.D.Vida, p.Fuga)
+	}
+	w.mundo.Retomar(p)
+	if p.EmGuarda {
+		t.Error("devolver o controle encerra a guarda")
+	}
+}
