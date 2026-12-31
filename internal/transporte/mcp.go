@@ -743,7 +743,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		if p == nil {
 			panic(errSemPersonagem)
 		}
-		p.AgenteEm = mundo.Agora
+		mundo.AgenteAgiu(p)
 		return p
 	}
 	// verEu atende leituras sem materializar personagem offline nem alterar AgenteEm quando o token é só vale:ler.
@@ -1417,7 +1417,7 @@ func (m *Mcp) toolConquistasRanking(args map[string]any, conta int64, somenteLei
 			mundo.Destravar()
 			return erroMCP(errSemPersonagem.Error())
 		}
-		p.AgenteEm = mundo.Agora
+		mundo.AgenteAgiu(p)
 		contaID = p.D.ID
 	}
 	agora, moradores := mundo.SnapshotMoradores()
@@ -1485,7 +1485,7 @@ func (m *Mcp) toolEventosRanking(args map[string]any, conta int64, somenteLeitur
 			mundo.Destravar()
 			return erroMCP(errSemPersonagem.Error())
 		}
-		p.AgenteEm = mundo.Agora
+		mundo.AgenteAgiu(p)
 		contaID = p.D.ID
 	}
 	mundo.Destravar()
@@ -1508,7 +1508,7 @@ func (m *Mcp) toolEventosResultados(conta int64, somenteLeitura bool) toolResult
 	} else {
 		p = mundo.Entrar(conta)
 		if p != nil {
-			p.AgenteEm = mundo.Agora
+			mundo.AgenteAgiu(p)
 		}
 	}
 	if p == nil {
@@ -1555,7 +1555,7 @@ func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64, so
 				mundo.Destravar()
 				return erroMCP(errSemPersonagem.Error())
 			}
-			p.AgenteEm = mundo.Agora
+			mundo.AgenteAgiu(p)
 			contaID = p.D.ID
 		}
 		agora := mundo.Agora
@@ -1650,7 +1650,7 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, somenteLeitura bool
 				semPersonagem = true
 				return
 			}
-			p.AgenteEm = mundo.Agora
+			mundo.AgenteAgiu(p)
 			m.cursoresEm[p.D.ID] = time.Now().UnixMilli()
 		}
 		cursor := m.cursores[p.D.ID]
@@ -1754,7 +1754,7 @@ func (m *Mcp) toolAguardar(args map[string]any, conta int64, somenteLeitura bool
 				b = &jogo.Balanco{Desde: mundo.Agora}
 			}
 		} else {
-			p.AgenteEm = mundo.Agora
+			mundo.AgenteAgiu(p)
 			b = mundo.TomarBalanco(p)
 		}
 		seg := int64(math.Round(float64(mundo.Agora-b.Desde) / 1000))
