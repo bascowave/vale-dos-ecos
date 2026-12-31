@@ -158,3 +158,111 @@ func TestPararPeloAgenteDianteDoGuardiao(t *testing.T) {
 		t.Errorf("caiu mesmo com os instintos: poções=%d", p.D.Mochila["pocao_vida"])
 	}
 }
+
+// Num bando, o último agressor pode estar a 3 casas, sem vaga para chegar, enquanto os outros batem de perto.
+func TestPararPeloAgenteCercadoRevidaQuemEstaPerto(t *testing.T) {
+	w, p := pararNaLuta(t, "lobo", 0.6, func(m *Mundo, p *Jogador) {
+		longe := p.Agressor
+		porEntidade(m, longe, p.X+3, p.Y)
+		for _, c := range m.Criaturas {
+			if c.Tipo == "lobo" && c != longe {
+				porEntidade(m, c, p.X+1, p.Y)
+				c.Vida, c.RenasceEm, c.Alvo = c.VidaMax, 0, p
+				break
+			}
+		}
+		m.PararPeloAgente(p)
+	})
+	w.avancar(float64(TICK) / 1000)
+	if p.Foco == nil || p.Foco.Tipo != "atacar" {
+		t.Fatalf("não revidou quem estava ao lado: foco=%+v fuga=%v", p.Foco, p.Fuga)
+	}
+	alvo := w.mundo.Entidades[p.Foco.ID].GetCorpo()
+	if d := cheb(p.X, p.Y, alvo.X, alvo.Y); d > 1 {
+		t.Errorf("mirou quem está a %d casas", d)
+	}
+}
+
+// Parar um pedido breve devolve o plano que esperava, mas em pausa quando há uma aba aberta: a guarda vale do mesmo jeito.
+func TestPararPeloAgenteComPlanoEmPausa(t *testing.T) {
+	w := novoMundo(t)
+	p := prepararPlanoNaLuta(t, w, "Breve", "agente")
+	w.mundo.Conectar(p)
+	p.D.Interrompido = clonarEstadoPlano(p.D.Plano)
+	p.D.Plano.Breve = true
+	p.D.Instintos = InstintosPadrao
+	p.D.Mochila = map[string]int{"dourado_assado": 5}
+	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.4
+	p.ComerEm, p.LivreEm = 0, 0
+	w.mundo.PararPeloAgente(p)
+	if p.D.Plano == nil || p.D.Plano.Situacao != "pausado" || !p.EmGuarda {
+		t.Fatalf("esperava o plano em pausa e a guarda ligada: %+v guarda=%v", p.D.Plano, p.EmGuarda)
+	}
+	w.avancar(float64(TICK) / 1000)
+	if p.D.Mochila["dourado_assado"] != 4 {
+		t.Error("não se curou com o plano em pausa")
+	}
+	w.mundo.Tomar(p)
+	if p.EmGuarda {
+		t.Error("assumir encerra a guarda")
+	}
+}
+
+// Parar pela tela durante um recuo não deixa a fuga marcada.
+func TestPararPeloHumanoLimpaARetirada(t *testing.T) {
+	w, p := pararNaLuta(t, "lobo", 0.6, pararAgente)
+	p.Fuga = true
+	w.mundo.Parar(p)
+	if p.Fuga || p.EmGuarda {
+		t.Errorf("fuga=%v guarda=%v", p.Fuga, p.EmGuarda)
+	}
+}
+
+// Parado num bando de lobos, ele luta ou vai embora: não fica comendo sem revidar.
+func TestPararPeloAgenteNoBandoNaoSoCome(t *testing.T) {
+	w, p := pararNaLuta(t, "lobo", 1, func(m *Mundo, p *Jogador) {
+		p.D.XP[PericiaCombate] = XpDoNivel(9)
+		p.D.Mochila = map[string]int{"dourado_assado": 100}
+		n := 0
+		for _, c := range m.Criaturas {
+			if c.Tipo != "lobo" || n == 6 {
+				continue
+			}
+			d := [][2]int{{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {2, 2}, {-2, -2}}[n]
+			n++
+			if x, y := p.X+d[0], p.Y+d[1]; m.Mapa.Livre(x, y) {
+				porEntidade(m, c, x, y)
+				c.OrigemX, c.OrigemY = x, y
+				c.Vida, c.RenasceEm, c.Alvo = c.VidaMax, 0, p
+			}
+		}
+		m.PararPeloAgente(p)
+	})
+	xp := p.D.XP[PericiaCombate]
+	w.avancar(180, func() bool { p.AgenteEm = w.mundo.Agora; return p.RenasceEm != 0 })
+	if p.D.XP[PericiaCombate] == xp && !w.mundo.Mapa.Seguro(p.X, p.Y) && p.RenasceEm == 0 {
+		t.Errorf("nem lutou nem saiu: comida %d", p.D.Mochila["dourado_assado"])
+	}
+	t.Logf("comida %d, XP +%d, seguro=%v, caiu=%v", p.D.Mochila["dourado_assado"], p.D.XP[PericiaCombate]-xp, w.mundo.Mapa.Seguro(p.X, p.Y), p.RenasceEm != 0)
+}
+
+// Quem atira de longe não chega a 2 casas: parado, o Eco só apanharia.
+func TestPararPeloAgenteRecuaDoArqueiro(t *testing.T) {
+	w, p := pararNaLuta(t, "arqueiro", 1, func(m *Mundo, p *Jogador) {
+		a := p.Agressor
+		for _, d := range [][2]int{{4, 0}, {-4, 0}, {0, 4}, {0, -4}} {
+			if m.Mapa.Livre(p.X+d[0], p.Y+d[1]) && m.Mapa.LinhaLivre(p.X+d[0], p.Y+d[1], p.X, p.Y) {
+				porEntidade(m, a, p.X+d[0], p.Y+d[1])
+				break
+			}
+		}
+		if cheb(p.X, p.Y, a.X, a.Y) != 4 {
+			t.Fatal("sem linha livre para o arqueiro")
+		}
+		m.PararPeloAgente(p)
+	})
+	w.avancar(float64(TICK) / 1000)
+	if !p.Fuga {
+		t.Error("ficou parado levando flecha")
+	}
+}

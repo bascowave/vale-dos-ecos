@@ -2981,6 +2981,7 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 // Parar interrompe o que estiver em curso.
 func (m *Mundo) Parar(p *Jogador) {
 	p.EmGuarda = false
+	p.Fuga = false
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil
@@ -2994,27 +2995,56 @@ func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
 	emPerigo = p.RenasceEm == 0 && (p.Agressor != nil || p.Fuga)
 	recuava := p.Fuga
 	m.Parar(p)
-	if p.D.Plano == nil { // senão o plano que esperava voltou, e quem cuida é ele
+	if e := p.D.Plano; e == nil || e.Situacao != "rodando" { // senão o plano que esperava voltou, e quem cuida é ele
 		p.EmGuarda = true
 		p.Fuga = recuava
 	}
 	return emPerigo
 }
 
-// guardar é o passo de quem o agente parou. Quem os instintos não enfrentam não fica batendo num alvo parado.
+// guardar é o passo de quem o agente parou. Os instintos só olham o último agressor, que num bando pode estar longe
+// enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não enfrenta, ou atira de longe, recua.
 func (m *Mundo) guardar(p *Jogador) bool {
+	perigo := false
+	if p.SalaID == SalaMundo && !p.Fuga {
+		perto, dist := p.Agressor, 3
+		if perto != nil {
+			dist = cheb(p.X, p.Y, perto.X, perto.Y)
+			perigo = !m.enfrenta(p, perto)
+		}
+		flechas := false
+		for _, e := range m.Vizinhos(p.X, p.Y, 6, 6) {
+			c, ok := e.(*CriaturaViva)
+			if !ok || c.Alvo != p || c.RenasceEm != 0 || !m.podeSofrer(c, p) {
+				continue
+			}
+			d := cheb(p.X, p.Y, c.X, c.Y)
+			if d <= 2 && !m.enfrenta(p, c) {
+				perigo = true
+			}
+			if dist > 2 && d <= 2 {
+				perto, dist = c, d
+			}
+			if def, _ := Ficha(c.Tipo); d > 2 && def.Alcance >= d {
+				flechas = true
+			}
+		}
+		p.Agressor = perto
+		perigo = perigo || (flechas && dist > 2)
+		perigo = perigo || (perto != nil && !p.D.Instintos.Revidar)
+	}
 	if m.instintos(p) {
 		return true
 	}
-	a := p.Agressor
-	if p.SalaID != SalaMundo || a == nil || p.Foco != nil || m.Mapa.Seguro(p.X, p.Y) || (p.D.Instintos.Revidar && m.enfrenta(p, a)) {
+	if !perigo || m.Mapa.Seguro(p.X, p.Y) {
 		return false
 	}
 	p.Fuga = true
+	p.Foco = nil
 	p.Rota = nil
 	m.largar(p)
 	m.Evento(p, "fuga", "Parado, mas em perigo: recuando para a vila.")
-	MarcarEuSujo(p, EuFlags)
+	MarcarEuSujo(p, EuFlags|EuAlvo)
 	return true
 }
 
@@ -3795,7 +3825,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	if rodando && m.instintos(p) {
 		return
 	}
-	if p.EmGuarda && p.D.Plano == nil && m.guardar(p) {
+	if p.EmGuarda && !rodando && m.guardar(p) {
 		return
 	}
 	if p.Foco != nil {
