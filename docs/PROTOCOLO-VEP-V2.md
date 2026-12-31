@@ -190,7 +190,7 @@ O estado pessoal `eu` é dividido entre dados de alta frequência (binários) e 
 - bit 5 (`0x0020`): `chao` — `count:uvarint` + `[i:wire_id, x:u8, y:u8, item_idx:u16_le, n:uvarint, resta:uvarint]`
 - bit 6 (`0x0040`): `alvo:wire_id` (`0 = null`)
 - bit 7 (`0x0080`): `progresso` — `ativo:u8` + se `ativo != 0`: `[resta:uvarint, dur:uvarint]`
-- bit 8 (`0x0100`): `flags:u8` (`bit0=caido`, `bit1=veneno`, `bit2=fuga`, `bit3=assumido`, `bit4=agente`, `bit5=agenteVivo`)
+- bit 8 (`0x0100`): `flags:u8` (`bit0=caido`, `bit1=veneno`, `bit2=fuga`, `bit3=assumido`, `bit4=agente`, `bit5=agenteVivo`, `bit6=guarda`)
 - bit 15 (`0x8000`): `has_ext` (`[ext_len:uvarint][tlv_bytes]`, pulado se desconhecido)
 
 **`eu_cold` (`OP_JSON_COLD`, `{"t":"eu_cold", ...}`):**

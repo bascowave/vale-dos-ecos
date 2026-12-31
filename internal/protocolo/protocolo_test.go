@@ -278,6 +278,9 @@ func TestVetoresOuro(t *testing.T) {
 				if tf.EuHot == nil || tf.EuHot.Ouro != 300 || FormatWireID(tf.EuHot.Alvo) != "c0" || !tf.EuHot.ProgAtivo || tf.EuHot.ProgResta != 200 || tf.EuHot.ProgDur != 300 {
 					t.Fatalf("euHot inesperado: %+v", tf.EuHot)
 				}
+				if tf.EuHot.Flags != EuFlagCaido|EuFlagAssumido|EuFlagAgenteVivo|EuFlagGuarda {
+					t.Fatalf("flags inesperadas: %#x", tf.EuHot.Flags)
+				}
 				if U16ParaDesgaste(tf.EuHot.Desgaste[0].Val100) != 42.5 || tf.EuHot.Desgaste[1].Val100 != DesgasteRemover {
 					t.Fatalf("desgaste inesperado: %+v", tf.EuHot.Desgaste)
 				}

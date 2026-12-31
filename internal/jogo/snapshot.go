@@ -539,7 +539,7 @@ func (m *Mundo) CapturarQuadro(dst *QuadroSnap) {
 					VidaMax:   vMax,
 					Ouro:      v.D.Ouro,
 					Alvo:      alvo,
-					Flags:     v.FlagsBitmask(m.Agora),
+					Flags:     m.flagsDe(v),
 					Progresso: prog,
 					TemPlano:  v.D.Plano != nil,
 				}

@@ -1112,7 +1112,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 		p.grupoID = m.Grupos.GrupoID(conta)
 	}
 	p.ultimoControle = m.Controle(p)
-	p.ultimasFlags = p.FlagsBitmask(m.Agora)
+	p.ultimasFlags = m.flagsDe(p)
 	m.retomarSessao(p)
 	m.Contratos.Renovar(p)
 	m.Jogadores[conta] = p
@@ -2354,6 +2354,28 @@ func (m *Mundo) Tomar(p *Jogador) {
 	p.Direcao = nil
 }
 
+// mochilaCheia avisa quem mandou pegar algo sem ter onde pôr.
+func (m *Mundo) mochilaCheia(p *Jogador) bool {
+	if m.Espaco(p) > 0 {
+		return false
+	}
+	m.Evento(p, "aviso", "A mochila está cheia.")
+	return true
+}
+
+// ordenar assume para cumprir um clique e devolve o que chamar se o jogo recusar a ordem: sem nada para fazer,
+// quem estava em guarda continua nela, e quem recuava continua recuando.
+func (m *Mundo) ordenar(p *Jogador) (recusada func()) {
+	guarda, recuava := p.EmGuarda, p.Fuga
+	m.assumir(p)
+	p.Direcao = nil
+	return func() {
+		if guarda {
+			p.EmGuarda, p.Fuga = true, recuava
+		}
+	}
+}
+
 func (m *Mundo) largar(p *Jogador) {
 	if p.Progresso != nil {
 		p.Progresso = nil
@@ -2387,16 +2409,17 @@ func (m *Mundo) IrPara(p *Jogador, x, y int) {
 	if p.RenasceEm != 0 || !m.Mapa.Dentro(x, y) {
 		return
 	}
-	m.assumir(p)
-	p.Direcao = nil
+	recusada := m.ordenar(p)
 	m.Primeiro(p, "andar")
 	extra := 1
 	if m.Mapa.Livre(x, y) {
 		extra = 0
 	}
-	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); rota != nil {
+	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); len(rota) > 0 {
 		p.Rota = rota
 		p.RotaPara = "manual"
+	} else {
+		recusada()
 	}
 }
 
@@ -2407,8 +2430,11 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 	}
 	for _, s := range p.D.Chao {
 		if "s"+strconv.Itoa(s.ID) == id {
-			m.assumir(p)
-			p.Direcao = nil
+			recusada := m.ordenar(p)
+			if m.mochilaCheia(p) {
+				recusada()
+				return
+			}
 			p.Foco = &Foco{Tipo: "pegar", ID: id}
 			return
 		}
@@ -2421,16 +2447,17 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 	if c.Classe == "j" {
 		return
 	}
-	m.assumir(p)
-	p.Direcao = nil
+	recusada := m.ordenar(p)
 	if cc, ok := e.(*CriaturaViva); ok && cc.Evento != "" {
 		pal := m.palcoDe(cc)
 		if pal == nil {
 			m.Evento(p, "aviso", "Os eventos estão desligados neste servidor.")
+			recusada()
 			return
 		}
 		if r := pal.EntrarNaLuta(p, cc.Evento); !r.Ok {
 			m.Evento(p, "aviso", r.Erro)
+			recusada()
 			return
 		}
 	}
@@ -2438,6 +2465,11 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 		r := RECURSOS[e.(*NoRecurso).Tipo]
 		if m.Nivel(p, r.Pericia) < r.Nivel {
 			m.Evento(p, "aviso", fmt.Sprintf("%s exige %s nível %d.", r.Nome, PERICIAS[string(r.Pericia)], r.Nivel))
+			recusada()
+			return
+		}
+		if m.mochilaCheia(p) {
+			recusada()
 			return
 		}
 		p.Foco = &Foco{Tipo: "coletar", ID: id}
@@ -3054,6 +3086,23 @@ func (m *Mundo) guardar(p *Jogador) bool {
 	m.Evento(p, "fuga", "Parado, mas em perigo: recuando para a vila.")
 	MarcarEuSujo(p, EuFlags|EuAlvo)
 	return true
+}
+
+// SeDefende diz se a guarda está valendo agora: sem plano rodando, de pé e fora de lugar seguro.
+func (m *Mundo) SeDefende(p *Jogador) bool {
+	if !p.EmGuarda || p.RenasceEm != 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
+		return false
+	}
+	return p.SalaID != SalaMundo || !m.Mapa.Seguro(p.X, p.Y)
+}
+
+// flagsDe junta às marcas do personagem a que depende do lugar.
+func (m *Mundo) flagsDe(p *Jogador) uint8 {
+	f := p.FlagsBitmask(m.Agora)
+	if m.SeDefende(p) {
+		f |= FlagGuarda
+	}
+	return f
 }
 
 // enfrenta diz se o nível do agressor deixa os instintos revidarem.
@@ -3703,7 +3752,7 @@ func (m *Mundo) sincronizarEstadoJogador(p *Jogador) {
 		p.EuSujo |= EuAlvo
 		p.Sujo = true
 	}
-	if fl := p.FlagsBitmask(m.Agora); fl != p.ultimasFlags {
+	if fl := m.flagsDe(p); fl != p.ultimasFlags {
 		p.ultimasFlags = fl
 		p.EuSujo |= EuFlags
 		p.Sujo = true

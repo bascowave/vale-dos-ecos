@@ -2807,7 +2807,7 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 		"agenteGastoHora":    w.AgenteGastoNaHora(p),
 		"agenteVivo":         p.AgenteEm > 0 && w.Agora-p.AgenteEm < 60_000,
 		"assumido":   p.Assumido, "pensamento": pensamento, "caido": p.RenasceEm > 0,
-		"fuga": p.Fuga, "chao": chao, "progresso": progresso, "alvo": alvo,
+		"fuga": p.Fuga, "guarda": w.SeDefende(p), "chao": chao, "progresso": progresso, "alvo": alvo,
 		"contratos": r.contratosDe(p), "renova": int(math.Ceil(float64(renoEm) / 60_000)),
 		"contratosHoje": contratosHoje, "contratosGrandesHoje": contratosGrandesHoje,
 		"revanchesHoje": w.Desafios.RevanchesHoje(p),

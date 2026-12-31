@@ -166,7 +166,7 @@
         "5": "chao: count:uvarint + [i:wire_id, x:u8, y:u8, item_idx:u16_le, n:uvarint, resta:uvarint]",
         "6": "alvo (wire_id, 0=null)",
         "7": "progresso: ativo:u8 + if ativo!=0 [resta:uvarint, dur:uvarint]",
-        "8": "flags:u8 (bit0=caido, bit1=veneno, bit2=fuga, bit3=assumido, bit4=agente, bit5=agenteVivo)",
+        "8": "flags:u8 (bit0=caido, bit1=veneno, bit2=fuga, bit3=assumido, bit4=agente, bit5=agenteVivo, bit6=guarda)",
         "15": "has_ext ([ext_len:uvarint][tlv_bytes], skipped if unknown)"
       }
     },
