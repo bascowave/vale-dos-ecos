@@ -211,6 +211,8 @@ type EstadoPlano struct {
 	CuraFracaDita bool `json:"curaFracaDita,omitempty"`
 	// SalaMasmorra guarda a sala em curso durante um passo "masmorra".
 	SalaMasmorra uint32 `json:"salaMasmorra,omitempty"`
+	// SalaEm é quando o Eco entrou nessa sala: depois de um reinício, diz se a vitória dela chegou a ser gravada.
+	SalaEm int64 `json:"salaEm,omitempty"`
 }
 
 func (e *EstadoPlano) anotarPendencia(texto string) {

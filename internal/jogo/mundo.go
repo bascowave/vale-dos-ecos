@@ -1075,6 +1075,8 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	} else if e := m.Masmorra.Saida(d.X, d.Y); e != nil { // saiu do jogo lá dentro: volta na entrada
 		d.X, d.Y = e.X, e.Y
 	}
+	d.Plano.perderSala()
+	d.Interrompido.perderSala()
 	var soltaEm int64
 	if d.Plano != nil && (d.Plano.Situacao == "pausado" || d.Plano.Pausar) {
 		soltaEm = m.Agora + voltaDoHumano
@@ -4955,7 +4957,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.FeitoAntes = 0
 	e.SemAlvoDesde = nil
 	e.Ocorrencia = ""
-	e.SalaMasmorra = 0
+	e.SalaMasmorra, e.SalaEm = 0, 0
 	e.FugasNoEvento = 0
 	e.CuraFracaDita = false
 	e.Indice++
