@@ -468,7 +468,7 @@ func (m *Mapa) gerar(seed uint32) {
 	m.Estruturas[len(m.Estruturas)-1].Servico = "mercadora"
 	m.Estruturas[len(m.Estruturas)-1].Papel = "Mercadora"
 	m.Estruturas[len(m.Estruturas)-1].Saudacao = "Hoje pago isto. Amanhã, talvez outra coisa. Leva um pão?"
-	m.Estruturas[len(m.Estruturas)-1].Aparencia = Aparencia{1, 4, 6, 0, 0, 0, 2, 1, 1}
+	m.Estruturas[len(m.Estruturas)-1].Aparencia = Aparencia{1, 4, 6, 0, 0, 0, 2, 1, 1, 0}
 	estrutura("e_forja", "forja", "Forja", 74, 80)
 	estrutura("e_bancada", "bancada", "Bancada", 75, 84)
 	estrutura("e_fogueira", "fogueira", "Fogueira", 80, 79)

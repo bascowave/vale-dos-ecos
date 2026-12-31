@@ -232,6 +232,20 @@ func TestAparenciaCorDetalheApelidosECodigo(t *testing.T) {
 		t.Fatalf("DecodificarVisualCodigo chave=valor: ok=%v val=%v", ok, decKV)
 	}
 
+	decHash, ok := DecodificarVisualCodigo("#visual=" + cod)
+	if !ok || !igualStringsAparencia(decHash, orig) {
+		t.Fatalf("DecodificarVisualCodigo(#visual=...): ok=%v val=%v", ok, decHash)
+	}
+	if _, ok := ValidarAparenciaMapa(map[string]any{"-cor-detalhe-": "turquesa"}); ok {
+		t.Fatalf("ValidarAparenciaMapa deveria rejeitar -cor-detalhe-")
+	}
+	if ap, ok := ValidarAparenciaMapa(map[string]any{"traje": "tu\u0301nica", "cor_detalhe": "turquesa"}); !ok || ap[6] != 0 || ap[9] != 9 {
+		t.Fatalf("ValidarAparenciaMapa NFD falhou: ok=%v ap=%v", ok, ap)
+	}
+	if _, ok := ValidarAparenciaMapa(map[string]any{"corDetalhe": 1e30}); ok {
+		t.Fatalf("ValidarAparenciaMapa deveria rejeitar 1e30")
+	}
+
 	invalidos := []string{
 		"",
 		"   ",

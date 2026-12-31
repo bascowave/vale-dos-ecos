@@ -60,13 +60,17 @@ const lerRascunho = () => {
     return { ...r, a: normalizarAparencia(r.a) };
   } catch { return null; }
 };
+const apEnvio = a => (a.length === 10 && a[9] === 0 ? a.slice(0, 9) : a);
 function criarBotaoCopiarLink(obterAparencia) {
-  let timer = 0;
+  let timer = 0, fechado = false;
   const btn = el('button', {
     type: 'button',
     class: 'fino',
     onclick: async () => {
-      const url = `${location.origin}${location.pathname}#visual=${codificarVisualLink(obterAparencia())}`;
+      const base = location.origin && location.origin !== 'null'
+        ? `${location.origin}${location.pathname}`
+        : location.href.split(/[?#]/)[0];
+      const url = `${base}#visual=${codificarVisualLink(obterAparencia())}`;
       let copiado = false;
       try {
         if (navigator.clipboard?.writeText) {
@@ -74,15 +78,18 @@ function criarBotaoCopiarLink(obterAparencia) {
           copiado = true;
         }
       } catch { copiado = false; }
+      if (fechado) return;
       if (!copiado) window.prompt('Copie o link do visual:', url);
       else {
         btn.textContent = 'Link copiado!';
+        const dito = document.querySelector('#dito');
+        if (dito) dito.textContent = 'Link do visual copiado.';
         clearTimeout(timer);
-        timer = setTimeout(() => { btn.textContent = 'Copiar link do visual'; }, 2000);
+        timer = setTimeout(() => { if (!fechado) btn.textContent = 'Copiar link do visual'; }, 2000);
       }
     },
   }, 'Copiar link do visual');
-  return { btn, limpar: () => clearTimeout(timer) };
+  return { btn, limpar: () => { fechado = true; clearTimeout(timer); } };
 }
 /** As abas com todas as opções de visual. `aoMudar(a)` é chamado a cada escolha. */
 function montarAjustes(inicial, { equipado, aoMudar = () => {} } = {}) {
@@ -125,10 +132,9 @@ function montarAjustes(inicial, { equipado, aoMudar = () => {} } = {}) {
   const sortearEstilo = () => {
     const novo = sortear();
     if (manterCores) {
-      const mem = lerMemoriaCores();
       for (const c of CANAIS_COR) {
         const idx = CAMPOS.indexOf(c);
-        novo[idx] = mem[c] !== undefined ? mem[c] : a[idx];
+        novo[idx] = a[idx];
       }
     }
     a = novo;
@@ -165,8 +171,8 @@ export function abrirCriador({ aparencia, equipado, salvar }) {
  */
 export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo = false, inicialVisual = null, criar, aoMudar, aoConcluir, aoVoltar }) {
   const rascunho = lerRascunho(), portal = document.querySelector('#portal'); nome ||= rascunho?.nome ?? '';
-  const visualLink = inicialVisual ? normalizarAparencia(inicialVisual) : decodificarVisualLink(location.hash || location.search);
-  const visualInicial = visualLink ?? aplicarMemoriaCores(rascunho?.a ?? sortear());
+  const visualLink = inicialVisual ? normalizarAparencia(inicialVisual) : (decodificarVisualLink(location.hash) ?? decodificarVisualLink(location.search));
+  const visualInicial = visualLink ?? (rascunho?.a ? normalizarAparencia(rascunho.a) : aplicarMemoriaCores(sortear()));
   const modoSocial = !!social;
   let passo = 0, feito = false, enviando = false, respCriar = null;
   const cNome = el('input', { id: 'novo-nome', name: 'username', autocomplete: 'username', autocapitalize: 'none', required: true, minLength: 3, maxLength: 16, pattern: '\\p{L}[\\p{L}\\p{N}_]{2,15}', title: 'De 3 a 16 letras, números ou _, começando por letra', spellcheck: false, value: nome, oninput: () => { cNome.removeAttribute('aria-invalid'); mudou(); } }); cNome.setAttribute('aria-describedby', 'dica-nome registro-erro');
@@ -200,8 +206,8 @@ export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo
     try {
       const emailCad = cEmail ? cEmail.value.trim() : '';
       const payload = modoSocial
-        ? { nome: quem, aparencia: ajustes.valor(), cadastro: social.cadastro }
-        : { nome: quem, senha: cSenha.value, aparencia: ajustes.valor(), ...(emailCad ? { email: emailCad } : {}) };
+        ? { nome: quem, aparencia: apEnvio(ajustes.valor()), cadastro: social.cadastro }
+        : { nome: quem, senha: cSenha.value, aparencia: apEnvio(ajustes.valor()), ...(emailCad ? { email: emailCad } : {}) };
       respCriar = await criar(payload); feito = true;
     } catch (x) {
       erro.textContent = x.message; pronto.textContent = 'Entrar no vale';
@@ -216,7 +222,12 @@ export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo
     enviando = false; voltar.disabled = false; if (feito) { if (cSenha) cSenha.value = ''; aoConcluir(quem, respCriar); }
   } }, passos, titulo, avisoSocial, visual, conta, erro, el('div', { class: 'acoes' }, voltar, pronto)));
   if (cSenha) cuidarDaSenha(cSenha, olho, caps);
-  const guardar = () => { if (feito) sessionStorage.removeItem(RASCUNHO); else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() })); };
+  const guardar = () => {
+    try {
+      if (feito) sessionStorage.removeItem(RASCUNHO);
+      else sessionStorage.setItem(RASCUNHO, JSON.stringify({ nome: cNome.value.trim(), a: ajustes.valor() }));
+    } catch { /* modo privado ou cota cheia */ }
+  };
   const tecla = e => { if (e.key === 'Escape' && !feito && !enviando) voltar.click(); };
   function tirar() { copiarLink.limpar(); ajustes.limpar(); guardar(); removeEventListener('pagehide', guardar); secao.removeEventListener('keydown', tecla); secao.remove(); document.body.classList.remove('registrando'); }
   function fechar() { tirar(); aoVoltar(); }

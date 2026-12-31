@@ -187,6 +187,18 @@ func TestServidorIntegracao(t *testing.T) {
 		if _, ok := aparenciaDoJSON(map[string]any{"cor_detalhe": "turquesa"}); !ok {
 			t.Fatalf("apelido único válido deveria ser aceito")
 		}
+		if _, ok := aparenciaDoJSON(map[string]any{"-cor-detalhe-": "turquesa"}); ok {
+			t.Fatalf("chave com hífens externos não deve passar validação")
+		}
+		if ap, ok := aparenciaDoJSON(map[string]any{"traje": "tu\u0301nica"}); !ok || (*ap)[6] != 0 {
+			t.Fatalf("NFD válido deveria ser aceito: ok=%v ap=%v", ok, ap)
+		}
+		if _, ok := aparenciaDoJSON(map[string]any{"corDetalhe": 1e30}); ok {
+			t.Fatalf("float fora de faixa 1e30 deve ser rejeitado")
+		}
+		if ap, ok := aparenciaDoJSON([]any{1, 2, 3, 4, 5, 0, 1, 2, 3}); !ok || len(*ap) != len(jogo.CAMPOS) || (*ap)[9] != 0 {
+			t.Fatalf("array legado de 9 campos deveria ser aceito: ok=%v ap=%v", ok, ap)
+		}
 		// corpo inválido e método errado
 		req, _ := http.NewRequest("POST", st.http.URL+"/api/registrar", strings.NewReader("{x"))
 		req.Header.Set("Content-Type", "application/json")

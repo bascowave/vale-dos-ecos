@@ -335,6 +335,7 @@ function receber(m) {
       break;
     }
     case 'entrou':
+      if (registro) { registro.tirar(); registro = null; }
       fecharPasseio(false); vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
       quadroRanking.close();
       if (J.id !== m.id) paineis.novoPersonagem();
@@ -1300,14 +1301,21 @@ J.excluirConta = async () => {
 };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
 let registro = null, emailAtivoPortal = false, visualDoLink = null;
+const lerVisualDaUrl = () => decodificarVisualLink(location.hash) ?? decodificarVisualLink(location.search);
+function limparHashVisual() {
+  try {
+    if (decodificarVisualLink(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  } catch { /* sandbox ou iframe restrito */ }
+}
 function abrirCadastroNovo(inicialVisualExplicito = null) {
+  if (registro) return;
   baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
   let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
-  const inicialVisual = inicialVisualExplicito ?? visualDoLink ?? decodificarVisualLink(location.hash || location.search);
+  const inicialVisual = inicialVisualExplicito ?? visualDoLink ?? lerVisualDaUrl();
   registro = abrirRegistro({
     nome, senha, emailAtivo: emailAtivoPortal, inicialVisual, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
-    aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
+    aoVoltar: () => { registro = null; visualDoLink = null; limparHashVisual(); vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
 }
@@ -1351,7 +1359,11 @@ quadroRanking.addEventListener('close', () => {
   if (!J.id) $(passeando() ? '#voltar-entrada' : '.ir-ranking').focus({ preventScroll: true });
 });
 addEventListener('popstate', rankingPeloEndereco);
-addEventListener('hashchange', rankingPeloEndereco);
+addEventListener('hashchange', () => {
+  rankingPeloEndereco();
+  const v = decodificarVisualLink(location.hash);
+  if (v) visualDoLink = v;
+});
 $('#voltar-entrada').addEventListener('click', () => fecharPasseio());
 $('#rever').addEventListener('click', () => {
   const rolagem = $('#portal').scrollTop; // a introdução desmonta a página e a rolagem se perde
@@ -1360,7 +1372,15 @@ $('#rever').addEventListener('click', () => {
 J.mudarVisual = () => {
   const base = visualDoLink ?? J.eu.aparencia;
   visualDoLink = null;
-  abrirCriador({ aparencia: base, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
+  limparHashVisual();
+  abrirCriador({
+    aparencia: base,
+    equipado: J.eu.equipado,
+    salvar: a => {
+      if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.');
+      enviar({ t: 'personalizar', aparencia: a.length === 10 && a[9] === 0 ? a.slice(0, 9) : a });
+    },
+  });
 };
 const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
@@ -1428,7 +1448,7 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
   fecharPasseio(false);
   let antes = ''; $('#acesso-erro').textContent = '';
-  const inicialVisual = visualDoLink ?? decodificarVisualLink(location.hash || location.search);
+  const inicialVisual = visualDoLink ?? lerVisualDaUrl();
   registro = abrirRegistro({
     nome: nomeSugerido || '',
     inicialVisual,
@@ -1440,30 +1460,29 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   });
 }
 async function iniciarPortalSocial() {
-  const linkVisual = decodificarVisualLink(location.hash || location.search);
+  const linkVisual = lerVisualDaUrl();
   if (linkVisual) visualDoLink = linkVisual;
   const ret = lerRetornoSocial();
+  const p = await provedores().catch(() => ({}));
+  const box = $('#acesso-social');
+  if (box && (p.google || p.apple)) {
+    box.replaceChildren(...blocoSocial({
+      google: p.google,
+      apple: p.apple,
+      textoGoogle: 'Continuar com Google',
+      textoApple: 'Continuar com Apple',
+      aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
+      aoApple: () => iniciarApple({ acao: 'entrar' }),
+      aoErro: x => { $('#acesso-erro').textContent = x.message; },
+    }));
+    box.hidden = false;
+  }
+  emailAtivoPortal = !!p.email;
+  const recWrap = $('#link-recuperar-wrap');
+  if (recWrap) recWrap.hidden = !p.email;
   if (linkVisual && !J.dentro && !ret && !registro && location.hash !== '#ranking') {
     abrirCadastroNovo(linkVisual);
   }
-  provedores().then(p => {
-    const box = $('#acesso-social');
-    if (box && (p.google || p.apple)) {
-      box.replaceChildren(...blocoSocial({
-        google: p.google,
-        apple: p.apple,
-        textoGoogle: 'Continuar com Google',
-        textoApple: 'Continuar com Apple',
-        aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
-        aoApple: () => iniciarApple({ acao: 'entrar' }),
-        aoErro: x => { $('#acesso-erro').textContent = x.message; },
-      }));
-      box.hidden = false;
-    }
-    emailAtivoPortal = !!p.email;
-    const recWrap = $('#link-recuperar-wrap');
-    if (recWrap) recWrap.hidden = !p.email;
-  });
   if (!ret) return;
   if (ret.erro) {
     if (J.dentro) avisar(ret.erro, 'ruim');

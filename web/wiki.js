@@ -6,7 +6,7 @@ import { renderizarMapaBase } from './mapa_arte.js';
 import { el } from './dom.js';
 import { busto, desenharPessoa, poseDe } from './personagem.js';
 
-const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1]; // aparência de quem luta nas cenas do bestiário
+const HEROI = [1, 1, 6, 4, 2, 0, 0, 1, 1, 0]; // aparência de quem luta nas cenas do bestiário
 
 const $ = s => document.querySelector(s);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;

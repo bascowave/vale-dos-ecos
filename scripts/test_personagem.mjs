@@ -212,6 +212,23 @@ for (const { ap, eq, q } of amostrasCor) {
   assert.equal(maxDiff, 0, `paridade de cor quebrou (maxDiff=${maxDiff}) em ap=${ap} eq=${JSON.stringify(eq)} q=${q}`);
 }
 
+// ---------- 1b. Fita vermelha preservada com corDetalhe=0 e tingida com corDetalhe>0 ----------
+for (const cab of [7, 8, 10]) {
+  const ap0 = [1, 3, cab, 2, 0, 0, 0, 1, 0, 0];
+  const ap5 = [1, 3, cab, 2, 0, 0, 0, 1, 0, 5];
+  const got0 = montar(ap0, {}, 0);
+  const exp0 = montarMainRef(ap0, {}, 0);
+  for (let i = 0; i < exp0.length; i++) {
+    assert.equal(got0[i], exp0[i], `cabelo ${cab} com corDetalhe=0 deveria ser idêntico à main (idx=${i})`);
+  }
+  const got5 = montar(ap5, {}, 0);
+  let mudou = 0;
+  for (let i = 0; i < got0.length; i += 4) {
+    if (got0[i] !== got5[i] || got0[i + 1] !== got5[i + 1] || got0[i + 2] !== got5[i + 2]) mudou++;
+  }
+  assert.ok(mudou > 0, `cabelo ${cab} com corDetalhe=5 deveria mudar a fita`);
+}
+
 // ---------- 2. Visibilidade da espada em combate_parado e comemorar ----------
 const espadas = ['espada_treino', 'espada_cobre', 'espada_ferro', 'espada_lua', 'espada_estelar', 'espada_eco'];
 const contarDiff = (a, b) => {

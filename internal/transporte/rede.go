@@ -845,124 +845,12 @@ func parseInstintosJSON(v any) (*jogo.Instintos, bool) {
 	}, true
 }
 
-var semAcentoAparencia = strings.NewReplacer(
-	"à", "a", "á", "a", "â", "a", "ã", "a", "ä", "a",
-	"è", "e", "é", "e", "ê", "e", "ë", "e",
-	"ì", "i", "í", "i", "î", "i", "ï", "i",
-	"ò", "o", "ó", "o", "ô", "o", "õ", "o", "ö", "o",
-	"ù", "u", "ú", "u", "û", "u", "ü", "u",
-	"ç", "c", "ñ", "n",
-	"-", " ",
-)
-
-func normAparencia(s string) string {
-	limpo := semAcentoAparencia.Replace(strings.ToLower(strings.TrimSpace(s)))
-	return strings.Join(strings.Fields(limpo), "_")
-}
-
-func inteiroAparencia(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int8:
-		return int(n), true
-	case int16:
-		return int(n), true
-	case int32:
-		return int(n), true
-	case int64:
-		return int(n), true
-	case uint:
-		return int(n), true
-	case uint8:
-		return int(n), true
-	case uint16:
-		return int(n), true
-	case uint32:
-		return int(n), true
-	case uint64:
-		return int(n), true
-	case float32:
-		f := float64(n)
-		if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
-			return 0, false
-		}
-		return int(f), true
-	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
-			return 0, false
-		}
-		return int(n), true
-	case json.Number:
-		f, err := n.Float64()
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
-			return 0, false
-		}
-		return int(f), true
-	}
-	return 0, false
-}
-
-func mapaAparenciaValido(m map[string]any) bool {
-	if len(m) == 0 || len(m) > len(jogo.CAMPOS) {
-		return false
-	}
-	vistos := make([]bool, len(jogo.CAMPOS))
-	for k, raw := range m {
-		if len(k) > 48 {
-			return false
-		}
-		canon := strings.TrimSpace(k)
-		if canon == "" {
-			return false
-		}
-		norm := normAparencia(canon)
-		if mapped, ok := jogo.APELIDOS_CAMPOS[canon]; ok {
-			canon = mapped
-		} else if mapped, ok := jogo.APELIDOS_CAMPOS[norm]; ok {
-			canon = mapped
-		}
-		idx := -1
-		for i, c := range jogo.CAMPOS {
-			if c.Chave == canon || normAparencia(c.Chave) == norm {
-				idx = i
-				canon = c.Chave
-				break
-			}
-		}
-		if idx < 0 || vistos[idx] {
-			return false
-		}
-		vistos[idx] = true
-		limite := jogo.CAMPOS[idx].Opcoes
-		if n, ok := inteiroAparencia(raw); ok {
-			if n < 0 || n >= limite {
-				return false
-			}
-			continue
-		}
-		s, ok := raw.(string)
-		if !ok || len(s) > 48 {
-			return false
-		}
-		opcoes := jogo.APELIDOS_OPCOES[canon]
-		if opcoes == nil {
-			return false
-		}
-		n, ok := opcoes[normAparencia(s)]
-		if !ok || n < 0 || n >= limite {
-			return false
-		}
-	}
-	return true
-}
-
 func aparenciaValida(v any) (*jogo.Aparencia, bool) {
 	if m, ok := v.(map[string]any); ok {
-		if !mapaAparenciaValido(m) {
+		ap, ok := jogo.ValidarAparenciaMapa(m)
+		if !ok {
 			return nil, false
 		}
-		ap := jogo.LerAparenciaMapa(m)
 		return &ap, true
 	}
 	b, err := json.Marshal(v)

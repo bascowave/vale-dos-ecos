@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -171,8 +172,13 @@ func inteiroEstrito(s string) (int, bool) {
 // Chaves desconhecidas e valores inválidos ou fora do limite mantêm 0.
 func LerAparenciaMapa(m map[string]any) Aparencia {
 	out := make(Aparencia, len(CAMPOS))
+	chaves := make([]string, 0, len(m))
+	for k := range m {
+		chaves = append(chaves, k)
+	}
+	sort.Strings(chaves)
 	// Apelidos primeiro, chaves canônicas depois, para precedência determinística.
-	for k, raw := range m {
+	for _, k := range chaves {
 		if _, ehCanon := indiceCampo[k]; ehCanon {
 			continue
 		}
@@ -180,21 +186,51 @@ func LerAparenciaMapa(m map[string]any) Aparencia {
 		if !ok {
 			continue
 		}
-		if v, ok := resolverOpcaoCampo(campo.Chave, raw); ok && v >= 0 && v < campo.Opcoes {
+		if v, ok := resolverOpcaoCampo(campo.Chave, m[k]); ok && v >= 0 && v < campo.Opcoes {
 			out[idx] = v
 		}
 	}
-	for k, raw := range m {
+	for _, k := range chaves {
 		idx, ehCanon := indiceCampo[k]
 		if !ehCanon {
 			continue
 		}
 		campo := CAMPOS[idx]
-		if v, ok := resolverOpcaoCampo(campo.Chave, raw); ok && v >= 0 && v < campo.Opcoes {
+		if v, ok := resolverOpcaoCampo(campo.Chave, m[k]); ok && v >= 0 && v < campo.Opcoes {
 			out[idx] = v
 		}
 	}
 	return out
+}
+
+// ValidarAparenciaMapa valida estritamente um mapa vindo da rede com a mesma normalização (normalJS)
+// usada por LerAparenciaMapa: rejeita chaves desconhecidas, duplicatas/apelidos conflitantes,
+// strings >48 bytes e valores fora dos limites.
+func ValidarAparenciaMapa(m map[string]any) (Aparencia, bool) {
+	if len(m) == 0 || len(m) > len(CAMPOS) {
+		return nil, false
+	}
+	out := make(Aparencia, len(CAMPOS))
+	vistos := make([]bool, len(CAMPOS))
+	for k, raw := range m {
+		if len(k) > 48 {
+			return nil, false
+		}
+		campo, idx, ok := resolverChaveCampo(k)
+		if !ok || vistos[idx] {
+			return nil, false
+		}
+		vistos[idx] = true
+		if s, ehStr := raw.(string); ehStr && len(s) > 48 {
+			return nil, false
+		}
+		n, ok := resolverOpcaoCampo(campo.Chave, raw)
+		if !ok || n < 0 || n >= campo.Opcoes {
+			return nil, false
+		}
+		out[idx] = n
+	}
+	return out, true
 }
 
 // CodificarVisualCodigo normaliza a aparência e retorna o código compartilhável "v1-a.b.c...".
@@ -213,6 +249,11 @@ func DecodificarVisualCodigo(codigo string) (Aparencia, bool) {
 	s := strings.TrimSpace(codigo)
 	if len(s) == 0 || len(s) > 512 {
 		return nil, false
+	}
+	if strings.HasPrefix(s, "#visual=") {
+		s = strings.TrimPrefix(s, "#visual=")
+	} else if strings.HasPrefix(s, "visual=") {
+		s = strings.TrimPrefix(s, "visual=")
 	}
 	if strings.HasPrefix(s, "v1-") {
 		partes := strings.Split(s[3:], ".")
@@ -292,7 +333,7 @@ func antigo(a any) Aparencia {
 	}
 	n := len(antigos)
 	idx := 0
-	if !math.IsInf(f, 0) {
+	if !math.IsInf(f, 0) && math.Abs(f) <= float64(1<<53) {
 		idx = int(f) % n // % do JS trunca para zero
 		if idx < 0 {
 			idx = ((idx % n) + n) % n
@@ -341,6 +382,9 @@ func inteiro(v any) (int, bool) {
 	case int64:
 		return int(n), true
 	case uint:
+		if uint64(n) > uint64(math.MaxInt) {
+			return 0, false
+		}
 		return int(n), true
 	case uint8:
 		return int(n), true
@@ -349,21 +393,24 @@ func inteiro(v any) (int, bool) {
 	case uint32:
 		return int(n), true
 	case uint64:
+		if n > uint64(math.MaxInt) {
+			return 0, false
+		}
 		return int(n), true
 	case float32:
 		f := float64(n)
-		if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+		if math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > float64(1<<53) || f != math.Trunc(f) {
 			return 0, false
 		}
 		return int(f), true
 	case float64:
-		if math.IsNaN(n) || math.IsInf(n, 0) || n != math.Trunc(n) {
+		if math.IsNaN(n) || math.IsInf(n, 0) || math.Abs(n) > float64(1<<53) || n != math.Trunc(n) {
 			return 0, false
 		}
 		return int(n), true
 	case json.Number:
 		f, err := n.Float64()
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > float64(1<<53) || f != math.Trunc(f) {
 			return 0, false
 		}
 		return int(f), true
