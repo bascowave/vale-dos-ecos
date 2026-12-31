@@ -1075,6 +1075,8 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	} else if e := m.Masmorra.Saida(d.X, d.Y); e != nil { // saiu do jogo lá dentro: volta na entrada
 		d.X, d.Y = e.X, e.Y
 	}
+	d.Plano.perderSala()
+	d.Interrompido.perderSala()
 	var soltaEm int64
 	if d.Plano != nil && (d.Plano.Situacao == "pausado" || d.Plano.Pausar) {
 		soltaEm = m.Agora + voltaDoHumano
@@ -1323,6 +1325,16 @@ func (m *Mundo) Conectar(p *Jogador) *Balanco {
 	return a
 }
 
+// AgenteAgiu marca o agente como presente. A presença vai também para a ficha, para um reinício do servidor
+// não confundir um agente ativo com ninguém por perto; a ficha só é regravada depois de 1 minuto.
+func (m *Mundo) AgenteAgiu(p *Jogador) {
+	p.AgenteEm = m.Agora
+	if m.Agora-p.D.UltimaPresenca >= 60_000 {
+		p.D.UltimaPresenca = m.Agora
+		MarcarDBSujo(p)
+	}
+}
+
 // Desconectar avisa que um cliente saiu.
 func (m *Mundo) Desconectar(p *Jogador) {
 	p.Conexoes = maxInt(0, p.Conexoes-1)
@@ -1374,7 +1386,12 @@ func (m *Mundo) podeSair(p *Jogador) bool {
 	if p.D.Plano == nil {
 		return true
 	}
-	if m.Agora-max64i(p.D.UltimaPresenca, p.AgenteEm) < limiteAusencia {
+	visto := max64i(p.D.UltimaPresenca, p.AgenteEm)
+	// Iniciar um plano de agente também é presença: vale para a ficha salva sem a dele.
+	if e := p.D.Plano; e.Origem == "agente" {
+		visto = max64i(visto, e.Inicio)
+	}
+	if m.Agora-visto < limiteAusencia {
 		return false
 	}
 	p.D.Interrompido = nil
@@ -4963,7 +4980,7 @@ func (m *Mundo) proximoPasso(p *Jogador) {
 	e.FeitoAntes = 0
 	e.SemAlvoDesde = nil
 	e.Ocorrencia = ""
-	e.SalaMasmorra = 0
+	e.SalaMasmorra, e.SalaEm = 0, 0
 	e.FugasNoEvento = 0
 	e.CuraFracaDita = false
 	e.Indice++

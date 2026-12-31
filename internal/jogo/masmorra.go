@@ -880,6 +880,38 @@ func LinhaDeMasmorras(m *Mundo, p *Jogador) string {
 		d.PremiosRestantes, d.PremiosLimite, strings.Join(partes, "; "), extra)
 }
 
+// salaPerdida marca, no plano que voltou do banco, que ele estava numa sala que já não existe: as salas vivem só na
+// memória. Guardar o número antigo não serve, porque a contagem recomeça e outra sala pode ganhar o mesmo.
+const salaPerdida = ^uint32(0)
+
+func (e *EstadoPlano) perderSala() {
+	if e != nil && e.SalaMasmorra != 0 {
+		e.SalaMasmorra = salaPerdida
+	}
+}
+
+// voltarDaSalaPerdida decide o passo "masmorra" que o reinício do servidor interrompeu. Se a vitória já estava gravada,
+// o passo conta como feito: lutar de novo gastaria outro prêmio do dia. Senão o Eco tenta outra vez, desde a porta.
+func (m *Mundo) voltarDaSalaPerdida(p *Jogador, e *EstadoPlano, q *ModeloMasmorra) {
+	venceu := false
+	if e.SalaEm != 0 { // planos salvos antes de este campo existir só podem tentar de novo
+		var err error
+		if venceu, err = m.Banco.VenceuMasmorraDesde(p.D.ID, q.ID, e.SalaEm); err != nil {
+			m.Falhas++
+			p.EsperaAte = m.Agora + 5000
+			return
+		}
+	}
+	e.SalaMasmorra, e.SalaEm = 0, 0
+	MarcarDBSujo(p)
+	if venceu {
+		e.Avancou = true
+		m.proximoPasso(p)
+		return
+	}
+	m.Evento(p, "aviso", "O servidor reiniciou no meio da masmorra. Seu Eco vai tentar de novo; o prêmio do dia não foi gasto.")
+}
+
 // passoMasmorra executa o passo de plano "masmorra": caminha até a entrada, entra na sala,
 // escolhe dificuldade/time se for o dono e luta conduzido pelo mesmo piloto dos companheiros.
 func (m *Mundo) passoMasmorra(p *Jogador, e *EstadoPlano, falhar func(string)) {
@@ -906,6 +938,10 @@ func (m *Mundo) passoMasmorra(p *Jogador, e *EstadoPlano, falhar func(string)) {
 		timePed = *passo.Time
 	}
 
+	if e.SalaMasmorra == salaPerdida {
+		m.voltarDaSalaPerdida(p, e, q)
+		return
+	}
 	if e.SalaMasmorra != 0 {
 		if cv := mm.Salas[e.SalaMasmorra]; cv != nil {
 			switch cv.Estado {
@@ -976,7 +1012,7 @@ func (m *Mundo) passoMasmorra(p *Jogador, e *EstadoPlano, falhar func(string)) {
 
 	if p.SalaID != SalaMundo {
 		if cv := m.salaDe(p); cv != nil && cv.porta == po {
-			e.SalaMasmorra = cv.ID
+			e.SalaMasmorra, e.SalaEm = cv.ID, m.Agora
 			return
 		}
 		falhar("saia da sala atual antes de entrar em outra masmorra.")
@@ -1011,5 +1047,5 @@ func (m *Mundo) passoMasmorra(p *Jogador, e *EstadoPlano, falhar func(string)) {
 		falhar(r.Erro)
 		return
 	}
-	e.SalaMasmorra = p.SalaID
+	e.SalaMasmorra, e.SalaEm = p.SalaID, m.Agora
 }

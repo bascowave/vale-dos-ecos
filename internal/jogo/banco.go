@@ -2844,6 +2844,17 @@ func (b *Banco) MasmorrasVencidasDesde(conta, desde int64) (int, error) {
 	return n, nil
 }
 
+// VenceuMasmorraDesde diz se a conta tem, desde o momento dado, uma vitória gravada nesta masmorra, com ou sem prêmio.
+func (b *Banco) VenceuMasmorraDesde(conta int64, modelo string, desde int64) (bool, error) {
+	var n int
+	err := b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+		WHERE p.conta = ? AND o.modelo = ? AND o.categoria = 'masmorra' AND o.fim >= ? AND o.estado = 'concluida'`, conta, modelo, desde).Scan(&n)
+	if err != nil {
+		return false, fmt.Errorf("banco: vitória em masmorra: %w", err)
+	}
+	return n > 0, nil
+}
+
 func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {
 	var r LinhaRecompensa
 	var pago, entr sql.NullInt64
