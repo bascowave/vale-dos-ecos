@@ -2929,7 +2929,7 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 		MarcarDBSujo(p)
 	}
 	p.D.Plano = nil
-	if como != "parado" && fim.Situacao == "rodando" && !p.Assumido {
+	if como != "parado" && fim.Situacao == "rodando" { // em pausa, é a pessoa quem conduz
 		p.EmGuarda = true // o plano acabou sozinho, talvez no meio de um bando: os instintos seguem até a próxima ordem
 	}
 	p.Foco = nil
@@ -3006,8 +3006,9 @@ func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
 	return emPerigo
 }
 
-// guardar é o passo de quem o agente parou ou de quem ficou sem plano no campo. Os instintos só olham o último agressor, que num bando pode estar longe
-// enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não enfrenta, ou atira de longe, recua.
+// guardar é o passo de quem o agente parou ou de quem ficou sem plano no campo. Os instintos só olham o último agressor,
+// que num bando pode estar longe enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não
+// enfrenta, ou atira de longe, recua.
 func (m *Mundo) guardar(p *Jogador) bool {
 	if !p.Fuga && p.Veneno == nil && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
 		return false // em lugar seguro e sem veneno, a vida volta sozinha, sem gastar comida

@@ -78,3 +78,34 @@ func TestFimDoPedidoBreve(t *testing.T) {
 		}
 	}
 }
+
+// Assumir e depois mandar um plano deixa o Eco conduzindo de novo: o fim desse plano também liga a guarda.
+func TestFimDoPlanoDepoisDeAssumir(t *testing.T) {
+	for _, breve := range []bool{false, true} {
+		w := novoMundo(t)
+		p := prepararPlanoNaLuta(t, w, "Assumido", "agente")
+		w.mundo.Conectar(p)
+		if breve {
+			p.D.Interrompido = clonarEstadoPlano(p.D.Plano) // o plano do agente espera o pedido breve da pessoa
+			p.D.Plano.Origem, p.D.Plano.Breve = "humano", true
+			p.Assumido = true
+		} else {
+			w.mundo.Tomar(p)
+			if r := w.mundo.IniciarPlano(p, plano([]Passo{passoDe("cacar", "rato", 5)}), "humano"); !r.Ok {
+				t.Fatal(r.Erro)
+			}
+		}
+		if !p.Assumido {
+			t.Fatal("a pessoa deveria estar no comando")
+		}
+		p.D.Instintos = InstintosPadrao
+		p.D.Mochila = map[string]int{"dourado_assado": 5}
+		p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.4
+		p.ComerEm, p.LivreEm = 0, 0
+		w.mundo.EncerrarPlano(p, "concluido", "Fim.")
+		w.avancar(float64(TICK) / 1000)
+		if !p.EmGuarda || p.D.Mochila["dourado_assado"] != 4 {
+			t.Errorf("breve=%v: guarda=%v comida=%d", breve, p.EmGuarda, p.D.Mochila["dourado_assado"])
+		}
+	}
+}
