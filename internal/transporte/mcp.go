@@ -722,7 +722,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 		}
 	}
 	var ofertasConferir []jogo.Oferta
-	if nome == "conferir_plano" {
+	if nome == "conferir_plano" || nome == "executar_plano" {
 		ofertasConferir, _ = m.srv.banco.OfertasDeRapido(conta)
 	}
 	defer func() {
@@ -844,9 +844,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			if instintos != nil {
 				novos := p.D.Instintos
 				fundirInstintos(&novos, instintos)
-				r = mundo.IniciarPlanoComInstintos(p, *plano, "agente", novos)
+				r = mundo.IniciarPlanoComInstintosEOfertas(p, *plano, "agente", novos, ofertasConferir)
 			} else {
-				r = mundo.IniciarPlano(p, *plano, "agente")
+				r = mundo.IniciarPlanoComOfertas(p, *plano, "agente", ofertasConferir)
 			}
 			if !r.Ok {
 				return erroMCP("O plano não começou:\n" + r.Erro)

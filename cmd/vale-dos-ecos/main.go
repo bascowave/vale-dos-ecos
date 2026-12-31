@@ -152,7 +152,7 @@ func main() {
 	}
 
 	if arquivo != ":memory:" && !jogo.EhPostgres(arquivo) {
-		if err := os.MkdirAll(filepath.Dir(arquivo), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(arquivo), 0o750); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

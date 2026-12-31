@@ -1391,6 +1391,34 @@ func (f *Feitos) gravadas(conta int64) map[string]LinhaConquista {
 	return out
 }
 
+// GravadasRapido lê as conquistas gravadas da conta no pool somente leitura (fora de m.mu).
+func (f *Feitos) GravadasRapido(conta int64) map[string]LinhaConquista {
+	out := map[string]LinhaConquista{}
+	_ = f.banco.comLeitura(func(db *sql.DB) error {
+		rows, err := db.Query(f.banco.q(`SELECT conta, id, em, modo, modos, origem, visto_em FROM conquistas WHERE conta = ?`), conta)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var l LinhaConquista
+			var modo string
+			var visto sql.NullInt64
+			if err := rows.Scan(&l.Conta, &l.ID, &l.Em, &modo, &l.Modos, &l.Origem, &visto); err != nil {
+				continue
+			}
+			l.Modo = ModoConquista(modo)
+			if visto.Valid {
+				v := visto.Int64
+				l.VistoEm = &v
+			}
+			out[l.ID] = l
+		}
+		return rows.Err()
+	})
+	return out
+}
+
 // Fechar processa conferências de entrada e grava conquistas pendentes no fim do tick.
 func (f *Feitos) Fechar() {
 	for p := range f.chegaram {
@@ -1733,10 +1761,15 @@ func (f *Feitos) Pessoal(p *Jogador) PessoalConquistas {
 	}
 }
 
-// MarcarVistas marca todas as conquistas do personagem como vistas.
+// MarcarVistas marca todas as conquistas do personagem como vistas em memória e no banco.
 func (f *Feitos) MarcarVistas(p *Jogador) {
+	agora := f.MarcarVistasEmMemoria(p)
+	f.GravarVistasBanco(p.D.ID, agora)
+}
+
+// MarcarVistasEmMemoria marca conquistas como vistas apenas em memória (sob m.mu, sem SQL).
+func (f *Feitos) MarcarVistasEmMemoria(p *Jogador) int64 {
 	agora := f.mundo.Agora
-	_, _ = f.banco.exec(`UPDATE conquistas SET visto_em = ? WHERE conta = ? AND visto_em IS NULL`, agora, p.D.ID)
 	v := f.vivo(p)
 	for id, l := range v.tem {
 		if l.VistoEm == nil {
@@ -1745,6 +1778,14 @@ func (f *Feitos) MarcarVistas(p *Jogador) {
 			v.tem[id] = l
 		}
 	}
+	return agora
+}
+
+// GravarVistasBanco persiste visto_em no banco fora de m.mu.
+func (f *Feitos) GravarVistasBanco(conta int64, agora int64) {
+	travou := f.banco.travaSQLite()
+	defer f.banco.destravaSQLite(travou)
+	_, _ = f.banco.exec(`UPDATE conquistas SET visto_em = ? WHERE conta = ? AND visto_em IS NULL`, agora, conta)
 }
 
 // Enfeitar escolhe insígnias em destaque e/ou título épico dentre as obtidas.
@@ -1786,15 +1827,13 @@ func (f *Feitos) Enfeitar(p *Jogador, m EnfeiteConquistas) Resultado {
 		}
 	}
 	MarcarDBSujo(p)
-	if f.banco.Salvar(p.D.ID, p.D) == nil {
-		p.DBSujo = false
-	}
 	return Resultado{Ok: true}
 }
 
 // Ficha devolve o resumo público de conquistas exibido no perfil.
 func (f *Feitos) Ficha(conta int64, d *DadosPersonagem) *FichaConquistas {
-	if !f.Mostra() || f.mundo.Moradores[conta] {
+	ehMorador := f.mundo.Moradores[conta]
+	if !f.Mostra() || ehMorador {
 		return nil
 	}
 	var tem map[string]LinhaConquista
@@ -1802,6 +1841,14 @@ func (f *Feitos) Ficha(conta int64, d *DadosPersonagem) *FichaConquistas {
 		tem = f.vivo(p).tem
 	} else {
 		tem = f.gravadas(conta)
+	}
+	return f.FichaCom(conta, d, tem, ehMorador)
+}
+
+// FichaCom monta o resumo público de conquistas a partir de `tem` já carregado (zero SQL; seguro fora de m.mu).
+func (f *Feitos) FichaCom(conta int64, d *DadosPersonagem, tem map[string]LinhaConquista, ehMorador bool) *FichaConquistas {
+	if !f.Mostra() || ehMorador {
+		return nil
 	}
 	total, pontos := 0, 0
 	for id := range tem {

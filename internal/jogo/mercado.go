@@ -148,6 +148,9 @@ func (m *Mercado) podeNegociar(p *Jogador) string {
 }
 
 func (m *Mercado) conferir(p *Jogador, item string, quantidade, preco int) string {
+	if p.RenasceEm != 0 {
+		return "Você está caído."
+	}
 	if !m.mundo.Mapa.NaVila(p.X, p.Y) {
 		return LONGE
 	}
@@ -305,6 +308,9 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 // Fechar fecha negócio direto com um anúncio (compra) ou com uma encomenda (vende).
 // Exige fechar sempre pelo melhor preço ativo de outro dono no livro (evita pular ofertas para transferir ouro).
 func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	if !m.mundo.Mapa.NaVila(p.X, p.Y) {
 		return Falha(LONGE)
 	}
@@ -368,9 +374,41 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 
 // Cancelar desfaz um anúncio ou encomenda do próprio personagem.
 func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
+	if !m.mundo.Mapa.NaVila(p.X, p.Y) {
+		return Falha(LONGE)
+	}
 	o, ok := m.banco.Oferta(id)
 	if !ok || o.Dono != p.D.ID {
 		return Falha("Essa oferta não é sua ou não existe mais.")
+	}
+	if o.Lado == LadoVenda {
+		qtd := int(o.Quantidade)
+		livreCofre := maxInt(0, ESPACOS_COFRE-Contar(p.D.Cofre))
+		livreMochila := maxInt(0, m.mundo.Espaco(p))
+		if livreCofre+livreMochila < qtd {
+			return Falha("Seu cofre e sua mochila não têm espaço suficiente para receber de volta os itens deste anúncio.")
+		}
+		noCofre := minInt(qtd, livreCofre)
+		naMochila := qtd - noCofre
+		if err := m.atomico([]int64{o.Dono}, func() error {
+			if err := m.banco.BaixarOferta(o.ID, o.Quantidade); err != nil {
+				return err
+			}
+			return m.mundo.Lancar(o.Dono, Lancamento{Item: o.Item, N: noCofre, NaMochila: naMochila, Devolucao: true})
+		}); err != nil {
+			return Falha("Erro ao cancelar a oferta no banco.")
+		}
+		m.invalidarResumo()
+		if naMochila == 0 {
+			return Resultado{Ok: true, Valor: "Anúncio cancelado; os itens voltaram para o cofre."}
+		}
+		if noCofre == 0 {
+			return Resultado{Ok: true, Valor: "Anúncio cancelado; os itens voltaram para a mochila."}
+		}
+		return Resultado{Ok: true, Valor: fmt.Sprintf("Anúncio cancelado; %d voltaram para o cofre e %d para a mochila.", noCofre, naMochila)}
 	}
 	if err := m.atomico([]int64{o.Dono}, func() error {
 		return m.devolver(o, "")
@@ -378,9 +416,6 @@ func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
 		return Falha("Erro ao cancelar a oferta no banco.")
 	}
 	m.invalidarResumo()
-	if o.Lado == LadoVenda {
-		return Resultado{Ok: true, Valor: "Anúncio cancelado; os itens voltaram para o cofre."}
-	}
 	return Resultado{Ok: true, Valor: fmt.Sprintf("Encomenda cancelada; %d de ouro voltaram para você.", o.Quantidade*o.Preco)}
 }
 

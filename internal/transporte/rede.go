@@ -141,6 +141,7 @@ type conexao struct {
 	salaVista             uint32
 	ultimoFlushTick       uint64
 	ultimoResyncMs        int64
+	ultimoVisKeyframeMs   int64
 	euInitEnviado         bool
 	ultimoProgressoTick   uint64
 	ultimoGrupoChave      string // chaveGrupo do último retrato enviado; vazia pede outro
@@ -1278,6 +1279,9 @@ func (r *Rede) ler(c *conexao) {
 			continue
 		}
 		if m["t"] == "entrar" {
+			if c.autenticado {
+				c.fichas -= 5
+			}
 			token, _ := m["token"].(string)
 			if token == "" {
 				token = c.cookie
@@ -1297,6 +1301,7 @@ func (r *Rede) ler(c *conexao) {
 				continue
 			}
 			c.falhasEntrar = 0
+			temChave := r.banco.TemChaveRapido(conta)
 			func() {
 				defer func() {
 					if rec := recover(); rec != nil {
@@ -1306,7 +1311,7 @@ func (r *Rede) ler(c *conexao) {
 				}()
 				r.mundo.Travar()
 				defer r.mundo.Destravar()
-				r.tratarEntrar(c, conta, token)
+				r.tratarEntrarComChave(c, conta, token, temChave)
 			}()
 			if c.contaID.Load() != 0 && !c.autenticado {
 				c.autenticado = true
@@ -1315,8 +1320,60 @@ func (r *Rede) ler(c *conexao) {
 			continue
 		}
 		switch m["t"] {
-		case "ir", "rota", "conquistas", "eventos", "conferir_plano", "jornada":
+		case "ir", "rota", "conferir_plano", "plano":
+			c.fichas -= 5
+		case "conquistas", "eventos", "jornada", "mercado", "perfil", "personalizar":
 			c.fichas -= 2
+		}
+		// Leituras/comandos com I/O de banco rodam em 2 fases fora de m.mu para proteger o tick de 50 ms.
+		switch m["t"] {
+		case "eventos":
+			r.tratarEventosWS(c)
+			continue
+		case "mercado":
+			r.tratarMercadoWS(c)
+			continue
+		case "perfil":
+			nome, _ := textoDe(m, "nome")
+			r.tratarPerfilWS(c, nome)
+			continue
+		case "conquistas":
+			r.tratarConquistasWS(c, m, d)
+			continue
+		case "plano", "conferir_plano":
+			var ofertas []jogo.Oferta
+			if conta := c.contaID.Load(); conta != 0 {
+				ofertas, _ = r.banco.OfertasDeRapido(conta)
+			}
+			func() {
+				defer func() {
+					if rec := recover(); rec != nil {
+						fmt.Printf("Erro ao tratar mensagem %v: %v\n", m["t"], rec)
+						r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+					}
+				}()
+				r.mundo.Travar()
+				defer r.mundo.Destravar()
+				r.tratarComOfertas(c, m, d, ofertas)
+			}()
+			continue
+		case "anunciar", "encomendar", "fechar_oferta", "cancelar_oferta":
+			var mercSnap *mercadoSnapWS
+			func() {
+				defer func() {
+					if rec := recover(); rec != nil {
+						fmt.Printf("Erro ao tratar mensagem %v: %v\n", m["t"], rec)
+						r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+					}
+				}()
+				r.mundo.Travar()
+				defer r.mundo.Destravar()
+				mercSnap = r.tratarAcaoMercadoWS(c, m)
+			}()
+			if mercSnap != nil {
+				r.enviarMercadoSemTrava(c, *mercSnap)
+			}
+			continue
 		}
 		func() {
 			defer func() {
@@ -1425,7 +1482,8 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 		c.stMu.Lock()
 		estavaOculto := c.hidden
 		c.hidden = fr.Visibility.Hidden
-		if estavaOculto && !c.hidden {
+		if estavaOculto && !c.hidden && agoraMs-c.ultimoVisKeyframeMs >= resyncCooldownMs {
+			c.ultimoVisKeyframeMs = agoraMs
 			c.epoch = proximoEpoch(c.epoch)
 			c.seq = 0
 			clear(c.entVistas)
@@ -1721,6 +1779,7 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 		clear(c.entVistas)
 		clear(c.seenLook)
 		c.pendFX = c.pendFX[:0]
+		c.pendChats = c.pendChats[:0]
 		c.pendUrgent = false
 		c.pendEuHotMask = 0
 		c.eventos = 0
@@ -2070,6 +2129,10 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 
 // tratarEntrar conecta uma conta já autenticada à conexão WebSocket (m.mu já tomado).
 func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
+	r.tratarEntrarComChave(c, conta, token, r.banco.TemChave(conta))
+}
+
+func (r *Rede) tratarEntrarComChave(c *conexao, conta int64, token string, temChave bool) {
 	w := r.mundo
 	r.mu.Lock()
 	ativas := 0
@@ -2089,15 +2152,21 @@ func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
 		r.enviarFrio(c, `{"t":"erro","texto":"Não consegui abrir seu personagem. Ele continua guardado; avise quem cuida do servidor."}`)
 		return
 	}
-	r.sair(c)
-	c.p = p
-	c.contaID.Store(p.D.ID)
-	c.ouvinte = &jogo.Ouvinte{F: func(e jogo.Evento) {
-		b, _ := json.Marshal(map[string]any{"t": "evento", "tipo": e.Tipo, "texto": e.Texto, "em": e.T})
-		r.enviarFrioBytes(c, b)
-	}}
-	p.Ouvintes = append(p.Ouvintes, c.ouvinte)
-	ausencia := w.Conectar(p)
+	var ausencia *jogo.Balanco
+	if c.p == p {
+		p.D.UltimaPresenca = w.Agora
+		jogo.MarcarEuSujo(p, jogo.EuTudoMask)
+	} else {
+		r.sair(c)
+		c.p = p
+		c.contaID.Store(p.D.ID)
+		c.ouvinte = &jogo.Ouvinte{F: func(e jogo.Evento) {
+			b, _ := json.Marshal(map[string]any{"t": "evento", "tipo": e.Tipo, "texto": e.Texto, "em": e.T})
+			r.enviarFrioBytes(c, b)
+		}}
+		p.Ouvintes = append(p.Ouvintes, c.ouvinte)
+		ausencia = w.Conectar(p)
+	}
 	ehV2 := c.protoV2.Load()
 
 	c.stMu.Lock()
@@ -2108,6 +2177,7 @@ func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
 	clear(c.entVistas)
 	clear(c.seenLook)
 	c.pendFX = c.pendFX[:0]
+	c.pendChats = c.pendChats[:0]
 	c.pendUrgent = false
 	c.pendEuHotMask = 0
 	c.grupo = ""
@@ -2156,7 +2226,7 @@ func (r *Rede) tratarEntrar(c *conexao, conta int64, token string) {
 	}
 	entrou, _ := json.Marshal(map[string]any{
 		"t": "entrou", "id": p.ID, "nome": p.D.Nome, "ausencia": ausencia,
-		"chave": r.banco.TemChave(p.D.ID), "eventos": ev,
+		"chave": temChave, "eventos": ev,
 	})
 	r.enviarFrioBytes(c, entrou)
 
@@ -2223,7 +2293,292 @@ func (r *Rede) sair(c *conexao) {
 	c.sessao = ""
 	c.sessaoHash = ""
 	c.euInitEnviado = false
+	c.pendChats = c.pendChats[:0]
 	c.stMu.Unlock()
+}
+
+type mercadoSnapWS struct {
+	conta  int64
+	agora  int64
+	perto  bool
+	precos map[string]int64
+}
+
+func (r *Rede) capturarMercado(p *jogo.Jogador) mercadoSnapWS {
+	w := r.mundo
+	precos := make(map[string]int64, len(jogo.ITENS))
+	for _, k := range jogo.OrdemItens() {
+		precos[k] = w.PrecoDeVenda(k)
+	}
+	return mercadoSnapWS{
+		conta:  p.D.ID,
+		agora:  w.Agora,
+		perto:  w.Mapa.NaVila(p.X, p.Y),
+		precos: precos,
+	}
+}
+
+func (r *Rede) enviarMercadoSemTrava(c *conexao, snap mercadoSnapWS) {
+	ofertas, err := r.banco.OfertasRapido("", 0)
+	if err != nil {
+		ofertas = []jogo.Oferta{}
+	}
+	of := make([]map[string]any, 0, len(ofertas))
+	for _, o := range ofertas {
+		of = append(of, map[string]any{
+			"id": o.ID, "lado": o.Lado, "item": o.Item, "q": o.Quantidade,
+			"preco": o.Preco, "de": o.DonoNome, "minha": o.Dono == snap.conta,
+		})
+	}
+	minhas, err := r.banco.OfertasDeRapido(snap.conta)
+	if err != nil {
+		minhas = []jogo.Oferta{}
+	}
+	me := make([]map[string]any, 0, len(minhas))
+	for _, o := range minhas {
+		me = append(me, map[string]any{
+			"id": o.ID, "lado": o.Lado, "item": o.Item, "q": o.Quantidade,
+			"preco": o.Preco, "resta": o.Vence - snap.agora,
+		})
+	}
+	b, _ := json.Marshal(map[string]any{
+		"t": "mercado", "precos": snap.precos, "resumo": r.mundo.Mercado.ResumoSemTrava(snap.agora),
+		"perto": snap.perto, "ofertas": of, "minhas": me,
+	})
+	r.enviarFrioBytes(c, b)
+}
+
+func (r *Rede) tratarEventosWS(c *conexao) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Printf("Erro ao tratar mensagem eventos: %v\n", rec)
+			r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+		}
+	}()
+	w := r.mundo
+	var snap jogo.SnapshotPessoalEventos
+	var ok bool
+	w.Travar()
+	if c.p != nil && w.Eventos != nil {
+		snap = w.Eventos.CapturarPessoal(c.p)
+		ok = true
+	}
+	w.Destravar()
+	if !ok {
+		return
+	}
+	out, _ := json.Marshal(msgEventos{T: "eventos", PessoalEventos: w.Eventos.PessoalSemTrava(snap)})
+	r.enviarFrioBytes(c, out)
+}
+
+func (r *Rede) tratarMercadoWS(c *conexao) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Printf("Erro ao tratar mensagem mercado: %v\n", rec)
+			r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+		}
+	}()
+	w := r.mundo
+	var snap mercadoSnapWS
+	var ok bool
+	w.Travar()
+	if c.p != nil {
+		snap = r.capturarMercado(c.p)
+		ok = true
+	}
+	w.Destravar()
+	if !ok {
+		return
+	}
+	r.enviarMercadoSemTrava(c, snap)
+}
+
+func (r *Rede) tratarPerfilWS(c *conexao, nome string) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Printf("Erro ao tratar mensagem perfil: %v\n", rec)
+			r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+		}
+	}()
+	if c.contaID.Load() == 0 {
+		return
+	}
+	conta, ok := r.banco.ContaPorNomeRapido(nome)
+	if !ok || r.banco.ExclusaoMarcadaRapido(conta) {
+		b, _ := json.Marshal(map[string]any{"t": "erro", "texto": "Ninguém com esse nome."})
+		r.enviarFrioBytes(c, b)
+		return
+	}
+	w := r.mundo
+	var perfil *jogo.Perfil
+	var agora int64
+	var ehMorador bool
+	w.Travar()
+	agora = w.Agora
+	ehMorador = w.Moradores[conta]
+	if p := w.Jogadores[conta]; p != nil {
+		perfil = w.PerfilOnline(p)
+	}
+	w.Destravar()
+	if perfil == nil {
+		d, _ := r.banco.CarregarPersonagemRapido(conta)
+		if d != nil {
+			var tem map[string]jogo.LinhaConquista
+			if w.Feitos != nil && w.Feitos.Mostra() && !ehMorador {
+				tem = w.Feitos.GravadasRapido(conta)
+			}
+			perfil = w.MontarPerfil(conta, d, tem, nil, agora, ehMorador)
+		}
+	}
+	if perfil != nil {
+		b, _ := json.Marshal(msgPerfil{T: "perfil", Perfil: perfil})
+		r.enviarFrioBytes(c, b)
+	} else {
+		b, _ := json.Marshal(map[string]any{"t": "erro", "texto": "Ninguém com esse nome."})
+		r.enviarFrioBytes(c, b)
+	}
+}
+
+func (r *Rede) tratarConquistasWS(c *conexao, m map[string]any, d *dadosMsg) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			fmt.Printf("Erro ao tratar mensagem conquistas: %v\n", rec)
+			r.enviarFrio(c, `{"t":"erro","texto":"Algo deu errado no servidor."}`)
+		}
+	}()
+	w := r.mundo
+	f := w.Feitos
+	if f == nil || !f.Mostra() {
+		return
+	}
+	// Aquece cache de contagem fora de m.mu antes da leitura pessoal.
+	w.Travar()
+	agoraSnap, moradores := w.SnapshotMoradores()
+	w.Destravar()
+	f.AtualizarContagem(agoraSnap, moradores)
+
+	vistas, _ := boolMsg(m, "vistas")
+	var conta int64
+	var agoraVistas int64
+	var pessoal jogo.PessoalConquistas
+	var temResp bool
+	var erroTxt string
+
+	w.Travar()
+	if p := c.p; p != nil {
+		conta = p.D.ID
+		if vistas {
+			agoraVistas = f.MarcarVistasEmMemoria(p)
+		}
+		if d.temDestaque || d.temTitulo {
+			if res := f.Enfeitar(p, jogo.EnfeiteConquistas{
+				TemDestaque: d.temDestaque,
+				Destaque:    d.destaque,
+				TemTitulo:   d.temTitulo,
+				Titulo:      d.titulo,
+			}); !res.Ok {
+				erroTxt = res.Erro
+			}
+		}
+		pessoal = f.Pessoal(p)
+		temResp = true
+	}
+	w.Destravar()
+
+	if !temResp {
+		return
+	}
+	if vistas && conta != 0 {
+		f.GravarVistasBanco(conta, agoraVistas)
+	}
+	if erroTxt != "" {
+		b, _ := json.Marshal(map[string]any{"t": "erro", "texto": erroTxt})
+		r.enviarFrioBytes(c, b)
+	}
+	out, _ := json.Marshal(msgConquistas{T: "conquistas", PessoalConquistas: pessoal})
+	r.enviarFrioBytes(c, out)
+}
+
+func (r *Rede) tratarComOfertas(c *conexao, m map[string]any, d *dadosMsg, ofertas []jogo.Oferta) {
+	p := c.p
+	if p == nil {
+		return
+	}
+	w := r.mundo
+	t, _ := m["t"].(string)
+	num := func(k string) int { n, _ := inteiroDe(m[k]); return n }
+	switch t {
+	case "plano":
+		breve, _ := boolMsg(m, "breve")
+		res := w.IniciarPlanoComOfertas(p, *d.plano, "humano", ofertas, breve)
+		if !res.Ok {
+			b, _ := json.Marshal(map[string]any{"t": "erro", "texto": res.Erro})
+			r.enviarFrioBytes(c, b)
+			return
+		}
+		conferido, _ := boolMsg(m, "conferido")
+		if !conferido {
+			for _, a := range res.Avisos {
+				b, _ := json.Marshal(map[string]any{"t": "erro", "texto": a})
+				r.enviarFrioBytes(c, b)
+			}
+		}
+	case "conferir_plano":
+		b, _ := json.Marshal(msgPrevia{T: "previa", N: num("n"), PreviaPlano: w.PreverPlanoComOfertas(p, *d.plano, ofertas)})
+		r.enviarFrioBytes(c, b)
+	}
+}
+
+func (r *Rede) tratarAcaoMercadoWS(c *conexao, m map[string]any) *mercadoSnapWS {
+	p := c.p
+	if p == nil {
+		return nil
+	}
+	w := r.mundo
+	t, _ := m["t"].(string)
+	num := func(k string) int { n, _ := inteiroDe(m[k]); return n }
+	str := func(k string) string { s, _ := textoDe(m, k); return s }
+	idLivre := func(k string) int64 { n, _ := inteiroLivre(m, k); return n }
+	var res jogo.Resultado
+	var texto string
+	switch t {
+	case "anunciar", "encomendar":
+		item := str("item")
+		if id, ok := jogo.Resolver(jogo.ITENS, item); ok {
+			item = id
+		}
+		if t == "anunciar" {
+			res = w.Mercado.Anunciar(p, item, num("quantidade"), num("preco"))
+		} else {
+			res = w.Mercado.Encomendar(p, item, num("quantidade"), num("preco"))
+		}
+		if res.Ok {
+			if f, ok := res.Valor.(jogo.Fechado); ok {
+				texto = f.Texto
+			}
+		}
+	case "fechar_oferta":
+		res = w.Mercado.Fechar(p, idLivre("id"), num("quantidade"))
+		if res.Ok {
+			texto, _ = res.Valor.(string)
+		}
+	case "cancelar_oferta":
+		res = w.Mercado.Cancelar(p, idLivre("id"))
+		if res.Ok {
+			texto, _ = res.Valor.(string)
+		}
+	}
+	if !res.Ok {
+		b, _ := json.Marshal(map[string]any{"t": "erro", "texto": res.Erro})
+		r.enviarFrioBytes(c, b)
+		return nil
+	}
+	if texto != "" {
+		w.Evento(p, "mercado", texto)
+		snap := r.capturarMercado(p)
+		return &snap
+	}
+	return nil
 }
 
 // mercado envia o estado do mercado para a conexão (sob m.mu).

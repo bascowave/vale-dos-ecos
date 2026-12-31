@@ -80,6 +80,19 @@ func (b *Banco) ExclusaoMarcada(conta int64) bool {
 	return b.queryRow(`SELECT apagar_em FROM contas WHERE id = ?`, conta).Scan(&em) == nil && em.Valid
 }
 
+// ExclusaoMarcadaRapido verifica no pool somente leitura se a conta está marcada para exclusão (fora de m.mu).
+func (b *Banco) ExclusaoMarcadaRapido(conta int64) bool {
+	var marcada bool
+	_ = b.comLeitura(func(db *sql.DB) error {
+		var em sql.NullInt64
+		if db.QueryRow(b.q(`SELECT apagar_em FROM contas WHERE id = ?`), conta).Scan(&em) == nil && em.Valid {
+			marcada = true
+		}
+		return nil
+	})
+	return marcada
+}
+
 // exclusoesVencidas devolve as contas cujo prazo para desistir acabou.
 func (b *Banco) exclusoesVencidas(agora int64) ([]int64, error) {
 	travou := b.travaSQLite()
