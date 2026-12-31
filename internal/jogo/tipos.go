@@ -129,36 +129,45 @@ type Monte struct {
 // PrimeirosLista são as lições de quem acabou de chegar, na ordem em que a tela as sugere (veja jornada.go).
 var PrimeirosLista = []string{"andar", "combate", "cura", "coletar", "fabricar", "contrato", "rotina", "equipar"}
 
+// GastoAgente registra um gasto/retenção de ouro feito pelo agente na janela deslizante de 1 hora.
+type GastoAgente struct {
+	Em   int64 `json:"em"`
+	Ouro int64 `json:"ouro"`
+}
+
 // DadosPersonagem é o que fica salvo no banco para cada personagem.
 //
 // Jogador.D aponta para a cópia viva deste struct (ponteiro, para que promoções de
 // nível, dano e gravações enxerguem o mesmo estado sem cópias).
 type DadosPersonagem struct {
-	ID                   int64              `json:"id"`
-	Nome                 string             `json:"nome"`
-	X                    int                `json:"x"`
-	Y                    int                `json:"y"`
-	Vida                 float64            `json:"vida"`
-	Ouro                 int64              `json:"ouro"`
-	Aparencia            Aparencia          `json:"aparencia"`
-	Criado               int64              `json:"criado"`
-	XP                   map[Pericia]int    `json:"xp"`
-	Mochila              map[string]int     `json:"mochila"`
-	Cofre                map[string]int     `json:"cofre"`
-	Equipado             map[Slot]string    `json:"equipado"`
-	Contratos            []Contrato         `json:"contratos"`
-	ProximoContrato      int64              `json:"proximoContrato"`
-	ContratosCiclo       int                `json:"contratosCiclo,omitempty"`       // ciclo de contratos das cotas diárias abaixo
-	ContratosHoje        int                `json:"contratosHoje,omitempty"`        // contratos concluídos no ciclo atual (máx. CONTRATOS_POR_DIA)
-	ContratosGrandesHoje int                `json:"contratosGrandesHoje,omitempty"` // contratos "Trabalho de fôlego" concluídos no ciclo atual
-	Quadros              map[string]*Quadro `json:"quadros,omitempty"`
-	Grimorio             map[string]Plano   `json:"grimorio"`
-	Plano                *EstadoPlano       `json:"plano"`
-	Interrompido         *EstadoPlano       `json:"interrompido,omitempty"`
-	UltimoPlano          *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
-	Instintos            Instintos          `json:"instintos"`
-	AgentePermitido      bool               `json:"agentePermitido"`
-	Ausencia             *Balanco           `json:"ausencia"`
+	ID                     int64              `json:"id"`
+	Nome                   string             `json:"nome"`
+	X                      int                `json:"x"`
+	Y                      int                `json:"y"`
+	Vida                   float64            `json:"vida"`
+	Ouro                   int64              `json:"ouro"`
+	Aparencia              Aparencia          `json:"aparencia"`
+	Criado                 int64              `json:"criado"`
+	XP                     map[Pericia]int    `json:"xp"`
+	Mochila                map[string]int     `json:"mochila"`
+	Cofre                  map[string]int     `json:"cofre"`
+	Equipado               map[Slot]string    `json:"equipado"`
+	Contratos              []Contrato         `json:"contratos"`
+	ProximoContrato        int64              `json:"proximoContrato"`
+	ContratosCiclo         int                `json:"contratosCiclo,omitempty"`       // ciclo de contratos das cotas diárias abaixo
+	ContratosHoje          int                `json:"contratosHoje,omitempty"`        // contratos concluídos no ciclo atual (máx. CONTRATOS_POR_DIA)
+	ContratosGrandesHoje   int                `json:"contratosGrandesHoje,omitempty"` // contratos "Trabalho de fôlego" concluídos no ciclo atual
+	Quadros                map[string]*Quadro `json:"quadros,omitempty"`
+	Grimorio               map[string]Plano   `json:"grimorio"`
+	Plano                  *EstadoPlano       `json:"plano"`
+	Interrompido           *EstadoPlano       `json:"interrompido,omitempty"`
+	UltimoPlano            *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
+	Instintos              Instintos          `json:"instintos"`
+	AgentePermitido        bool               `json:"agentePermitido"`
+	AgenteMercadoBloqueado bool               `json:"agenteMercadoBloqueado,omitempty"` // true desliga o uso do mercado pelo agente no servidor
+	AgenteTetoOuroHora     int64              `json:"agenteTetoOuroHora,omitempty"`     // 0 = sem limite; >0 = teto de gasto de ouro/hora do agente
+	AgenteGastos           []GastoAgente      `json:"agenteGastos,omitempty"`           // janela de gastos do agente nos últimos 60 min
+	Ausencia               *Balanco           `json:"ausencia"`
 	UltimaPresenca       int64              `json:"ultimaPresenca"`
 	Alforjes             int                `json:"alforjes,omitempty"`
 	Frase                string             `json:"frase,omitempty"`
@@ -211,12 +220,13 @@ type Foco struct {
 	Auto bool   `json:"auto,omitempty"` // revide automático, sem ordem direta
 }
 
-// Progresso é a tarefa demorada em andamento (fabricar na bancada).
+// Progresso é a tarefa demorada em andamento (coletar ou fabricar na bancada).
 type Progresso struct {
 	Tipo string `json:"tipo"`
 	Item string `json:"item"`
 	Fim  int64  `json:"fim"`
 	Dur  int    `json:"dur"`
+	Slot Slot   `json:"-"` // slot de ferramenta em uso na coleta (cancela se trocar equipamento)
 }
 
 // VenenoAtivo é o veneno que uma criatura passou no jogador.
@@ -261,27 +271,28 @@ const (
 	EuProgresso uint32 = 1 << 7
 	EuFlags     uint32 = 1 << 8
 
-	// Campos "frios" enviados via OpJSONCold (bits 16..26, preservando bits 9..15 para extensões hot).
-	EuContratos uint32 = 1 << 16
-	EuQuadros   uint32 = 1 << 17
-	EuCofre     uint32 = 1 << 18
-	EuGrimorio  uint32 = 1 << 19
-	EuInstintos uint32 = 1 << 20
-	EuPlano     uint32 = 1 << 21
-	EuDicas     uint32 = 1 << 22
-	EuPrimeiros uint32 = 1 << 23
-	EuAparencia uint32 = 1 << 24
-	EuEquipado  uint32 = 1 << 25
-	EuFolego    uint32 = 1 << 26
+	// Campos "frios" enviados via OpJSONCold (bits 16..27, preservando bits 9..15 para extensões hot).
+	EuContratos     uint32 = 1 << 16
+	EuQuadros       uint32 = 1 << 17
+	EuCofre         uint32 = 1 << 18
+	EuGrimorio      uint32 = 1 << 19
+	EuInstintos     uint32 = 1 << 20
+	EuPlano         uint32 = 1 << 21
+	EuDicas         uint32 = 1 << 22
+	EuPrimeiros     uint32 = 1 << 23
+	EuAparencia     uint32 = 1 << 24
+	EuEquipado      uint32 = 1 << 25
+	EuFolego        uint32 = 1 << 26
+	EuAgenteLimites uint32 = 1 << 27
 
 	EuHotMask  uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuAlvo | EuProgresso | EuFlags
-	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
+	EuColdMask uint32 = EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuDicas | EuPrimeiros | EuAparencia | EuEquipado | EuFolego | EuAgenteLimites
 	EuTudoMask uint32 = EuHotMask | EuColdMask
 
 	// euJornadaMask é o que pode mudar o próximo objetivo (veja jornada.go).
 	euJornadaMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuContratos | EuQuadros | EuCofre | EuPrimeiros | EuEquipado
 
-	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado | EuFolego
+	euPersistMask uint32 = EuVitals | EuOuro | EuXP | EuInv | EuDesgaste | EuChao | EuContratos | EuQuadros | EuCofre | EuGrimorio | EuInstintos | EuPlano | EuPrimeiros | EuAparencia | EuEquipado | EuFolego | EuAgenteLimites
 )
 
 // Bits de flags pessoais em SecEuHot (bit8).

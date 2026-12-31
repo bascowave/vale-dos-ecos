@@ -909,9 +909,11 @@ func (m *Mundo) quebrar(p *Jogador, s Slot, k string) {
 }
 
 // consertar: conserta as peças equipadas com ao menos `minimo`% de desgaste,
-// da mais gasta para a menos, até onde o ouro der.
+// da mais gasta para a menos, até onde o ouro (e, para agente, o teto/hora) der.
 func (m *Mundo) consertar(p *Jogador, minimo float64) {
 	total := int64(0)
+	porAgente := p.D.Plano != nil && p.D.Plano.Origem == "agente"
+	limiteMsg := ""
 	gasto := func(k string) float64 { return p.D.Desgaste[k] }
 	cands := []string{}
 	for _, k := range p.D.Equipado {
@@ -925,6 +927,12 @@ func (m *Mundo) consertar(p *Jogador, minimo float64) {
 		if p.D.Ouro < custo {
 			continue
 		}
+		if porAgente {
+			if msg := m.AgentePodeGastar(p, total+custo); msg != "" {
+				limiteMsg = msg
+				continue
+			}
+		}
 		p.D.Ouro -= custo
 		total += custo
 		delete(p.D.Desgaste, k)
@@ -932,8 +940,13 @@ func (m *Mundo) consertar(p *Jogador, minimo float64) {
 	if total > 0 {
 		p.D.Ouro += total
 		m.GastarOuro(p, total, "conserto")
+		if porAgente {
+			m.RegistrarGastoAgente(p, total)
+		}
 		m.Evento(p, "oficio", fmt.Sprintf("Equipamento consertado por %d de ouro.", total))
 		m.mudou(p)
+	} else if limiteMsg != "" {
+		m.Evento(p, "aviso", limiteMsg)
 	} else {
 		m.Evento(p, "aviso", fmt.Sprintf("Faltou ouro para o conserto (%d).", m.CustoConserto(p)))
 	}
@@ -1327,7 +1340,7 @@ func (m *Mundo) Retirar(id int64) {
 }
 
 func (m *Mundo) podeSair(p *Jogador) bool {
-	if p.Conexoes > 0 || p.SoltaEm != 0 || len(p.Ouvintes) > 0 || p.RenasceEm != 0 || m.Agora-p.AgenteEm < AGENTE_PRESENTE || m.Agora-p.CombateEm < 10_000 {
+	if p.Conexoes > 0 || p.SoltaEm != 0 || len(p.Ouvintes) > 0 || p.RenasceEm != 0 || p.Veneno != nil || m.Agora-p.AgenteEm < AGENTE_PRESENTE || m.Agora-p.CombateEm < 10_000 {
 		return false
 	}
 	if p.D.Plano == nil {
@@ -1522,6 +1535,9 @@ func clonarDadosPersonagem(d *DadosPersonagem) *DadosPersonagem {
 		for k, v := range d.RevanchesAtivas {
 			cp.RevanchesAtivas[k] = v
 		}
+	}
+	if d.AgenteGastos != nil {
+		cp.AgenteGastos = append([]GastoAgente(nil), d.AgenteGastos...)
 	}
 	return &cp
 }
@@ -1776,9 +1792,10 @@ type retratoMundo struct {
 	historia   *HistoriaDeVida
 	feitos     *DadosFeitos
 	balanco    *Balanco
-	plano      *EstadoPlano
-	ganhos     *Balanco
-	sessao     *Sessao
+	plano        *EstadoPlano
+	ganhos       *Balanco
+	sessao       *Sessao
+	agenteGastos []GastoAgente
 }
 
 func clonarXP(src map[Pericia]int) map[Pericia]int {
@@ -1847,6 +1864,10 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 		if p.D.Plano != nil {
 			ganhos = clonarBalanco(p.D.Plano.Ganhos)
 		}
+		var agenteGastos []GastoAgente
+		if p.D.AgenteGastos != nil {
+			agenteGastos = append([]GastoAgente(nil), p.D.AgenteGastos...)
+		}
 		antes = append(antes, retratoMundo{
 			p: p, ouro: p.D.Ouro, vida: p.D.Vida,
 			mochila: clonarMapaInt(p.D.Mochila), cofre: clonarMapaInt(p.D.Cofre),
@@ -1856,7 +1877,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			ausencia: clonarBalanco(p.D.Ausencia), historia: clonarHistoria(p.D.Historia),
 			feitos:  clonarFeitos(p.D.Feitos),
 			balanco: clonarBalanco(p.Balanco), plano: p.D.Plano, ganhos: ganhos,
-			sessao: clonarSessao(p.D.Sessao),
+			sessao: clonarSessao(p.D.Sessao), agenteGastos: agenteGastos,
 		})
 	}
 	caixaAntes := make(map[string][2]int64, len(m.caixaDia))
@@ -1891,6 +1912,7 @@ func (m *Mundo) Atomico(contas []int64, f func() error) error {
 			r.p.D.Feitos = r.feitos
 			r.p.Balanco = r.balanco
 			r.p.D.Sessao = r.sessao
+			r.p.D.AgenteGastos = r.agenteGastos
 			r.p.sessaoVer++
 			if r.plano != nil {
 				r.plano.Ganhos = r.ganhos
@@ -2686,6 +2708,11 @@ func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Inst
 	if len(erros) > 0 {
 		return Falha(strings.Join(erros, "\n"))
 	}
+	if origem == "agente" && planoUsaMercado(plano) {
+		if msg := m.AgentePodeUsarMercado(p); msg != "" {
+			return Falha(msg)
+		}
+	}
 	if novos != nil {
 		p.D.Instintos = instintos
 		MarcarEuSujo(p, EuInstintos)
@@ -2896,12 +2923,17 @@ func (m *Mundo) DispensarAgente(p *Jogador) {
 	m.tocarLook(p)
 }
 
+func chaveReservadaGrimorio(nome string) bool {
+	switch strings.ToLower(nome) {
+	case "__proto__", "constructor", "prototype", "valueof", "tostring", "hasownproperty":
+		return true
+	}
+	return false
+}
+
 // SalvarNoGrimorio guarda um plano: sem plano explícito, o recente com esse nome ou o último iniciado.
 func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultado {
-	n := strings.TrimSpace(nome)
-	if len([]rune(n)) > 40 {
-		n = string([]rune(n)[:40])
-	}
+	n := limparTextoCurto(nome, 40)
 	if plano == nil {
 		for i := len(p.Recentes) - 1; i >= 0; i-- {
 			if p.Recentes[i].Nome != nil && *p.Recentes[i].Nome == n {
@@ -2915,8 +2947,11 @@ func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultad
 			plano = &copia
 		}
 	}
-	if n == "" || n == "__proto__" {
+	if n == "" {
 		return Falha("Dê um nome ao plano.")
+	}
+	if chaveReservadaGrimorio(n) {
+		return Falha("Esse nome não pode ser usado no grimório.")
 	}
 	if plano == nil {
 		return Falha("Você ainda não executou nenhum plano para salvar.")
@@ -2926,6 +2961,13 @@ func (m *Mundo) SalvarNoGrimorio(p *Jogador, nome string, plano *Plano) Resultad
 	}
 	novo := *plano
 	novo.Nome = &n
+	if novo.Intencao != nil {
+		if in := limparTextoCurto(*novo.Intencao, 120); in != "" {
+			novo.Intencao = ptrStr(in)
+		} else {
+			novo.Intencao = nil
+		}
+	}
 	p.D.Grimorio[n] = novo
 	MarcarEuSujo(p, EuGrimorio)
 	return Resultado{Ok: true}
@@ -2958,6 +3000,13 @@ func (m *Mundo) Equipar(p *Jogador, item string) Resultado {
 		p.D.Mochila[antes]++
 	}
 	p.D.Equipado[i.Slot] = item
+	// Trocar a ferramenta durante uma coleta cancela o progresso em curso (impede coleta rápida com desgaste zero).
+	if p.Progresso != nil && p.Progresso.Tipo == "coletar" && (p.Progresso.Slot == i.Slot || p.Progresso.Slot == "") {
+		p.Progresso = nil
+		p.Mudou |= MudAcao
+		MarcarEuSujo(p, EuProgresso)
+		m.mudou(p)
+	}
 	m.Primeiro(p, "equipar")
 	MarcarEuSujo(p, EuEquipado|EuInv)
 	m.tocarLook(p)
@@ -3494,6 +3543,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 		if v.Restam <= 0 {
 			p.Veneno = nil
 		}
+		p.CombateEm = t
 		m.ferir(p, float64(v.Dano), v.De, "veneno", "")
 		if p.RenasceEm != 0 {
 			return
@@ -3752,7 +3802,7 @@ func (m *Mundo) seguirFoco(p *Jogador) {
 			return
 		}
 		dur := m.duracaoDaColeta(p, def, p.D.Equipado[slot])
-		p.Progresso = &Progresso{Tipo: "coletar", Item: def.Item, Fim: t + int64(dur), Dur: dur}
+		p.Progresso = &Progresso{Tipo: "coletar", Item: def.Item, Fim: t + int64(dur), Dur: dur, Slot: slot}
 		p.Mudou |= MudAcao
 		MarcarEuSujo(p, EuProgresso)
 		m.mudou(p)
@@ -3829,7 +3879,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 	for _, id := range ids {
 		dano := c.Danos[id]
 		j := m.Jogadores[id]
-		if j == nil {
+		if j == nil || j.SalaID != c.SalaID {
 			continue
 		}
 		g := m.Grupos.De(j)
@@ -3841,7 +3891,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 		if ti == nil {
 			ti = &timeInfo{g: g}
 			if g != nil {
-				ti.membros = m.Grupos.Perto(g, Ponto{X: c.X, Y: c.Y})
+				ti.membros = m.Grupos.PertoNaSala(g, Ponto{X: c.X, Y: c.Y}, c.SalaID)
 			}
 			porChave[chave] = ti
 			times = append(times, ti)
@@ -3869,15 +3919,45 @@ func (m *Mundo) abater(c *CriaturaViva) {
 	for n, ti := range times {
 		parte := ti.dano / c.VidaMax
 		k := len(ti.membros)
+		// Com fôlego ligado em grupo, mede o rendimento médio (ponderado por dano) dos combatentes ativos
+		// para impedir carona ociosa com rendimento 100%/descanso às custas de um lutador exausto (5%).
+		rCombatentes := Rendimento{1, 1}
+		if k > 1 && m.Folego && ti.dano > 0 {
+			var somaXP, somaSaque, somaDano float64
+			for _, j := range ti.membros {
+				if dj := c.Danos[j.D.ID]; dj > 0 {
+					rj := rende(j)
+					somaXP += rj.XP * dj
+					somaSaque += rj.Saque * dj
+					somaDano += dj
+				}
+			}
+			if somaDano > 0 {
+				rCombatentes = Rendimento{XP: somaXP / somaDano, Saque: somaSaque / somaDano}
+			}
+		}
+		limiarAtivo := 1.0 / float64(2*k)
+		rendeNoTime := func(j *Jogador) Rendimento {
+			rj := rende(j)
+			if k > 1 && m.Folego && ti.dano > 0 && c.Danos[j.D.ID]/ti.dano < limiarAtivo {
+				return limitarRendimentoCarona(rj, rCombatentes)
+			}
+			return rj
+		}
 		// O total cresce com o grupo: juntos, ninguém ganha menos do que ganharia lutando lado a lado sem grupo.
 		xp := (float64(def.XP) * math.Min(1, parte*1.4) * (1 + 0.4*float64(k-1))) / float64(k)
 		// Em grupo, quem está mais de 8 níveis abaixo da criatura aprende menos: contas fracas não sobem de carona.
 		for _, j := range ti.membros {
+			if k > 1 && m.Folego && !def.Chefe && c.Danos[j.D.ID] <= 0 {
+				if fj := m.folego(j); fj != nil && !m.gastaFolego(j, fj) {
+					m.consumirFolego(j, fj, GOLPE)
+				}
+			}
 			q := xp
 			if k > 1 {
 				q = xp * math.Min(1, float64(m.Nivel(j, PericiaCombate)+8)/float64(def.Nivel))
 			}
-			ganha := m.parcial(q, rende(j).XP)
+			ganha := m.parcial(q, rendeNoTime(j).XP)
 			if def.Chefe && c.Danos[j.D.ID]/c.VidaMax >= danoDeQuemLutou && m.temVitoriaCheia(j) {
 				cheias[j] = valorDaVitoria(c.Tipo, m.Nivel(j, PericiaCombate))
 				ganha = maxInt(ganha, cheias[j].XP)
@@ -3888,6 +3968,9 @@ func (m *Mundo) abater(c *CriaturaViva) {
 			continue
 		}
 		for _, j := range ti.membros {
+			if def.Chefe && c.Danos[j.D.ID]/c.VidaMax < danoDeQuemLutou {
+				continue
+			}
 			m.creditarAbate(j, c.Tipo)
 		}
 		ouro := func() float64 { return float64(def.Ouro[0]) + m.sorte()*float64(def.Ouro[1]-def.Ouro[0]) }
@@ -3903,7 +3986,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 			// chefe: cada um que causou ao menos 4% do dano sorteia o próprio saque
 			for _, j := range ti.membros {
 				if c.Danos[j.D.ID]/c.VidaMax >= danoDeQuemLutou {
-					ganho := rende(j).Saque
+					ganho := rendeNoTime(j).Saque
 					moedas := int64(m.parcial(ouro()*math.Max(0.35, parte/float64(k)), ganho))
 					cheia, ehCheia := cheias[j]
 					moedas = max64i(moedas, cheia.Ouro)
@@ -3940,7 +4023,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 				if (z+vez)%k < total%k {
 					extra = 1
 				}
-				m.GanharOuro(j, int64(m.parcial(float64(total/k+extra), rende(j).Saque)), "caca")
+				m.GanharOuro(j, int64(m.parcial(float64(total/k+extra), rendeNoTime(j).Saque)), "caca")
 			}
 			for _, s := range def.Saque {
 				if m.sorte() < s.Chance {
@@ -3949,7 +4032,7 @@ func (m *Mundo) abater(c *CriaturaViva) {
 					for z := 0; z < k && m.Espaco(quem) < q; z++ {
 						quem = ti.membros[(vez+z)%k]
 					}
-					if m.veioItem(rende(quem)) {
+					if m.veioItem(rendeNoTime(quem)) {
 						dar(quem, s.Item, q)
 					}
 				}
@@ -5077,7 +5160,16 @@ func (m *Mundo) conduzir(p *Jogador) {
 			falhar(fmt.Sprintf("custa %d de ouro e você tem %d. %s", int64(q)*int64(ITENS[item].Loja), p.D.Ouro, textoCompra("Comprou", item, 0, q, "")))
 			return
 		}
+		if e.Origem == "agente" {
+			if msg := m.AgentePodeGastar(p, custo); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
 		m.GastarOuro(p, custo, "mercadora")
+		if e.Origem == "agente" {
+			m.RegistrarGastoAgente(p, custo)
+		}
 		m.receberComo(p, item, n, true)
 		if n < q { // os passos seguintes contam com a quantidade pedida
 			falhar(textoCompra("comprou", item, n, q, "não cabe mais na mochila"))
@@ -5095,11 +5187,26 @@ func (m *Mundo) conduzir(p *Jogador) {
 			falhar(fmt.Sprintf("a próxima ampliação custa %d de ouro e você tem %d.", *custo, p.D.Ouro))
 			return
 		}
+		if e.Origem == "agente" {
+			if msg := m.AgentePodeGastar(p, int64(*custo)); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
 		if !m.naEstrutura(p, "mercadora", "") {
 			return
 		}
 		c := int64(*custo)
+		if e.Origem == "agente" {
+			if msg := m.AgentePodeGastar(p, c); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
 		m.GastarOuro(p, c, "alforjes")
+		if e.Origem == "agente" {
+			m.RegistrarGastoAgente(p, c)
+		}
 		p.D.Alforjes++
 		MarcarEuSujo(p, EuInv)
 		e.Avancou = true
@@ -5131,6 +5238,12 @@ func (m *Mundo) conduzir(p *Jogador) {
 		return
 	case "anunciar":
 		// "até N à venda": repetir a rotina não empilha anúncios
+		if e.Origem == "agente" {
+			if msg := m.AgentePodeUsarMercado(p); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
 		if !m.naEstrutura(p, "mercado", "") {
 			return
 		}
@@ -5145,7 +5258,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 		falta := q - int(m.Mercado.Aberto(p, LadoVenda, k))
 		n := minInt(falta, p.D.Mochila[k]+p.D.Cofre[k])
 		if n > 0 {
-			r := m.Mercado.Anunciar(p, k, n, *passo.Preco)
+			r := m.Mercado.AnunciarComo(p, k, n, *passo.Preco, e.Origem == "agente")
 			if r.Ok {
 				m.Evento(p, "mercado", r.Valor.(Fechado).Texto)
 				e.Avancou = true
@@ -5158,6 +5271,12 @@ func (m *Mundo) conduzir(p *Jogador) {
 		m.proximoPasso(p)
 		return
 	case "encomendar":
+		if e.Origem == "agente" {
+			if msg := m.AgentePodeUsarMercado(p); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
 		if !m.naEstrutura(p, "mercado", "") {
 			return
 		}
@@ -5176,9 +5295,17 @@ func (m *Mundo) conduzir(p *Jogador) {
 			if passo.Quantidade != nil {
 				falta = *passo.Quantidade - int(aberto)
 			}
-			n := minInt(minInt(falta, int(p.D.Ouro/int64(preco))), minInt(m.Mercado.PodeComprar(p, k), int(m.Mercado.EspacoNoCofre(p))))
+			ouroDisp := p.D.Ouro
+			limitadoPorTeto := false
+			if e.Origem == "agente" {
+				if resta := m.AgenteRestaOuroHora(p); resta >= 0 && resta < ouroDisp {
+					ouroDisp = resta
+					limitadoPorTeto = true
+				}
+			}
+			n := minInt(minInt(falta, int(ouroDisp/int64(preco))), minInt(m.Mercado.PodeComprar(p, k), int(m.Mercado.EspacoNoCofre(p))))
 			if n > 0 {
-				r := m.Mercado.Encomendar(p, k, n, preco)
+				r := m.Mercado.EncomendarComo(p, k, n, preco, e.Origem == "agente")
 				if !r.Ok {
 					falhar(r.Erro)
 					return
@@ -5190,7 +5317,9 @@ func (m *Mundo) conduzir(p *Jogador) {
 				m.Evento(p, "mercado", txt)
 				e.Avancou = true
 			} else if falta > 0 && aberto == 0 {
-				if p.D.Ouro < int64(preco) {
+				if limitadoPorTeto && p.D.Ouro >= int64(preco) {
+					falhar(m.AgentePodeGastar(p, int64(preco)))
+				} else if p.D.Ouro < int64(preco) {
 					falhar(fmt.Sprintf("uma unidade de %s a %d não cabe nos seus %d de ouro.", ITENS[k].Nome, preco, p.D.Ouro))
 				} else {
 					falhar(fmt.Sprintf("o cofre ou o limite de compra a cada 4 horas não permite encomendar mais %s.", ITENS[k].Nome))
@@ -5433,6 +5562,12 @@ func (m *Mundo) conduzir(p *Jogador) {
 				return
 			}
 		}
+		if l.SalaID != p.SalaID {
+			p.Rota = nil
+			p.RotaPara = ""
+			p.EsperaAte = t + 400
+			return
+		}
 		if luta := m.lutaDoGrupo(p, l, g); luta != nil {
 			p.Foco = &Foco{Tipo: "atacar", ID: luta.ID}
 			return
@@ -5478,7 +5613,7 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		faltam := []*Jogador{}
 		for _, q := range outros {
-			if q.RenasceEm != 0 || cheb(p.X, p.Y, q.X, q.Y) > 6 {
+			if q.SalaID != p.SalaID || q.RenasceEm != 0 || cheb(p.X, p.Y, q.X, q.Y) > 6 {
 				faltam = append(faltam, q)
 			}
 		}
@@ -5520,10 +5655,24 @@ func (m *Mundo) conduzir(p *Jogador) {
 		if !m.naEstrutura(p, "mercadora", "") {
 			return
 		}
-		r := m.Premios.Trocar(p, alvoTexto(passo))
+		tid := alvoTexto(passo)
+		var custoTroca int64
+		if tr, ok := TROCAS[tid]; ok {
+			custoTroca = tr.Ouro
+		}
+		if e.Origem == "agente" && custoTroca > 0 {
+			if msg := m.AgentePodeGastar(p, custoTroca); msg != "" {
+				falhar(msg)
+				return
+			}
+		}
+		r := m.Premios.Trocar(p, tid)
 		if !r.Ok {
 			falhar(r.Erro)
 			return
+		}
+		if e.Origem == "agente" && custoTroca > 0 {
+			m.RegistrarGastoAgente(p, custoTroca)
 		}
 		e.Avancou = true
 		if txt, ok := r.Valor.(string); ok {
@@ -5689,7 +5838,13 @@ func (m *Mundo) abastecer(p *Jogador, e *EstadoPlano, g *Guarda) bool {
 		}
 	}
 	preco := ITENS["pao"].Loja
-	verba := int(min64(int64(g.OrcamentoComida-e.GastoComida), p.D.Ouro))
+	verba64 := min64(int64(g.OrcamentoComida-e.GastoComida), p.D.Ouro)
+	if e.Origem == "agente" {
+		if resta := m.AgenteRestaOuroHora(p); resta >= 0 && resta < verba64 {
+			verba64 = resta
+		}
+	}
+	verba := int(verba64)
 	podeComprar := 0
 	if preco > 0 && verba > 0 {
 		podeComprar = minInt(minInt(g.ComidaAlvo-tem(), verba/preco), m.Espaco(p))
@@ -5709,10 +5864,20 @@ func (m *Mundo) abastecer(p *Jogador, e *EstadoPlano, g *Guarda) bool {
 				m.Evento(p, "venda", fmt.Sprintf("Abriu espaço para a comida: vendeu tudo por %d de ouro.", o))
 			}
 		}
+		verba64 = min64(int64(g.OrcamentoComida-e.GastoComida), p.D.Ouro)
+		if e.Origem == "agente" {
+			if resta := m.AgenteRestaOuroHora(p); resta >= 0 && resta < verba64 {
+				verba64 = resta
+			}
+		}
+		verba = int(verba64)
 		n := minInt(minInt(g.ComidaAlvo-tem(), verba/preco), m.Espaco(p))
 		if n >= 1 {
 			custo := int64(n * preco)
 			m.GastarOuro(p, custo, "mercadora")
+			if e.Origem == "agente" {
+				m.RegistrarGastoAgente(p, custo)
+			}
 			e.GastoComida += int(custo)
 			m.receberComo(p, "pao", n, true)
 			m.Evento(p, "reabastecer", fmt.Sprintf("Comprou %d× %s por %d de ouro (%d de %d do orçamento de comida).", n, ITENS["pao"].Nome, custo, e.GastoComida, g.OrcamentoComida))
@@ -5744,6 +5909,12 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 		falhar(fmt.Sprintf("a oficina cobra %d de ouro por %s e você tem %d.", r.Ouro, ITENS[item].Nome, p.D.Ouro))
 		return
 	}
+	if e != nil && e.Origem == "agente" && r.Ouro > 0 {
+		if msg := m.AgentePodeGastar(p, int64(r.Ouro)); msg != "" {
+			falhar(msg)
+			return
+		}
+	}
 	temIng := func() bool {
 		for k, n := range ing {
 			if p.D.Mochila[k] < n {
@@ -5769,6 +5940,9 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 			m.Primeiro(p, "fabricar")
 			if r.Ouro != 0 {
 				m.GastarOuro(p, int64(r.Ouro), "oficina")
+				if e != nil && e.Origem == "agente" {
+					m.RegistrarGastoAgente(p, int64(r.Ouro))
+				}
 			}
 			m.receber(p, item, 1)
 			m.GanharXp(p, PericiaOficio, m.parcial(float64(r.XP), m.rendimento(p).XP)) // a peça sai inteira: o material já foi gasto
@@ -5833,10 +6007,13 @@ func (m *Mundo) fabricar(p *Jogador, item string, quantidade int, falhar func(st
 	}
 }
 
-// lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto.
+// lutaDoGrupo: criatura que o seguido ataca ou que ameaça alguém do grupo ali perto (na mesma sala).
 func (m *Mundo) lutaDoGrupo(p *Jogador, l *Jogador, g *Grupo) *CriaturaViva {
+	if l.SalaID != p.SalaID {
+		return nil
+	}
 	vale := func(c *CriaturaViva) *CriaturaViva {
-		if c == nil || c.RenasceEm != 0 || c.Voltando || !m.podeGolpear(c, p) || cheb(p.X, p.Y, c.X, c.Y) > 12 || p.Evitar[c.ID] >= m.Agora {
+		if c == nil || c.SalaID != p.SalaID || c.RenasceEm != 0 || c.Voltando || !m.podeGolpear(c, p) || cheb(p.X, p.Y, c.X, c.Y) > 12 || p.Evitar[c.ID] >= m.Agora {
 			return nil
 		}
 		return c
@@ -5850,7 +6027,7 @@ func (m *Mundo) lutaDoGrupo(p *Jogador, l *Jogador, g *Grupo) *CriaturaViva {
 	if doFoco != nil && cheb(l.X, l.Y, doFoco.X, doFoco.Y) <= 6 {
 		return doFoco
 	}
-	candidatos := append([]*Jogador{l}, m.Grupos.Perto(g, Ponto{X: p.X, Y: p.Y}, 10)...)
+	candidatos := append([]*Jogador{l}, m.Grupos.PertoNaSala(g, Ponto{X: p.X, Y: p.Y}, p.SalaID, 10)...)
 	for _, q := range candidatos {
 		if c := vale(q.Agressor); c != nil && cheb(q.X, q.Y, c.X, c.Y) <= 3 {
 			return c

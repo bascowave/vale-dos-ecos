@@ -518,11 +518,20 @@ func ValorReferencia(item string) int {
 }
 
 // FaixaDePreco devolve os limites [min, max] permitidos para anúncios e encomendas de um item.
+// Itens vendidos sem limite na loja da vila (Loja > 0) nunca aceitam preço acima do preço de loja,
+// evitando funil de ouro em livro fino acima do preço da mercadora.
 func FaixaDePreco(item string) (int, int) {
 	it := ITENS[item]
 	minP := it.Preco / 2
 	if minP < 1 {
 		minP = 1
+	}
+	if it.Loja > 0 {
+		maxP := it.Loja
+		if maxP < minP {
+			maxP = minP
+		}
+		return minP, maxP
 	}
 	maxP := 4 * ValorReferencia(item)
 	if maxP < 25 {

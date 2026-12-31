@@ -11,7 +11,22 @@ import (
 	"unicode"
 )
 
-var separadores = regexp.MustCompile(`[\s-]+`)
+var (
+	separadores = regexp.MustCompile(`[\s-]+`)
+	formatoBiDi = regexp.MustCompile(`[\p{Cf}]`)
+)
+
+// limparTextoCurto remove caracteres de formatação/BiDi (U+202E etc.), troca demais controles por espaço
+// e trunca no limite de runas informado.
+func limparTextoCurto(s string, maxRunes int) string {
+	semFmt := formatoBiDi.ReplaceAllString(s, "")
+	limpo := strings.TrimSpace(controleChars.ReplaceAllString(semFmt, " "))
+	r := []rune(limpo)
+	if maxRunes > 0 && len(r) > maxRunes {
+		r = r[:maxRunes]
+	}
+	return strings.TrimSpace(string(r))
+}
 
 // ACOES são os verbos que um passo aceita (o mesmo vocabulário de `mcp.ts` e do corpo).
 var ACOES = []string{
@@ -565,6 +580,20 @@ func PrepararPlano(plano Plano, nivel func(Pericia) int) (Plano, []string, []str
 	}
 	saida := plano
 	saida.Passos = passos
+	if saida.Nome != nil {
+		if n := limparTextoCurto(*saida.Nome, 40); n != "" {
+			saida.Nome = ptrStr(n)
+		} else {
+			saida.Nome = nil
+		}
+	}
+	if saida.Intencao != nil {
+		if in := limparTextoCurto(*saida.Intencao, 120); in != "" {
+			saida.Intencao = ptrStr(in)
+		} else {
+			saida.Intencao = nil
+		}
+	}
 	if plano.Guarda != nil {
 		g := *plano.Guarda
 		if g.SemComida == "" {

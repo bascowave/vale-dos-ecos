@@ -231,7 +231,7 @@ func TestMCPLeiturasForaDaTravaDoMundo(t *testing.T) {
 	p := mundo.Entrar(conta)
 	p.D.XP[jogo.PericiaCombate] = jogo.XpDoNivel(7)
 	p.D.Mochila["pao"] = 5
-	if r := mundo.Mercado.Anunciar(p, "pao", 2, 10); !r.Ok {
+	if r := mundo.Mercado.Anunciar(p, "pao", 2, 6); !r.Ok {
 		mundo.Destravar()
 		t.Fatalf("Anunciar: %s", r.Erro)
 	}

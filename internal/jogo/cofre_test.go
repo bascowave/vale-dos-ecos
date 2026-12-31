@@ -197,7 +197,7 @@ func TestCofrePremioEmOuro(t *testing.T) {
 	if p.D.Ouro-ouro != d.Ouro || p.D.XP[PericiaCombate]-xp != int(d.XP) || len(p.D.Cofre) != cofre {
 		t.Fatalf("ganhou %d de ouro e %d de experiência", p.D.Ouro-ouro, p.D.XP[PericiaCombate]-xp)
 	}
-	if s.m.Banco.VitoriasDesde(p.D.ID, MASMORRA_COFRE, 0) != 1 || s.m.Masmorra.Restam(p.D.ID) != PREMIOS_DE_MASMORRA-1 {
+	if v, err := s.m.Banco.VitoriasDesde(p.D.ID, MASMORRA_COFRE, 0); err != nil || v != 1 || s.m.Masmorra.Restam(p.D.ID) != PREMIOS_DE_MASMORRA-1 {
 		t.Fatal("a vitória conta para o Cofre e para o limite das duas masmorras")
 	}
 	s.m.Masmorra.levar(p, s.m.Mapa.Nascimento.X, s.m.Mapa.Nascimento.Y)

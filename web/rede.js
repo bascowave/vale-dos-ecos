@@ -288,6 +288,9 @@ function criarEuPadrao(cat) {
     fuga: false,
     assumido: false,
     agente: false,
+    agenteMercado: true,
+    agenteTetoOuroHora: 0,
+    agenteGastoHora: 0,
     agenteVivo: false,
   };
 }

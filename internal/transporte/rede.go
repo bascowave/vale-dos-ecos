@@ -948,6 +948,22 @@ func interpretar(bruto []byte) (map[string]any, *dadosMsg, bool) {
 		if _, ok := boolMsg(m, "sim"); !ok {
 			return nil, nil, false
 		}
+	case "agente_limites":
+		_, temMk := m["mercado"]
+		_, temTeto := m["tetoOuroHora"]
+		if !temMk && !temTeto {
+			return nil, nil, false
+		}
+		if temMk {
+			if _, ok := boolMsg(m, "mercado"); !ok {
+				return nil, nil, false
+			}
+		}
+		if temTeto {
+			if _, ok := inteiroMsg(m, "tetoOuroHora", 0, int(jogo.AgenteTetoOuroMax)); !ok {
+				return nil, nil, false
+			}
+		}
 	case "instintos":
 		ins, ok := parseInstintosJSON(m["instintos"])
 		if !ok {
@@ -1818,6 +1834,27 @@ func (r *Rede) tratar(c *conexao, m map[string]any, d *dadosMsg) {
 	case "agente":
 		sim, _ := boolMsg(m, "sim")
 		w.PermitirAgente(p, sim)
+	case "agente_limites":
+		var mercadoPtr *bool
+		if _, tem := m["mercado"]; tem {
+			v, ok := boolMsg(m, "mercado")
+			if !ok {
+				erro(jogo.Falha("Valor inválido para mercado do agente."))
+				break
+			}
+			mercadoPtr = &v
+		}
+		var tetoPtr *int64
+		if raw, tem := m["tetoOuroHora"]; tem {
+			v, ok := inteiroDe(raw)
+			if !ok || v < 0 || int64(v) > jogo.AgenteTetoOuroMax {
+				erro(jogo.Falha(fmt.Sprintf("O teto de ouro por hora precisa ficar entre 0 e %d.", jogo.AgenteTetoOuroMax)))
+				break
+			}
+			v64 := int64(v)
+			tetoPtr = &v64
+		}
+		erro(w.ConfigurarLimitesAgente(p, mercadoPtr, tetoPtr))
 	case "instintos":
 		p.D.Instintos = *d.instintos
 		jogo.MarcarEuSujo(p, jogo.EuInstintos)
@@ -2233,7 +2270,7 @@ func (r *Rede) mercado(c *conexao, p *jogo.Jogador) {
 	for _, k := range jogo.OrdemItens() {
 		precos[k] = w.PrecoDeVenda(k)
 	}
-	ofertas, err := r.banco.Ofertas("", 0)
+	ofertas, err := r.banco.Ofertas("", 0, w.Agora)
 	if err != nil {
 		ofertas = []jogo.Oferta{}
 	}
@@ -2409,8 +2446,11 @@ func (r *Rede) euMapaCompleto(p *jogo.Jogador, tipo string) map[string]any {
 		"xp": d.XP, "mochila": mapaInt(d.Mochila), "cofre": mapaInt(d.Cofre), "equipado": mapaSlot(d.Equipado),
 		"ataque": int(math.Round(w.Ataque(p))), "defesa": int(math.Round(w.Defesa(p))),
 		"instintos": d.Instintos, "grimorio": d.Grimorio,
-		"agente":     d.AgentePermitido,
-		"agenteVivo": p.AgenteEm > 0 && w.Agora-p.AgenteEm < 60_000,
+		"agente":             d.AgentePermitido,
+		"agenteMercado":      !d.AgenteMercadoBloqueado,
+		"agenteTetoOuroHora": d.AgenteTetoOuroHora,
+		"agenteGastoHora":    w.AgenteGastoNaHora(p),
+		"agenteVivo":         p.AgenteEm > 0 && w.Agora-p.AgenteEm < 60_000,
 		"assumido":   p.Assumido, "pensamento": pensamento, "caido": p.RenasceEm > 0,
 		"fuga": p.Fuga, "chao": chao, "progresso": progresso, "alvo": alvo,
 		"contratos": r.contratosDe(p), "renova": int(math.Ceil(float64(renoEm) / 60_000)),
@@ -2503,6 +2543,11 @@ func (r *Rede) euColdParcialBytes(p *jogo.Jogador, mask uint32, vendaPreCalc map
 		if f := jogo.DadosFolego(w, p); f != nil {
 			mm["folego"] = f
 		}
+	}
+	if cold&jogo.EuAgenteLimites != 0 {
+		mm["agenteMercado"] = !d.AgenteMercadoBloqueado
+		mm["agenteTetoOuroHora"] = d.AgenteTetoOuroHora
+		mm["agenteGastoHora"] = w.AgenteGastoNaHora(p)
 	}
 	if mask&jogo.EuInv != 0 {
 		if vendaPreCalc != nil {

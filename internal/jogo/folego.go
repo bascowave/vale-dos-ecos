@@ -119,6 +119,14 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 	if f == nil || dt <= 0 || !m.gastaFolego(p, f) {
 		return
 	}
+	m.consumirFolego(p, f, dt)
+}
+
+// consumirFolego aplica dt ms de gasto no fôlego do dia e avisa quando o rendimento muda.
+func (m *Mundo) consumirFolego(p *Jogador, f *Folego, dt int64) {
+	if f == nil || dt <= 0 {
+		return
+	}
 	antes := f.rende()
 	antesRestaMin := minutosDe(f.resta())
 	antesDescMin := minutosDe(min64(f.Descanso, f.resta()))
@@ -140,6 +148,14 @@ func (m *Mundo) respirar(p *Jogador, dt int64) {
 		remedirRitmo(p)
 		m.Evento(p, "folego", LinhaDoFolego(m, p))
 	}
+}
+
+// limitarRendimentoCarona impede que membros ociosos do grupo furem FOLEGO=1 recebendo
+// rendimento (ou bônus de descanso) acima dos combatentes ativos do próprio grupo.
+func limitarRendimentoCarona(proprio, combatentes Rendimento) Rendimento {
+	xp := math.Min(math.Min(1, proprio.XP), combatentes.XP)
+	saque := math.Min(proprio.Saque, combatentes.Saque)
+	return Rendimento{XP: xp, Saque: saque}
 }
 
 // remedirRitmo faz o ritmo do passo valer só do rendimento novo em diante.

@@ -47,7 +47,8 @@ func TestQuedaNoEventoCanceladoFicaRegistrada(t *testing.T) {
 	}
 	r := res.Resultados[0]
 	exigir(t, r.ID == o.ID && r.Estado == "cancelada" && r.Mortes == 1 && !r.Elegivel && r.Pontos == 0, r)
-	exigir(t, res.Semana.Pontos == 0 && w.banco.VitoriasDesde(p.D.ID, string(ModeloLoboAlfa), 0) == 0, "cancelado não vale nada")
+	vits, errVits := w.banco.VitoriasDesde(p.D.ID, string(ModeloLoboAlfa), 0)
+	exigir(t, res.Semana.Pontos == 0 && errVits == nil && vits == 0, "cancelado não vale nada")
 	matchRE(t, ResumirPessoalEventos(res, w.mundo.Agora), `Lobo Alfa, cancelada \(Quem começou a luta saiu da área e ninguém voltou\. Inscritos: 1\).*1 queda\(s\)\. Id lobo_alfa:`)
 }
 

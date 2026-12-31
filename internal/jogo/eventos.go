@@ -1470,12 +1470,24 @@ type parteCalculada struct {
 
 func (ev *Eventos) partes(o *Ocorrencia) map[int64]parteCalculada {
 	l := []*InscritoEvento{}
+	ativos := 0
 	for _, i := range o.Inscritos {
 		if i.Contado {
 			l = append(l, i)
+			if !i.Saiu {
+				contrib := false
+				if o.Modelo == ModeloLoboAlfa {
+					contrib = somaPorModo(i.Dano) > 0 || somaPorModo(i.Sofrido) > 0
+				} else {
+					contrib = somaPorModo(i.Objetivo) > 0
+				}
+				if contrib {
+					ativos++
+				}
+			}
 		}
 	}
-	n := float64(len(l))
+	n := float64(ativos)
 	if n < 1 {
 		n = 1
 	}
@@ -1493,6 +1505,10 @@ func (ev *Eventos) partes(o *Ocorrencia) map[int64]parteCalculada {
 	r := make(map[int64]parteCalculada, len(l))
 	for _, i := range l {
 		modos := novoPorModo()
+		if i.Saiu {
+			r[i.Conta] = parteCalculada{parte: 0, modos: modos}
+			continue
+		}
 		for _, k := range []string{"h", "r", "a"} {
 			if o.Modelo == ModeloLoboAlfa {
 				val := 0.0
@@ -1570,7 +1586,7 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 			continue
 		}
 		pc := partes[i.Conta]
-		elegivel := pc.parte >= MINIMO_DA_PARTE && float64(i.Janelas) >= MINIMO_DE_JANELAS*total
+		elegivel := !i.Saiu && pc.parte >= MINIMO_DA_PARTE && float64(i.Janelas) >= MINIMO_DE_JANELAS*total
 		desempenho := math.Min(1, pc.parte) - 0.25*float64(i.Mortes)
 		if desempenho < 0 {
 			desempenho = 0
@@ -1587,10 +1603,14 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 		pontos := 0
 		var premio *PremioEvento
 		semPremioDia := false
+		erroConsultaDia := false
 		if elegivel && fracao > 0 {
 			pontos = PontosDe(m.Categoria, desempenho, fracao)
-			vitoriasHoje := ev.banco.VitoriasDesde(i.Conta, string(m.ID), dia)
-			if vitoriasHoje < VITORIAS_INTEIRAS {
+			vitoriasHoje, errVit := ev.banco.VitoriasDesde(i.Conta, string(m.ID), dia)
+			if errVit != nil {
+				ev.mundo.Falhas++
+				erroConsultaDia = true
+			} else if vitoriasHoje < VITORIAS_INTEIRAS {
 				pr := SortearPremio(m, DadosSorteioPremio{
 					Nivel:        i.Nivel,
 					VitoriasHoje: vitoriasHoje,
@@ -1607,7 +1627,13 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 		}
 		mot := motivo
 		if !elegivel {
-			mot = motivo + " Sua participação ficou abaixo do mínimo para prêmio e pontos."
+			if i.Saiu {
+				mot = motivo + " Você saiu antes do fim do evento."
+			} else {
+				mot = motivo + " Sua participação ficou abaixo do mínimo para prêmio e pontos."
+			}
+		} else if erroConsultaDia {
+			mot = motivo + " Não foi possível conferir o limite diário de prêmios agora."
 		} else if semPremioDia {
 			mot = motivo + fmt.Sprintf(" Os %d prêmios de %s de hoje já foram. Eles voltam às 3 h de Brasília.", VITORIAS_INTEIRAS, m.Nome)
 		}

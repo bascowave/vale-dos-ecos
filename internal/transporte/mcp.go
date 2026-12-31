@@ -984,9 +984,9 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 				}
 				var r jogo.Resultado
 				if op == "anunciar" {
-					r = merc.Anunciar(p, item, quantidade, preco)
+					r = merc.AnunciarComo(p, item, quantidade, preco, true)
 				} else {
-					r = merc.Encomendar(p, item, quantidade, preco)
+					r = merc.EncomendarComo(p, item, quantidade, preco, true)
 				}
 				if !r.Ok {
 					return erroMCP(r.Erro)
@@ -1007,7 +1007,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 			}
 			var r jogo.Resultado
 			if op == "cancelar" {
-				r = merc.Cancelar(p, int64(oferta))
+				r = merc.CancelarComo(p, int64(oferta), true)
 			} else {
 				q := 1
 				if v, tem := args["quantidade"]; tem {
@@ -1017,7 +1017,7 @@ func (m *Mcp) chamar(nome string, args map[string]any, conta int64, escopos map[
 					}
 					q = n
 				}
-				r = merc.Fechar(p, int64(oferta), q)
+				r = merc.FecharComo(p, int64(oferta), q, true)
 			}
 			if r.Ok {
 				if s, ok := r.Valor.(string); ok {
@@ -1582,7 +1582,7 @@ func (m *Mcp) toolMercadoLeitura(op string, args map[string]any, conta int64, so
 
 	resumo := mundo.Mercado.ResumoSemTrava(agora)
 	if item != "" {
-		ofertas, err := m.srv.banco.OfertasRapido(item, 15)
+		ofertas, err := m.srv.banco.OfertasRapido(item, 15, agora)
 		if err != nil {
 			ofertas = []jogo.Oferta{}
 		}

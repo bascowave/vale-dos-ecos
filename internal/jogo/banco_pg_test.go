@@ -680,8 +680,8 @@ func TestPostgresConquistasEventosEconomiaERecompensas(t *testing.T) {
 	if ults, err := b.UltimasParticipacoes(ana, 5); err != nil || len(ults) != 1 {
 		t.Fatalf("UltimasParticipacoes: %+v err=%v", ults, err)
 	}
-	if vits := b.VitoriasDesde(ana, "invasao", now); vits != 1 {
-		t.Fatalf("VitoriasDesde = %d, esperado 1", vits)
+	if vits, err := b.VitoriasDesde(ana, "invasao", now); err != nil || vits != 1 {
+		t.Fatalf("VitoriasDesde = %d (err=%v), esperado 1", vits, err)
 	}
 
 	// Recompensas.

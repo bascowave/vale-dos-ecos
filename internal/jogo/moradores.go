@@ -568,7 +568,7 @@ func (m *Moradores) ceder(p *Jogador) {
 
 // oferecido é quanto dos itens já está à venda por outros.
 func (m *Moradores) oferecido(item string) int64 {
-	ofertas, err := m.banco.Ofertas(item, 0)
+	ofertas, err := m.banco.Ofertas(item, 0, m.mundo.Agora)
 	if err != nil {
 		return 0
 	}

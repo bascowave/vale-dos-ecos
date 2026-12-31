@@ -338,6 +338,8 @@ func (mm *Masmorra) Entrar(p *Jogador, qual ...string) Resultado {
 		return Falha("Vá até a entrada: " + strings.Join(onde, "; ") + ".")
 	case !mm.Teste && m.Nivel(p, PericiaCombate) < po.modelo.Dificuldades[0].Nivel:
 		return Falha(fmt.Sprintf("%s %s exige combate %d; o seu é %d.", strings.ToUpper(po.modelo.Artigo), po.modelo.Nome, po.modelo.Dificuldades[0].Nivel, m.Nivel(p, PericiaCombate)))
+	case p.Veneno != nil:
+		return Falha("Cure o veneno antes de entrar.")
 	case p.CombateEm != 0 && m.Agora-p.CombateEm < calmaParaEntrar:
 		return Falha("Termine a luta antes de entrar.")
 	}
@@ -434,12 +436,17 @@ func (mm *Masmorra) levar(p *Jogador, x, y int) {
 	mm.mundo.reposicionar(p)
 }
 
-// Restam é quantas vitórias ainda pagam prêmio hoje.
+// Restam é quantas vitórias ainda pagam prêmio hoje. Fail-closed em erro de banco.
 func (mm *Masmorra) Restam(conta int64) int {
 	dia := InicioDoDia(mm.mundo.Agora)
 	h, ok := mm.hoje[conta]
 	if !ok || h.dia != dia {
-		h = premiosDoDia{dia: dia, n: mm.mundo.Banco.MasmorrasVencidasDesde(conta, dia)}
+		n, err := mm.mundo.Banco.MasmorrasVencidasDesde(conta, dia)
+		if err != nil {
+			mm.mundo.Falhas++
+			return 0
+		}
+		h = premiosDoDia{dia: dia, n: n}
 		mm.hoje[conta] = h
 	}
 	return max(0, PREMIOS_DE_MASMORRA-h.n)
