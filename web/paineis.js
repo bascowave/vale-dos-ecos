@@ -484,11 +484,11 @@ export function criarPaineis(J) {
     const p = e.plano, ag = agenteNoComando(e), botao = $('#c-botao');
     $('#comando').classList.toggle('eco', ag); const pausado = p?.situacao === 'pausado';
     jornada.pintar(emBossLuta());
-    $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga && !e.guarda; // jogando à mão, não há o que mostrar
+    $('#comando').hidden = !p && !ag && !e.assumido && !e.fuga && !(e.guarda && !pequena.matches); // no celular, a etiqueta da ficha já diz; jogando à mão, não há o que mostrar
     botoes.eco.classList.toggle('ativo', ag || (!!p && !pausado && !e.assumido));
     const c = controle(e); $('#c-quem').textContent = c.quem; botao.hidden = !c.temBotao; botao.textContent = c.texto; botao.className = c.classe; botao.title = c.dica;
     const dois = $('#c-segundo'); dois.hidden = !c.segundo; if (c.segundo) { dois.textContent = c.segundo.texto; dois.title = c.segundo.dica; }
-    $('#c-intencao').textContent = e.fuga ? (100 * e.vida < e.vidaMax * e.instintos.fugir_abaixo ? 'Vida baixa: recuando para a vila.' : 'Recuando para a vila.') : e.guarda ? 'Em guarda: seu Eco se cura e se defende até a próxima ordem.' : ag && e.pensamento ? `“${e.pensamento}”` : '';
+    $('#c-intencao').textContent = e.fuga ? (100 * e.vida < e.vidaMax * e.instintos.fugir_abaixo ? 'Vida baixa: recuando para a vila.' : 'Recuando para a vila.') : ag && e.pensamento ? `“${e.pensamento}”` : e.guarda ? 'Em guarda: seu Eco se cura e se defende até a próxima ordem.' : '';
     const chave = JSON.stringify(p && [p.indice, p.feito, p.volta, p.situacao, p.passos.length, p.passos[0]?.texto, p.depois]); if (chave === ultimoPlano) return; ultimoPlano = chave;
     const l = $('#c-passos'); l.replaceChildren(...(p ? p.passos.map((s, i) => el('li', { class: i < p.indice ? 'feito' : i === p.indice ? 'agora' : '' }, s.texto + (i === p.indice && s.q ? ` · ${p.feito}/${s.q}` : ''))) : []));
     if (p && p.repetir !== 1) l.append(el('li', {}, `Volta ${p.volta + 1}${p.repetir ? ` de ${p.repetir}` : ', sem fim'}`));

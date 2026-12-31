@@ -26,7 +26,29 @@ func TestOrdemRecusadaNaoDesligaAGuarda(t *testing.T) {
 		t.Fatal("não há ponto sem caminho")
 		return 0, 0
 	}
+	encher := func(m *Mundo, p *Jogador) {
+		p.D.Mochila["pedra"] += m.Espaco(p)
+		if m.Espaco(p) != 0 {
+			t.Fatal("a mochila não encheu")
+		}
+	}
 	for nome, ordem := range map[string]func(*Mundo, *Jogador){
+		"casa onde já está": func(m *Mundo, p *Jogador) { m.IrPara(p, p.X, p.Y) },
+		"monte com a mochila cheia": func(m *Mundo, p *Jogador) {
+			encher(m, p)
+			p.D.Chao = []Monte{{ID: 1, Item: "pedra", N: 1, X: p.X + 2, Y: p.Y, Ate: m.Agora + 600_000}}
+			m.Mirar(p, "s1")
+		},
+		"recurso com a mochila cheia": func(m *Mundo, p *Jogador) {
+			encher(m, p)
+			for id, e := range m.Entidades {
+				if n, ok := e.(*NoRecurso); ok && m.Nivel(p, RECURSOS[n.Tipo].Pericia) >= RECURSOS[n.Tipo].Nivel {
+					m.Mirar(p, id)
+					return
+				}
+			}
+			t.Fatal("não há recurso do nível")
+		},
 		"recurso acima do nível": func(m *Mundo, p *Jogador) { m.Mirar(p, arvoreAlta(m, p)) },
 		"ponto sem caminho":      func(m *Mundo, p *Jogador) { x, y := semCaminho(m, p); m.IrPara(p, x, y) },
 	} {

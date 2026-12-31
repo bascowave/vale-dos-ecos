@@ -2354,6 +2354,15 @@ func (m *Mundo) Tomar(p *Jogador) {
 	p.Direcao = nil
 }
 
+// mochilaCheia avisa quem mandou pegar algo sem ter onde pôr.
+func (m *Mundo) mochilaCheia(p *Jogador) bool {
+	if m.Espaco(p) > 0 {
+		return false
+	}
+	m.Evento(p, "aviso", "A mochila está cheia.")
+	return true
+}
+
 // ordenar assume para cumprir um clique e devolve o que chamar se o jogo recusar a ordem: sem nada para fazer,
 // quem estava em guarda continua nela, e quem recuava continua recuando.
 func (m *Mundo) ordenar(p *Jogador) (recusada func()) {
@@ -2406,7 +2415,7 @@ func (m *Mundo) IrPara(p *Jogador, x, y int) {
 	if m.Mapa.Livre(x, y) {
 		extra = 0
 	}
-	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); rota != nil {
+	if rota := m.Mapa.Caminho(p.X, p.Y, x, y, extra); len(rota) > 0 {
 		p.Rota = rota
 		p.RotaPara = "manual"
 	} else {
@@ -2421,8 +2430,11 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 	}
 	for _, s := range p.D.Chao {
 		if "s"+strconv.Itoa(s.ID) == id {
-			m.assumir(p)
-			p.Direcao = nil
+			recusada := m.ordenar(p)
+			if m.mochilaCheia(p) {
+				recusada()
+				return
+			}
 			p.Foco = &Foco{Tipo: "pegar", ID: id}
 			return
 		}
@@ -2453,6 +2465,10 @@ func (m *Mundo) Mirar(p *Jogador, id string) {
 		r := RECURSOS[e.(*NoRecurso).Tipo]
 		if m.Nivel(p, r.Pericia) < r.Nivel {
 			m.Evento(p, "aviso", fmt.Sprintf("%s exige %s nível %d.", r.Nome, PERICIAS[string(r.Pericia)], r.Nivel))
+			recusada()
+			return
+		}
+		if m.mochilaCheia(p) {
 			recusada()
 			return
 		}
