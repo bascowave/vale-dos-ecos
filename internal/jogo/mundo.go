@@ -2340,6 +2340,7 @@ func (m *Mundo) assumir(p *Jogador) {
 	p.Foco = nil
 	p.Rota = nil
 	p.Fuga = false
+	p.EmGuarda = false
 	p.Guardando = false
 	p.EsperaAte = 0
 	m.largar(p)
@@ -2870,6 +2871,7 @@ func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Inst
 	p.Guardando = false
 	p.EsperaAte = 0
 	p.Evitar = map[string]int64{}
+	p.EmGuarda = false
 	m.largar(p)
 	p.D.Plano = &EstadoPlano{
 		Plano:    plano,
@@ -2978,11 +2980,81 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 
 // Parar interrompe o que estiver em curso.
 func (m *Mundo) Parar(p *Jogador) {
+	p.EmGuarda = false
+	p.Fuga = false
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil
 	m.largar(p)
 	m.EncerrarPlano(p, "parado", "Plano interrompido.")
+}
+
+// PararPeloAgente encerra o plano e deixa o personagem em guarda. O agente responde em segundos, tarde demais para uma
+// luta: o Eco continua se curando, se defendendo e recuando sozinho. Diz se havia perigo na hora.
+func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
+	emPerigo = p.RenasceEm == 0 && (p.Agressor != nil || p.Fuga)
+	recuava := p.Fuga
+	m.Parar(p)
+	if e := p.D.Plano; e == nil || e.Situacao != "rodando" { // senão o plano que esperava voltou, e quem cuida é ele
+		p.EmGuarda = true
+		p.Fuga = recuava
+	}
+	return emPerigo
+}
+
+// guardar é o passo de quem o agente parou. Os instintos só olham o último agressor, que num bando pode estar longe
+// enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não enfrenta, ou atira de longe, recua.
+func (m *Mundo) guardar(p *Jogador) bool {
+	if !p.Fuga && p.Veneno == nil && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
+		return false // em lugar seguro e sem veneno, a vida volta sozinha, sem gastar comida
+	}
+	perigo := false
+	if p.SalaID == SalaMundo && !p.Fuga {
+		perto, dist := p.Agressor, 3
+		if perto != nil {
+			dist = cheb(p.X, p.Y, perto.X, perto.Y)
+			perigo = !m.enfrenta(p, perto)
+		}
+		flechas := false
+		for _, e := range m.Vizinhos(p.X, p.Y, 6, 6) {
+			c, ok := e.(*CriaturaViva)
+			if !ok || c.Alvo != p || c.RenasceEm != 0 || !m.podeSofrer(c, p) {
+				continue
+			}
+			d := cheb(p.X, p.Y, c.X, c.Y)
+			if d <= 2 && !m.enfrenta(p, c) {
+				perigo = true
+			}
+			if dist > 2 && d <= 2 {
+				perto, dist = c, d
+			}
+			if def, _ := Ficha(c.Tipo); d > 2 && def.Alcance >= d {
+				flechas = true
+			}
+		}
+		p.Agressor = perto
+		perigo = perigo || (flechas && dist > 2)
+		perigo = perigo || (perto != nil && !p.D.Instintos.Revidar)
+	}
+	if m.instintos(p) {
+		return true
+	}
+	if !perigo {
+		return false
+	}
+	p.Fuga = true
+	p.Foco = nil
+	p.Rota = nil
+	m.largar(p)
+	m.Evento(p, "fuga", "Parado, mas em perigo: recuando para a vila.")
+	MarcarEuSujo(p, EuFlags|EuAlvo)
+	return true
+}
+
+// enfrenta diz se o nível do agressor deixa os instintos revidarem.
+func (m *Mundo) enfrenta(p *Jogador, a *CriaturaViva) bool {
+	def, ok := Ficha(a.Tipo)
+	return ok && def.Nivel <= m.Nivel(p, PericiaCombate)+6
 }
 
 // Retomar devolve o controle ao Eco.
@@ -2992,6 +3064,7 @@ func (m *Mundo) Retomar(p *Jogador) {
 	p.Rota = nil
 	p.Foco = nil
 	if p.D.Plano != nil {
+		p.EmGuarda = false // sem plano para assumir, a guarda continua: soltar passa por aqui sozinho
 		p.D.Plano.Situacao = "rodando"
 		p.D.Plano.Pausar = false
 	}
@@ -3768,6 +3841,9 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	}
 	rodando := p.D.Plano != nil && p.D.Plano.Situacao == "rodando"
 	if rodando && m.instintos(p) {
+		return
+	}
+	if p.EmGuarda && !rodando && m.guardar(p) {
 		return
 	}
 	if p.Foco != nil {
@@ -4854,7 +4930,7 @@ func (m *Mundo) instintos(p *Jogador) bool {
 	}
 	a := p.Agressor
 	if a != nil && i.Revidar && (p.Foco == nil || p.Foco.Tipo != "atacar") && cheb(p.X, p.Y, a.X, a.Y) <= 2 {
-		if defA, ok := Ficha(a.Tipo); ok && defA.Nivel <= m.Nivel(p, PericiaCombate)+6 {
+		if m.enfrenta(p, a) {
 			m.largar(p)
 			p.Rota = nil
 			p.Foco = &Foco{Tipo: "atacar", ID: a.ID, Auto: true}
