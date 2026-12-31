@@ -32,6 +32,7 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Lado é o lado de uma oferta no mercado: venda (alguém vende) ou compra
@@ -135,6 +136,7 @@ type Banco struct {
 	aposLerAcesso    func()        // gancho de teste: roda entre ler a credencial no banco e guardá-la no cache
 	manterScrypt     bool
 	antesSalvarFn    func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
+	antesCotaFn      func() error         // gancho de teste para simular falha transitória em consultas de cota (protegido por mu)
 	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
 	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
 	txGravPend       map[int64]uint64     // sequências pendentes na transação atual, aplicadas só após Commit (txMu)
@@ -1007,12 +1009,22 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		var argon sql.NullString
 		var temSenha bool
 		var antigas int
-		qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
-		if b.pg {
-			qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
-		}
+		nomeNFC := norm.NFC.String(nome)
 		travou := b.travaSQLite()
-		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		var qErr error
+		if nomeNFC == nome {
+			qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
+			if b.pg {
+				qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
+			}
+			qErr = b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		} else {
+			qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ? OR nome = ? ORDER BY CASE WHEN nome = ? THEN 0 ELSE 1 END LIMIT 1`
+			if b.pg {
+				qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?) OR LOWER(nome) = LOWER(?) ORDER BY CASE WHEN LOWER(nome) = LOWER(?) THEN 0 ELSE 1 END LIMIT 1`
+			}
+			qErr = b.queryRow(qConta, nome, nomeNFC, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		}
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
 		b.destravaSQLite(travou)
 		existe := qErr == nil && temSenha
@@ -1063,16 +1075,27 @@ func (b *Banco) Login(nome, senha string) (int64, bool) {
 	return id, ok
 }
 
-// ContaPorNome devolve o id da conta com esse nome.
+// ContaPorNome devolve o id da conta com esse nome (tenta correspondência exata e, se diferente, NFC).
 func (b *Banco) ContaPorNome(nome string) (int64, bool) {
+	nomeNFC := norm.NFC.String(nome)
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
-	q := `SELECT id FROM contas WHERE nome = ?`
-	if b.pg {
-		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
-	}
 	var id int64
-	if err := b.queryRow(q, nome).Scan(&id); err != nil {
+	if nomeNFC == nome {
+		q := `SELECT id FROM contas WHERE nome = ?`
+		if b.pg {
+			q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
+		}
+		if err := b.queryRow(q, nome).Scan(&id); err != nil {
+			return 0, false
+		}
+		return id, true
+	}
+	q := `SELECT id FROM contas WHERE nome = ? OR nome = ? ORDER BY CASE WHEN nome = ? THEN 0 ELSE 1 END LIMIT 1`
+	if b.pg {
+		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?) OR LOWER(nome) = LOWER(?) ORDER BY CASE WHEN LOWER(nome) = LOWER(?) THEN 0 ELSE 1 END LIMIT 1`
+	}
+	if err := b.queryRow(q, nome, nomeNFC, nome).Scan(&id); err != nil {
 		return 0, false
 	}
 	return id, true
@@ -2135,25 +2158,32 @@ func (b *Banco) lerOfertas(query string, args ...any) ([]Oferta, error) {
 	return ofertas, linhas.Err()
 }
 
-// Ofertas devolve as melhores ofertas de cada item, dos dois lados: vendas da
-// mais barata, encomendas da que paga mais. item vazio traz todos os itens;
-// porLado <= 0 usa 8.
-func (b *Banco) Ofertas(item string, porLado int) ([]Oferta, error) {
+func agoraOfertas(agora []int64) int64 {
+	if len(agora) > 0 {
+		return agora[0]
+	}
+	return time.Now().UnixMilli()
+}
+
+// Ofertas devolve as melhores ofertas ativas (vence > agora) de cada item, dos dois lados:
+// vendas da mais barata, encomendas da que paga mais. item vazio traz todos os itens; porLado <= 0 usa 8.
+func (b *Banco) Ofertas(item string, porLado int, agora ...int64) ([]Oferta, error) {
 	if porLado <= 0 {
 		porLado = 8
 	}
+	now := agoraOfertas(agora)
 	var ofertas []Oferta
 	var err error
 	if item == "" {
 		ofertas, err = b.lerOfertas(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
 			SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
-			FROM ofertas o JOIN contas c ON c.id = o.vendedor) AS sub
-		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, porLado)
+			FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.vence > ?) AS sub
+		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, now, porLado)
 	} else {
 		ofertas, err = b.lerOfertas(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
 			SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
-			FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ?) AS sub
-		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, item, porLado)
+			FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ? AND o.vence > ?) AS sub
+		WHERE ordem <= ? ORDER BY item, lado DESC, ordem`, item, now, porLado)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("banco: ofertas: %w", err)
@@ -2161,11 +2191,12 @@ func (b *Banco) Ofertas(item string, porLado int) ([]Oferta, error) {
 	return ofertas, nil
 }
 
-// OfertasRapido devolve as melhores ofertas usando o pool somente leitura (fora de m.mu).
-func (b *Banco) OfertasRapido(item string, porLado int) ([]Oferta, error) {
+// OfertasRapido devolve as melhores ofertas ativas usando o pool somente leitura (fora de m.mu).
+func (b *Banco) OfertasRapido(item string, porLado int, agora ...int64) ([]Oferta, error) {
 	if porLado <= 0 {
 		porLado = 8
 	}
+	now := agoraOfertas(agora)
 	var out []Oferta
 	err := b.comLeitura(func(db *sql.DB) error {
 		var rows *sql.Rows
@@ -2173,13 +2204,13 @@ func (b *Banco) OfertasRapido(item string, porLado int) ([]Oferta, error) {
 		if item == "" {
 			rows, err = db.QueryContext(context.Background(), b.q(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
 				SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
-				FROM ofertas o JOIN contas c ON c.id = o.vendedor) AS sub
-			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), porLado)
+				FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.vence > ?) AS sub
+			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), now, porLado)
 		} else {
 			rows, err = db.QueryContext(context.Background(), b.q(`SELECT id, lado, dono, dono_nome, item, quantidade, preco, criado, vence FROM (
 				SELECT `+colunasOferta+`, ROW_NUMBER() OVER (PARTITION BY o.item, o.lado ORDER BY CASE o.lado WHEN 'venda' THEN o.preco ELSE -o.preco END, o.id) AS ordem
-				FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ?) AS sub
-			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), item, porLado)
+				FROM ofertas o JOIN contas c ON c.id = o.vendedor WHERE o.item = ? AND o.vence > ?) AS sub
+			WHERE ordem <= ? ORDER BY item, lado DESC, ordem`), item, now, porLado)
 		}
 		if err != nil {
 			return err
@@ -2253,23 +2284,24 @@ func (b *Banco) Vencidas(agora int64) ([]Oferta, error) {
 	return ofertas, nil
 }
 
-// Contrapartes devolve com quem dá para fechar agora, do melhor preço para o
+// Contrapartes devolve com quem dá para fechar agora (ignorando vencidas), do melhor preço para o
 // pior e, no empate, de quem chegou primeiro. lado é o lado de quem consulta
 // (quem anuncia venda enxerga as encomendas que pagam >= preco; quem encomenda
 // enxerga as vendas que pedem <= preco); menos é a conta que fica de fora.
-func (b *Banco) Contrapartes(lado Lado, item string, preco, menos int64) ([]Oferta, error) {
+func (b *Banco) Contrapartes(lado Lado, item string, preco, menos int64, agora ...int64) ([]Oferta, error) {
 	if !ladoValido(lado) {
 		return nil, fmt.Errorf("banco: lado inválido %q", lado)
 	}
+	now := agoraOfertas(agora)
 	var query string
 	if lado == LadoVenda {
 		query = `SELECT ` + colunasOferta + ` FROM ofertas o JOIN contas c ON c.id = o.vendedor
-			WHERE o.item = ? AND o.vendedor <> ? AND o.lado = 'compra' AND o.preco >= ? ORDER BY o.preco DESC, o.id`
+			WHERE o.item = ? AND o.vendedor <> ? AND o.lado = 'compra' AND o.preco >= ? AND o.vence > ? ORDER BY o.preco DESC, o.id`
 	} else {
 		query = `SELECT ` + colunasOferta + ` FROM ofertas o JOIN contas c ON c.id = o.vendedor
-			WHERE o.item = ? AND o.vendedor <> ? AND o.lado = 'venda' AND o.preco <= ? ORDER BY o.preco, o.id`
+			WHERE o.item = ? AND o.vendedor <> ? AND o.lado = 'venda' AND o.preco <= ? AND o.vence > ? ORDER BY o.preco, o.id`
 	}
-	ofertas, err := b.lerOfertas(query, item, menos, preco)
+	ofertas, err := b.lerOfertas(query, item, menos, preco, now)
 	if err != nil {
 		return nil, fmt.Errorf("banco: contrapartes: %w", err)
 	}
@@ -2347,10 +2379,11 @@ func (b *Banco) MelhorPrecoOutro(lado Lado, item string, menos, agora int64) (in
 }
 
 // MelhoresPrecos devolve, por item e lado, o menor preço de venda e o maior
-// preço de compra.
-func (b *Banco) MelhoresPrecos() ([]Preco, error) {
+// preço de compra entre ofertas ativas (vence > agora).
+func (b *Banco) MelhoresPrecos(agora ...int64) ([]Preco, error) {
+	now := agoraOfertas(agora)
 	linhas, err := b.query(`SELECT item, lado, CASE lado WHEN 'venda' THEN MIN(preco) ELSE MAX(preco) END AS preco
-		FROM ofertas GROUP BY item, lado ORDER BY item, lado DESC`)
+		FROM ofertas WHERE vence > ? GROUP BY item, lado ORDER BY item, lado DESC`, now)
 	if err != nil {
 		return nil, fmt.Errorf("banco: melhores preços: %w", err)
 	}
@@ -2368,12 +2401,13 @@ func (b *Banco) MelhoresPrecos() ([]Preco, error) {
 	return precos, linhas.Err()
 }
 
-// MelhoresPrecosRapido devolve o menor preço de venda e o maior de compra usando o pool somente leitura.
-func (b *Banco) MelhoresPrecosRapido() ([]Preco, error) {
+// MelhoresPrecosRapido devolve o menor preço de venda e o maior de compra ativos usando o pool somente leitura.
+func (b *Banco) MelhoresPrecosRapido(agora ...int64) ([]Preco, error) {
+	now := agoraOfertas(agora)
 	var precos []Preco
 	err := b.comLeitura(func(db *sql.DB) error {
 		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT item, lado, CASE lado WHEN 'venda' THEN MIN(preco) ELSE MAX(preco) END AS preco
-			FROM ofertas GROUP BY item, lado ORDER BY item, lado DESC`))
+			FROM ofertas WHERE vence > ? GROUP BY item, lado ORDER BY item, lado DESC`), now)
 		if err != nil {
 			return err
 		}
@@ -2770,20 +2804,44 @@ func (b *Banco) MotivosDosEventosRapido(conta int64, n int) (map[string]string, 
 	return out, err
 }
 
+func (b *Banco) checarGanchoCota() error {
+	b.mu.Lock()
+	fn := b.antesCotaFn
+	b.mu.Unlock()
+	if fn != nil {
+		return fn()
+	}
+	return nil
+}
+
 // VitoriasDesde conta vitórias elegíveis de uma conta no modelo desde o instante informado.
-func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) int {
+// Retorna erro em caso de falha de leitura para permitir tratamento fail-closed nas cotas.
+func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) (int, error) {
+	if err := b.checarGanchoCota(); err != nil {
+		return 0, err
+	}
 	var n int
-	_ = b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+	err := b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
 		WHERE p.conta = ? AND o.modelo = ? AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, modelo, desde).Scan(&n)
-	return n
+	if err != nil {
+		return 0, fmt.Errorf("banco: vitórias desde: %w", err)
+	}
+	return n, nil
 }
 
 // MasmorrasVencidasDesde conta as vitórias em masmorras que deram direito a prêmio.
-func (b *Banco) MasmorrasVencidasDesde(conta, desde int64) int {
+// Retorna erro em caso de falha de leitura para permitir tratamento fail-closed nas cotas.
+func (b *Banco) MasmorrasVencidasDesde(conta, desde int64) (int, error) {
+	if err := b.checarGanchoCota(); err != nil {
+		return 0, err
+	}
 	var n int
-	_ = b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
+	err := b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
 		WHERE p.conta = ? AND o.categoria = 'masmorra' AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, desde).Scan(&n)
-	return n
+	if err != nil {
+		return 0, fmt.Errorf("banco: masmorras vencidas desde: %w", err)
+	}
+	return n, nil
 }
 
 func scanRecompensa(scan func(dest ...any) error) (LinhaRecompensa, error) {

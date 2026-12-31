@@ -284,7 +284,7 @@ func FormatarResumoMercado(resumo map[string]ResumoItem, precos map[string]int64
 // VerMercado detalha um item: histórico, ofertas de venda e de compra.
 func VerMercado(m *Mundo, item string) string {
 	resumo := m.Mercado.Resumo()
-	ofertas, err := m.Banco.Ofertas(item, 15)
+	ofertas, err := m.Banco.Ofertas(item, 15, m.Agora)
 	if err != nil {
 		ofertas = []Oferta{}
 	}
@@ -770,6 +770,9 @@ func Observar(m *Mundo, p *Jogador) string {
 	}
 	if f := LinhaDoFolego(m, p); f != "" {
 		l2 = append(l2, f)
+	}
+	if lm := LinhaLimitesAgente(m, p); lm != "" {
+		l2 = append(l2, lm)
 	}
 	if ms := LinhaDeMasmorras(m, p); ms != "" {
 		l2 = append(l2, ms)

@@ -355,7 +355,7 @@ func SugerirNomePersonagem(nomeGoogle, email string) string {
 			}
 		}
 		cand := b.String()
-		if nomeConta.MatchString(cand) {
+		if _, errNome := validarNomeConta(cand); errNome == "" {
 			return cand
 		}
 	}
@@ -891,8 +891,14 @@ func (s *Servidor) apiSocialCompletar(w http.ResponseWriter, req *http.Request, 
 	nomeProv := nomeProvedorSocial(cad.provedor)
 	nome, okNome := j["nome"].(string)
 	nome = strings.TrimSpace(nome)
-	if !okNome || !nomeConta.MatchString(nome) {
-		erroJSON(w, 400, "O nome precisa ter de 3 a 16 letras ou números, começando por letra.")
+	var erroNome string
+	if okNome {
+		nome, erroNome = validarNomeConta(nome)
+	} else {
+		erroNome = "O nome precisa ter de 3 a 16 letras latinas ou números, começando por letra."
+	}
+	if erroNome != "" {
+		erroJSON(w, 400, erroNome)
 		return
 	}
 	var ap *jogo.Aparencia

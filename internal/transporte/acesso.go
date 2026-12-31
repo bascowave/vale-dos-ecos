@@ -170,11 +170,33 @@ func (l *Limitador) EsperaSegundos(chave string) int {
 	return int((falta + 999) / 1000)
 }
 
+// Contar devolve quantas tentativas a chave já acumulou na janela ativa, sem incrementar.
+func (l *Limitador) Contar(chave string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	t := l.contas[chave]
+	if t == nil || l.agora()-t.em >= l.janela {
+		return 0
+	}
+	return t.n
+}
+
 // Esquecer limpa o contador de uma chave.
 func (l *Limitador) Esquecer(chave string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.contas, chave)
+}
+
+// EsquecerPrefixo limpa todos os contadores cujas chaves começam com prefixo.
+func (l *Limitador) EsquecerPrefixo(prefixo string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.contas {
+		if strings.HasPrefix(k, prefixo) {
+			delete(l.contas, k)
+		}
+	}
 }
 
 var reV4 = regexp.MustCompile(`(?i)^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$`)

@@ -204,8 +204,8 @@ func TestMasmorraPremios(t *testing.T) {
 	if s.m.Masmorra.Restam(a.D.ID) != 0 {
 		t.Fatal("o limite do dia vem do banco")
 	}
-	if v := s.m.Banco.VitoriasDesde(a.D.ID, MASMORRA_COVIL, 0); v != 3 {
-		t.Fatalf("%d vitórias registradas", v)
+	if v, err := s.m.Banco.VitoriasDesde(a.D.ID, MASMORRA_COVIL, 0); err != nil || v != 3 {
+		t.Fatalf("%d vitórias registradas (err=%v)", v, err)
 	}
 	s.andar(24*3_600_000/1000, nil)
 	s.m.Agora += 24 * 3_600_000

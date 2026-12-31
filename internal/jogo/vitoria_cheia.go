@@ -47,18 +47,29 @@ func (m *Mundo) temVitoriaCheia(p *Jogador) bool {
 }
 
 func (m *Mundo) temVitoriaCheiaOffline(conta int64) bool {
+	ok, err := m.temVitoriaCheiaComErro(conta)
+	return err == nil && ok
+}
+
+func (m *Mundo) temVitoriaCheiaComErro(conta int64) (bool, error) {
 	if !m.Folego || m.Moradores[conta] {
-		return false
+		return false, nil
+	}
+	if p := m.Jogadores[conta]; p != nil {
+		return m.temVitoriaCheia(p), nil
 	}
 	d, err := m.Banco.CarregarPersonagem(conta)
-	if err != nil || d == nil {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if d == nil {
+		return false, nil
 	}
 	dia := InicioDoDia(m.Agora)
 	if d.Folego == nil || dia > d.Folego.Dia {
-		return true
+		return true, nil
 	}
-	return d.Folego.Vitorias < VITORIAS_CHEIAS
+	return d.Folego.Vitorias < VITORIAS_CHEIAS, nil
 }
 
 func (m *Mundo) usarVitoriaCheia(p *Jogador) {
