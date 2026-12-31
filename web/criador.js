@@ -78,10 +78,10 @@ function criarBotaoCopiarLink(obterAparencia) {
       else {
         btn.textContent = 'Link copiado!';
         clearTimeout(timer);
-        timer = setTimeout(() => { btn.textContent = 'Copiar link'; }, 2000);
+        timer = setTimeout(() => { btn.textContent = 'Copiar link do visual'; }, 2000);
       }
     },
-  }, 'Copiar link');
+  }, 'Copiar link do visual');
   return { btn, limpar: () => clearTimeout(timer) };
 }
 /** As abas com todas as opções de visual. `aoMudar(a)` é chamado a cada escolha. */
