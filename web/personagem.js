@@ -207,12 +207,12 @@ export const CONTATO_COLETA = 520;
 /** Tabela declarativa de ciclos de animação (reaproveita quadros e frame holds sem inflar pessoa.bin). */
 export const CICLOS = {
   parado: { base: 'parado', seq: [0, 0, 1, 2, 2, 3], ms: 220 },
-  combate_parado: { base: 'bater', seq: [0, 0, 1, 0], ms: 240 },
+  combate_parado: { base: 'golpe', seq: [0, 0, 0, 1], ms: 260 },
   andar: { base: 'andar', seq: [0, 1, 2, 3, 4, 5], ms: 90 },
   golpe: { base: 'golpe', seq: [1, 2, 2, 3, 4], dur: 360 },
   golpe_reverso: { base: 'golpe', seq: [4, 3, 2, 2, 1], dur: 360 },
   bater: { base: 'bater', tempos: [[0, 0], [220, 1], [410, 2], [580, 3]] },
-  comemorar: { base: 'bater', seq: [1, 1, 0, 1, 1], ms: 160 },
+  comemorar: { base: 'golpe', seq: [0, 1, 0, 0, 1], ms: 160 },
 };
 
 const ACOES = { corte: ['bater', 'machado'], mineracao: ['bater', 'picareta'], pesca: ['pescar'], oficio: ['oficio'], coleta: ['coleta'] };
