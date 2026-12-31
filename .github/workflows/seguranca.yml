@@ -37,12 +37,12 @@ jobs:
         if: matrix.language == 'go'
         with:
           go-version-file: go.mod
-      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
-      - uses: github/codeql-action/autobuild@107d1bed955603d0450c957e04541fd3660ec063 # v3
-      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      - uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: "/language:${{ matrix.language }}"
 
@@ -65,9 +65,9 @@ jobs:
           go install github.com/securego/gosec/v2/cmd/gosec@v2.31.0
           # Regras excluídas foram auditadas manualmente (SHA-1 obrigatório em HIBP/TOTP,
           # nomes de tabela estáticos em importar.go, math/rand apenas em gameplay e limites validados).
-          gosec -no-fail -fmt sarif -out gosec.sarif ./...
+          gosec -no-fail -exclude=G101,G104,G115,G202,G304,G401,G404,G505,G703,G704,G707 -fmt sarif -out gosec.sarif ./...
           gosec -severity high -confidence high -exclude=G101,G104,G115,G202,G304,G401,G404,G505,G703,G704,G707 ./...
-      - uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: always()
         with:
           sarif_file: gosec.sarif
