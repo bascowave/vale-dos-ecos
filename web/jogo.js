@@ -33,14 +33,18 @@ export const J = {
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
+let mapaTudoPedido = false;
 J.garantirMapaBase = () => {
-  gerenciadorBlocos?.garantirTudo();
+  if (!mapaTudoPedido && gerenciadorBlocos && !gerenciadorBlocos.stats().completo) {
+    mapaTudoPedido = true;
+    gerenciadorBlocos.garantirTudo();
+  }
   return (J.mapaBase ??= J.minimapa ? decorarMapaBase(J.minimapa) : chao && J.mundo ? renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos }) : null);
 };
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
 const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
-let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, timerMinimapa = null, idleMinimapa = 0, ultimoBlocoCam = -1, casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, timerMinimapa = null, idleMinimapa = 0, ultimoBlocoCam = -1, casas = [], neveCasas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
 const semMouse = matchMedia('(hover: none)');
 const dprNativo = () => devicePixelRatio || 1;
 const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 900) ? 2 : dprNativo());
@@ -82,7 +86,15 @@ const cena = criarCena(J, {
 J.covilChefeId = () => covil.chefeAtivoId?.();
 J.covilEmLuta = () => covil.emLuta?.();
 let intro = null, aguardandoIntro = false;
-const vitrine = criarVitrine(J, { calmo, chaoEm: (x, y) => chao?.[y * J.mundo.lado + x], alvo: () => alvoCam, lugarDe, medir });
+const vitrine = criarVitrine(J, {
+  calmo,
+  chaoEm: (x, y) => chao?.[y * J.mundo.lado + x],
+  alvo: () => alvoCam,
+  lugarDe,
+  medir,
+  blocoPronto: (x, y) => !gerenciadorBlocos || gerenciadorBlocos.blocoCarregado(x >> 4, y >> 4),
+  garantirArea: (x, y, r) => gerenciadorBlocos?.garantirArea(x, y, r),
+});
 const naEntrada = () => !J.id && !intro && document.body.classList.contains('fora');
 /** Nestes momentos o #portal é a coluna de sempre, com o vale ao lado. Fora deles, a página de entrada é opaca. */
 const emColuna = () => ['registrando', 'partindo', 'em-intro'].some(c => document.body.classList.contains(c));
@@ -223,7 +235,8 @@ function receber(m) {
           CRIATURA[k] = CRIATURA[d.base];
         }
       }
-      const jaMontado = !!J.mundo && J.mundo.versao === m.versao && !!chao;
+      const fallbackCompleto = !!J.mundo && J.mundo.versao === m.versao && !m.mapaBlocosUrl && !!gerenciadorBlocos && !gerenciadorBlocos.stats().completo && !!m.chao;
+      const jaMontado = !!J.mundo && J.mundo.versao === m.versao && !!chao && !fallbackCompleto;
       J.mundo = m;
       if (m.covil) covil.ligar(m.covil);
       if (!jaMontado) {
@@ -238,7 +251,12 @@ function receber(m) {
         const atualizarDecoracaoMapa = () => {
           if (!J.mundo || !chao) return;
           atualizarChaoVisto();
-          casas = J.mundo.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, J.mundo.lado, k)) }));
+          casas = J.mundo.casas.map((k, i) => {
+            const neve = naNeve(chao, J.mundo.lado, k);
+            if (casas[i] && neveCasas[i] === neve && casas[i].x === k.x && casas[i].y === k.y && casas[i].l === k.l && casas[i].a === k.a) return casas[i];
+            neveCasas[i] = neve;
+            return { ...k, img: casa(k.l, k.a, k.cor, neve) };
+          });
           enfeites = espalharEnfeites(J.mundo, chao, azar);
         };
         const agendarMinimapa = () => {
@@ -250,12 +268,15 @@ function receber(m) {
             } else if (J.mundo && chao) {
               fazerMinimapa();
             }
-          }, 1000);
+          }, 2000);
         };
-        gerenciadorBlocos?.invalidarTodos();
+        gerenciadorBlocos?.destruir();
         if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
         if (timerMinimapa !== null) { clearTimeout(timerMinimapa); timerMinimapa = null; }
         if (idleMinimapa && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleMinimapa); idleMinimapa = 0; }
+        mapaTudoPedido = false;
+        neveCasas = [];
+        casas = [];
         gerenciadorBlocos = criarGerenciadorBlocos({
           lado: m.lado,
           urlBlocos: m.mapaBlocosUrl || '',
@@ -265,7 +286,7 @@ function receber(m) {
           aoAtualizar: () => {
             atualizarChaoVisto();
             if (timerAtualizaMapa === null) {
-              timerAtualizaMapa = setTimeout(() => { timerAtualizaMapa = null; atualizarDecoracaoMapa(); }, 250);
+              timerAtualizaMapa = setTimeout(() => { timerAtualizaMapa = null; atualizarDecoracaoMapa(); }, 400);
             }
             agendarMinimapa();
           },
@@ -758,12 +779,12 @@ function quadro(t) {
   const f = calmo || !eu ? 1 : (1 - Math.exp(-dt / 75)); if (!eu && !naCena) livre = emColuna() ? vagaDaEntrada() : { x: 0, y: 0 }; // no passeio, a câmera fica no centro
   desvio.x += (livre.x - desvio.x) * f; desvio.y += (livre.y - desvio.y) * f; arrastar(t);
   const [ox, oy] = origem(), X = x => ox + Math.round(x * 16 * Z), Y = y => oy + Math.round(y * 16 * Z);
-  const B = TAM_BLOCO * 16 * Z, nb = J.mundo.lado / TAM_BLOCO;
+  const B = TAM_BLOCO * 16 * Z, nb = Math.ceil(J.mundo.lado / TAM_BLOCO);
   iniciarQuadroRender();
   gerenciadorBlocos?.iniciarQuadro();
   if (gerenciadorBlocos) {
     const cbx = Math.floor((cam.x - 8) / 16 / TAM_BLOCO), cby = Math.floor((cam.y - 4) / 16 / TAM_BLOCO);
-    const chaveCam = cby * 100 + cbx;
+    const chaveCam = ((cby + 16) << 12) | (cbx + 16);
     if (chaveCam !== ultimoBlocoCam) {
       ultimoBlocoCam = chaveCam;
       gerenciadorBlocos.garantirArea((cam.x - 8) / 16, (cam.y - 4) / 16, 1);
@@ -787,6 +808,7 @@ function quadro(t) {
   const x0 = Math.floor(-ox / 16 / Z), y0 = Math.floor(-oy / 16 / Z), x1 = x0 + W / 16 / Z + 2, y1 = y0 + H / 16 / Z + 2, n = J.mundo.lado;
   g.fillStyle = '#d8f3f0b0';
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
+    if (gerenciadorBlocos && !gerenciadorBlocos.blocoCarregado(x >> 4, y >> 4)) continue;
     if (chao[y * n + x] !== 4) continue; const parada = noLago(J.mundo.lugares, x, y), f = (t / (parada ? 7000 : 2600) + azar(x, y, 21) * (parada ? 9 : 5)) % (parada ? 9 : 5); if (f > 1) continue;
     const l = Math.round(2 + Math.sin(f * Math.PI) * (parada ? 8 : 5)); g.fillRect(X(x) + Math.round(azar(x, y, 22) * 9) * Z, Y(y) + Math.round(3 + azar(x, y, 23) * 9) * Z, l * Z, Z);
   }
@@ -796,7 +818,7 @@ function quadro(t) {
     lembrar(t, perto); desenharReflexos(g, t, atrasoDe(J.eu?.quadros), agua, X, Y, Z);
   }
   const prado = covil.dentro() ? null : J.mundo.lugares?.find(l => l.id === 'prado');
-  if (prado) for (let y = Math.max(0, y0, prado.y - prado.raio); y < Math.min(n, y1, prado.y + prado.raio); y++) for (let x = Math.max(0, x0, prado.x - prado.raio); x < Math.min(n, x1, prado.x + prado.raio); x++) if (chao[y * n + x] === 0 && temSulco(prado, x, y, azar)) desenharSulco(g, X(x), Y(y), Z);
+  if (prado) for (let y = Math.max(0, y0, prado.y - prado.raio); y < Math.min(n, y1, prado.y + prado.raio); y++) for (let x = Math.max(0, x0, prado.x - prado.raio); x < Math.min(n, x1, prado.x + prado.raio); x++) if ((!gerenciadorBlocos || gerenciadorBlocos.blocoCarregado(x >> 4, y >> 4)) && chao[y * n + x] === 0 && temSulco(prado, x, y, azar)) desenharSulco(g, X(x), Y(y), Z);
   medidor.fim('terreno');
   medidor.inicio('entidades');
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.

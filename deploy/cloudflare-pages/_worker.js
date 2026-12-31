@@ -97,6 +97,19 @@ export function montarPedidoOrigem(request, env) {
     headers,
     redirect: 'manual',
   };
+  const rotaImutavel = (request.method === 'GET' || request.method === 'HEAD') && (
+    RE_DADOS_VERSIONADO.test(reqURL.pathname)
+    || RE_MAPA_VERSIONADO.test(reqURL.pathname)
+    || RE_MAPA_BLOCOS_VERSIONADO.test(reqURL.pathname)
+  );
+  if (rotaImutavel) {
+    headers.delete('cookie');
+    headers.delete('authorization');
+    init.cf = {
+      cacheEverything: true,
+      cacheTtlByStatus: { '200-299': 31536000, '400-599': 0 },
+    };
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.body != null) {
     init.body = request.body;
     init.duplex = 'half';

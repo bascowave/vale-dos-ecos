@@ -77,7 +77,7 @@ Se has_seq == 1:
 | Opcode | Nome | Direção | `has_seq` | Payload |
 |---|---|---|---:|---|
 | `0x01` | `OP_HELLO_C` | `C → S` | 0 | JSON (`deflate-raw` opcional): `{protoVer, schemaHash, mundoHash, caps?, rx?, ry?, hidden?}` |
-| `0x02` | `OP_HELLO_S` | `S → C` | 0 | JSON (`deflate-raw` opcional): `{protoVer, schemaHash, mundoHash, versao, caps?, conquistas?, eventosAtivo?, covilAtivo?, folegoAtivo?, dadosUrl?, mapaUrl?, epoch, tickHz, roomId?}` |
+| `0x02` | `OP_HELLO_S` | `S → C` | 0 | JSON (`deflate-raw` opcional): `{protoVer, schemaHash, mundoHash, versao, caps?, conquistas?, eventosAtivo?, covilAtivo?, folegoAtivo?, dadosUrl?, mapaUrl?, mapaBlocosUrl?, epoch, tickHz, roomId?}` |
 | `0x03` | `OP_TICK` | `S → C` | 1 | Sequência de seções `[sec_id:u8][byte_len:uvarint][body]` |
 | `0x04` | `OP_KEYFRAME` | `S → C` | 1 | `[room_id:u32_le]` seguido de seções `[sec_id:u8][byte_len:uvarint][body]` |
 | `0x05` | `OP_RESYNC` | `C → S` | 0 | `[epoch:u16_le][seq:u16_le][reason:u8]` (`1=seq_gap`, `2=unknown_ent`, `3=decode_err`, `4=tab_resume`) |

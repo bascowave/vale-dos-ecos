@@ -10,11 +10,12 @@ const GRUPOS = [
   ['Roupa', [['traje', 'Modelo'], ['corRoupa', 'Cor da roupa'], ['corCalca', 'Cor da calça']]],
 ];
 const ROSTO = new Set(['cabelo', 'barba']);
-const agendarMiniatura = typeof requestIdleCallback === 'function'
+const temIdle = typeof requestIdleCallback === 'function' && typeof cancelIdleCallback === 'function';
+const agendarMiniatura = temIdle
   ? fn => requestIdleCallback(fn, { timeout: 80 })
   : fn => requestAnimationFrame(fn);
 const cancelarMiniatura = id => {
-  if (typeof cancelIdleCallback === 'function') cancelIdleCallback(id);
+  if (temIdle) cancelIdleCallback(id);
   else cancelAnimationFrame(id);
 };
 

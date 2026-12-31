@@ -134,7 +134,7 @@ func TestMapaBlocosEndpointEParidade(t *testing.T) {
 		t.Fatalf("1 bloco não deveria comprimir: status=%d ce=%q len=%d", respPeq.StatusCode, respPeq.Header.Get("Content-Encoding"), len(bodyPeq))
 	}
 
-	// 5. Gzip com Accept-Encoding: gzip quando >= 256 B (3+ blocos).
+	// 5. Gzip com Accept-Encoding: gzip quando >= 256 B (2+ blocos).
 	respGz, bodyGz := fazerReq(http.MethodGet, rota+"?b="+bParam, map[string]string{
 		"Accept-Encoding": "gzip",
 	})
@@ -184,12 +184,42 @@ func TestMapaBlocosEndpointEParidade(t *testing.T) {
 		rota + "?z=abc&b=0:0",
 		rota + "?z=&b=0:0",
 		rota + "?z=0&z=1&b=0:0",
+		rota + "?b=0:0&b=1:1",
+		rota + "?b=0:0&;x=1",
+		rota + "?b=0:0&%ZZ=1",
+		rota + "?b=0:0&x=%ZZ",
+		rota + "?b=0:0&&",
+		rota + "?b=00:00",
 	}
 	for _, q := range casos400 {
 		r, _ := fazerReq(http.MethodGet, q, nil)
 		if r.StatusCode != http.StatusBadRequest {
 			t.Fatalf("GET %s: status=%d, want 400", q, r.StatusCode)
 		}
+	}
+
+	// 6b. Rate limit por IP (240/10min) com IP dedicado via X-Vale-Client-IP.
+	st.srv.cfg.ProxySegredo = "segredo-teste-blocos"
+	hdrRL := map[string]string{
+		"x-vale-client-ip":     "198.51.100.200",
+		"x-vale-proxy-segredo": "segredo-teste-blocos",
+	}
+	var status429 int
+	for i := 0; i < 245; i++ {
+		r, _ := fazerReq(http.MethodGet, rota+"?b=0:0", hdrRL)
+		if r.StatusCode == http.StatusTooManyRequests {
+			status429 = r.StatusCode
+			if r.Header.Get("Retry-After") == "" {
+				t.Fatal("429 sem Retry-After")
+			}
+			break
+		}
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("iteração %d: status=%d, want 200/429", i, r.StatusCode)
+		}
+	}
+	if status429 != http.StatusTooManyRequests {
+		t.Fatalf("esperava 429 após estourar limite de blocos")
 	}
 
 	// 7. Handshake HelloS inclui MapaBlocosURL esperado.

@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path"
@@ -688,7 +689,7 @@ func fatiarMapaBlocos(chao []uint8, lado int) (int, [][]byte) {
 }
 
 func parseCoordBloco(s string, limite int) (int, bool) {
-	if len(s) == 0 || len(s) > 4 {
+	if len(s) == 0 || len(s) > 4 || (len(s) > 1 && s[0] == '0') {
 		return 0, false
 	}
 	n := 0
@@ -711,11 +712,24 @@ func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
 		erroJSON(w, http.StatusNotFound, "Mapa em blocos indisponível.")
 		return
 	}
-	if len(req.URL.RawQuery) > 512 {
+	if s.excedeu(req, "blocos", 240) {
+		erroJSON(w, http.StatusTooManyRequests, "Muitas requisições de blocos. Espere um pouco.", map[string]string{"retry-after": "60"})
+		return
+	}
+	rq := req.URL.RawQuery
+	if len(rq) > 512 {
 		erroJSON(w, http.StatusBadRequest, "Consulta de blocos grande demais.")
 		return
 	}
-	q := req.URL.Query()
+	if strings.HasPrefix(rq, "&") || strings.HasSuffix(rq, "&") || strings.Contains(rq, "&&") {
+		erroJSON(w, http.StatusBadRequest, "Consulta de blocos inválida.")
+		return
+	}
+	q, err := url.ParseQuery(rq)
+	if err != nil {
+		erroJSON(w, http.StatusBadRequest, "Consulta de blocos inválida.")
+		return
+	}
 	for k := range q {
 		if k != "b" && k != "z" {
 			erroJSON(w, http.StatusBadRequest, "Parâmetro de bloco inválido.")
@@ -811,9 +825,16 @@ func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
 	}
 	corpo := raw
 	if len(raw) >= 256 && aceitaGzip(req) {
-		if gz := comprimirGzipNivel(raw, gzip.BestSpeed); len(gz) > 0 {
+		var buf bytes.Buffer
+		gz := mcpGzipPool.Get().(*gzip.Writer)
+		gz.Reset(&buf)
+		_, werr := gz.Write(raw)
+		cerr := gz.Close()
+		gz.Reset(io.Discard)
+		mcpGzipPool.Put(gz)
+		if werr == nil && cerr == nil && buf.Len() < len(raw) {
 			w.Header().Set("content-encoding", "gzip")
-			corpo = gz
+			corpo = buf.Bytes()
 		}
 	}
 	w.Header().Set("content-length", strconv.Itoa(len(corpo)))

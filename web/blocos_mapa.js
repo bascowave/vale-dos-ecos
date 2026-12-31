@@ -6,6 +6,7 @@ export const LIMITE_LRU_BLOCOS = 48;
 export const MAX_BLOCOS_LOTE = 24;
 
 const COOLDOWN_ERRO_MS = 3000;
+const MAX_COOLDOWN_ERRO_MS = 30_000;
 const TIMEOUT_LOTE_MS = 10_000;
 const ORCAMENTO_IDLE_MS = 4;
 const MAX_CONCORRENCIA_LOTES = 2;
@@ -24,8 +25,13 @@ function criarSinalTimeout(ms) {
 }
 
 const agendarOcioso = fn => {
-  if (typeof requestIdleCallback === 'function') return requestIdleCallback(fn, { timeout: 200 });
-  return setTimeout(() => fn({ timeRemaining: () => ORCAMENTO_IDLE_MS, didTimeout: false }), 16);
+  if (typeof requestIdleCallback === 'function') return { tipo: 'idle', id: requestIdleCallback(fn, { timeout: 200 }) };
+  return { tipo: 'timeout', id: setTimeout(() => fn({ timeRemaining: () => ORCAMENTO_IDLE_MS, didTimeout: false }), 16) };
+};
+const cancelarOcioso = handle => {
+  if (!handle) return;
+  if (handle.tipo === 'idle' && typeof cancelIdleCallback === 'function') cancelIdleCallback(handle.id);
+  else clearTimeout(handle.id);
 };
 
 function fecharBitmap(valor) {
@@ -105,18 +111,33 @@ export function criarGerenciadorBlocos({
   const carregados = new Uint8Array(total);
   const emVoo = new Set();
   const cooldownAte = new Map();
+  const falhasBloco = new Map();
   const cache = new Map();
   const bitmapEmCurso = new Set();
   const filaPintura = [];
   const emFilaSet = new Set();
   const sujos = new Set();
+  const pendentesQuadro = new Set();
+  const filaLotes = [];
+  const ctrlGerenciador = typeof AbortController === 'function' ? new AbortController() : null;
 
+  let ativo = true;
+  let lotesEmCurso = 0;
   let totalCarregados = 0;
   let completouNotificado = false;
   let emQuadro = false;
   let pinturasNoQuadro = 0;
-  let idIdlePintura = 0;
+  let idIdlePintura = null;
   let chaoPintura = chao;
+
+  const aoVoltarOnline = () => {
+    if (!ativo) return;
+    cooldownAte.clear();
+    falhasBloco.clear();
+  };
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', aoVoltarOnline);
+  }
 
   const emLimite = (bx, by) => bx >= 0 && by >= 0 && bx < nb && by < nb;
   const chaveIdx = (bx, by) => by * nb + bx;
@@ -207,20 +228,21 @@ export function criarGerenciadorBlocos({
       const antigoKey = cache.keys().next().value;
       const antigoVal = cache.get(antigoKey);
       cache.delete(antigoKey);
+      sujos.delete(antigoKey);
       fecharBitmap(antigoVal);
     }
   }
 
   function agendarConversaoBitmap(idx, canvas) {
-    if (typeof createImageBitmap !== 'function' || bitmapEmCurso.has(idx)) return;
+    if (!ativo || typeof createImageBitmap !== 'function' || bitmapEmCurso.has(idx)) return;
     if (!canvas || (typeof ImageBitmap !== 'undefined' && canvas instanceof ImageBitmap)) return;
     agendarOcioso(() => {
-      if (cache.get(idx) !== canvas || bitmapEmCurso.has(idx)) return;
+      if (!ativo || cache.get(idx) !== canvas || bitmapEmCurso.has(idx)) return;
       bitmapEmCurso.add(idx);
       createImageBitmap(canvas).then(
         bmp => {
           bitmapEmCurso.delete(idx);
-          if (cache.get(idx) !== canvas) {
+          if (!ativo || cache.get(idx) !== canvas) {
             fecharBitmap(bmp);
             return;
           }
@@ -245,7 +267,8 @@ export function criarGerenciadorBlocos({
   }
 
   function processarFilaPintura(deadline) {
-    idIdlePintura = 0;
+    idIdlePintura = null;
+    if (!ativo) return;
     const inicio = performance.now();
     let feitos = 0;
     while (filaPintura.length > 0) {
@@ -300,7 +323,11 @@ export function criarGerenciadorBlocos({
   }
 
   function aplicarPacote(buf) {
+    if (!ativo) return [];
     const pacote = desempacotarPacoteBlocos(buf);
+    if (pacote.tamBloco !== TAM_BLOCO_MAPA) {
+      throw new Error(`Tamanho de bloco incompatível: ${pacote.tamBloco} != ${TAM_BLOCO_MAPA}.`);
+    }
     const afetados = [];
     for (const bloco of pacote.blocos) {
       const { bx, by, z, flags, tiles } = bloco;
@@ -310,6 +337,7 @@ export function criarGerenciadorBlocos({
         const idx = chaveIdx(bx, by);
         marcarCarregado(idx);
         cooldownAte.delete(idx);
+        falhasBloco.delete(idx);
         invalidarVizinhanca(bx, by);
       }
       afetados.push({ bx, by, z, flags });
@@ -322,35 +350,96 @@ export function criarGerenciadorBlocos({
     return afetados;
   }
 
+  function registrarFalhaBloco(idx, retryAfterMs = 0) {
+    const n = Math.min(4, falhasBloco.get(idx) ?? 0);
+    falhasBloco.set(idx, n + 1);
+    const backoff = Math.min(MAX_COOLDOWN_ERRO_MS, COOLDOWN_ERRO_MS * (2 ** n));
+    cooldownAte.set(idx, Date.now() + Math.max(backoff, retryAfterMs));
+  }
+
+  function parseRetryAfterMs(header) {
+    if (!header) return 0;
+    const seg = Number(header.trim());
+    if (Number.isFinite(seg) && seg > 0) return Math.min(60_000, Math.round(seg * 1000));
+    return 0;
+  }
+
+  function criarSinalLote() {
+    const timeout = criarSinalTimeout(TIMEOUT_LOTE_MS);
+    if (!ctrlGerenciador) return timeout;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function' && timeout.signal) {
+      return { signal: AbortSignal.any([ctrlGerenciador.signal, timeout.signal]), limpar: timeout.limpar };
+    }
+    const local = typeof AbortController === 'function' ? new AbortController() : null;
+    if (!local) return timeout;
+    const abortar = () => local.abort();
+    ctrlGerenciador.signal.addEventListener('abort', abortar, { once: true });
+    if (timeout.signal) timeout.signal.addEventListener('abort', abortar, { once: true });
+    return {
+      signal: local.signal,
+      limpar: () => {
+        timeout.limpar();
+        ctrlGerenciador.signal.removeEventListener('abort', abortar);
+        timeout.signal?.removeEventListener('abort', abortar);
+      },
+    };
+  }
+
   async function buscarUmLote(lote) {
+    if (!ativo) {
+      for (const p of lote) emVoo.delete(p.idx);
+      return;
+    }
+    lote.sort((a, b) => a.idx - b.idx);
     const sep = urlBlocos.includes('?') ? '&' : '?';
     const bParam = lote.map(p => `${p.bx}:${p.by}`).join(',');
     const url = `${urlBlocos}${sep}b=${bParam}&z=0`;
-    const { signal, limpar } = criarSinalTimeout(TIMEOUT_LOTE_MS);
+    const { signal, limpar } = criarSinalLote();
+    let retryAfterMs = 0;
     try {
       const resp = await fetch(url, signal ? { signal } : undefined);
-      if (!resp.ok) throw new Error(`Falha ao baixar blocos (${resp.status}).`);
+      if (!ativo) return;
+      if (!resp.ok) {
+        if (resp.status === 429) retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+        throw new Error(`Falha ao baixar blocos (${resp.status}).`);
+      }
       const buf = await resp.arrayBuffer();
+      if (!ativo) return;
       aplicarPacote(buf);
-      const ate = Date.now() + COOLDOWN_ERRO_MS;
       for (const p of lote) {
         emVoo.delete(p.idx);
-        if (carregados[p.idx]) cooldownAte.delete(p.idx);
-        else cooldownAte.set(p.idx, ate);
+        if (carregados[p.idx]) {
+          cooldownAte.delete(p.idx);
+          falhasBloco.delete(p.idx);
+        } else {
+          registrarFalhaBloco(p.idx, 0);
+        }
       }
     } catch {
-      const ate = Date.now() + COOLDOWN_ERRO_MS;
       for (const p of lote) {
         emVoo.delete(p.idx);
-        cooldownAte.set(p.idx, ate);
+        if (ativo) registrarFalhaBloco(p.idx, retryAfterMs);
       }
     } finally {
       limpar();
     }
   }
 
+  function drenarFilaLotes() {
+    while (ativo && lotesEmCurso < MAX_CONCORRENCIA_LOTES && filaLotes.length > 0) {
+      const item = filaLotes.shift();
+      lotesEmCurso++;
+      buscarUmLote(item.lote).finally(() => {
+        lotesEmCurso--;
+        item.resolve();
+        drenarFilaLotes();
+      });
+    }
+  }
+
   function baixarLote(chaves) {
-    if (!temUrl || !Array.isArray(chaves) || chaves.length === 0) return Promise.resolve();
+    if (!ativo || !temUrl || !Array.isArray(chaves) || chaves.length === 0) return Promise.resolve();
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve();
     const agora = Date.now();
     const vistos = new Set();
     const pendentes = [];
@@ -365,22 +454,13 @@ export function criarGerenciadorBlocos({
     }
     if (pendentes.length === 0) return Promise.resolve();
 
-    const lotes = [];
+    const promessas = [];
     for (let i = 0; i < pendentes.length; i += MAX_BLOCOS_LOTE) {
-      lotes.push(pendentes.slice(i, i + MAX_BLOCOS_LOTE));
+      const lote = pendentes.slice(i, i + MAX_BLOCOS_LOTE);
+      promessas.push(new Promise(resolve => { filaLotes.push({ lote, resolve }); }));
     }
-    let cursor = 0;
-    const workers = Math.min(MAX_CONCORRENCIA_LOTES, lotes.length);
-    const tarefas = [];
-    for (let w = 0; w < workers; w++) {
-      tarefas.push((async () => {
-        while (cursor < lotes.length) {
-          const lote = lotes[cursor++];
-          await buscarUmLote(lote);
-        }
-      })());
-    }
-    return Promise.all(tarefas).then(() => {});
+    drenarFilaLotes();
+    return Promise.all(promessas).then(() => {});
   }
 
   function garantirArea(tileX, tileY, raioBlocos = 1) {
@@ -421,7 +501,11 @@ export function criarGerenciadorBlocos({
     if (chaoRef) chaoPintura = chaoRef;
     const idx = chaveIdx(bx, by);
     if (!carregados[idx]) {
-      garantirArea(bx * TAM_BLOCO_MAPA + (TAM_BLOCO_MAPA >> 1), by * TAM_BLOCO_MAPA + (TAM_BLOCO_MAPA >> 1), 1);
+      if (emQuadro) {
+        pendentesQuadro.add(idx);
+      } else if (!emVoo.has(idx) && Date.now() >= (cooldownAte.get(idx) ?? 0)) {
+        baixarLote([idx]);
+      }
       return null;
     }
     const pronto = cacheGet(idx);
@@ -439,6 +523,10 @@ export function criarGerenciadorBlocos({
   }
 
   function invalidarTodos() {
+    if (idIdlePintura) {
+      cancelarOcioso(idIdlePintura);
+      idIdlePintura = null;
+    }
     for (const valor of cache.values()) fecharBitmap(valor);
     cache.clear();
     filaPintura.length = 0;
@@ -446,13 +534,37 @@ export function criarGerenciadorBlocos({
     sujos.clear();
   }
 
+  function destruir() {
+    ativo = false;
+    ctrlGerenciador?.abort();
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      window.removeEventListener('online', aoVoltarOnline);
+    }
+    invalidarTodos();
+    pendentesQuadro.clear();
+    while (filaLotes.length > 0) {
+      const item = filaLotes.shift();
+      for (const p of item.lote) emVoo.delete(p.idx);
+      item.resolve();
+    }
+    emVoo.clear();
+    cooldownAte.clear();
+    falhasBloco.clear();
+  }
+
   function iniciarQuadro() {
     emQuadro = true;
     pinturasNoQuadro = 0;
+    pendentesQuadro.clear();
   }
 
   function encerrarQuadro() {
     emQuadro = false;
+    if (pendentesQuadro.size > 0) {
+      const faltam = [...pendentesQuadro];
+      pendentesQuadro.clear();
+      baixarLote(faltam);
+    }
     if (filaPintura.length > 0) agendarProcessarFila();
   }
 
@@ -478,6 +590,7 @@ export function criarGerenciadorBlocos({
     obterCanvas,
     definirChaoPintura,
     invalidarTodos,
+    destruir,
     stats,
   };
 }

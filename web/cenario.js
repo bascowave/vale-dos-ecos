@@ -182,14 +182,36 @@ export function marcasDaHistoria(quadros, lado) {
 export const pecaDaHistoria = (peca, quadros) => (peca === 'cerca' && (quadros?.porteira?.missao ?? 0) >= 4 ? 'cerca_aroeira'
   : (peca === 'galeria_torta' || peca === 'galeria_remendada') && (quadros?.ladeira?.missao ?? 0) >= 4 ? `${peca}_acesa` : peca);
 
-const FOLHAS = {}, ESTADO_FOLHA = {};
+const FOLHAS = {}, ESTADO_FOLHA = {}, FALHAS_FOLHA = {}, RETRY_FOLHA = {};
 const CONJUNTO_FOLHAS = new Set([...Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]), 'animado']);
-/** Dispara o download de uma folha de cenário sob demanda (idempotente). */
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    for (const n of CONJUNTO_FOLHAS) {
+      if (!FOLHAS[n]) { RETRY_FOLHA[n] = 0; FALHAS_FOLHA[n] = 0; }
+    }
+  });
+}
+/** Dispara o download de uma folha de cenário sob demanda com retry em erro. */
 function garantirFolhaCenario(nome) {
-  if (!nome || !CONJUNTO_FOLHAS.has(nome) || ESTADO_FOLHA[nome]) return;
+  if (!nome || !CONJUNTO_FOLHAS.has(nome) || FOLHAS[nome] || ESTADO_FOLHA[nome] === 'carregando') return;
+  if (Date.now() < (RETRY_FOLHA[nome] || 0)) return;
   ESTADO_FOLHA[nome] = 'carregando';
   const img = new Image(); img.src = `/arte/${nome}.png`;
-  img.decode().then(() => { FOLHAS[nome] = img; ESTADO_FOLHA[nome] = 'pronta'; }, () => { ESTADO_FOLHA[nome] = 'erro'; /* sem enfeites */ });
+  img.decode().then(
+    () => {
+      if (!img.complete || !(img.naturalWidth > 0)) throw new Error('imagem vazia');
+      FOLHAS[nome] = img;
+      ESTADO_FOLHA[nome] = 'pronta';
+      FALHAS_FOLHA[nome] = 0;
+      RETRY_FOLHA[nome] = 0;
+    },
+    () => {
+      ESTADO_FOLHA[nome] = '';
+      const n = Math.min(4, FALHAS_FOLHA[nome] || 0);
+      FALHAS_FOLHA[nome] = n + 1;
+      RETRY_FOLHA[nome] = Date.now() + Math.min(30_000, 3000 * (2 ** n));
+    },
+  );
 }
 /** Mantida por compatibilidade: folhas agora são carregadas sob demanda ao desenhar. */
 export function carregarFolhas() {}

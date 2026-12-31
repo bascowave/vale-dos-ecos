@@ -2,7 +2,23 @@
 // ES Module vanilla (zero bundler, zero deps). Isola o estado de protocolo de J.ent
 // e entrega apenas Plain Objects `{}` / Arrays `[]` (exceto `mundo.chao: Uint8Array`).
 import * as P from './protocolo.js';
-import { desempacotarPacoteBlocos } from './blocos_mapa.js';
+import { TAM_BLOCO_MAPA, desempacotarPacoteBlocos } from './blocos_mapa.js';
+
+const urlRelativaSegura = (u, fallback) => (
+  typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') ? u : fallback
+);
+
+function criarTimeoutFetch(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(ms), limpar: () => {} };
+  }
+  if (typeof AbortController === 'function') {
+    const ctrl = new AbortController();
+    const id = setTimeout(() => ctrl.abort(), ms);
+    return { signal: ctrl.signal, limpar: () => clearTimeout(id) };
+  }
+  return { signal: undefined, limpar: () => {} };
+}
 
 const CACHE_PREFIXO = 'vale_mundo_';
 const CACHE_HASH_ATUAL = 'vale_mundo_hash';
@@ -1079,9 +1095,9 @@ export function criarRede(opts) {
     }
 
     // 3. Download paralelo `/dados.<ver>.json` + blocos iniciais (ou `/mapa.<ver>.bin` completo)
-    const dadosUrl = hello.dadosUrl || `/dados.${hello.versao}.json`;
-    const mapaUrl = hello.mapaUrl || `/mapa.${hello.versao}.bin`;
-    const blocosUrl = hello.mapaBlocosUrl || '';
+    const dadosUrl = urlRelativaSegura(hello.dadosUrl, `/dados.${hello.versao}.json`);
+    const mapaUrl = urlRelativaSegura(hello.mapaUrl, `/mapa.${hello.versao}.bin`);
+    const blocosUrl = hello.mapaBlocosUrl ? urlRelativaSegura(hello.mapaBlocosUrl, '') : '';
     let dados;
     let chao;
     let blocosIniciais = null;
@@ -1089,13 +1105,18 @@ export function criarRede(opts) {
 
     if (blocosUrl) {
       const qsIniciais = '4:4,5:4,6:4,4:5,5:5,6:5,4:6,5:6,6:6';
-      const opcoesBlocos = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? { signal: AbortSignal.timeout(8000) }
-        : undefined;
-      const [resDados, resBlocos] = await Promise.all([
-        fetch(dadosUrl),
-        fetch(`${blocosUrl}?b=${qsIniciais}&z=0`, opcoesBlocos).catch(() => null),
-      ]);
+      const sep = blocosUrl.includes('?') ? '&' : '?';
+      const { signal, limpar } = criarTimeoutFetch(8000);
+      let resDados;
+      let resBlocos;
+      try {
+        [resDados, resBlocos] = await Promise.all([
+          fetch(dadosUrl),
+          fetch(`${blocosUrl}${sep}b=${qsIniciais}&z=0`, signal ? { signal } : undefined).catch(() => null),
+        ]);
+      } finally {
+        limpar();
+      }
       if (!resDados.ok) {
         const err = new Error(`falha ao baixar dados do mundo (${resDados.status})`);
         err.httpStatus = resDados.status;
@@ -1107,9 +1128,15 @@ export function criarRede(opts) {
           const pacote = desempacotarPacoteBlocos(await resBlocos.arrayBuffer());
           const lado = dados.lado;
           const tam = pacote.tamBloco;
+          if (tam !== TAM_BLOCO_MAPA || pacote.blocos.length === 0) {
+            throw new Error(`pacote inicial inválido (tam=${tam}, count=${pacote.blocos.length})`);
+          }
+          const nb = Math.ceil(lado / TAM_BLOCO_MAPA);
           chao = new Uint8Array(lado * lado);
+          chao.fill(4); // blocos ainda não baixados começam como água, nunca grama
           blocosIniciais = [];
           for (const bl of pacote.blocos) {
+            if (bl.z !== 0 || bl.bx >= nb || bl.by >= nb) continue;
             for (let dy = 0; dy < tam; dy++) {
               const wy = bl.by * tam + dy;
               if (wy >= lado) break;
@@ -1121,6 +1148,7 @@ export function criarRede(opts) {
             }
             blocosIniciais.push({ bx: bl.bx, by: bl.by, z: bl.z });
           }
+          if (blocosIniciais.length === 0) throw new Error('nenhum bloco inicial válido');
           mapaBlocosUsado = blocosUrl;
         } catch {
           chao = null;
@@ -1604,6 +1632,10 @@ export function criarRede(opts) {
     if (!ultimoHelloMundo || !ultimoDadosMundo || !(chao instanceof Uint8Array)) return;
     if (chao.length !== ultimoDadosMundo.lado * ultimoDadosMundo.lado) return;
     salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, empacotarMapa4Bit(chao));
+    if (mundoMemoria) {
+      mundoMemoria.mapaBlocosUrl = '';
+      mundoMemoria.blocosIniciais = null;
+    }
   }
 
   return {

@@ -32,19 +32,44 @@ const FOLHAS = {
 const IMPACTO_GRANDE = 380, VOLTA_GRANDE = 620, FIM_GRANDE = 880;
 const IMPACTO_PEQUENO = 90, VOLTA_PEQUENO = 220, FIM_PEQUENO = 450;
 
-/** Carrega uma folha sob demanda de forma idempotente; nunca rejeita. */
+/** Carrega uma folha sob demanda com backoff em erros; nunca rejeita. */
 const carregar = f => {
   if (!f) return Promise.resolve();
+  if (f.img) return Promise.resolve();
   if (f._promessa) return f._promessa;
+  if (Date.now() < (f._retryAte || 0)) return Promise.resolve();
   f._estado = 'carregando';
   const img = new Image(); img.src = `/arte/${f.arquivo}`;
   f._promessa = img.decode().then(
-    () => { f.img = img; f._estado = 'pronta'; },
-    () => { f._estado = 'erro'; /* fica o desenho parado */ },
+    () => {
+      if (!img.complete || !(img.naturalWidth > 0)) throw new Error('imagem vazia');
+      f.img = img;
+      f._estado = 'pronta';
+      f._falhas = 0;
+      f._retryAte = 0;
+    },
+    () => {
+      f._promessa = null;
+      f._estado = 'erro';
+      const n = Math.min(4, f._falhas || 0);
+      f._falhas = n + 1;
+      f._retryAte = Date.now() + Math.min(30_000, 3000 * (2 ** n));
+    },
   );
   return f._promessa;
 };
-for (const f of Object.values(FOLHAS)) { f._estado = 'ocioso'; f._promessa = null; }
+for (const f of Object.values(FOLHAS)) { f._estado = 'ocioso'; f._promessa = null; f._falhas = 0; f._retryAte = 0; }
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    for (const f of Object.values(FOLHAS)) {
+      if (!f.img) { f._retryAte = 0; f._falhas = 0; }
+    }
+  });
+}
+/** Leitura pura: diz se a folha já está pronta na memória, sem disparar download. */
+export function temFolhaPronta(tipo) {
+  return Object.hasOwn(FOLHAS, tipo) && !!FOLHAS[tipo].img;
+}
 /** Dispara o carregamento sob demanda de uma única folha, se existir. */
 export function garantirFolha(tipo) {
   if (!Object.hasOwn(FOLHAS, tipo)) return Promise.resolve();
@@ -58,16 +83,17 @@ export function carregarTodasFolhas() {
 export const folhasProntas = {
   then(ok, err) { return carregarTodasFolhas().then(ok, err); },
   catch(err) { return carregarTodasFolhas().catch(err); },
+  finally(fn) { return carregarTodasFolhas().finally(fn); },
 };
 /** Masmorras: apenas registra as entradas ociosas; cada folha baixa quando aparecer na sala ativa. */
 export function carregarFolhasDoCovil() {
   if (FOLHAS.escora_viva) return;
   Object.assign(FOLHAS, {
-    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 72, sombra: 28, _estado: 'ocioso', _promessa: null },
-    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 22, sombra: 16, _estado: 'ocioso', _promessa: null },
-    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 20, sombra: 15, _estado: 'ocioso', _promessa: null },
-    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 68, sombra: 28, _estado: 'ocioso', _promessa: null },
-    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 70, sombra: 24, _estado: 'ocioso', _promessa: null },
+    escora_viva: { ...PADRAO, arquivo: 'escora_viva.png', lado: 128, sola: 24, acima: 72, sombra: 28, _estado: 'ocioso', _promessa: null, _falhas: 0, _retryAte: 0 },
+    covil_casulo: { ...PADRAO, arquivo: 'covil_casulo.png', lado: 48, sola: 4, acima: 22, sombra: 16, _estado: 'ocioso', _promessa: null, _falhas: 0, _retryAte: 0 },
+    covil_raiz: { ...PADRAO, arquivo: 'covil_raiz.png', lado: 48, sola: 5, acima: 20, sombra: 15, _estado: 'ocioso', _promessa: null, _falhas: 0, _retryAte: 0 },
+    contadora_cinzas: { ...PADRAO, arquivo: 'contadora_cinzas.png', lado: 128, sola: 24, acima: 68, sombra: 28, _estado: 'ocioso', _promessa: null, _falhas: 0, _retryAte: 0 },
+    lanterneira_gelo: { ...PADRAO, arquivo: 'lanterneira_gelo.png', lado: 128, sola: 24, acima: 70, sombra: 24, _estado: 'ocioso', _promessa: null, _falhas: 0, _retryAte: 0 },
   });
 }
 /** Os inimigos das missões usam o corpo de uma criatura do vale. */
