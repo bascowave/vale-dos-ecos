@@ -82,7 +82,31 @@ func TestPostgresOnda3OfertasVencidasFailClosedELimitesAgente(t *testing.T) {
 			bia2.D.AgenteTetoOuroHora, bia2.D.AgenteMercadoBloqueado, m2.AgenteGastoNaHora(bia2))
 	}
 
-	// 3. O3-8: fail-closed em erro real de pool PG fechado.
+	// 3. Regressão pós-review #142: contas legadas com símbolos não-NFC (ex.: Angstrom U+212B, Ohm U+2126, NFD)
+	// continuam conseguindo autenticar em PostgreSQL 17, e contas NFC aceitam entrada em NFD.
+	for _, tc := range []struct {
+		salvo string
+		login string
+	}{
+		{"\u212bngstromPG", "\u212bngstromPG"}, // Angstrom legado
+		{"\u2126megaPG", "\u2126megaPG"},       // Ohm legado
+		{"Joa\u0303oLegPG", "Joa\u0303oLegPG"}, // NFD legado
+		{"Jo\u00e3oNfcPG", "Joa\u0303oNfcPG"},  // NFC no banco, entrada NFD
+	} {
+		idLeg, okLeg, errLeg := b.CriarConta(tc.salvo, "senha forte legado pg17")
+		if errLeg != nil || !okLeg {
+			t.Fatalf("CriarConta(%q) no PG17: %d %v %v", tc.salvo, idLeg, okLeg, errLeg)
+		}
+		gotID, okConf, errConf := b.ConferirSenha(tc.login, "senha forte legado pg17")
+		if errConf != nil || !okConf || gotID != idLeg {
+			t.Fatalf("ConferirSenha(%q para salvo %q) no PG17 falhou: id=%d ok=%v err=%v", tc.login, tc.salvo, gotID, okConf, errConf)
+		}
+		if cid, okNome := b.ContaPorNome(tc.login); !okNome || cid != idLeg {
+			t.Fatalf("ContaPorNome(%q para salvo %q) no PG17 falhou: id=%d ok=%v", tc.login, tc.salvo, cid, okNome)
+		}
+	}
+
+	// 4. O3-8: fail-closed em erro real de pool PG fechado.
 	mmFail := m2.Masmorra
 	_ = b.Fechar()
 	if _, err := b.VitoriasDesde(idAna, string(ModeloLoboAlfa), 0); err == nil {

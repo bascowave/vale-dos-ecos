@@ -178,6 +178,17 @@ func (l *Limitador) Esquecer(chave string) {
 	delete(l.contas, chave)
 }
 
+// EsquecerPrefixo limpa todos os contadores cujas chaves começam com prefixo.
+func (l *Limitador) EsquecerPrefixo(prefixo string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.contas {
+		if strings.HasPrefix(k, prefixo) {
+			delete(l.contas, k)
+		}
+	}
+}
+
 var reV4 = regexp.MustCompile(`(?i)^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$`)
 
 // RedeDoIP normaliza IPv4 (inclusive ::ffff:) e reduz IPv6 ao bloco /64.

@@ -298,7 +298,7 @@ func (s *Servidor) apiRecuperarRedefinir(w http.ResponseWriter, req *http.Reques
 	}
 	s.mundo.Destravar()
 	s.mcp.AcordarConta(conta)
-	s.porNome.Esquecer(chaveLoginNome(nome))
+	s.limparBloqueioLogin(nome)
 	s.porNome.Esquecer("senha|" + strconv.FormatInt(conta, 10))
 	s.registrarSeguranca(conta, jogo.EventoSenhaRecuperada, s.rotuloDispositivo(req))
 	if origem == "propria" && s.cookies.LerConfianca(req) != "" {

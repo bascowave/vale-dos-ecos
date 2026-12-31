@@ -313,6 +313,113 @@ func TestOnda3LoginSobAtaqueDistribuidoNaoTravaDonoEmIPNovo(t *testing.T) {
 	}
 }
 
+// Regressão pós-review #142: após errar a senha muitas vezes (estourando porNomeIP),
+// redefinir a senha via link de recuperação desbloqueia o login imediato do mesmo IP.
+func TestOnda3RedefinirSenhaDesbloqueiaPorNomeIP(t *testing.T) {
+	banco, err := jogo.Abrir(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var relogio atomic.Int64
+	relogio.Store(1_800_000_000_000)
+	mundo := jogo.NewMundo(banco, &jogo.OpcoesMundo{Agora: relogio.Load(), Sorte: jogo.CriarSorteio(1)})
+	srv := NewServidor(mundo, banco, jogo.NewMoradores(mundo, banco, 0), Config{
+		Host:         "0.0.0.0",
+		Porta:        0,
+		Proxy:        true,
+		LimiteContas: 50,
+		Agora:        func() int64 { return relogio.Load() },
+	})
+	h := httptest.NewServer(http.HandlerFunc(srv.handler))
+	defer func() {
+		h.Close()
+		srv.Parar()
+		srv.rede.Fechar()
+		_ = banco.Fechar()
+	}()
+
+	post := func(rota, ip string, payload map[string]any) int {
+		b, _ := json.Marshal(payload)
+		req, _ := http.NewRequest(http.MethodPost, h.URL+rota, bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Forwarded-For", ip)
+		resp, err := h.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	id, ok, err := banco.CriarConta("Esquecido", "senha antiga valida 1")
+	if err != nil || !ok {
+		t.Fatalf("CriarConta: %d %v %v", id, ok, err)
+	}
+	const ipJogador = "203.0.113.55"
+
+	// Jogador erra a senha limiteNomeIP vezes e trava na tentativa seguinte (429).
+	for i := 0; i < limiteNomeIP; i++ {
+		if st := post("/api/entrar", ipJogador, map[string]any{"nome": "Esquecido", "senha": "senha errada tentativa"}); st != http.StatusUnauthorized {
+			t.Fatalf("tentativa #%d: esperado 401, veio %d", i+1, st)
+		}
+	}
+	if st := post("/api/entrar", ipJogador, map[string]any{"nome": "Esquecido", "senha": "senha antiga valida 1"}); st != http.StatusTooManyRequests {
+		t.Fatalf("deveria estar bloqueado (429) antes da redefinição, veio %d", st)
+	}
+
+	// Jogador redefine a senha pelo link de recuperação.
+	tokRec, err := banco.CriarTokenRecuperacao(id, jogo.TipoRecuperarSenha, "esquecido@exemplo.com", prazoRecuperarSenha)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := post("/api/recuperar/redefinir", ipJogador, map[string]any{
+		"token":     tokRec,
+		"novaSenha": "nova senha forte recuperada",
+	}); st != http.StatusOK {
+		t.Fatalf("redefinir senha deveria retornar 200, veio %d", st)
+	}
+
+	// Login imediato do mesmo IP com a nova senha NÃO pode continuar bloqueado por 10 min.
+	if st := post("/api/entrar", ipJogador, map[string]any{
+		"nome":  "Esquecido",
+		"senha": "nova senha forte recuperada",
+	}); st != http.StatusOK {
+		t.Fatalf("login imediato após redefinir senha deveria retornar 200, veio %d", st)
+	}
+}
+
+// Regressão pós-review #142: contas criadas antes da Onda 3 com símbolos raros não-NFC
+// (ex.: Angstrom U+212B, Ohm U+2126, NFD ou script não-latino) continuam entrando normalmente,
+// enquanto contas NFC novas continuam aceitando entrada NFD no login.
+func TestOnda3LoginPreservaContasLegadasNaoNFC(t *testing.T) {
+	st := novoServidorTeste(t)
+	const senha = "frase forte conta legada"
+
+	casos := []struct {
+		salvo string
+		login string
+	}{
+		{"\u212bngstrom", "\u212bngstrom"},     // U+212B Angstrom (NFC vira U+00C5 Å)
+		{"\u2126mega", "\u2126mega"},           // U+2126 Ohm (NFC vira U+03A9 Ω)
+		{"Joa\u0303oLeg", "Joa\u0303oLeg"},     // NFD legado
+		{"\u0410dminLeg", "\u0410dminLeg"},     // Cirílico legado
+		{"Jo\u00e3oNfc", "Joa\u0303oNfc"},      // NFC no banco, cliente envia NFD
+	}
+	for _, tc := range casos {
+		if _, ok, err := st.srv.banco.CriarConta(tc.salvo, senha); err != nil || !ok {
+			t.Fatalf("CriarConta(%q): ok=%v err=%v", tc.salvo, ok, err)
+		}
+		resp, body := st.jsonReq(http.MethodPost, "/api/entrar", map[string]any{
+			"nome":  tc.login,
+			"senha": senha,
+		}, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("/api/entrar(%q para salvo %q) deveria aceitar com 200, veio %d (%v)", tc.login, tc.salvo, resp.StatusCode, body)
+		}
+	}
+}
+
 func strconvItoa(n int) string {
 	if n == 0 {
 		return "0"

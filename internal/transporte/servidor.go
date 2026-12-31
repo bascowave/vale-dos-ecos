@@ -890,8 +890,39 @@ func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
 	return s.porIP.Excedeu(que+"|"+s.ipDe(req), limite)
 }
 
+func chaveQuemLogin(nome string) string {
+	quem := strings.ToLower(norm.NFC.String(nome))
+	if len(quem) > 40 {
+		corte := 0
+		for i := range quem {
+			if i > 40 {
+				break
+			}
+			corte = i
+		}
+		if corte > 0 {
+			quem = quem[:corte]
+		} else {
+			quem = quem[:40]
+		}
+	}
+	return quem
+}
+
 func chaveLoginNome(nome string) string {
-	return "login|" + strings.ToLower(nome)
+	return "login|" + chaveQuemLogin(nome)
+}
+
+// limparBloqueioLogin remove travas de login por conta, por par (conta, IP) e cooldown de graça
+// após redefinição ou troca de senha, impedindo que o dono legítimo continue bloqueado.
+func (s *Servidor) limparBloqueioLogin(nome string) {
+	quem := chaveQuemLogin(nome)
+	chave := "login|" + quem
+	s.conhMu.Lock()
+	delete(s.gracaNome, chave)
+	s.conhMu.Unlock()
+	s.porNome.Esquecer(chave)
+	s.porNomeIP.EsquecerPrefixo(quem + "|")
 }
 
 func (s *Servidor) travado(nome, lugar string) bool {
@@ -1353,10 +1384,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				return
 			}
 			devolverCadastro = false
-			quem := strings.ToLower(nome)
-			if len(quem) > 40 {
-				quem = quem[:40]
-			}
+			quem := chaveQuemLogin(nome)
 			s.acertou(quem, quem+"|"+ip)
 			s.mundo.Travar()
 			if p := s.mundo.Entrar(conta, ap); p != nil {
@@ -1364,11 +1392,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 			s.mundo.Destravar()
 		} else {
-			nome = norm.NFC.String(nome)
-			quem := strings.ToLower(nome)
-			if len(quem) > 40 {
-				quem = quem[:40]
-			}
+			quem := chaveQuemLogin(nome)
 			lugar := quem + "|" + s.ipDe(req)
 			if s.travado(quem, lugar) {
 				espere()
@@ -1665,7 +1689,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		return
 	}
 	s.porNome.Esquecer(chaveConta)
-	s.porNome.Esquecer(chaveLoginNome(nomeDono))
+	s.limparBloqueioLogin(nomeDono)
 	s.mfa.RevogarDesafiosDaConta(conta)
 	if s.oauth != nil {
 		s.oauth.RevogarPendentesDaConta(conta)

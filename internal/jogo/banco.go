@@ -32,6 +32,7 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Lado é o lado de uma oferta no mercado: venda (alguém vende) ou compra
@@ -135,6 +136,7 @@ type Banco struct {
 	aposLerAcesso    func()        // gancho de teste: roda entre ler a credencial no banco e guardá-la no cache
 	manterScrypt     bool
 	antesSalvarFn    func(id int64) error // gancho de teste para simular falha de disco (protegido por mu)
+	antesCotaFn      func() error         // gancho de teste para simular falha transitória em consultas de cota (protegido por mu)
 	gravSeq          atomic.Uint64        // sequência monotônica de gravações de personagens
 	gravPorID        map[int64]uint64     // última sequência gravada por conta (protegido por txMu)
 	txGravPend       map[int64]uint64     // sequências pendentes na transação atual, aplicadas só após Commit (txMu)
@@ -1007,12 +1009,22 @@ func (b *Banco) ConferirSenha(nome, senha string) (int64, bool, error) {
 		var argon sql.NullString
 		var temSenha bool
 		var antigas int
-		qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
-		if b.pg {
-			qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
-		}
+		nomeNFC := norm.NFC.String(nome)
 		travou := b.travaSQLite()
-		qErr := b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		var qErr error
+		if nomeNFC == nome {
+			qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ?`
+			if b.pg {
+				qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?)`
+			}
+			qErr = b.queryRow(qConta, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		} else {
+			qConta := `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE nome = ? OR nome = ? ORDER BY CASE WHEN nome = ? THEN 0 ELSE 1 END LIMIT 1`
+			if b.pg {
+				qConta = `SELECT id, senha, sal, argon, tem_senha FROM contas WHERE LOWER(nome) = LOWER(?) OR LOWER(nome) = LOWER(?) ORDER BY CASE WHEN LOWER(nome) = LOWER(?) THEN 0 ELSE 1 END LIMIT 1`
+			}
+			qErr = b.queryRow(qConta, nome, nomeNFC, nome).Scan(&id, &guardado, &sal, &argon, &temSenha)
+		}
 		_ = b.queryRow(`SELECT COUNT(*) FROM contas WHERE argon IS NULL`).Scan(&antigas)
 		b.destravaSQLite(travou)
 		existe := qErr == nil && temSenha
@@ -1063,16 +1075,27 @@ func (b *Banco) Login(nome, senha string) (int64, bool) {
 	return id, ok
 }
 
-// ContaPorNome devolve o id da conta com esse nome.
+// ContaPorNome devolve o id da conta com esse nome (tenta correspondência exata e, se diferente, NFC).
 func (b *Banco) ContaPorNome(nome string) (int64, bool) {
+	nomeNFC := norm.NFC.String(nome)
 	travou := b.travaSQLite()
 	defer b.destravaSQLite(travou)
-	q := `SELECT id FROM contas WHERE nome = ?`
-	if b.pg {
-		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
-	}
 	var id int64
-	if err := b.queryRow(q, nome).Scan(&id); err != nil {
+	if nomeNFC == nome {
+		q := `SELECT id FROM contas WHERE nome = ?`
+		if b.pg {
+			q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?)`
+		}
+		if err := b.queryRow(q, nome).Scan(&id); err != nil {
+			return 0, false
+		}
+		return id, true
+	}
+	q := `SELECT id FROM contas WHERE nome = ? OR nome = ? ORDER BY CASE WHEN nome = ? THEN 0 ELSE 1 END LIMIT 1`
+	if b.pg {
+		q = `SELECT id FROM contas WHERE LOWER(nome) = LOWER(?) OR LOWER(nome) = LOWER(?) ORDER BY CASE WHEN LOWER(nome) = LOWER(?) THEN 0 ELSE 1 END LIMIT 1`
+	}
+	if err := b.queryRow(q, nome, nomeNFC, nome).Scan(&id); err != nil {
 		return 0, false
 	}
 	return id, true
@@ -2781,9 +2804,22 @@ func (b *Banco) MotivosDosEventosRapido(conta int64, n int) (map[string]string, 
 	return out, err
 }
 
+func (b *Banco) checarGanchoCota() error {
+	b.mu.Lock()
+	fn := b.antesCotaFn
+	b.mu.Unlock()
+	if fn != nil {
+		return fn()
+	}
+	return nil
+}
+
 // VitoriasDesde conta vitórias elegíveis de uma conta no modelo desde o instante informado.
 // Retorna erro em caso de falha de leitura para permitir tratamento fail-closed nas cotas.
 func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) (int, error) {
+	if err := b.checarGanchoCota(); err != nil {
+		return 0, err
+	}
 	var n int
 	err := b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
 		WHERE p.conta = ? AND o.modelo = ? AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, modelo, desde).Scan(&n)
@@ -2796,6 +2832,9 @@ func (b *Banco) VitoriasDesde(conta int64, modelo string, desde int64) (int, err
 // MasmorrasVencidasDesde conta as vitórias em masmorras que deram direito a prêmio.
 // Retorna erro em caso de falha de leitura para permitir tratamento fail-closed nas cotas.
 func (b *Banco) MasmorrasVencidasDesde(conta, desde int64) (int, error) {
+	if err := b.checarGanchoCota(); err != nil {
+		return 0, err
+	}
 	var n int
 	err := b.queryRow(`SELECT COUNT(*) FROM participacoes p JOIN ocorrencias o ON o.id = p.ocorrencia
 		WHERE p.conta = ? AND o.categoria = 'masmorra' AND o.fim >= ? AND o.estado = 'concluida' AND p.elegivel = 1`, conta, desde).Scan(&n)

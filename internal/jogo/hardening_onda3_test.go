@@ -1,6 +1,7 @@
 package jogo
 
 import (
+	"errors"
 	"math"
 	"path/filepath"
 	"strings"
@@ -152,31 +153,143 @@ func TestOnda3EventosSairEscalaMonotonicaEPartes(t *testing.T) {
 	insSaiu := o.Inscritos[vets[4].D.ID]
 	exigir(t, insSaiu.Saiu && insSaiu.Contado, "estado após Sair incorreto:", insSaiu)
 
-	// partes(): alts com 0 contribuição e quem saiu não inflam n; quem saiu fica com parte 0;
-	// quem ficou não recebe parte > 1.0 inflada por alts vazios nem drena a fatia de quem saiu.
+	// partes(): alts com 0 contribuição não inflam n; quem saiu fica com parte 0,
+	// mas o dano dele continua pareado com o total de contribuintes para não punir quem ficou até o fim.
 	pt := ev.partes(o)
 	exigir(t, pt[vets[4].D.ID].parte == 0, "quem saiu deveria ter parte 0:", pt[vets[4].D.ID].parte)
 	for _, v := range vets[:4] {
-		// D total = 5000 (inclui VetCinco contado), n = 4 ativos => (1000/5000)*4 = 0.8 (<= 1.0, sem inflar para 1.5!)
-		if math.Abs(pt[v.D.ID].parte-0.8) > 1e-6 {
-			t.Fatalf("parte inesperada para %s: got %v want 0.8", v.D.Nome, pt[v.D.ID].parte)
+		// D total = 5000 (5 contribuintes reais), cada um dos 4 restantes fez 1000 => (1000/5000)*5 = 1.0 (sem inflar por alts vazios nem punir por colegas que saíram!)
+		if math.Abs(pt[v.D.ID].parte-1.0) > 1e-6 {
+			t.Fatalf("parte inesperada para %s: got %v want 1.0", v.D.Nome, pt[v.D.ID].parte)
 		}
 	}
 	for _, alt := range alts {
 		exigir(t, pt[alt.D.ID].parte == 0, "alt parado deveria ter parte 0:", pt[alt.D.ID].parte)
 	}
 
-	// Ao terminar com vitória, VetCinco (Saiu) não ganha pontos nem prêmio; VetUm ganha.
+	// Cenário extremo: 5 lutam igual e 4 saem — o único que ficou até o fim mantém parte 1.0 e ganha prêmio/pontos!
+	for _, v := range vets[1:4] {
+		exigir(t, ev.Sair(v, o.ID).Ok, "sair colega:", v.D.Nome)
+	}
+	ptSolo := ev.partes(o)
+	if math.Abs(ptSolo[vets[0].D.ID].parte-1.0) > 1e-6 {
+		t.Fatalf("único restante após 4/5 saírem deveria ter parte 1.0, veio %v", ptSolo[vets[0].D.ID].parte)
+	}
+	for _, v := range vets[1:] {
+		exigir(t, ptSolo[v.D.ID].parte == 0, "quem saiu deveria manter parte 0:", v.D.Nome, ptSolo[v.D.ID].parte)
+	}
+
+	// Ao terminar com vitória, os 4 que saíram não ganham pontos nem prêmio; o único que ficou ganha tudo.
 	o.Chefe.Vida = 0
 	ev.terminar(o, EstadoEventoConcluida, "O Lobo Alfa caiu.")
 	resSaiu := ev.recentes[o.ID][vets[4].D.ID]
 	resFicou := ev.recentes[o.ID][vets[0].D.ID]
 	exigir(t, !resSaiu.Elegivel && resSaiu.Pontos == 0 && resSaiu.Premio == nil, "quem saiu não deve receber pontos/prêmio:", resSaiu)
-	exigir(t, resFicou.Elegivel && resFicou.Pontos > 0 && resFicou.Premio != nil, "veterano elegível deveria receber pontos/prêmio:", resFicou)
+	exigir(t, resFicou.Elegivel && resFicou.Pontos > 0 && resFicou.Premio != nil, "veterano que ficou até o fim deveria receber pontos/prêmio:", resFicou)
 	vitSaiu, err := w.banco.VitoriasDesde(vets[4].D.ID, string(ModeloLoboAlfa), 0)
 	exigir(t, err == nil && vitSaiu == 0, "quem saiu não deveria contar vitória:", vitSaiu, err)
 	vitFicou, err := w.banco.VitoriasDesde(vets[0].D.ID, string(ModeloLoboAlfa), 0)
 	exigir(t, err == nil && vitFicou == 1, "veterano elegível deveria contar vitória:", vitFicou, err)
+}
+
+// Regressão pós-review #142: erro transitório de banco ao encerrar evento ou masmorra faz rollback
+// e retenta na fila (ev.fechando / mm.aGravar), preservando fail-closed sem perder o prêmio de vez.
+func TestOnda3FalhaBancoFimEventoEMasmorraNaoPerdePremio(t *testing.T) {
+	// 1. Evento: falha transitória em VitoriasDesde adia o fechamento e entrega o prêmio no retry.
+	mDef := MODELOS[ModeloLoboAlfa]
+	w := novoMundoArquivo(t, filepath.Join(t.TempDir(), "ev_retry.db"), 11, 1_800_000_000_000, true)
+	t.Cleanup(func() { _ = w.banco.Fechar() })
+	ev := w.mundo.Eventos
+	o := abrirEvento(w, ModeloLoboAlfa)
+	p := w.jogador("HeroiEvento")
+	prepararJogadorEvento(w.mundo, p, 20)
+	porEntidade(w.mundo, p, mDef.X+1, mDef.Y)
+	exigir(t, ev.Inscrever(p, o.ID).Ok, "inscrever")
+	ev.iniciar(o)
+	ins := o.Inscritos[p.D.ID]
+	ins.Dano["h"] = 2000
+	ins.Janelas = 4
+	o.Chefe.Vida = 0
+
+	falharCota := true
+	w.banco.mu.Lock()
+	w.banco.antesCotaFn = func() error {
+		if falharCota {
+			return errors.New("falha transitória simulada na consulta de cota")
+		}
+		return nil
+	}
+	w.banco.mu.Unlock()
+
+	ev.terminar(o, EstadoEventoConcluida, "O Alfa caiu.")
+	exigir(t, len(ev.fechando) == 1, "fechamento deveria permanecer na fila para retentativa após erro de banco")
+	if _, ok := w.banco.Recompensa(o.ID, p.D.ID); ok {
+		t.Fatal("não deveria gravar recompensa antes da confirmação da cota")
+	}
+	// Nenhuma participação órfã (sem prêmio) pode ter sido comitada.
+	falharCota = false
+	vitsAntesRetry, err := w.banco.VitoriasDesde(p.D.ID, string(ModeloLoboAlfa), 0)
+	exigir(t, err == nil && vitsAntesRetry == 0, "participação não pode ser comitada sem prêmio durante falha de cota:", vitsAntesRetry, err)
+
+	// Quando o banco volta e ev.Tick() roda, tudo fecha atomicamente e o prêmio é entregue.
+	w.mundo.Agora += 500
+	ev.Tick()
+	exigir(t, len(ev.fechando) == 0, "fila de fechamento deveria drenar após recuperação do banco")
+	res := ev.recentes[o.ID][p.D.ID]
+	exigir(t, res.Elegivel && res.Premio != nil, "prêmio deveria ter sido concedido no retry:", res)
+	if _, ok := w.banco.Recompensa(o.ID, p.D.ID); !ok {
+		t.Fatal("recompensa deveria existir no banco após retry do evento")
+	}
+	vitsDepoisRetry, err := w.banco.VitoriasDesde(p.D.ID, string(ModeloLoboAlfa), 0)
+	exigir(t, err == nil && vitsDepoisRetry == 1, "vitória deveria constar no banco após retry:", vitsDepoisRetry, err)
+
+	// 2. Masmorra: falha transitória em MasmorrasVencidasDesde não desperdiça o prêmio nem avisa "já foram".
+	s := novoVale(t, 41, 1, 20)
+	pm := s.p[0]
+	delete(s.m.Masmorra.hoje, pm.D.ID)
+	s.entrar(pm)
+	cv := s.cv
+	cv.Comecar(pm)
+	cv.partes[pm].Dano = cv.Chefe.VidaMax
+	cv.partes[pm].modos["h"] = cv.Chefe.VidaMax
+	cv.Inicio, cv.Fim = s.m.Agora, s.m.Agora+30_000
+
+	falharMasmorra := true
+	s.m.Banco.mu.Lock()
+	s.m.Banco.antesCotaFn = func() error {
+		if falharMasmorra {
+			return errors.New("falha transitória simulada na consulta de masmorra")
+		}
+		return nil
+	}
+	s.m.Banco.mu.Unlock()
+
+	avisosAntes := len(pm.Eventos)
+	s.m.Masmorra.concluir(cv, true)
+	for _, av := range pm.Eventos[avisosAntes:] {
+		if strings.Contains(av.Texto, "já foram") {
+			t.Fatalf("erro transitório de banco não deve acusar cota esgotada: %q", av.Texto)
+		}
+	}
+	// Primeira tentativa no Tick falha -> mantém na fila sem gravar participação sem prêmio.
+	s.m.Masmorra.Tick()
+	exigir(t, len(s.m.Masmorra.aGravar) == 1, "fim da masmorra deveria permanecer em aGravar após erro de banco")
+
+	// Banco volta -> próximo Tick (após 5 s de backoff) grava participação + recompensa atomicamente.
+	falharMasmorra = false
+	vitsMasmAntes, err := s.m.Banco.MasmorrasVencidasDesde(pm.D.ID, 0)
+	exigir(t, err == nil && vitsMasmAntes == 0, "masmorra não pode ter comitado participação sem prêmio:", vitsMasmAntes, err)
+	s.m.Agora += 6_000
+	s.m.Masmorra.Tick()
+	exigir(t, len(s.m.Masmorra.aGravar) == 0, "aGravar deveria drenar após recuperação do banco")
+	exigir(t, cv.partes[pm].Premio != "", "texto do prêmio da masmorra deveria ser preenchido após retry")
+	vitsMasmDepois, err := s.m.Banco.MasmorrasVencidasDesde(pm.D.ID, 0)
+	exigir(t, err == nil && vitsMasmDepois == 1, "vitória da masmorra deveria constar após retry:", vitsMasmDepois, err)
+	pend, err := s.m.Banco.RecompensasPendentes(pm.D.ID)
+	exigir(t, err == nil && len(pend) == 1, "prêmio da masmorra deveria estar pendente para entrega:", len(pend), err)
+	xpAntes := pm.D.XP[PericiaCombate]
+	s.m.Premios.Pagar(pm)
+	exigir(t, pm.D.XP[PericiaCombate] > xpAntes, "prêmio da masmorra deveria ser pago após retry")
 }
 
 // O3-4 (M1): trocar ferramenta durante a coleta cancela Progresso, impedindo harvest em velocidade

@@ -1478,24 +1478,22 @@ type parteCalculada struct {
 
 func (ev *Eventos) partes(o *Ocorrencia) map[int64]parteCalculada {
 	l := []*InscritoEvento{}
-	ativos := 0
+	contribuintes := 0
 	for _, i := range o.Inscritos {
 		if i.Contado {
 			l = append(l, i)
-			if !i.Saiu {
-				contrib := false
-				if o.Modelo == ModeloLoboAlfa {
-					contrib = somaPorModo(i.Dano) > 0 || somaPorModo(i.Sofrido) > 0
-				} else {
-					contrib = somaPorModo(i.Objetivo) > 0
-				}
-				if contrib {
-					ativos++
-				}
+			contrib := false
+			if o.Modelo == ModeloLoboAlfa {
+				contrib = somaPorModo(i.Dano) > 0 || somaPorModo(i.Sofrido) > 0
+			} else {
+				contrib = somaPorModo(i.Objetivo) > 0
+			}
+			if contrib {
+				contribuintes++
 			}
 		}
 	}
-	n := float64(ativos)
+	n := float64(contribuintes)
 	if n < 1 {
 		n = 1
 	}
@@ -1551,7 +1549,7 @@ func (ev *Eventos) cancelar(o *Ocorrencia, motivo string) {
 		motivo += fmt.Sprintf(" Inscritos: %d.", inscritos)
 	}
 	ev.avisar(o, fmt.Sprintf("%s foi cancelado. %s", MODELOS[o.Modelo].Nome, motivo), "evento_cancelado")
-	ev.encerrar(o, EstadoEventoCancelada, motivo, linhas, map[int64]ResultadoEvento{})
+	ev.encerrar(o, EstadoEventoCancelada, motivo, linhas, map[int64]ResultadoEvento{}, nil)
 }
 
 // linhaSemLuta guarda no histórico quem se inscreveu e não chegou ao fim da luta. Não vale ponto, prêmio nem
@@ -1584,9 +1582,17 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 	total := math.Max(1, math.Ceil(float64(o.Decorrido)/float64(JANELA)))
 	dia := InicioDoDia(t)
 	resultados := map[int64]ResultadoEvento{}
+	resultadosTx := map[int64]ResultadoEvento{}
 	linhas := []func() error{}
 
-	for _, i := range o.Inscritos {
+	contasOrd := make([]int64, 0, len(o.Inscritos))
+	for conta := range o.Inscritos {
+		contasOrd = append(contasOrd, conta)
+	}
+	sort.Slice(contasOrd, func(a, b int) bool { return contasOrd[a] < contasOrd[b] })
+
+	for _, contaID := range contasOrd {
+		i := o.Inscritos[contaID]
 		if !i.Contado {
 			if i.Quedas > 0 { // caiu, a luta recomeçou e outros a terminaram
 				linhas = append(linhas, ev.linhaSemLuta(o, i))
@@ -1609,59 +1615,62 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 			maior = "a"
 		}
 		pontos := 0
-		var premio *PremioEvento
-		semPremioDia := false
-		erroConsultaDia := false
 		if elegivel && fracao > 0 {
 			pontos = PontosDe(m.Categoria, desempenho, fracao)
-			vitoriasHoje, errVit := ev.banco.VitoriasDesde(i.Conta, string(m.ID), dia)
-			if errVit != nil {
-				ev.mundo.Falhas++
-				erroConsultaDia = true
-			} else if vitoriasHoje < VITORIAS_INTEIRAS {
-				pr := SortearPremio(m, DadosSorteioPremio{
-					Nivel:        i.Nivel,
-					VitoriasHoje: vitoriasHoje,
-					Parte:        fracao,
-					Modo:         maior,
-				}, ev.sorte)
-				if venceu && ev.mundo.Folego && !ev.mundo.Moradores[i.Conta] {
-					if p := ev.mundo.Jogadores[i.Conta]; p != nil {
-						if ev.mundo.temVitoriaCheia(p) {
-							pr.encher(m.ID, i.Nivel)
-						}
-					} else if ev.mundo.temVitoriaCheiaOffline(i.Conta) {
-						pr.encher(m.ID, i.Nivel)
-					}
-				}
-				premio = &pr
-			} else {
-				semPremioDia = true
-			}
 		}
-		mot := motivo
+		motBase := motivo
 		if !elegivel {
 			if i.Saiu {
-				mot = motivo + " Você saiu antes do fim do evento."
+				motBase = motivo + " Você saiu antes do fim do evento."
 			} else {
-				mot = motivo + " Sua participação ficou abaixo do mínimo para prêmio e pontos."
+				motBase = motivo + " Sua participação ficou abaixo do mínimo para prêmio e pontos."
 			}
-		} else if erroConsultaDia {
-			mot = motivo + " Não foi possível conferir o limite diário de prêmios agora."
-		} else if semPremioDia {
-			mot = motivo + fmt.Sprintf(" Os %d prêmios de %s de hoje já foram. Eles voltam às 3 h de Brasília.", VITORIAS_INTEIRAS, m.Nome)
 		}
-		resultados[i.Conta] = ResultadoEvento{
+		resBase := ResultadoEvento{
 			ID: o.ID, Modelo: m.ID, Nome: m.Nome, Estado: estado, Elegivel: elegivel,
-			Parte: pc.parte, Pontos: pontos, Modo: modo, Mortes: i.Quedas, Premio: premio, Motivo: mot,
+			Parte: pc.parte, Pontos: pontos, Modo: modo, Mortes: i.Quedas, Motivo: motBase,
 		}
+		resultados[i.Conta] = resBase
 		ins := *i
 		elInt := 0
 		if elegivel {
 			elInt = 1
 		}
 		modosRaw, _ := json.Marshal(pc.modos)
+		var prBaseSorteado *PremioEvento
 		linhas = append(linhas, func() error {
+			res := resBase
+			var premio *PremioEvento
+			if elegivel && fracao > 0 {
+				vitoriasHoje, errVit := ev.banco.VitoriasDesde(ins.Conta, string(m.ID), dia)
+				if errVit != nil {
+					return errVit
+				}
+				if vitoriasHoje < VITORIAS_INTEIRAS {
+					if prBaseSorteado == nil {
+						pr := SortearPremio(m, DadosSorteioPremio{
+							Nivel:        ins.Nivel,
+							VitoriasHoje: vitoriasHoje,
+							Parte:        fracao,
+							Modo:         maior,
+						}, ev.sorte)
+						prBaseSorteado = &pr
+					}
+					pr := *prBaseSorteado
+					if venceu && ev.mundo.Folego && !ev.mundo.Moradores[ins.Conta] {
+						cheia, errCheia := ev.mundo.temVitoriaCheiaComErro(ins.Conta)
+						if errCheia != nil {
+							return errCheia
+						}
+						if cheia {
+							pr.encher(m.ID, ins.Nivel)
+						}
+					}
+					premio = &pr
+				} else {
+					res.Motivo = motivo + fmt.Sprintf(" Os %d prêmios de %s de hoje já foram. Eles voltam às 3 h de Brasília.", VITORIAS_INTEIRAS, m.Nome)
+				}
+			}
 			if err := ev.banco.RegistrarParticipacao(LinhaParticipacao{
 				Ocorrencia: o.ID, Conta: ins.Conta, Nivel: ins.Nivel, Contribuicao: pc.parte,
 				Desempenho: desempenho, Modo: string(modo), Modos: string(modosRaw),
@@ -1679,14 +1688,18 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 						return err
 					}
 				}
+				res.Premio = premio
 			}
 			if pontos > 0 {
-				return ev.darMetas(o.Semana, ins.Conta, maior)
+				if err := ev.darMetas(o.Semana, ins.Conta, maior); err != nil {
+					return err
+				}
 			}
+			resultadosTx[ins.Conta] = res
 			return nil
 		})
 	}
-	ev.encerrar(o, estado, motivo, linhas, resultados)
+	ev.encerrar(o, estado, motivo, linhas, resultados, resultadosTx)
 }
 
 func (ev *Eventos) darMetas(semana int, conta int64, modo string) error {
@@ -1717,7 +1730,7 @@ func (ev *Eventos) darMetas(semana int, conta int64, modo string) error {
 	return nil
 }
 
-func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, linhas []func() error, resultados map[int64]ResultadoEvento) {
+func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, linhas []func() error, resultados, resultadosTx map[int64]ResultadoEvento) {
 	ev.limpar(o)
 	delete(ev.Vivas, o.ID)
 	o.Estado = estado
@@ -1732,15 +1745,21 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 		ev.ordemRec = ev.ordemRec[1:]
 	}
 	contasCheias := []int64{}
-	for conta, r := range resultados {
-		if r.Premio != nil && r.Premio.Cheia {
-			contasCheias = append(contasCheias, conta)
+	if estado == EstadoEventoConcluida && ev.mundo.Folego {
+		for conta, r := range resultados {
+			if r.Elegivel && !ev.mundo.Moradores[conta] {
+				contasCheias = append(contasCheias, conta)
+			}
 		}
+		sort.Slice(contasCheias, func(a, b int) bool { return contasCheias[a] < contasCheias[b] })
 	}
 	f := &fechamentoEvento{
 		o:      o,
 		contas: contasCheias,
 		gravar: func() error {
+			for k := range resultadosTx {
+				delete(resultadosTx, k)
+			}
 			if err := ev.gravar(o); err != nil {
 				return err
 			}
@@ -1752,6 +1771,9 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 			return nil
 		},
 		depois: func() {
+			for conta, r := range resultadosTx {
+				resultados[conta] = r
+			}
 			for conta, r := range resultados {
 				ev.mundo.Premios.Avisar(conta)
 				if p := ev.mundo.Jogadores[conta]; p != nil {

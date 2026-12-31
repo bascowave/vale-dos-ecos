@@ -163,6 +163,7 @@ type premiosDoDia struct {
 
 type fimDeSala struct {
 	gravar func() error
+	depois func()
 	contas []int64
 }
 
@@ -416,6 +417,9 @@ func (mm *Masmorra) Tick() {
 				resta = append(resta, f)
 				continue
 			}
+			if f.depois != nil {
+				f.depois()
+			}
 			for _, conta := range f.contas {
 				delete(mm.hoje, conta)
 				m.Premios.Avisar(conta)
@@ -436,20 +440,72 @@ func (mm *Masmorra) levar(p *Jogador, x, y int) {
 	mm.mundo.reposicionar(p)
 }
 
-// Restam é quantas vitórias ainda pagam prêmio hoje. Fail-closed em erro de banco.
-func (mm *Masmorra) Restam(conta int64) int {
+// restamComErro devolve quantas vitórias ainda pagam prêmio hoje e o erro de leitura, se houver.
+func (mm *Masmorra) restamComErro(conta int64) (int, error) {
 	dia := InicioDoDia(mm.mundo.Agora)
 	h, ok := mm.hoje[conta]
 	if !ok || h.dia != dia {
 		n, err := mm.mundo.Banco.MasmorrasVencidasDesde(conta, dia)
 		if err != nil {
 			mm.mundo.Falhas++
-			return 0
+			return 0, err
 		}
 		h = premiosDoDia{dia: dia, n: n}
 		mm.hoje[conta] = h
 	}
-	return max(0, PREMIOS_DE_MASMORRA-h.n)
+	return max(0, PREMIOS_DE_MASMORRA-h.n), nil
+}
+
+// Restam é quantas vitórias ainda pagam prêmio hoje. Fail-closed em erro de banco.
+func (mm *Masmorra) Restam(conta int64) int {
+	r, err := mm.restamComErro(conta)
+	if err != nil {
+		return 0
+	}
+	return r
+}
+
+func (mm *Masmorra) sortearPremioMasmorra(d *DificuldadeCovil, nome, maior string, gente int) (PremioEvento, string) {
+	pr := PremioEvento{Nome: nome, Modo: maior, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+	var texto string
+	switch {
+	case d.ChancePeca > 0:
+		if mm.mundo.sorte() < d.ChancePeca {
+			peca := mm.sortearPeca(d)
+			pr.Itens = map[string]int{peca: 1}
+			texto = ITENS[peca].Nome + ", no cofre da vila"
+		} else {
+			pr.Ouro = d.Ouro
+			if len(d.Recursos) > 0 {
+				pr.Itens = map[string]int{}
+				for _, r := range d.Recursos {
+					pr.Itens[r.Item] = r.N
+				}
+			}
+			partes := []string{}
+			if len(d.Recursos) > 0 {
+				partes = append(partes, d.recursos()+" (no cofre)")
+			}
+			if d.Ouro > 0 {
+				partes = append(partes, fmt.Sprintf("%d de ouro", d.Ouro))
+			}
+			texto = strings.Join(partes, " + ")
+		}
+	case d.Ouro > 0:
+		pr.Ouro = d.Ouro
+		texto = fmt.Sprintf("%d de ouro", d.Ouro)
+	case len(d.Recursos) > 0:
+		pr.Itens = map[string]int{}
+		for _, r := range d.Recursos {
+			pr.Itens[r.Item] = r.N
+		}
+		texto = d.recursos() + ", no cofre da vila"
+	default:
+		peca := mm.sortearPeca(d)
+		pr.Itens = map[string]int{peca: 1}
+		texto = ITENS[peca].Nome + ", no cofre da vila"
+	}
+	return pr, texto
 }
 
 func (mm *Masmorra) sortearPeca(d *DificuldadeCovil) string {
@@ -488,9 +544,17 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 	fim := cv.Fim
 	oc := LinhaOcorrencia{ID: id, Modelo: modelo, Categoria: "masmorra", Inicio: cv.Inicio, Fim: &fim,
 		Estado: string(estado), Fase: cv.Fase, Semana: SemanaDe(cv.Inicio), Dados: string(dados), Salvo: m.Agora}
+	type premioPendenteMasmorra struct {
+		p     *Jogador
+		q     *PartesCovil
+		pr    PremioEvento
+		texto string
+	}
+	dia := InicioDoDia(m.Agora)
 	f := &fimDeSala{}
 	linhas := []LinhaParticipacao{}
 	premios := map[int64]PremioEvento{}
+	pendentesCota := map[int64]premioPendenteMasmorra{}
 	todos := make([]*Jogador, 0, len(cv.partes))
 	for p := range cv.partes {
 		todos = append(todos, p)
@@ -524,59 +588,52 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 		case !venceu:
 		case !elegivel:
 			m.Evento(p, "aviso", "Você quase não golpeou a "+cv.ficha().Nome+": esta vitória não rendeu prêmio.")
-		case mm.Restam(p.D.ID) == 0:
-			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 		default:
-			pr := PremioEvento{Nome: nome, Modo: maior, XP: jsRound(d.XP * (1 + COVIL_COM_GENTE*float64(gente-1)))}
+			restam, errRestam := mm.restamComErro(p.D.ID)
 			switch {
-			case d.ChancePeca > 0:
-				if mm.mundo.sorte() < d.ChancePeca {
-					peca := mm.sortearPeca(d)
-					pr.Itens = map[string]int{peca: 1}
-					q.Premio = ITENS[peca].Nome + ", no cofre da vila"
-				} else {
-					pr.Ouro = d.Ouro
-					if len(d.Recursos) > 0 {
-						pr.Itens = map[string]int{}
-						for _, r := range d.Recursos {
-							pr.Itens[r.Item] = r.N
-						}
-					}
-					partes := []string{}
-					if len(d.Recursos) > 0 {
-						partes = append(partes, d.recursos()+" (no cofre)")
-					}
-					if d.Ouro > 0 {
-						partes = append(partes, fmt.Sprintf("%d de ouro", d.Ouro))
-					}
-					q.Premio = strings.Join(partes, " + ")
-				}
-			case d.Ouro > 0:
-				pr.Ouro = d.Ouro
-				q.Premio = fmt.Sprintf("%d de ouro", d.Ouro)
-			case len(d.Recursos) > 0:
-				pr.Itens = map[string]int{}
-				for _, r := range d.Recursos {
-					pr.Itens[r.Item] = r.N
-				}
-				q.Premio = d.recursos() + ", no cofre da vila"
+			case errRestam != nil:
+				pr, texto := mm.sortearPremioMasmorra(d, nome, maior, gente)
+				pendentesCota[p.D.ID] = premioPendenteMasmorra{p: p, q: q, pr: pr, texto: texto}
+			case restam == 0:
+				m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
 			default:
-				peca := mm.sortearPeca(d)
-				pr.Itens = map[string]int{peca: 1}
-				q.Premio = ITENS[peca].Nome + ", no cofre da vila"
+				pr, texto := mm.sortearPremioMasmorra(d, nome, maior, gente)
+				q.Premio = texto
+				premios[p.D.ID] = pr
+				mm.hoje[p.D.ID] = premiosDoDia{dia: dia, n: PREMIOS_DE_MASMORRA - restam + 1}
 			}
-			premios[p.D.ID] = pr
-			mm.hoje[p.D.ID] = premiosDoDia{dia: InicioDoDia(m.Agora), n: PREMIOS_DE_MASMORRA - mm.Restam(p.D.ID) + 1}
 		}
 	}
 	if len(linhas) == 0 {
 		return
 	}
+	var resolvidosPremio []premioPendenteMasmorra
+	var resolvidosEsgotados []*Jogador
 	f.gravar = func() error {
+		resolvidosPremio = nil
+		resolvidosEsgotados = nil
 		if err := m.Banco.GravarOcorrencia(oc); err != nil {
 			return err
 		}
 		for _, l := range linhas {
+			if cand, pend := pendentesCota[l.Conta]; pend {
+				n, err := m.Banco.MasmorrasVencidasDesde(l.Conta, dia)
+				if err != nil {
+					return err
+				}
+				if err := m.Banco.RegistrarParticipacao(l); err != nil {
+					return err
+				}
+				if n < PREMIOS_DE_MASMORRA {
+					if err := m.Premios.Criar(id, l.Conta, cand.pr); err != nil {
+						return err
+					}
+					resolvidosPremio = append(resolvidosPremio, cand)
+				} else {
+					resolvidosEsgotados = append(resolvidosEsgotados, cand.p)
+				}
+				continue
+			}
 			if err := m.Banco.RegistrarParticipacao(l); err != nil {
 				return err
 			}
@@ -587,6 +644,17 @@ func (mm *Masmorra) concluir(cv *Covil, venceu bool) {
 			}
 		}
 		return nil
+	}
+	f.depois = func() {
+		if len(resolvidosPremio) > 0 {
+			for _, cand := range resolvidosPremio {
+				cand.q.Premio = cand.texto
+			}
+			cv.mudou()
+		}
+		for _, p := range resolvidosEsgotados {
+			m.Evento(p, "aviso", fmt.Sprintf("Os %d prêmios de masmorra de hoje já foram. Os próximos vêm às 3 h de Brasília.", PREMIOS_DE_MASMORRA))
+		}
 	}
 	mm.aGravar = append(mm.aGravar, f)
 	mm.gravaEm = 0
