@@ -507,8 +507,6 @@ func (cv *Covil) embora(p *Jogador) {
 	cv.masmorra.levar(p, e.X, e.Y)
 	if cv.Estado == CovilEspera {
 		cv.acertarTime()
-	} else if cv.Estado == CovilLuta {
-		cv.reescalarCompanheiros()
 	}
 }
 
@@ -528,11 +526,16 @@ func (cv *Covil) reescalarCompanheiros() {
 		soma += cv.mundo.Nivel(q, PericiaCombate)
 	}
 	alvo := max(cv.dif().Nivel, (soma+len(gente)/2)/len(gente))
+	mudou := false
 	for _, r := range cv.bots {
+		if r.p.RenasceEm != 0 {
+			continue
+		}
 		atual := cv.mundo.Nivel(r.p, PericiaCombate)
 		if atual <= alvo {
 			continue
 		}
+		mudou = true
 		vidaMaxAntes := float64(cv.mundo.VidaMaxima(r.p))
 		frac := 1.0
 		if vidaMaxAntes > 0 {
@@ -563,7 +566,9 @@ func (cv *Covil) reescalarCompanheiros() {
 		r.p.Mudou |= MudVida | MudMaxVidaLv | MudLook
 		cv.mundo.mudou(r.p)
 	}
-	cv.mudou()
+	if mudou {
+		cv.mudou()
+	}
 }
 
 func (cv *Covil) retirar(p *Jogador) {
@@ -577,6 +582,9 @@ func (cv *Covil) retirar(p *Jogador) {
 	}
 	if cv.Chefe != nil && cv.Chefe.Alvo == p {
 		cv.Chefe.Alvo = nil
+	}
+	if cv.Estado == CovilLuta {
+		cv.reescalarCompanheiros()
 	}
 	cv.mudou()
 }

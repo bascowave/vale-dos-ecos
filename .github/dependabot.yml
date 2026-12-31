@@ -8,9 +8,6 @@ updates:
       time: "09:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "go"
 
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -20,9 +17,6 @@ updates:
       time: "09:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "ci"
 
   - package-ecosystem: "docker"
     directory: "/"
@@ -32,11 +26,8 @@ updates:
       time: "09:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "docker"
 
-  - package-ecosystem: "docker"
+  - package-ecosystem: "docker-compose"
     directory: "/deploy"
     schedule:
       interval: "weekly"
@@ -44,6 +35,3 @@ updates:
       time: "09:00"
       timezone: "America/Sao_Paulo"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-      - "docker"

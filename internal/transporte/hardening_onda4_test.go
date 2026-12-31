@@ -27,7 +27,7 @@ import (
 // O4-1 (M14-WS/MCP) e O4-2 (M14-CSP):
 // - /ws rejeita Host estranho (DNS rebinding) quando servidor escuta em loopback;
 // - /mcp sempre devolve Cache-Control: no-store e X-Content-Type-Options: nosniff;
-// - CSP sem 'unsafe-inline', com object-src 'none' e connect-src 'self';
+// - CSP sem 'unsafe-inline', com object-src 'none' e connect-src restrito (wss://<host> explícito em produção para Safari antigo);
 // - HSTS enviado quando forcarHTTPS está ativo (URL_PUBLICA https) e omitido em HTTP local.
 func TestOnda4_M14_WSHostValidoMCPHeadersECSP(t *testing.T) {
 	// 1. /ws em loopback bloqueia DNS rebinding (Host estranho -> 403).
@@ -98,7 +98,7 @@ func TestOnda4_M14_WSHostValidoMCPHeadersECSP(t *testing.T) {
 		t.Fatalf("HSTS não deve ser enviado em HTTP local: %q", recHomeLocal.Header().Get("Strict-Transport-Security"))
 	}
 
-	// Produção HTTPS (forcarHTTPS = true): HSTS obrigatório.
+	// Produção HTTPS (forcarHTTPS = true): HSTS obrigatório e connect-src explícito wss://valedosecos.com (Safari < 15.4).
 	bancoProd, err := jogo.Abrir(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -118,6 +118,19 @@ func TestOnda4_M14_WSHostValidoMCPHeadersECSP(t *testing.T) {
 	srvProd.handler(recProd, reqProd)
 	if !strings.Contains(recProd.Header().Get("Strict-Transport-Security"), "max-age=31536000") {
 		t.Fatalf("esperava HSTS em produção HTTPS, veio %q", recProd.Header().Get("Strict-Transport-Security"))
+	}
+	cspProd := recProd.Header().Get("Content-Security-Policy")
+	if !strings.Contains(cspProd, "connect-src 'self' wss://valedosecos.com;") {
+		t.Fatalf("CSP de produção deveria conter connect-src 'self' wss://valedosecos.com;: %q", cspProd)
+	}
+	if strings.Contains(cspProd, " ws:") || strings.Contains(cspProd, " wss: ") || strings.Contains(cspProd, " wss:;") {
+		t.Fatalf("CSP de produção não deve abrir ws:/wss: global: %q", cspProd)
+	}
+	if got := montarCSP("https://vale.exemplo.org:8443"); !strings.Contains(got, "connect-src 'self' wss://vale.exemplo.org:8443;") {
+		t.Fatalf("montarCSP com porta HTTPS inesperado: %q", got)
+	}
+	if got := montarCSP("http://localhost:3737"); !strings.Contains(got, "connect-src 'self' ws://localhost:3737;") {
+		t.Fatalf("montarCSP loopback HTTP inesperado: %q", got)
 	}
 }
 

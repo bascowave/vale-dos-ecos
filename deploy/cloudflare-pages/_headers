@@ -7,7 +7,7 @@
   Referrer-Policy: no-referrer
   X-Frame-Options: DENY
   Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' wss://valedosecos.com; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'
   Cache-Control: no-cache
 
 /fontes/*

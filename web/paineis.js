@@ -58,7 +58,18 @@ export function criarPaineis(J) {
     b.dataset.confirma = chave; b.repintar = () => pintar(b); pintar(b); return b;
   }
   /** Botões de venda à mercadora, com o que ela paga pela pilha. */
-  const vender = (k, n) => { const v = J.eu.venda[k] ?? 0, b = (r, extra) => el('button', { class: 'fino', onclick: () => plano([{ acao: 'vender', item: k, ...extra }]) }, r); return n > 1 ? [b('Vender 1', { quantidade: 1 }), b(`Vender tudo por cerca de ${num(v)}`, {})] : [b(`Vender por cerca de ${num(v)}`, {})]; };
+  const vender = (k, n, unit) => {
+    const v = n === 1 && unit !== undefined ? unit : (J.eu.venda[k] ?? 0);
+    const b = (r, extra, disabled = false, title = '') => el('button', { class: 'fino', disabled, title, onclick: () => plano([{ acao: 'vender', item: k, ...extra }]) }, r);
+    if (n > 1) {
+      const semUnit = unit !== undefined && unit < 1;
+      return [
+        b('Vender 1', { quantidade: 1 }, semUnit, semUnit ? 'A mercadora paga 0 por 1 unidade agora; venda mais de uma vez.' : ''),
+        b(`Vender tudo por cerca de ${num(v)}`, {}, v < 1, v < 1 ? 'A mercadora não paga nem 1 de ouro por essa quantidade agora.' : ''),
+      ];
+    }
+    return [b(`Vender por cerca de ${num(v)}`, {}, v < 1, v < 1 ? 'A mercadora paga 0 por 1 unidade agora; junte mais ou espere o preço subir.' : '')];
+  };
   /** Tarefa curta: passa na frente da rotina, que continua depois. */
   const plano = (passos, extra = {}) => J.enviar({ t: 'plano', breve: true, plano: { passos, repetir: 1, ...extra } });
   const nivel = xp => { let n = 1; while (n < J.mundo.niveis.length - 1 && xp >= J.mundo.niveis[n]) n++; return n; };
@@ -1039,7 +1050,7 @@ export function criarPaineis(J) {
     const e = J.eu, m = J.mundo, loja = Object.entries(m.itens).filter(([, i]) => i.loja), vendaveis = Object.entries(e.mochila);
     return [
       el('p', { class: 'fraco' }, 'Iara compra o que está na sua mochila. Quanto mais do mesmo item ela recebe, menos paga; o preço volta em alguns minutos.'),
-      vendaveis.map(([k, n]) => el('div', { class: 'oferta venda' }, img(k), el('div', {}, el('strong', {}, `${nome(k)} × ${n}`), el('p', { class: 'fraco' }, `paga cerca de ${d.precos[k]} cada${d.precos[k] < m.itens[k].preco ? ` (cheio: ${m.itens[k].preco})` : ''}`)), el('div', { class: 'acoes' }, vender(k, n)))),
+      vendaveis.map(([k, n]) => el('div', { class: 'oferta venda' }, img(k), el('div', {}, el('strong', {}, `${nome(k)} × ${n}`), el('p', { class: 'fraco' }, d.precos[k] < 1 ? `paga 0 por unidade (cheio: ${m.itens[k].preco}) — venda mais de uma vez` : `paga cerca de ${d.precos[k]} cada${d.precos[k] < m.itens[k].preco ? ` (cheio: ${m.itens[k].preco})` : ''}`)), el('div', { class: 'acoes' }, vender(k, n, d.precos[k])))),
       el('h3', {}, 'À venda na loja'),
       loja.map(([k, i]) => el('div', { class: 'oferta' }, img(k), el('div', {}, el('strong', {}, i.nome), el('p', { class: 'fraco' }, `custa ${i.loja}`)), el('button', { class: 'fino', disabled: e.ouro < i.loja, onclick: () => plano([{ acao: 'comprar', item: k, quantidade: 1 }]) }, 'Comprar'))),
       falando && [el('h3', {}, 'Ampliar a mochila'), espacos(vendaveis.reduce((s, [, n]) => s + n, 0))],

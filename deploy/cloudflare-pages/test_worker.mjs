@@ -84,9 +84,11 @@ async function testarMontagem() {
     const headersTxt = readFileSync(path.join(saida, '_headers'), 'utf8');
     assert.match(headersTxt, /Strict-Transport-Security:\s*max-age=31536000;\s*includeSubDomains/, 'HSTS ausente em _headers');
     assert.match(headersTxt, /object-src 'none'/, "object-src 'none' ausente em _headers");
-    assert.match(headersTxt, /connect-src 'self';/, "connect-src 'self' restrito ausente em _headers");
+    assert.match(headersTxt, /connect-src 'self' wss:\/\/valedosecos\.com;/, "connect-src 'self' wss://valedosecos.com ausente em _headers");
     assert.ok(!headersTxt.includes("'unsafe-inline'"), "_headers não deve conter 'unsafe-inline'");
-    assert.ok(!/connect-src[^;\n]*\bws:/.test(headersTxt), '_headers não deve abrir ws:/wss: global em connect-src');
+    assert.ok(!/connect-src[^;\n]*\bws:(?!\/\/)/.test(headersTxt), '_headers não deve abrir ws: global em connect-src');
+    assert.ok(!/connect-src[^;\n]*\bwss:(?!\/\/)/.test(headersTxt), '_headers não deve abrir wss: global em connect-src');
+    assert.ok(!/connect-src[^;\n]*\bws:\/\//.test(headersTxt), '_headers não deve liberar ws:// em connect-src');
 
     const routes = JSON.parse(readFileSync(path.join(saida, '_routes.json'), 'utf8'));
     assert.equal(routes.version, 1);

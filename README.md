@@ -112,6 +112,8 @@ Deixe `Authorization:${AUTH_HEADER}` assim, sem espaço, e troque a chave só em
 }
 ```
 
+Fora de `localhost` (`127.0.0.1`/`::1`), a ponte exige `https://` para não enviar a chave em texto aberto; para testes em rede local isolada, defina `VALE_PERMITIR_HTTP=1` em `env`.
+
 **Cursor / Windsurf** (Streamable HTTP — ex.: `.cursor/mcp.json`):
 
 ```json
@@ -150,7 +152,7 @@ Então peça: *“Jogue no Vale dos Ecos: junte cobre, faça uma espada melhor e
 - **401 (não autorizado):** chave incorreta, revogada ou substituída por uma chave mais recente (cada conta mantém apenas uma chave ativa). Verifique também o prefixo `Bearer ` no cabeçalho `Authorization`.
 - **429 (limite de taxa):** o servidor limita a 240 chamadas/minuto por conta. Prefira `executar_plano` + `aguardar` em vez de chamar `observar` repetidamente.
 - **Agente conectado mas parado:** confirme que **Permitir que o agente controle o personagem** está marcado em **Eco → Agente de IA** e que o personagem não está em modo *“Você, no lugar do agente”* (clique em **Devolver**).
-- **Claude Desktop em servidor remoto:** defina `VALE_URL` ao usar `cmd/ponte` ou use a configuração com `npx -y mcp-remote`.
+- **Claude Desktop em servidor remoto:** defina `VALE_URL` com `https://` ao usar `cmd/ponte` (fora de `localhost`/`127.0.0.1`/`::1`, `http://` é recusado sem `VALE_PERMITIR_HTTP=1`, que deve ser usado apenas em rede isolada de teste) ou use a configuração com `npx -y mcp-remote`.
 - **Erro ao rodar `cmd/ponte`:** a ponte em Go exige **Go 1.27+**.
 - **Servidor público sem HTTPS:** fora de `localhost`, use um proxy com HTTPS para proteger as chaves e atender aos clientes MCP.
 

@@ -4,9 +4,18 @@ import { garantirStepUp } from './seguranca.js';
 import { ligarAcesso, pedir, trocarAntigo } from './sessao.js';
 import { blocoSocial, concluirSocial, iniciarApple, iniciarGoogle, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
-const $ = s => document.querySelector(s), pedido = new URLSearchParams(location.search).get('pedido') ?? '';
-// Remove ?pedido= da barra imediatamente para não vazar o identificador do pedido OAuth no histórico ou em Referer.
-if (pedido) history.replaceState(null, '', location.pathname);
+const $ = s => document.querySelector(s);
+const CHAVE_PEDIDO = 'vale.oauth.pedido';
+const lerPedidoSalvo = () => { try { return sessionStorage.getItem(CHAVE_PEDIDO) ?? ''; } catch { return ''; } };
+const salvarPedido = v => { try { sessionStorage.setItem(CHAVE_PEDIDO, v); return true; } catch { return false; } };
+const limparPedido = () => { try { sessionStorage.removeItem(CHAVE_PEDIDO); } catch { /* indisponível */ } };
+const pedidoUrl = new URLSearchParams(location.search).get('pedido') ?? '';
+const pedido = pedidoUrl || lerPedidoSalvo();
+// Guarda o pedido em sessionStorage e remove ?pedido= da barra (preservando #hash do retorno social)
+// para não vazar no histórico ou Referer, sem perder o pedido ao recarregar ou ao voltar do autenticador.
+if (pedidoUrl && salvarPedido(pedidoUrl)) {
+  history.replaceState(null, '', location.pathname + location.hash);
+}
 const HOSTS_LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 function urlRetornoSegura(raw) {
   try {
@@ -34,6 +43,7 @@ async function abrir() {
     mostrar('consentimento');
   } catch (e) {
     if (e.status === 401) { token = null; resetarAcesso(); mostrar('porta'); $('#nome').focus(); return; }
+    if (e.status === 400 || e.status === 404 || e.status === 410) limparPedido();
     mostrar('', e.message);
   }
 }
@@ -45,6 +55,8 @@ async function decidir(sim) {
     const { ir } = sim
       ? await garantirStepUp(enviar, { motivo: 'Confirme o código do autenticador para conectar este aplicativo.', token })
       : await enviar();
+    limparPedido();
+    if (location.search) history.replaceState(null, '', location.pathname);
     const destinoSeguro = urlRetornoSegura(ir);
     if (!destinoSeguro) throw new Error('Endereço de retorno inválido.');
     await encerrar();
@@ -53,6 +65,7 @@ async function decidir(sim) {
   } catch (e) {
     for (const b of document.querySelectorAll('#consentimento button')) b.disabled = false;
     if (e.canceladoStepUp) { $('#permitir').focus(); return; }
+    if (e.status === 400 || e.status === 404 || e.status === 410) limparPedido();
     mostrar('', e.message);
   }
 }

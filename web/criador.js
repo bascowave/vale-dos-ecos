@@ -81,7 +81,7 @@ export function abrirRegistro({ nome = '', senha = '', social = null, emailAtivo
   const conta = el('fieldset', { ariaLabel: modoSocial ? 'Nome do personagem' : 'Nome e senha' },
     el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-nome' }, 'Nome do personagem'), cNome, el('span', { class: 'fraco', id: 'dica-nome' }, 'De 3 a 16 letras, números ou _, começando por letra. Sem espaços.')),
     !modoSocial && el('div', { class: 'entrada' }, el('label', { htmlFor: 'nova-senha' }, 'Senha'), el('div', { class: 'com-olho' }, cSenha, olho), el('span', { class: 'fraco', id: 'dica-senha' }, '8 caracteres ou mais; uma frase curta funciona bem.'), caps),
-    cEmail && el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-email' }, 'E-mail de recuperação (opcional)'), cEmail, el('span', { class: 'fraco', id: 'dica-email' }, 'Opcional: enviaremos um link para confirmar e permitir recuperar sua senha.')));
+    cEmail && el('div', { class: 'entrada' }, el('label', { htmlFor: 'novo-email' }, 'E-mail de recuperação (opcional)'), cEmail, el('span', { class: 'fraco', id: 'dica-email' }, 'Opcional: enviaremos um link para confirmar, recuperar sua senha e avisar sobre alterações de segurança.')));
   const voltar = el('button', { type: 'button', onclick: () => (passo ? ir(0) : fechar()) }, 'Voltar'), pronto = el('button', { class: 'forte' });
 
   function ir(n, focar = true) {

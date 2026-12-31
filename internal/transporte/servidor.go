@@ -19,6 +19,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path"
@@ -96,6 +97,7 @@ type Servidor struct {
 	agoraFn    func() int64
 	cookies    *Cookies
 	urlPublica string
+	csp        string
 	versao     string
 	srv        *http.Server
 	parar      chan struct{}
@@ -216,6 +218,7 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		cfg:        cfg,
 		cookies:    NewCookiesSeguros(cfg.Porta, cfg.HTTPNaRede, forcarHTTPS),
 		urlPublica: urlPub,
+		csp:        montarCSP(urlPub),
 		porIP:      NewLimitador(dezMinMs, nil),
 		porNome:    NewLimitador(dezMinMs, agoraFn),
 		porNomeIP:  NewLimitador(dezMinMs, agoraFn),
@@ -612,7 +615,7 @@ func etagCombina(inm, etag string) bool {
 	return false
 }
 
-func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
+func (s *Servidor) servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 	if rc == nil {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("Não encontrado"))
@@ -623,10 +626,14 @@ func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 	w.Header().Set("x-content-type-options", "nosniff")
 	w.Header().Set("etag", rc.etag)
 	if rc.comSeguranca {
+		politica := s.csp
+		if politica == "" {
+			politica = csp
+		}
 		w.Header().Set("referrer-policy", "no-referrer")
 		w.Header().Set("x-frame-options", "DENY")
 		w.Header().Set("permissions-policy", "camera=(), microphone=(), geolocation=()")
-		w.Header().Set("content-security-policy", csp)
+		w.Header().Set("content-security-policy", politica)
 	}
 	if len(rc.gzip) > 0 {
 		w.Header().Set("vary", "Accept-Encoding")
@@ -648,6 +655,21 @@ func servirCache(w http.ResponseWriter, req *http.Request, rc *recursoCache) {
 }
 
 const csp = "default-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+func montarCSP(urlPublica string) string {
+	connectSrc := "'self'"
+	if u, err := url.Parse(urlPublica); err == nil && u.Host != "" {
+		switch u.Scheme {
+		case "https":
+			connectSrc += " wss://" + u.Host
+		case "http":
+			if loopbackHosts[strings.ToLower(u.Hostname())] {
+				connectSrc += " ws://" + u.Host
+			}
+		}
+	}
+	return "default-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src " + connectSrc + "; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+}
 
 func responderJSON(w http.ResponseWriter, status int, corpo any, extra ...map[string]string) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
@@ -777,13 +799,13 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		http.Redirect(w, req, s.cfg.CodigoFonte, http.StatusFound)
 		return
 	case rota == "/wiki.json" && (req.Method == http.MethodGet || req.Method == http.MethodHead):
-		servirCache(w, req, s.cacheWiki)
+		s.servirCache(w, req, s.cacheWiki)
 		return
 	case rota == s.rotaDados && (req.Method == http.MethodGet || req.Method == http.MethodHead):
-		servirCache(w, req, s.cacheDados)
+		s.servirCache(w, req, s.cacheDados)
 		return
 	case rota == s.rotaMapa && (req.Method == http.MethodGet || req.Method == http.MethodHead):
-		servirCache(w, req, s.cacheMapa)
+		s.servirCache(w, req, s.cacheMapa)
 		return
 	case rota == "/mercado.json" && req.Method == http.MethodGet:
 		s.mundo.Travar()
@@ -805,7 +827,7 @@ func (s *Servidor) despachar(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte("Não encontrado"))
 		return
 	}
-	servirCache(w, req, rc)
+	s.servirCache(w, req, rc)
 }
 
 // hostValido aceita só hosts locais quando o servidor escuta em loopback
@@ -1110,7 +1132,7 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			return
 		}
 		if rota == "/api/conquistas" {
-			servirCache(w, req, s.cacheConquistas)
+			s.servirCache(w, req, s.cacheConquistas)
 			return
 		}
 		q := req.URL.Query()

@@ -1,5 +1,5 @@
 // Ponte stdio → HTTP para aplicativos que só falam MCP por stdio (ex.: Claude Desktop).
-// Uso: VALE_CHAVE=eco_... go run ./cmd/ponte   (VALE_URL opcional)
+// Uso: VALE_CHAVE=eco_... go run ./cmd/ponte   (VALE_URL opcional; fora de localhost exige https://, salvo com VALE_PERMITIR_HTTP=1 em rede isolada de teste)
 //
 // Cada mensagem JSON-RPC lida do stdin é enviada por POST a {VALE_URL}/mcp
 // com Authorization: Bearer <chave>; a resposta volta no stdout. Notificações

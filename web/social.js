@@ -345,7 +345,7 @@ export function abrirEmailRecuperacao({ nome = '', temSenha = true, emailAtual =
     },
   },
   el('h2', {}, titulo),
-  el('p', {}, 'O e-mail é opcional e usado apenas para recuperar o acesso se você esquecer a senha. Enviaremos um link de confirmação antes de ativá-lo.'),
+  el('p', {}, 'O e-mail é opcional e usado para recuperar o acesso se você esquecer a senha e receber avisos de segurança em alterações críticas da conta. Enviaremos um link de confirmação antes de ativá-lo.'),
   el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'em-addr' }, 'E-mail'), cEmail),
   temSenha && el('div', { class: 'entrada' }, el('label', { htmlFor: 'em-senha' }, 'Senha atual'), el('div', { class: 'com-olho' }, cSenha, olho), caps),
