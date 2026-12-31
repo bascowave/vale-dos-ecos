@@ -34,6 +34,8 @@ jobs:
       - run: bun protocol/test_parity.mjs
       - run: node deploy/cloudflare-pages/test_worker.mjs
       - run: bun deploy/cloudflare-pages/test_worker.mjs
+      - run: node scripts/test_personagem.mjs
+      - run: bun scripts/test_personagem.mjs
   jogo:
     runs-on: ubuntu-latest
     timeout-minutes: 10

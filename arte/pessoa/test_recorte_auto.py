@@ -66,9 +66,7 @@ class TestRecorteAuto(unittest.TestCase):
         self.assertEqual(i_normal.getpixel(p)[0], 3)
         self.assertEqual(i_normal.getpixel(p)[2], recorte_auto.MATERIAIS.index('ROUPA') * 16)
         self.assertEqual(i_normal.getpixel(p)[3], 255)
-        self.assertEqual((z_costas, z_normal, z_frente), (160, 120, 80))
-        self.assertGreater(z_costas, z_normal)
-        self.assertGreater(z_normal, z_frente)
+        self.assertEqual((z_costas, z_normal, z_frente), (120, 120, 120))
 
         lum_esperada = round(0.2126 * 160 + 0.7152 * 120 + 0.0722 * 80)
         self.assertEqual(s_normal.getpixel(p), (lum_esperada, lum_esperada, lum_esperada, 255))
@@ -115,9 +113,9 @@ class TestRecorteAuto(unittest.TestCase):
 
             corte_px = 24 * 8
             self.assertTrue((i_costas[corte_px:, :, 3] == 0).all())
-            self.assertTrue((i_costas[16 * 8:corte_px, 20 * 8:28 * 8, 1] == 160).all())
+            self.assertTrue((i_costas[16 * 8:corte_px, 20 * 8:28 * 8, 1] == 120).all())
             self.assertTrue((i_frente[:corte_px, :, 3] == 0).all())
-            self.assertTrue((i_frente[corte_px:32 * 8, 20 * 8:28 * 8, 1] == 80).all())
+            self.assertTrue((i_frente[corte_px:32 * 8, 20 * 8:28 * 8, 1] == 120).all())
 
     def test_compatibilidade_com_camadas_quadro_e_mascara_por_quadro(self):
         sprite = self._sprite_retangulo(6, 6, (250, 250, 250, 255))
@@ -191,6 +189,31 @@ class TestRecorteAuto(unittest.TestCase):
             _, _, blob_f, _ = camadas.quadro('asa', 0, pasta_dir=pasta_raiz, dados=dados)
             # normal (120) + frente (-40) = 80
             self.assertTrue(all(z == 80 for z in blob_f[16:]))
+
+    def test_validacao_seguranca_e_z_unico(self):
+        with self.assertRaises(ValueError):
+            recorte_auto.carregar_referencia({'lado': 48, 'quadros': {'-1': [0, 0]}})
+        with self.assertRaises(ValueError):
+            recorte_auto.carregar_referencia({'lado': 9999, 'quadros': {'0': [0, 0]}})
+        with self.assertRaises(ValueError):
+            recorte_auto.carregar_referencia({'lado': 48, 'quadros': {'0': [float('nan'), 0]}})
+        with self.assertRaises(ValueError):
+            recorte_auto.gerar_quadro_camada(self._sprite_retangulo(2, 2), escala=99)
+        with self.assertRaises(ValueError):
+            recorte_auto._como_rgba_array(np.zeros((2, 2, 4), dtype=np.float32))
+
+        sprite = self._sprite_retangulo(4, 4, (200, 200, 200, 255))
+        with tempfile.TemporaryDirectory() as tmp:
+            pasta_raiz = Path(tmp)
+            recorte_auto.processar_camada(
+                sprite, {'lado': 48, 'quadros': {'0': [10, 10]}}, pasta_raiz / 'capa', subcamada='costas'
+            )
+            dados = {'lado': 48, 'materiais': list(recorte_auto.MATERIAIS), 'olhos': [], 'subcamadas': {'capa': 'costas'}}
+            _, _, blob, _ = camadas.quadro('capa', 0, pasta_dir=pasta_raiz, dados=dados)
+            # Z-shift único: 120 + 40 = 160 (nunca 200)
+            self.assertTrue(all(z == 160 for z in blob[16:]))
+            with self.assertRaises(ValueError):
+                camadas.quadro('../fora', 0, pasta_dir=pasta_raiz, dados=dados)
 
 
 if __name__ == '__main__':

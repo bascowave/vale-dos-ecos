@@ -3,21 +3,27 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
+Image.MAX_IMAGE_PIXELS = 4_096 * 4_096
+
 ESCALA_PADRAO = 8
 LADO_PADRAO = 48
+MAX_LADO = 512
+MAX_ESCALA = 16
 MATERIAIS = (
     'PELE', 'CABELO', 'ROUPA', 'CALCA', 'BOTA', 'METAL', 'DETALHE',
     'LAMINA', 'OLHO', 'RASTRO', 'RALO', 'METAL2', 'LINHO', 'CABO', 'FITA',
 )
+# Profundidade neutra (120) no iXX.png; o deslocamento de subcamada (+40/-40) é aplicado uma única vez em camadas.py.
 SUBCAMADA_PROF = {
     'normal': 120,
-    'costas': 160,
-    'frente': 80,
+    'costas': 120,
+    'frente': 120,
 }
 
 
@@ -25,7 +31,7 @@ def resolver_material(material) -> tuple[int, str]:
     """Aceita nome de material de MATERIAIS ou índice inteiro 0..14."""
     if isinstance(material, bool):
         raise ValueError(f'Material inválido: {material!r}')
-    if isinstance(material, int) or (isinstance(material, str) and material.strip().isdigit()):
+    if isinstance(material, int) or (isinstance(material, str) and material.strip().isascii() and material.strip().isdigit()):
         idx = int(material)
         if 0 <= idx < len(MATERIAIS):
             return idx, MATERIAIS[idx]
@@ -41,11 +47,26 @@ def _como_rgba_array(obj) -> np.ndarray:
         arr = obj
         if arr.ndim != 3 or arr.shape[2] != 4:
             raise ValueError(f'Esperado array RGBA (H, W, 4), recebido {arr.shape}')
-        return arr.astype(np.uint8, copy=True)
+        if arr.dtype != np.uint8:
+            if not np.issubdtype(arr.dtype, np.integer):
+                raise ValueError(f'Array RGBA deve ter dtype inteiro uint8, recebido {arr.dtype}')
+            arr = np.clip(arr, 0, 255).astype(np.uint8)
+        return arr.copy()
     if isinstance(obj, Image.Image):
         return np.asarray(obj.convert('RGBA'), dtype=np.uint8).copy()
     with Image.open(obj) as im:
         return np.asarray(im.convert('RGBA'), dtype=np.uint8).copy()
+
+
+def _validar_ancora(par) -> tuple[int, int]:
+    if not isinstance(par, (list, tuple)) or len(par) != 2:
+        raise ValueError(f'Âncora inválida (esperado par [dx, dy]): {par!r}')
+    dx, dy = par
+    if isinstance(dx, bool) or isinstance(dy, bool) or not isinstance(dx, (int, float)) or not isinstance(dy, (int, float)):
+        raise ValueError(f'Coordenadas da âncora devem ser números: {par!r}')
+    if not (math.isfinite(dx) and math.isfinite(dy)):
+        raise ValueError(f'Coordenadas da âncora devem ser finitas: {par!r}')
+    return int(round(dx)), int(round(dy))
 
 
 def carregar_referencia(referencia, lado_padrao: int = LADO_PADRAO) -> tuple[int, dict[int, tuple[int, int]]]:
@@ -59,15 +80,21 @@ def carregar_referencia(referencia, lado_padrao: int = LADO_PADRAO) -> tuple[int
     lado = lado_padrao
     quadros: dict[int, tuple[int, int]] = {}
     if isinstance(dados, list):
+        if not (1 <= int(lado) <= MAX_LADO):
+            raise ValueError(f'lado fora do intervalo 1..{MAX_LADO}: {lado}')
         for idx, par in enumerate(dados):
-            quadros[idx] = (int(round(par[0])), int(round(par[1])))
+            quadros[idx] = _validar_ancora(par)
         return int(lado), quadros
 
     if not isinstance(dados, dict):
         raise ValueError('Referência de âncoras deve ser dict ou list')
 
     if dados.get('lado') is not None:
+        if isinstance(dados['lado'], bool):
+            raise ValueError(f'lado inválido: {dados["lado"]!r}')
         lado = int(dados['lado'])
+    if not (1 <= lado <= MAX_LADO):
+        raise ValueError(f'lado fora do intervalo 1..{MAX_LADO}: {lado}')
 
     if 'quadros' in dados:
         fonte = dados['quadros']
@@ -78,10 +105,14 @@ def carregar_referencia(referencia, lado_padrao: int = LADO_PADRAO) -> tuple[int
 
     if isinstance(fonte, list):
         for idx, par in enumerate(fonte):
-            quadros[idx] = (int(round(par[0])), int(round(par[1])))
+            quadros[idx] = _validar_ancora(par)
     elif isinstance(fonte, dict):
         for k, par in fonte.items():
-            quadros[int(k)] = (int(round(par[0])), int(round(par[1])))
+            ks = str(k).strip()
+            if not (ks.isascii() and ks.isdigit()):
+                raise ValueError(f'Índice de quadro inválido: {k!r}')
+            q = int(ks)
+            quadros[q] = _validar_ancora(par)
     else:
         raise ValueError('Campo "quadros"/"ancoras" deve ser dict ou list')
 
@@ -90,6 +121,8 @@ def carregar_referencia(referencia, lado_padrao: int = LADO_PADRAO) -> tuple[int
 
 def aplicar_ancora(sprite, dx: int, dy: int, lado: int = LADO_PADRAO) -> Image.Image:
     """Posiciona o sprite RGBA em tela lado×lado deslocado por (dx, dy) com recorte nas bordas."""
+    if not (1 <= int(lado) <= MAX_LADO):
+        raise ValueError(f'lado fora do intervalo 1..{MAX_LADO}: {lado}')
     src = _como_rgba_array(sprite)
     h, w = src.shape[:2]
     canvas = np.zeros((lado, lado, 4), dtype=np.uint8)
@@ -154,8 +187,8 @@ def _codificar_canais(
         raise ValueError(f'Subcamada inválida: {subcamada!r} (válidas: {", ".join(SUBCAMADA_PROF)})')
     if not (1 <= int(peca_id) <= 255):
         raise ValueError(f'peca_id deve estar entre 1 e 255: {peca_id}')
-    if int(escala) < 1:
-        raise ValueError(f'escala deve ser >= 1: {escala}')
+    if not (1 <= int(escala) <= MAX_ESCALA):
+        raise ValueError(f'escala deve estar entre 1 e {MAX_ESCALA}: {escala}')
 
     mat_idx, _ = resolver_material(material)
     prof_z = SUBCAMADA_PROF[subcamada]
@@ -261,7 +294,7 @@ def processar_camada(
     mat_idx, mat_nome = resolver_material(material)
     lado, ancoras = carregar_referencia(referencia)
     sprite_img = Image.fromarray(_como_rgba_array(sprite), mode='RGBA')
-    saida_path = Path(saida)
+    saida_path = Path(saida).resolve()
 
     masc_unica = None
     if mascara_recorte is not None and not (isinstance(mascara_recorte, (str, Path)) and Path(mascara_recorte).is_dir()):

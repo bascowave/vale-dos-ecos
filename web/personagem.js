@@ -207,12 +207,12 @@ export const CONTATO_COLETA = 520;
 /** Tabela declarativa de ciclos de animação (reaproveita quadros e frame holds sem inflar pessoa.bin). */
 export const CICLOS = {
   parado: { base: 'parado', seq: [0, 0, 1, 2, 2, 3], ms: 220 },
-  combate_parado: { base: 'golpe', seq: [0, 0, 0, 1], ms: 260 },
+  combate_parado: { base: 'parado', seq: [0, 1, 2, 3], ms: 150 },
   andar: { base: 'andar', seq: [0, 1, 2, 3, 4, 5], ms: 90 },
   golpe: { base: 'golpe', seq: [1, 2, 2, 3, 4], dur: 360 },
   golpe_reverso: { base: 'golpe', seq: [4, 3, 2, 2, 1], dur: 360 },
   bater: { base: 'bater', tempos: [[0, 0], [220, 1], [410, 2], [580, 3]] },
-  comemorar: { base: 'golpe', seq: [0, 1, 0, 0, 1], ms: 160 },
+  comemorar: { base: 'parado', seq: [0, 1, 2, 3], ms: 120 },
 };
 
 const ACOES = { corte: ['bater', 'machado'], mineracao: ['bater', 'picareta'], pesca: ['pescar'], oficio: ['oficio'], coleta: ['coleta'] };
@@ -250,7 +250,7 @@ export function poseDe(t, { anda = false, golpe = Infinity, ferido = Infinity, a
   }
   if (ferido < 260) return { q: Q.dano[ferido < 130 ? 0 : 1], ferramenta: undefined, mov: 'dano', progressoGolpe: 0 };
   if (anda) return { q: quadroDoCiclo('andar', t), ferramenta: undefined, mov: 'andar', progressoGolpe: 0 };
-  if (comemorando) return { q: quadroDoCiclo('comemorar', t, { fase, calmo }), ferramenta: undefined, mov: 'comemorar', progressoGolpe: 0 };
+  if (comemorando) return { q: quadroDoCiclo('comemorar', t, { fase, calmo }), ferramenta: undefined, mov: 'comemorar', progressoGolpe: 0, calmo, tPose: t };
   const a = ACOES[acao];
   if (a) {
     const [mov, ferramenta] = a;
@@ -272,11 +272,12 @@ export function poseDe(t, { anda = false, golpe = Infinity, ferido = Infinity, a
 export function desenharPessoa(g, aparencia, eq, pose, x, y, Z, vira = false) {
   const l = LADO * Z, uso = pose.ferramenta ? { armadura: eq?.armadura, arma: eq?.arma, ferramenta: pose.ferramenta } : eq;
   const img = pessoa(aparencia, uso, pose.q), vara = pontaDaVara(pose.q);
-  g.save(); g.translate(x + (vira ? 8 + LADO / 2 : 8 - LADO / 2) * Z, y + (16 - LADO + SOLA) * Z); if (vira) g.scale(-1, 1);
+  const pulo = pose.mov === 'comemorar' && !pose.calmo ? Math.round(Math.abs(Math.sin((pose.tPose ?? 0) / 150)) * 2) * Z : 0;
+  g.save(); g.translate(x + (vira ? 8 + LADO / 2 : 8 - LADO / 2) * Z, y + (16 - LADO + SOLA) * Z - pulo); if (vira) g.scale(-1, 1);
   g.drawImage(img, 0, 0, l, l);
   if (vara) { const [vx, vy] = vara; g.strokeStyle = '#fff6e0b0'; g.lineWidth = Math.max(1, Z / 3); g.beginPath(); g.moveTo(vx * Z, vy * Z); g.lineTo((vx + 2) * Z, (LADO - SOLA - 2) * Z); g.stroke(); }
   g.restore();
-  if ((pose.mov === 'golpe' || pose.mov === 'golpe_reverso' || pose.mov === 'bater') && (!pose.ferramenta || pose.ferramenta === eq?.arma)) {
+  if (pose.mov === 'golpe' || pose.mov === 'golpe_reverso') {
     desenharArmaGrandeProcedural(g, eq?.arma, pose, x, y, Z, vira);
   }
 }

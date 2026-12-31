@@ -20,13 +20,14 @@ const TOM_PARA_32 = [0, 9, 18, 31];
 const MAT_IRIS = 24, MAT_CILIOS = 25, MAT_BOCA = 26, MAT_SOBRANCELHA = 27;
 const MAT_ARMA_DETALHE = 28, MAT_AR_METAL = 29, MAT_AR_METAL2 = 30, MAT_AR_DETALHE = 31;
 const MAX_CACHE_GEO = 600;
-const ARCO_LADO = 48, ARCO_MEIO = 24, arcoGrid = new Uint8Array(ARCO_LADO * ARCO_LADO);
+const ARCO_LADO = 48, ARCO_MEIO = 24, PASSOS_ARCO = 8, MAX_CACHE_ARCO = 128;
+const arcoGrid = new Uint8Array(ARCO_LADO * ARCO_LADO);
+const cacheArco = new Map();
 /** Metadados das armas com rastro/lâmina estendida procedural (fora do cache 48×48). */
 export const ARMAS_GRANDES = {
   espada_lua: { alcance: 17, espessura: 2, corArco: '#cfe6f2', corBrilho: '#7cc8ff', tipo: 'arco' },
   espada_estelar: { alcance: 19, espessura: 3, corArco: '#b9a6ff', corBrilho: '#9df0ff', tipo: 'arco' },
   espada_eco: { alcance: 19, espessura: 3, corArco: '#de9ef8', corBrilho: '#ffd46c', tipo: 'arco' },
-  machado: { alcance: 15, espessura: 3, corArco: '#e0d8cc', corBrilho: '#f2b63d', tipo: 'corte' },
 };
 
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -110,8 +111,6 @@ function obterGeometria(a, eq, q) {
   usar.forEach((n, k) => {
     const c = D.camadas[n]?.[q]; if (!c) return;
     const [x0, y0, l, h, i, ox = 0, oy = 0] = c;
-    const sub = D.subcamadas?.[n];
-    const dz = sub === 'costas' ? 40 : sub === 'frente' ? -40 : 0;
     for (let y = 0; y < h; y++) {
       const py = y0 - oy + y;
       if (py < 0 || py >= L) continue;
@@ -120,8 +119,7 @@ function obterGeometria(a, eq, q) {
         if (px < 0 || px >= L) continue;
         const v = bytes[i + y * l + x];
         if (!v) continue;
-        const zBruto = bytes[i + l * h + y * l + x];
-        const z = dz ? Math.max(0, Math.min(255, zBruto + dz)) : zBruto;
+        const z = bytes[i + l * h + y * l + x];
         const p = py * L + px;
         if (!val[p] || risco(v) || (!risco(val[p]) && (z < prof[p] || (SAIA && k === 1 && perna(val[p]))))) {
           val[p] = v; prof[p] = z; dono[p] = k;
@@ -267,32 +265,25 @@ export function montar(aparencia, eq, q) {
   return recolorirCPU(geo.indiceRGBA, geo.lado, paleta, TINTA);
 }
 
-/**
- * Desenha rastro e lâmina estendida procedural em pixel-art para armas grandes (área máx. 96×96 centrada na mão),
- * sem inflar o cache 48×48 nem depender de pessoa.bin.
- */
-export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = false, corDetalheHex = '') {
-  if (!g || !(Z > 0) || !arma || !Object.hasOwn(ARMAS_GRANDES, arma)) return;
-  const mov = pose?.mov;
-  if (mov !== 'golpe' && mov !== 'golpe_reverso' && mov !== 'bater') return;
+function obterSpriteArco(arma, mov, step, cfg, brilho) {
+  const chave = `${arma}|${mov}|${step}|${brilho}`;
+  const emCache = cacheArco.get(chave);
+  if (emCache) {
+    cacheArco.delete(chave);
+    cacheArco.set(chave, emCache);
+    return emCache;
+  }
 
-  const cfg = ARMAS_GRANDES[arma];
-  const rawP = typeof pose?.progressoGolpe === 'number' && Number.isFinite(pose.progressoGolpe) ? pose.progressoGolpe : 0.5;
-  const p = Math.max(0, Math.min(1, rawP));
-  if (p < 0.12 && mov !== 'bater') return; // durante o recuo inicial não solta arco longe da mão
-
-  const brilho = corDetalheHex || cfg.corBrilho;
+  const u = (step + 0.5) / PASSOS_ARCO;
   const reverso = mov === 'golpe_reverso';
-  const corte = cfg.tipo === 'corte';
-  const inicio = corte ? (reverso ? 0.75 : -1.75) : mov === 'bater' ? -1.85 : (reverso ? 0.95 : -1.45);
-  const fim = corte ? (reverso ? -1.75 : 0.85) : mov === 'bater' ? 0.55 : (reverso ? -1.45 : 0.95);
+  const inicio = reverso ? 0.95 : -1.45;
+  const fim = reverso ? -1.45 : 0.95;
   const dir = fim >= inicio ? 1 : -1;
-  const ang = inicio + (fim - inicio) * p;
+  const ang = inicio + (fim - inicio) * u;
   const raio = Math.min(22, cfg.alcance);
   const esp = Math.max(1, cfg.espessura);
-  const varredura = corte ? 0.9 : 1.15;
+  const varredura = 1.15;
   const passos = Math.max(10, Math.ceil(raio * varredura));
-  const env = p < 0.18 ? 0.4 + ((p - 0.12) / 0.06) * 0.6 : p > 0.78 ? Math.max(0.25, (1 - p) / 0.22) : 1;
 
   arcoGrid.fill(0);
   const marcar = (gx, gy, camada) => {
@@ -316,9 +307,6 @@ export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = fals
     riscar(a, rMin, raio + 1, 1);
   }
   for (let dr = -1; dr <= 1; dr++) riscar(ang + dr * 0.06, rCabo, raio + 1, 1);
-  if (corte) {
-    for (let da = -4; da <= 4; da++) riscar(ang + da * 0.07, Math.max(4, raio - 5), raio + 1, 1);
-  }
 
   // Camada 2: corpo do arco/lâmina
   for (let i = 0; i <= passos; i++) {
@@ -328,9 +316,6 @@ export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = fals
     riscar(a, Math.max(3, raio - larg + 1), raio, 2);
   }
   riscar(ang, rCabo, raio, 2);
-  if (corte) {
-    for (let da = -3; da <= 3; da++) riscar(ang + da * 0.07, Math.max(5, raio - 4), raio, 2);
-  }
 
   // Camada 3: fio de destaque
   const inicioFio = Math.floor(passos * 0.55);
@@ -341,36 +326,56 @@ export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = fals
     riscar(a, rFio, raio, 3);
   }
   riscar(ang, Math.max(rCabo + 1, raio - 5), raio, 3);
-  if (corte) {
-    for (let da = -3; da <= 3; da++) riscar(ang + da * 0.07, raio - 1, raio, 3);
-  }
 
-  // Ancora no pivô real da mão (espada em q=12 sai de ~27..30,30 no quadro 48×48).
+  const cv = document.createElement('canvas');
+  cv.width = ARCO_LADO;
+  cv.height = ARCO_LADO;
+  const cg = cv.getContext('2d');
+  const img = cg.createImageData(ARCO_LADO, ARCO_LADO);
+  const d = img.data;
+  const pal = [null, TINTA, rgb(cfg.corArco), rgb(brilho)];
+  for (let i = 0; i < arcoGrid.length; i++) {
+    const cam = arcoGrid[i];
+    if (!cam) continue;
+    const c = pal[cam], o = i * 4;
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+  }
+  cg.putImageData(img, 0, 0);
+  cacheArco.set(chave, cv);
+  if (cacheArco.size > MAX_CACHE_ARCO) cacheArco.delete(cacheArco.keys().next().value);
+  return cv;
+}
+
+/**
+ * Desenha rastro e lâmina estendida procedural em pixel-art para armas grandes (48×48 cacheado),
+ * apenas durante a varredura ativa do golpe (q=12..13) para nunca soltar da mão no recuo/fim.
+ */
+export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = false, corDetalheHex = '') {
+  if (!g || !(Z > 0) || !arma || !Object.hasOwn(ARMAS_GRANDES, arma)) return;
+  const mov = pose?.mov;
+  if (mov !== 'golpe' && mov !== 'golpe_reverso') return;
+
+  const cfg = ARMAS_GRANDES[arma];
+  const rawP = typeof pose?.progressoGolpe === 'number' && Number.isFinite(pose.progressoGolpe) ? pose.progressoGolpe : 0.5;
+  const p = Math.max(0, Math.min(1, rawP));
+  if (p < 0.14 || p >= 0.78) return; // fora de q=12..13 a mão recolhe: sem arco fantasma solto
+
+  const u = (p - 0.14) / 0.64;
+  const env = u < 0.12 ? 0.5 + (u / 0.12) * 0.5 : u > 0.70 ? Math.max(0, (1 - u) / 0.30) : 1;
+  if (env <= 0) return;
+
+  const brilho = corDetalheHex || cfg.corBrilho;
+  const step = Math.min(PASSOS_ARCO - 1, Math.floor(u * PASSOS_ARCO));
+  const sprite = typeof document !== 'undefined' ? obterSpriteArco(arma, mov, step, cfg, brilho) : null;
+
+  // Ancora no pivô real da mão (espada em q=12..13 sai de ~27..30,30 no quadro 48×48).
   g.save();
   g.globalAlpha *= env;
   g.translate(x + 8 * Z, y + 9 * Z);
   if (vira) g.scale(-1, 1);
   g.translate(3 * Z, 1 * Z);
-
-  const cores = ['', '#2a1b33', cfg.corArco, brilho];
-  for (let camada = 1; camada <= 3; camada++) {
-    g.fillStyle = cores[camada];
-    g.beginPath();
-    let tem = false;
-    for (let iy = 0; iy < ARCO_LADO; iy++) {
-      const base = iy * ARCO_LADO;
-      let ix = 0;
-      while (ix < ARCO_LADO) {
-        if (arcoGrid[base + ix] !== camada) { ix++; continue; }
-        let fimX = ix + 1;
-        while (fimX < ARCO_LADO && arcoGrid[base + fimX] === camada) fimX++;
-        g.rect((ix - ARCO_MEIO) * Z, (iy - ARCO_MEIO) * Z, (fimX - ix) * Z, Z);
-        tem = true;
-        ix = fimX;
-      }
-    }
-    if (tem) g.fill();
+  if (sprite) {
+    g.drawImage(sprite, -ARCO_MEIO * Z, -ARCO_MEIO * Z, ARCO_LADO * Z, ARCO_LADO * Z);
   }
-
   g.restore();
 }
