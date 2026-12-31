@@ -64,6 +64,7 @@ func TestChefeAbatidoSobreviveReinicio(t *testing.T) {
 	p.D.XP[PericiaCombate] = XpDoNivel(40)
 	p.D.Vida = float64(a.mundo.VidaMaxima(p))
 	porEntidade(a.mundo, p, c.X+1, c.Y)
+	c.Danos[p.D.ID] = c.VidaMax - 1
 	c.Vida = 1
 	a.mundo.Mirar(p, c.ID)
 	a.avancar(5, func() bool { return c.RenasceEm != 0 })

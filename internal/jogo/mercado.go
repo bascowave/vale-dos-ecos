@@ -5,6 +5,7 @@
 package jogo
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"sync"
@@ -188,20 +189,54 @@ func (m *Mercado) barrarCompra(p *Jogador, item string, n int) string {
 	return ""
 }
 
+func itemDesgastado(p *Jogador, item string) string {
+	if g := p.D.Desgaste[item]; g > 0 {
+		return fmt.Sprintf("%s está desgastado (%d%%). Conserte na forja antes de vender no mercado.", ITENS[item].Nome, int(math.Ceil(g)))
+	}
+	return ""
+}
+
+type erroLimiteAgente struct{ msg string }
+
+func (e erroLimiteAgente) Error() string { return e.msg }
+
 // Anunciar põe à venda. Vende na hora para as encomendas que pagam o preço pedido ou mais.
 func (m *Mercado) Anunciar(p *Jogador, item string, quantidade, preco int) Resultado {
+	return m.AnunciarComo(p, item, quantidade, preco, false)
+}
+
+// AnunciarComo é Anunciar respeitando os limites econômicos quando chamado por um agente.
+func (m *Mercado) AnunciarComo(p *Jogador, item string, quantidade, preco int, porAgente bool) Resultado {
+	if porAgente {
+		if msg := m.mundo.AgentePodeUsarMercado(p); msg != "" {
+			return Falha(msg)
+		}
+	}
 	if e := m.conferir(p, item, quantidade, preco); e != "" {
+		return Falha(e)
+	}
+	if e := itemDesgastado(p, item); e != "" {
 		return Falha(e)
 	}
 	tem := m.posse(p, item)
 	if tem < quantidade {
 		return Falha(fmt.Sprintf("Você tem %d× %s, não %d.", tem, ITENS[item].Nome, quantidade))
 	}
-	return m.cruzar(p, LadoVenda, item, quantidade, preco)
+	return m.cruzar(p, LadoVenda, item, quantidade, preco, porAgente)
 }
 
 // Encomendar pede para comprar. Compra na hora o que estiver à venda por esse preço ou menos e retém o ouro do resto.
 func (m *Mercado) Encomendar(p *Jogador, item string, quantidade, preco int) Resultado {
+	return m.EncomendarComo(p, item, quantidade, preco, false)
+}
+
+// EncomendarComo é Encomendar respeitando os limites econômicos quando chamado por um agente.
+func (m *Mercado) EncomendarComo(p *Jogador, item string, quantidade, preco int, porAgente bool) Resultado {
+	if porAgente {
+		if msg := m.mundo.AgentePodeUsarMercado(p); msg != "" {
+			return Falha(msg)
+		}
+	}
 	e := m.conferir(p, item, quantidade, preco)
 	if e == "" {
 		e = m.barrarCompra(p, item, quantidade)
@@ -212,11 +247,11 @@ func (m *Mercado) Encomendar(p *Jogador, item string, quantidade, preco int) Res
 	if p.D.Ouro < int64(quantidade*preco) {
 		return Falha(fmt.Sprintf("A encomenda retém %d de ouro e você tem %d.", quantidade*preco, p.D.Ouro))
 	}
-	return m.cruzar(p, LadoCompra, item, quantidade, preco)
+	return m.cruzar(p, LadoCompra, item, quantidade, preco, porAgente)
 }
 
-func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco int) Resultado {
-	outrosBruto, err := m.banco.Contrapartes(lado, item, int64(preco), p.D.ID)
+func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco int, porAgente bool) Resultado {
+	outrosBruto, err := m.banco.Contrapartes(lado, item, int64(preco), p.D.ID, m.mundo.Agora)
 	if err != nil {
 		return Falha("Erro ao consultar o mercado no banco.")
 	}
@@ -245,6 +280,7 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 		contas = append(contas, o.Dono)
 	}
 	err = m.atomico(contas, func() error {
+		var gastoCompra int64
 		for _, o := range outros {
 			n := int64(f.Aberto)
 			if o.Quantidade < n {
@@ -258,16 +294,33 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 				return err
 			}
 			f.Ouro += ouroNeg
+			if lado == LadoCompra {
+				gastoCompra += ouroNeg
+			}
 			f.Feito += int(n)
 			f.Aberto -= int(n)
 		}
 		if f.Aberto == 0 {
+			if porAgente && lado == LadoCompra && gastoCompra > 0 {
+				if msg := m.mundo.AgentePodeGastar(p, gastoCompra); msg != "" {
+					return erroLimiteAgente{msg: msg}
+				}
+				m.mundo.RegistrarGastoAgente(p, gastoCompra)
+				return m.banco.Salvar(p.D.ID, p.D)
+			}
 			return nil
 		}
 		if lado == LadoVenda {
 			m.entregarDe(p, item, f.Aberto)
 		} else {
 			fica := int64(f.Aberto) * int64(preco)
+			gastoTotal := gastoCompra + fica
+			if porAgente && gastoTotal > 0 {
+				if msg := m.mundo.AgentePodeGastar(p, gastoTotal); msg != "" {
+					return erroLimiteAgente{msg: msg}
+				}
+				m.mundo.RegistrarGastoAgente(p, gastoTotal)
+			}
 			if err := m.mundo.Lancar(p.D.ID, Lancamento{Ouro: -fica, Retem: fica}); err != nil {
 				return err
 			}
@@ -280,6 +333,10 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 		return m.banco.Salvar(p.D.ID, p.D)
 	})
 	if err != nil {
+		var errLim erroLimiteAgente
+		if errors.As(err, &errLim) {
+			return Falha(errLim.msg)
+		}
 		return Falha("Erro ao registrar a oferta no banco.")
 	}
 	m.invalidarResumo()
@@ -308,6 +365,16 @@ func (m *Mercado) cruzar(p *Jogador, lado Lado, item string, quantidade, preco i
 // Fechar fecha negócio direto com um anúncio (compra) ou com uma encomenda (vende).
 // Exige fechar sempre pelo melhor preço ativo de outro dono no livro (evita pular ofertas para transferir ouro).
 func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
+	return m.FecharComo(p, id, quantidade, false)
+}
+
+// FecharComo é Fechar respeitando os limites econômicos quando chamado por um agente.
+func (m *Mercado) FecharComo(p *Jogador, id int64, quantidade int, porAgente bool) Resultado {
+	if porAgente {
+		if msg := m.mundo.AgentePodeUsarMercado(p); msg != "" {
+			return Falha(msg)
+		}
+	}
 	if p.RenasceEm != 0 {
 		return Falha("Você está caído.")
 	}
@@ -345,6 +412,9 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 	}
 	nome := ITENS[o.Item].Nome
 	if o.Lado == LadoCompra {
+		if e := itemDesgastado(p, o.Item); e != "" {
+			return Falha(e)
+		}
 		tem := m.posse(p, o.Item)
 		if tem < int(n) {
 			return Falha(fmt.Sprintf("Você tem %d× %s, não %d.", tem, nome, n))
@@ -356,9 +426,17 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 		if p.D.Ouro < n*o.Preco {
 			return Falha(fmt.Sprintf("Custa %d de ouro e você tem %d.", n*o.Preco, p.D.Ouro))
 		}
+		if porAgente {
+			if msg := m.mundo.AgentePodeGastar(p, n*o.Preco); msg != "" {
+				return Falha(msg)
+			}
+		}
 	}
 	var ouro int64
 	if err := m.atomico([]int64{p.D.ID, o.Dono}, func() error {
+		if porAgente && o.Lado == LadoVenda {
+			m.mundo.RegistrarGastoAgente(p, n*o.Preco)
+		}
 		var err error
 		ouro, err = m.negociar(p, o, int(n))
 		return err
@@ -374,6 +452,16 @@ func (m *Mercado) Fechar(p *Jogador, id int64, quantidade int) Resultado {
 
 // Cancelar desfaz um anúncio ou encomenda do próprio personagem.
 func (m *Mercado) Cancelar(p *Jogador, id int64) Resultado {
+	return m.CancelarComo(p, id, false)
+}
+
+// CancelarComo é Cancelar respeitando os limites econômicos quando chamado por um agente.
+func (m *Mercado) CancelarComo(p *Jogador, id int64, porAgente bool) Resultado {
+	if porAgente {
+		if msg := m.mundo.AgentePodeUsarMercado(p); msg != "" {
+			return Falha(msg)
+		}
+	}
 	if p.RenasceEm != 0 {
 		return Falha("Você está caído.")
 	}
@@ -448,12 +536,13 @@ func (m *Mercado) Tick() {
 // Resumo é, por item: melhor preço de cada lado agora e o que foi negociado em 7 dias.
 // Só entram itens com movimento.
 func (m *Mercado) Resumo() map[string]ResumoItem {
-	return m.resumoCom(m.mundo.Agora, m.banco.MelhoresPrecos, m.banco.Historico)
+	agora := m.mundo.Agora
+	return m.resumoCom(agora, func() ([]Preco, error) { return m.banco.MelhoresPrecos(agora) }, m.banco.Historico)
 }
 
 // ResumoSemTrava devolve o resumo cacheado de 60 s usando o pool somente leitura (fora de m.mu).
 func (m *Mercado) ResumoSemTrava(agora int64) map[string]ResumoItem {
-	return m.resumoCom(agora, m.banco.MelhoresPrecosRapido, m.banco.HistoricoRapido)
+	return m.resumoCom(agora, func() ([]Preco, error) { return m.banco.MelhoresPrecosRapido(agora) }, m.banco.HistoricoRapido)
 }
 
 func (m *Mercado) resumoCom(

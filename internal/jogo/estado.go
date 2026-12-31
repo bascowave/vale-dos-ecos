@@ -75,9 +75,10 @@ type ObservarSaida struct {
 	Plano        *PlanoSaida                 `json:"plano"`
 	EmAndamento  []Objetivo                  `json:"em_andamento"`
 	Eventos      []EventoSaida               `json:"eventos"`
-	Folego       *FolegoSaida                `json:"folego,omitempty"`
-	Sessao       *SessaoSaida                `json:"sessao,omitempty"`
-	Masmorras    *MasmorrasSaida             `json:"masmorras,omitempty"`
+	Folego        *FolegoSaida        `json:"folego,omitempty"`
+	Sessao        *SessaoSaida        `json:"sessao,omitempty"`
+	Masmorras     *MasmorrasSaida     `json:"masmorras,omitempty"`
+	LimitesAgente *LimitesAgenteSaida `json:"limites_agente,omitempty"`
 }
 
 // GanhoAguardarSaida inclui abates e mortes além de xp/itens/ouro.
@@ -223,9 +224,10 @@ func DadosObservar(m *Mundo, p *Jogador, cursor int64) ObservarSaida {
 		Plano:        DadosPlano(m, p),
 		EmAndamento:  emAndamento,
 		Eventos:      DadosEventos(evs, cursor),
-		Folego:       DadosFolego(m, p),
-		Sessao:       DadosSessao(m, p),
-		Masmorras:    DadosMasmorras(m, p),
+		Folego:        DadosFolego(m, p),
+		Sessao:        DadosSessao(m, p),
+		Masmorras:     DadosMasmorras(m, p),
+		LimitesAgente: DadosLimitesAgente(m, p),
 	}
 }
 

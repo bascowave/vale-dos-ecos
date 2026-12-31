@@ -29,10 +29,12 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 	"github.com/bascowave/vale-dos-ecos/web"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Config são os ajustes do servidor vindos do ambiente (main.go preenche).
@@ -60,8 +62,10 @@ type Config struct {
 }
 
 const (
-	limiteNome       = 30 // senhas erradas por personagem a cada 10 min, somando todos os IPs
-	limiteSenhaConta = 10 // tentativas de troca de senha por conta a cada 10 min
+	limiteNome           = 30     // senhas erradas por personagem a cada 10 min, somando IPs desconhecidos
+	limiteNomeIP         = 10     // tentativas por par (personagem, IP desconhecido) a cada 10 min
+	gracaNomeSobAtaqueMs = 15_000 // sob ataque distribuído (>= limiteNome), libera 1 tentativa/15s para IP inédito
+	limiteSenhaConta     = 10     // tentativas de troca de senha por conta a cada 10 min
 )
 
 // recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
@@ -110,10 +114,12 @@ type Servidor struct {
 	// Limite de login/cadastro por IP e por personagem.
 	porIP      *Limitador
 	porNome    *Limitador
+	porNomeIP  *Limitador
 	regHora    *Limitador
 	regDia     *Limitador
 	conhMu     sync.Mutex
 	conhecidos map[string]bool
+	gracaNome  map[string]int64 // chaveLoginNome -> último instante em que um IP inédito recebeu tentativa sob ataque
 
 	// Cache do ranking (ler todos os personagens é caro).
 	concMu       sync.Mutex
@@ -207,10 +213,12 @@ func NewServidor(m *jogo.Mundo, banco *jogo.Banco, moradores *jogo.Moradores, cf
 		cookies:    NewCookiesSeguros(cfg.Porta, cfg.HTTPNaRede, forcarHTTPS),
 		urlPublica: urlPub,
 		porIP:      NewLimitador(dezMinMs, nil),
-		porNome:    NewLimitador(dezMinMs, nil),
+		porNome:    NewLimitador(dezMinMs, agoraFn),
+		porNomeIP:  NewLimitador(dezMinMs, agoraFn),
 		regHora:    NewLimitador(umaHoraMs, agoraFn),
 		regDia:     NewLimitador(umDiaMs, agoraFn),
 		conhecidos: map[string]bool{},
+		gracaNome:  map[string]int64{},
 		versao:     calcularVersao(m),
 	}
 	if envEmail != nil {
@@ -285,6 +293,9 @@ func (s *Servidor) Parar() {
 		}
 		if s.porNome != nil {
 			s.porNome.Parar()
+		}
+		if s.porNomeIP != nil {
+			s.porNomeIP.Parar()
 		}
 		if s.regHora != nil {
 			s.regHora.Parar()
@@ -793,7 +804,83 @@ func hostValido(req *http.Request) bool {
 
 // ===== API ==================================================================
 
-var nomeConta = regexp.MustCompile(`^[\p{L}][\p{L}\p{N}_]{2,15}$`)
+// nomeConta restringe nomes novos ao alfabeto latino (após NFC), dígitos ASCII e "_",
+// bloqueando homóglifos de outros scripts (cirílico, grego etc.) e marcas combinantes soltas.
+var nomeConta = regexp.MustCompile(`^[\p{Latin}][\p{Latin}0-9_]{2,15}$`)
+
+var nomesReservadosBase = montarNomesReservados()
+
+func normalizarChaveNome(s string) string {
+	decomp := norm.NFD.String(strings.TrimSpace(s))
+	var b strings.Builder
+	for _, r := range decomp {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
+}
+
+func montarNomesReservados() map[string]bool {
+	res := map[string]bool{}
+	add := func(nome string) {
+		k := normalizarChaveNome(nome)
+		if k != "" {
+			res[k] = true
+			if semSub := strings.ReplaceAll(k, "_", ""); semSub != "" {
+				res[semSub] = true
+			}
+		}
+	}
+	// NPCs da praça e vilarejos
+	add("Iara")
+	add("Seu_Nico")
+	add("Quiteria")
+	for _, n := range jogo.NPCS {
+		add(n.Nome)
+	}
+	for _, v := range jogo.VILAREJOS {
+		add(v.Quem)
+	}
+	// Nomes institucionais / moderação / sistema
+	for _, termo := range []string{
+		"admin", "administrador", "administrator",
+		"moderador", "moderator", "mod",
+		"sistema", "system", "suporte", "support",
+		"staff", "gm", "gamemaster", "oficial",
+		"valedosecos", "vale_dos_ecos",
+		"servidor", "server", "root", "owner", "dono", "desenvolvedor",
+	} {
+		add(termo)
+	}
+	return res
+}
+
+// NomeReservado informa se o nome colide com NPCs do vale ou termos reservados de staff/sistema.
+func NomeReservado(nome string) bool {
+	k := normalizarChaveNome(nome)
+	if k == "" {
+		return false
+	}
+	if nomesReservadosBase[k] {
+		return true
+	}
+	semSub := strings.ReplaceAll(k, "_", "")
+	return nomesReservadosBase[semSub]
+}
+
+// validarNomeConta normaliza o nome para NFC e valida formato latino + lista de reservados.
+func validarNomeConta(raw string) (string, string) {
+	nome := norm.NFC.String(raw)
+	if !nomeConta.MatchString(nome) {
+		return "", "O nome precisa ter de 3 a 16 letras latinas ou números, começando por letra."
+	}
+	if NomeReservado(nome) {
+		return "", "Esse nome é reservado pelo vale. Escolha outro."
+	}
+	return nome, ""
+}
 
 func (s *Servidor) ipDe(req *http.Request) string {
 	return IPDeBorda(req, s.cfg.Proxy, s.cfg.ProxySegredo)
@@ -803,25 +890,86 @@ func (s *Servidor) excedeu(req *http.Request, que string, limite int) bool {
 	return s.porIP.Excedeu(que+"|"+s.ipDe(req), limite)
 }
 
+func chaveQuemLogin(nome string) string {
+	quem := strings.ToLower(norm.NFC.String(nome))
+	if len(quem) > 40 {
+		corte := 0
+		for i := range quem {
+			if i > 40 {
+				break
+			}
+			corte = i
+		}
+		if corte > 0 {
+			quem = quem[:corte]
+		} else {
+			quem = quem[:40]
+		}
+	}
+	return quem
+}
+
 func chaveLoginNome(nome string) string {
-	return "login|" + strings.ToLower(nome)
+	return "login|" + chaveQuemLogin(nome)
+}
+
+// limparBloqueioLogin remove travas de login por conta, por par (conta, IP) e cooldown de graça
+// após redefinição ou troca de senha, impedindo que o dono legítimo continue bloqueado.
+func (s *Servidor) limparBloqueioLogin(nome string) {
+	quem := chaveQuemLogin(nome)
+	chave := "login|" + quem
+	s.conhMu.Lock()
+	delete(s.gracaNome, chave)
+	s.conhMu.Unlock()
+	s.porNome.Esquecer(chave)
+	s.porNomeIP.EsquecerPrefixo(quem + "|")
 }
 
 func (s *Servidor) travado(nome, lugar string) bool {
 	s.conhMu.Lock()
 	conhecido := s.conhecidos[lugar]
 	s.conhMu.Unlock()
-	return !conhecido && s.porNome.Excedeu(chaveLoginNome(nome), limiteNome)
+	if conhecido {
+		return false
+	}
+	chave := chaveLoginNome(nome)
+	// Antes da saturação global por nome, vale o teto por par (nome, IP) e o teto global.
+	if !s.porNome.Excedeu(chave, limiteNome) {
+		return s.porNomeIP.Excedeu(lugar, limiteNomeIP)
+	}
+	// Sob ataque distribuído contra o nome (>= limiteNome):
+	// - qualquer IP que já falhou nesta conta é bloqueado imediatamente;
+	// - um IP inédito (ex.: dono entrando pelo 4G) ganha 1 tentativa controlada por cooldown global
+	//   (1 a cada 15 s), evitando DoS total ao dono sem abrir margem para força bruta distribuída.
+	if s.porNomeIP.Contar(lugar) > 0 {
+		return true
+	}
+	agora := s.agoraMs()
+	s.conhMu.Lock()
+	if ultimo, ok := s.gracaNome[chave]; ok && agora-ultimo < gracaNomeSobAtaqueMs {
+		s.conhMu.Unlock()
+		return true
+	}
+	if len(s.gracaNome) > 50_000 {
+		s.gracaNome = map[string]int64{}
+	}
+	s.gracaNome[chave] = agora
+	s.conhMu.Unlock()
+	_ = s.porNomeIP.Excedeu(lugar, limiteNomeIP)
+	return false
 }
 
 func (s *Servidor) acertou(nome, lugar string) {
+	chave := chaveLoginNome(nome)
 	s.conhMu.Lock()
 	if len(s.conhecidos) > 50_000 {
 		s.conhecidos = map[string]bool{}
 	}
 	s.conhecidos[lugar] = true
+	delete(s.gracaNome, chave)
 	s.conhMu.Unlock()
-	s.porNome.Esquecer(chaveLoginNome(nome))
+	s.porNome.Esquecer(chave)
+	s.porNomeIP.Esquecer(lugar)
 }
 
 func (s *Servidor) derrubarSessao(token string) {
@@ -1182,8 +1330,10 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		var ok, voltou bool
 		var aerr error
 		if rota == "/api/registrar" {
-			if !nomeConta.MatchString(nome) {
-				erroJSON(w, 400, "O nome precisa ter de 3 a 16 letras ou números, começando por letra.")
+			var erroNome string
+			nome, erroNome = validarNomeConta(nome)
+			if erroNome != "" {
+				erroJSON(w, 400, erroNome)
 				return
 			}
 			if ruim := SenhaRuim(senha, nome); ruim != "" {
@@ -1234,16 +1384,15 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 				return
 			}
 			devolverCadastro = false
+			quem := chaveQuemLogin(nome)
+			s.acertou(quem, quem+"|"+ip)
 			s.mundo.Travar()
 			if p := s.mundo.Entrar(conta, ap); p != nil {
 				_ = s.banco.Salvar(p.D.ID, p.D)
 			}
 			s.mundo.Destravar()
 		} else {
-			quem := strings.ToLower(nome)
-			if len(quem) > 40 {
-				quem = quem[:40]
-			}
+			quem := chaveQuemLogin(nome)
 			lugar := quem + "|" + s.ipDe(req)
 			if s.travado(quem, lugar) {
 				espere()
@@ -1540,7 +1689,7 @@ func (s *Servidor) trocarSenha(w http.ResponseWriter, req *http.Request, conta i
 		return
 	}
 	s.porNome.Esquecer(chaveConta)
-	s.porNome.Esquecer(chaveLoginNome(nomeDono))
+	s.limparBloqueioLogin(nomeDono)
 	s.mfa.RevogarDesafiosDaConta(conta)
 	if s.oauth != nil {
 		s.oauth.RevogarPendentesDaConta(conta)

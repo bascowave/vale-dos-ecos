@@ -26,8 +26,8 @@ func TestMercadoAnunciarEEncomendar(t *testing.T) {
 	bia.D.Ouro = 200
 	antesAna := ana.D.Ouro
 
-	// Ana anuncia 5 pães a 10; ninguém encomendou ainda.
-	r := w.mundo.Mercado.Anunciar(ana, "pao", 5, 10)
+	// Ana anuncia 5 pães a 6 (dentro do teto de loja = 7); ninguém encomendou ainda.
+	r := w.mundo.Mercado.Anunciar(ana, "pao", 5, 6)
 	if !r.Ok {
 		t.Fatalf("anunciar: %+v", r)
 	}
@@ -39,8 +39,8 @@ func TestMercadoAnunciarEEncomendar(t *testing.T) {
 		t.Fatalf("mochila de Ana: %d", ana.D.Mochila["pao"])
 	}
 
-	// Bia encomenda 3 pães a 10: casa na hora com o anúncio de Ana.
-	r = w.mundo.Mercado.Encomendar(bia, "pao", 3, 10)
+	// Bia encomenda 3 pães a 6: casa na hora com o anúncio de Ana.
+	r = w.mundo.Mercado.Encomendar(bia, "pao", 3, 6)
 	if !r.Ok {
 		t.Fatalf("encomendar: %+v", r)
 	}
@@ -51,13 +51,13 @@ func TestMercadoAnunciarEEncomendar(t *testing.T) {
 	if bia.D.Mochila["pao"] != 3 {
 		t.Fatalf("Bia deveria ter 3 pães: %d", bia.D.Mochila["pao"])
 	}
-	// Bia pagou 30; Ana recebeu 30 menos a taxa (5% arredondada para cima).
-	taxa := int64(math.Ceil(30 * TAXA_MERCADO))
-	if bia.D.Ouro != 200-30 {
+	// Bia pagou 18; Ana recebeu 18 menos a taxa (5% arredondada para cima).
+	taxa := int64(math.Ceil(18 * TAXA_MERCADO))
+	if bia.D.Ouro != 200-18 {
 		t.Fatalf("ouro de Bia: %d", bia.D.Ouro)
 	}
-	if ana.D.Ouro != antesAna+30-taxa {
-		t.Fatalf("ouro de Ana: %d (esperado %d)", ana.D.Ouro, antesAna+30-taxa)
+	if ana.D.Ouro != antesAna+18-taxa {
+		t.Fatalf("ouro de Ana: %d (esperado %d)", ana.D.Ouro, antesAna+18-taxa)
 	}
 }
 
@@ -72,8 +72,8 @@ func TestMercadoVendaNaHora(t *testing.T) {
 	bia.D.Ouro = 100
 	ana.D.Mochila["pao"] = 4
 
-	// Bia encomenda 4 pães a 12 (retém 48).
-	r := w.mundo.Mercado.Encomendar(bia, "pao", 4, 12)
+	// Bia encomenda 4 pães a 7 (retém 28).
+	r := w.mundo.Mercado.Encomendar(bia, "pao", 4, 7)
 	if !r.Ok {
 		t.Fatalf("encomendar: %+v", r)
 	}
@@ -81,12 +81,12 @@ func TestMercadoVendaNaHora(t *testing.T) {
 	if f.Aberto != 4 || f.ID == nil {
 		t.Fatalf("encomenda aberta: %+v", f)
 	}
-	if bia.D.Ouro != 100-48 {
+	if bia.D.Ouro != 100-28 {
 		t.Fatalf("ouro retido: %d", bia.D.Ouro)
 	}
-	// Ana vende 4 pães a 10: o preço pedido (10) é menor que o da encomenda (12),
+	// Ana vende 4 pães a 5: o preço pedido (5) é menor que o da encomenda (7),
 	// então fecha na hora pelo preço da encomenda.
-	r = w.mundo.Mercado.Anunciar(ana, "pao", 4, 10)
+	r = w.mundo.Mercado.Anunciar(ana, "pao", 4, 5)
 	if !r.Ok {
 		t.Fatalf("anunciar: %+v", r)
 	}
@@ -155,7 +155,7 @@ func TestMercadoLongeEValidacao(t *testing.T) {
 	if r := w.mundo.Mercado.Anunciar(ana, "pao", 5, 0); r.Ok {
 		t.Fatal("preço zero deveria falhar")
 	}
-	if r := w.mundo.Mercado.Encomendar(ana, "pao", 1, 10); !r.Ok {
+	if r := w.mundo.Mercado.Encomendar(ana, "pao", 1, 6); !r.Ok {
 		t.Fatalf("encomenda válida: %+v", r)
 	}
 }
@@ -170,14 +170,14 @@ func TestMercadoResumoEHistorico(t *testing.T) {
 
 	ana.D.Mochila["pao"] = 5
 	bia.D.Ouro = 50
-	_ = w.mundo.Mercado.Anunciar(ana, "pao", 2, 10)
-	_ = w.mundo.Mercado.Encomendar(bia, "pao", 1, 10)
+	_ = w.mundo.Mercado.Anunciar(ana, "pao", 2, 6)
+	_ = w.mundo.Mercado.Encomendar(bia, "pao", 1, 6)
 	r := w.mundo.Mercado.Resumo()
 	item, ok := r["pao"]
 	if !ok {
 		t.Fatalf("resumo sem pão: %+v", r)
 	}
-	if item.Ultimo == nil || *item.Ultimo != 10 || item.Volume != 1 {
+	if item.Ultimo == nil || *item.Ultimo != 6 || item.Volume != 1 {
 		t.Fatalf("histórico do pão: %+v", item)
 	}
 	// O resumo fica em cache (60s); avançar o tempo o renova.
@@ -196,10 +196,10 @@ func TestMercadoIgnoraOfertaVencida(t *testing.T) {
 
 	ana.D.Mochila["pao"] = 5
 	bia.D.Ouro = 100
-	if _, err := w.banco.CriarOferta(LadoVenda, ana.D.ID, "pao", 2, 10, w.mundo.Agora-10_000, w.mundo.Agora-1); err != nil {
+	if _, err := w.banco.CriarOferta(LadoVenda, ana.D.ID, "pao", 2, 6, w.mundo.Agora-10_000, w.mundo.Agora-1); err != nil {
 		t.Fatalf("criar oferta vencida: %v", err)
 	}
-	r := w.mundo.Mercado.Encomendar(bia, "pao", 2, 10)
+	r := w.mundo.Mercado.Encomendar(bia, "pao", 2, 6)
 	if !r.Ok {
 		t.Fatalf("encomendar: %+v", r)
 	}

@@ -483,7 +483,7 @@ func (s *Servidor) confirmarSenhaAtual(w http.ResponseWriter, req *http.Request,
 		return "", false
 	}
 	s.porNome.Esquecer(chaveConta)
-	s.porNome.Esquecer(chaveLoginNome(nomeDono))
+	s.limparBloqueioLogin(nomeDono)
 	return nomeDono, true
 }
 

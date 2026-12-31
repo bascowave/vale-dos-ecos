@@ -1,6 +1,9 @@
 package jogo
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // Escala dos eventos pelo nível. Até o topo do nível recomendado, a luta é a de sempre. Acima dele:
 //   - a vida dos inimigos acompanha o golpe do time, pela média de quem está na luta;
@@ -72,20 +75,33 @@ func escalaDeForca(m Modelo, nivel int) float64 {
 	return aguentaDeReferencia(nivel) / aguentaDeReferencia(m.Recomendado[1]) * exigenciaDeVeterano(m, nivel, EXIGENCIA_DE_VETERANO[m.ID].Forca)
 }
 
-// escalaDoTime é a média de quem entrou na luta. Vem do nível gravado na inscrição, então um reinício não a muda.
-func (o *Ocorrencia) escalaDoTime() float64 {
+// escalasOrdenadas devolve as escalas de vida de quem entrou na luta, da maior para a menor.
+func (o *Ocorrencia) escalasOrdenadas() []float64 {
 	m := MODELOS[o.Modelo]
-	soma, n := 0.0, 0
+	vals := make([]float64, 0, len(o.Inscritos))
 	for _, i := range o.Inscritos {
 		if i.Contado {
-			soma += escalaDeVida(m, i.Nivel)
-			n++
+			vals = append(vals, escalaDeVida(m, i.Nivel))
 		}
 	}
-	if n == 0 {
+	sort.Slice(vals, func(a, b int) bool { return vals[a] > vals[b] })
+	return vals
+}
+
+// escalaDoTime é a média das maiores escalas (até ESCALA_MAXIMA) de quem entrou na luta.
+// Assim contas secundárias de nível baixo além do teto nunca diluem a vida dos inimigos.
+// Vem do nível gravado na inscrição, então um reinício não a muda.
+func (o *Ocorrencia) escalaDoTime() float64 {
+	vals := o.escalasOrdenadas()
+	if len(vals) == 0 {
 		return 1
 	}
-	return soma / float64(n)
+	k := minInt(len(vals), ESCALA_MAXIMA)
+	soma := 0.0
+	for j := 0; j < k; j++ {
+		soma += vals[j]
+	}
+	return soma / float64(k)
 }
 
 // pesoNoTime compara a escala de um jogador com a média do time: acima de 1 para o veterano entre novatos,
@@ -95,6 +111,9 @@ func (ev *Eventos) pesoNoTime(o *Ocorrencia, p *Jogador) float64 {
 }
 
 // vidaDoChefe é a vida cheia do chefe para o time de agora.
+// Como escalaDoTime usa apenas a média das top ESCALA_MAXIMA escalas, adicionar
+// participantes de nível baixo além do teto nunca dilui o HP do chefe (e para n <= 5
+// preserva integralmente a dificuldade coletiva existente).
 func (ev *Eventos) vidaDoChefe(o *Ocorrencia) float64 {
 	tipo, extra := "espantalho", VIDA_POR_LIDER_EXTRA
 	if o.Modelo == ModeloLoboAlfa {

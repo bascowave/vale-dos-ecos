@@ -128,19 +128,24 @@ func (g *Grupos) Presentes(gr *Grupo) []*Jogador {
 	return out
 }
 
-// Perto são os membros presentes a até `dist` casas de `onde`.
-func (g *Grupos) Perto(gr *Grupo, onde Ponto, dist ...int) []*Jogador {
+// PertoNaSala são os membros presentes na mesma sala (`SalaID == salaID`) a até `dist` casas de `onde`.
+func (g *Grupos) PertoNaSala(gr *Grupo, onde Ponto, salaID uint32, dist ...int) []*Jogador {
 	d := perto
 	if len(dist) > 0 {
 		d = dist[0]
 	}
 	out := []*Jogador{}
 	for _, p := range g.Presentes(gr) {
-		if maxInt(absInt(p.X-onde.X), absInt(p.Y-onde.Y)) <= d {
+		if p.SalaID == salaID && maxInt(absInt(p.X-onde.X), absInt(p.Y-onde.Y)) <= d {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// Perto são os membros presentes na sala atual do mundo a até `dist` casas de `onde`.
+func (g *Grupos) Perto(gr *Grupo, onde Ponto, dist ...int) []*Jogador {
+	return g.PertoNaSala(gr, onde, g.Mundo.sala, dist...)
 }
 
 func (g *Grupos) avisar(gr *Grupo, tipo, texto string) {
