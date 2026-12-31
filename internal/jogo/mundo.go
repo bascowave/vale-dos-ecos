@@ -3005,8 +3005,8 @@ func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
 // guardar é o passo de quem o agente parou. Os instintos só olham o último agressor, que num bando pode estar longe
 // enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não enfrenta, ou atira de longe, recua.
 func (m *Mundo) guardar(p *Jogador) bool {
-	if !p.Fuga && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
-		return false // em lugar seguro a vida volta sozinha, sem gastar comida
+	if !p.Fuga && p.Veneno == nil && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
+		return false // em lugar seguro e sem veneno, a vida volta sozinha, sem gastar comida
 	}
 	perigo := false
 	if p.SalaID == SalaMundo && !p.Fuga {
@@ -3060,11 +3060,11 @@ func (m *Mundo) enfrenta(p *Jogador, a *CriaturaViva) bool {
 // Retomar devolve o controle ao Eco.
 func (m *Mundo) Retomar(p *Jogador) {
 	p.Assumido = false
-	p.EmGuarda = false
 	p.Direcao = nil
 	p.Rota = nil
 	p.Foco = nil
 	if p.D.Plano != nil {
+		p.EmGuarda = false // sem plano para assumir, a guarda continua: soltar passa por aqui sozinho
 		p.D.Plano.Situacao = "rodando"
 		p.D.Plano.Pausar = false
 	}

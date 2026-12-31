@@ -280,8 +280,33 @@ func TestPararPeloAgenteEmLugarSeguroNaoGastaComida(t *testing.T) {
 	if p.D.Mochila["dourado_assado"] != 5 || p.D.Vida <= vida || p.Fuga {
 		t.Errorf("comida %d, vida %.0f -> %.0f, fuga=%v", p.D.Mochila["dourado_assado"], vida, p.D.Vida, p.Fuga)
 	}
+	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.35
+	p.Veneno = &VenenoAtivo{Em: w.mundo.Agora + 60_000, Restam: 5, Dano: 5}
+	w.avancar(1)
+	if p.D.Mochila["dourado_assado"] != 4 {
+		t.Error("com veneno a vida não volta sozinha: deveria comer")
+	}
+}
+
+// A pessoa pausa e fecha a aba; o agente para antes de o Eco retomar sozinho. Esse prazo não pode desligar a guarda.
+func TestPararPeloAgenteGuardaSobreviveAoPrazoDaPausa(t *testing.T) {
+	w := novoMundo(t)
+	p := prepararPlanoNaLuta(t, w, "Prazo", "humano")
+	w.mundo.Conectar(p)
+	w.mundo.Tomar(p)
+	w.mundo.Desconectar(p)
+	if p.SoltaEm == 0 {
+		t.Fatal("o prazo não foi armado")
+	}
+	w.mundo.PararPeloAgente(p)
+	w.mundo.soltar(p)
+	if !p.EmGuarda {
+		t.Error("a guarda se desligou sozinha")
+	}
+	w.mundo.IniciarPlano(p, plano([]Passo{{Acao: "esperar", Segundos: ptrInt(5)}}), "agente")
+	p.EmGuarda = true
 	w.mundo.Retomar(p)
 	if p.EmGuarda {
-		t.Error("devolver o controle encerra a guarda")
+		t.Error("devolver com um plano encerra a guarda")
 	}
 }
