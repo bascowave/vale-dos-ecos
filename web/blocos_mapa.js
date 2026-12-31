@@ -6,9 +6,22 @@ export const LIMITE_LRU_BLOCOS = 48;
 export const MAX_BLOCOS_LOTE = 24;
 
 const COOLDOWN_ERRO_MS = 3000;
+const TIMEOUT_LOTE_MS = 10_000;
 const ORCAMENTO_IDLE_MS = 4;
 const MAX_CONCORRENCIA_LOTES = 2;
-const MAX_TILE_TERRENO = 13;
+const MAX_TILE_TERRENO = 14;
+
+function criarSinalTimeout(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(ms), limpar: () => {} };
+  }
+  if (typeof AbortController === 'function') {
+    const ctrl = new AbortController();
+    const id = setTimeout(() => ctrl.abort(), ms);
+    return { signal: ctrl.signal, limpar: () => clearTimeout(id) };
+  }
+  return { signal: undefined, limpar: () => {} };
+}
 
 const agendarOcioso = fn => {
   if (typeof requestIdleCallback === 'function') return requestIdleCallback(fn, { timeout: 200 });
@@ -96,6 +109,7 @@ export function criarGerenciadorBlocos({
   const bitmapEmCurso = new Set();
   const filaPintura = [];
   const emFilaSet = new Set();
+  const sujos = new Set();
 
   let totalCarregados = 0;
   let completouNotificado = false;
@@ -161,7 +175,15 @@ export function criarGerenciadorBlocos({
       for (let dx = -1; dx <= 1; dx++) {
         const nx = bx + dx;
         const ny = by + dy;
-        if (emLimite(nx, ny)) invalidarBloco(chaveIdx(nx, ny));
+        if (!emLimite(nx, ny)) continue;
+        const nIdx = chaveIdx(nx, ny);
+        if (dx === 0 && dy === 0) {
+          sujos.delete(nIdx);
+          invalidarBloco(nIdx);
+        } else if (cache.has(nIdx)) {
+          sujos.add(nIdx);
+          enfileirarPintura(nIdx);
+        }
       }
     }
   }
@@ -216,6 +238,7 @@ export function criarGerenciadorBlocos({
     const canvas = pintarFn(chaoRef ?? chaoPintura, lado, bx, by);
     if (!canvas) return null;
     emFilaSet.delete(idx);
+    sujos.delete(idx);
     cacheSet(idx, canvas);
     agendarConversaoBitmap(idx, canvas);
     return canvas;
@@ -232,7 +255,7 @@ export function criarGerenciadorBlocos({
       )) break;
       const idx = filaPintura.shift();
       emFilaSet.delete(idx);
-      if (!carregados[idx] || cache.has(idx)) continue;
+      if (!carregados[idx] || (cache.has(idx) && !sujos.has(idx))) continue;
       const bx = idx % nb;
       const by = Math.floor(idx / nb);
       pintarECachear(bx, by, chaoPintura);
@@ -247,7 +270,7 @@ export function criarGerenciadorBlocos({
   }
 
   function enfileirarPintura(idx) {
-    if (emFilaSet.has(idx) || cache.has(idx) || !carregados[idx]) return;
+    if (emFilaSet.has(idx) || (cache.has(idx) && !sujos.has(idx)) || !carregados[idx]) return;
     emFilaSet.add(idx);
     filaPintura.push(idx);
     if (!emQuadro) agendarProcessarFila();
@@ -303,8 +326,9 @@ export function criarGerenciadorBlocos({
     const sep = urlBlocos.includes('?') ? '&' : '?';
     const bParam = lote.map(p => `${p.bx}:${p.by}`).join(',');
     const url = `${urlBlocos}${sep}b=${bParam}&z=0`;
+    const { signal, limpar } = criarSinalTimeout(TIMEOUT_LOTE_MS);
     try {
-      const resp = await fetch(url);
+      const resp = await fetch(url, signal ? { signal } : undefined);
       if (!resp.ok) throw new Error(`Falha ao baixar blocos (${resp.status}).`);
       const buf = await resp.arrayBuffer();
       aplicarPacote(buf);
@@ -320,6 +344,8 @@ export function criarGerenciadorBlocos({
         emVoo.delete(p.idx);
         cooldownAte.set(p.idx, ate);
       }
+    } finally {
+      limpar();
     }
   }
 
@@ -417,6 +443,7 @@ export function criarGerenciadorBlocos({
     cache.clear();
     filaPintura.length = 0;
     emFilaSet.clear();
+    sujos.clear();
   }
 
   function iniciarQuadro() {

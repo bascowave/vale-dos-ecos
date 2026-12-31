@@ -40,7 +40,7 @@ J.garantirMapaBase = () => {
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
 const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
-let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, ultimoBlocoCam = -1, casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, timerMinimapa = null, idleMinimapa = 0, ultimoBlocoCam = -1, casas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
 const semMouse = matchMedia('(hover: none)');
 const dprNativo = () => devicePixelRatio || 1;
 const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 900) ? 2 : dprNativo());
@@ -229,20 +229,33 @@ function receber(m) {
       if (!jaMontado) {
         chao = m.chao instanceof Uint8Array
           ? m.chao
-          : Uint8Array.from(atob(m.chao), c => { const v = c.charCodeAt(0); return v < 14 ? v : 0; });
+          : Uint8Array.from(atob(m.chao), c => { const v = c.charCodeAt(0); return v < 15 ? v : 0; });
         const atualizarChaoVisto = () => {
           if (!J.mundo || !chao) return;
           chaoVisto = chaoSobObras(chao, J.mundo.lado, J.mundo.casas);
           gerenciadorBlocos?.definirChaoPintura(chaoVisto);
         };
-        const atualizarCamadaMapa = () => {
+        const atualizarDecoracaoMapa = () => {
           if (!J.mundo || !chao) return;
           atualizarChaoVisto();
           casas = J.mundo.casas.map(k => ({ ...k, img: casa(k.l, k.a, k.cor, naNeve(chao, J.mundo.lado, k)) }));
           enfeites = espalharEnfeites(J.mundo, chao, azar);
-          fazerMinimapa();
+        };
+        const agendarMinimapa = () => {
+          if (timerMinimapa !== null) return;
+          timerMinimapa = setTimeout(() => {
+            timerMinimapa = null;
+            if (typeof requestIdleCallback === 'function') {
+              idleMinimapa = requestIdleCallback(() => { idleMinimapa = 0; if (J.mundo && chao) fazerMinimapa(); }, { timeout: 500 });
+            } else if (J.mundo && chao) {
+              fazerMinimapa();
+            }
+          }, 1000);
         };
         gerenciadorBlocos?.invalidarTodos();
+        if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
+        if (timerMinimapa !== null) { clearTimeout(timerMinimapa); timerMinimapa = null; }
+        if (idleMinimapa && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleMinimapa); idleMinimapa = 0; }
         gerenciadorBlocos = criarGerenciadorBlocos({
           lado: m.lado,
           urlBlocos: m.mapaBlocosUrl || '',
@@ -251,18 +264,24 @@ function receber(m) {
           pintarFn: pintarBloco,
           aoAtualizar: () => {
             atualizarChaoVisto();
-            if (timerAtualizaMapa !== null) return;
-            timerAtualizaMapa = setTimeout(() => { timerAtualizaMapa = null; atualizarCamadaMapa(); }, 120);
+            if (timerAtualizaMapa === null) {
+              timerAtualizaMapa = setTimeout(() => { timerAtualizaMapa = null; atualizarDecoracaoMapa(); }, 250);
+            }
+            agendarMinimapa();
           },
           aoCompletar: () => {
             if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
-            atualizarCamadaMapa();
+            if (timerMinimapa !== null) { clearTimeout(timerMinimapa); timerMinimapa = null; }
+            if (idleMinimapa && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleMinimapa); idleMinimapa = 0; }
+            atualizarDecoracaoMapa();
+            fazerMinimapa();
             rede.salvarMapaCompleto?.(chao);
           },
         });
         ultimoBlocoCam = -1;
         blocos.clear();
-        atualizarCamadaMapa();
+        atualizarDecoracaoMapa();
+        fazerMinimapa();
       }
       break;
     }

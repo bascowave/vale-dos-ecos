@@ -1089,9 +1089,12 @@ export function criarRede(opts) {
 
     if (blocosUrl) {
       const qsIniciais = '4:4,5:4,6:4,4:5,5:5,6:5,4:6,5:6,6:6';
+      const opcoesBlocos = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? { signal: AbortSignal.timeout(8000) }
+        : undefined;
       const [resDados, resBlocos] = await Promise.all([
         fetch(dadosUrl),
-        fetch(`${blocosUrl}?b=${qsIniciais}&z=0`).catch(() => null),
+        fetch(`${blocosUrl}?b=${qsIniciais}&z=0`, opcoesBlocos).catch(() => null),
       ]);
       if (!resDados.ok) {
         const err = new Error(`falha ao baixar dados do mundo (${resDados.status})`);
