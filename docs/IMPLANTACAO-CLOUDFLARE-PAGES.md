@@ -27,7 +27,8 @@ O script:
 
 1. copia todos os ativos públicos de `web/`, excluindo `embed.go` e arquivos ocultos;
 2. publica `web/excluir.html` como `excluir-conta.html` (para o Clean URL do Pages servir `/excluir-conta`);
-3. inclui `_worker.js`, `_routes.json`, `_headers` (com `! Cache-Control` em `/fontes/*` e `application/octet-stream` em `/arte/pessoa.bin`) e `404.html`.
+3. inclui `_worker.js`, `_routes.json`, `_headers` (com `! Cache-Control` em `/fontes/*` e `application/octet-stream` em `/arte/pessoa.bin`) e `404.html`;
+4. põe a mesma `?v=` (tirada do conteúdo) em todo `.js` e `.css` pedido pelas páginas e pelos módulos (`versao.mjs`). O Browser Cache TTL da Cloudflare pode guardar esses arquivos por horas; sem isso, o navegador mistura módulos de versões diferentes depois de uma publicação. Não ponha `?v=` à mão nos módulos de `web/`: a montagem falha.
 
 Validação local do pacote e do worker (Node 24 ou Bun):
 

@@ -9,6 +9,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { tirarVersao } from './versao.mjs';
 
 const RODADAS_IGUAIS = 2;
 const PAUSA_MS = 10_000;
@@ -22,10 +23,15 @@ if (!pacote || !origemArg || !(prazoMs > 0)) {
 const origem = origemArg.replace(/\/+$/, '');
 const resumo = dados => createHash('sha256').update(dados).digest('hex');
 
+// A origem serve os módulos como estão em web/, sem o `?v=` que montar.mjs põe no pacote.
+const conteudo = nome => {
+  const dados = readFileSync(path.join(pacote, nome));
+  return nome.endsWith('.js') ? tirarVersao(dados.toString('utf8')) : dados;
+};
 const esperados = readdirSync(pacote, { recursive: true })
   .map(nome => nome.split(path.sep).join('/'))
   .filter(nome => /\.(js|css)$/.test(nome) && !nome.startsWith('_'))
-  .map(nome => ({ nome, hash: resumo(readFileSync(path.join(pacote, nome))) }));
+  .map(nome => ({ nome, hash: resumo(conteudo(nome)) }));
 if (esperados.length === 0) {
   console.error(`::error::Nenhum .js ou .css em ${pacote}.`);
   process.exit(1);
