@@ -599,6 +599,11 @@ func MontarRota(m *Mundo, p *Jogador, objetivos []Objetivo) Rota {
 				for _, f := range chegar {
 					if f.quadro == quadro {
 						f.etapas = f.etapas[1:]
+						// A mesma entrega segue pelas etapas seguintes que o estoque já cobre (Contratos.Entregar).
+						for e := atual(f); e != nil && e.tipo == TipoEntregar && estoque[e.alvo] >= e.faltam; e = atual(f) {
+							estoque[e.alvo] -= e.faltam
+							f.etapas = f.etapas[1:]
+						}
 					} else {
 						prox = append(prox, f)
 					}
