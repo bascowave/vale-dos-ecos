@@ -536,6 +536,9 @@ func (c *Contratos) travaCota(p *Jogador, tamanho int, concluindo bool) string {
 
 // Aceitar aceita um contrato do quadro.
 func (c *Contratos) Aceitar(p *Jogador, id int64) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	for i := range p.D.Contratos {
 		x := &p.D.Contratos[i]
 		if x.ID != id {
@@ -566,6 +569,9 @@ func (c *Contratos) Aceitar(p *Jogador, id int64) Resultado {
 
 // Desistir devolve um contrato aceito.
 func (c *Contratos) Desistir(p *Jogador, id int64) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	n := -1
 	for i := range p.D.Contratos {
 		if p.D.Contratos[i].ID == id && p.D.Contratos[i].Aceito {

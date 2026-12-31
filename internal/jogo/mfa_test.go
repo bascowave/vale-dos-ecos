@@ -237,8 +237,10 @@ func TestControladorMFALimitesExpiracaoEConcorrencia(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if got := chamadas.Load(); got != MFAMaxTentativasDesafio {
-		t.Fatalf("validar chamado %d vezes, esperado no máximo %d", got, MFAMaxTentativasDesafio)
+	// MFAMaxEmCursoConta limita validações simultâneas por conta, então a rajada
+	// concorrente pode rejeitar parte das goroutines antes de validar (1..MFAMaxTentativasDesafio).
+	if got := chamadas.Load(); got < 1 || got > MFAMaxTentativasDesafio {
+		t.Fatalf("validar chamado %d vezes, esperado entre 1 e %d", got, MFAMaxTentativasDesafio)
 	}
 
 	// 5. Concorrência: 20 goroutines disputando o mesmo desafio com 1 vitória -> exatamente 1 conclui e conta não acumula falhas.

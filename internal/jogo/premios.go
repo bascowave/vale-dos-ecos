@@ -135,13 +135,18 @@ func NewPremios(m *Mundo, b *Banco) *Premios {
 // Criar registra um prêmio único para (origem, conta). Repetir não duplica nem é erro.
 // Chamar dentro de uma transação e devolver o erro a ela: sem o prêmio gravado, nada do resto pode valer.
 func (pr *Premios) Criar(origem string, conta int64, premio PremioEvento) error {
+	_, err := pr.CriarContando(origem, conta, premio)
+	return err
+}
+
+// CriarContando registra um prêmio único para (origem, conta) e informa se ele foi realmente criado agora.
+func (pr *Premios) CriarContando(origem string, conta int64, premio PremioEvento) (bool, error) {
 	if premio.Itens == nil {
 		premio.Itens = map[string]int{}
 	}
 	pj, _ := json.Marshal(premio)
 	ij, _ := json.Marshal(premio.Itens)
-	_, err := pr.banco.CriarRecompensa(origem, conta, string(pj), string(ij), pr.mundo.Agora)
-	return err
+	return pr.banco.CriarRecompensa(origem, conta, string(pj), string(ij), pr.mundo.Agora)
 }
 
 // Avisar sinaliza que a conta tem algo a receber após confirmação da transação.
@@ -333,6 +338,9 @@ func (pr *Premios) Trava(p *Jogador, id string) string {
 
 // Trocar resgata uma troca por fragmentos de eco com atomicidade.
 func (pr *Premios) Trocar(p *Jogador, id string) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	if nao := pr.Trava(p, id); nao != "" {
 		return Falha(nao)
 	}

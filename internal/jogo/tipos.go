@@ -523,6 +523,7 @@ type Lancamento struct {
 	Ouro      int64
 	Item      string
 	N         int
+	NaMochila int
 	Devolucao bool
 	Aviso     string
 	// Retem é o ouro que vai para uma encomenda (negativo quando volta ou é pago): não é gasto nem ganho.

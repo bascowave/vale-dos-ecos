@@ -228,6 +228,7 @@ func longeCheb(ax, ay, bx, by int) int {
 
 type fechamentoEvento struct {
 	o      *Ocorrencia
+	contas []int64
 	gravar func() error
 	depois func()
 }
@@ -326,7 +327,10 @@ func (ev *Eventos) proximo(modelo ModeloId) int64 {
 func (ev *Eventos) agendar(modelo ModeloId) {
 	inicio := ev.proximo(modelo)
 	o := ev.nova(fmt.Sprintf("%s:%d", modelo, inicio), modelo, inicio)
-	ev.gravar(o)
+	if err := ev.gravar(o); err != nil {
+		ev.mundo.Falhas++
+		fmt.Fprintf(os.Stderr, "Não foi possível gravar o agendamento de %s; nova tentativa em seguida: %v\n", o.ID, err)
+	}
 	ev.Vivas[o.ID] = o
 	ev.Versao++
 }
@@ -526,6 +530,9 @@ func (ev *Eventos) fechada(o *Ocorrencia) bool {
 // Inscrever inscreve um jogador numa ocorrência aberta ou futura. A inscrição nova fecha quando o chefe passa da
 // metade da vida; quem se inscreveu antes disso pode chegar e lutar até o fim.
 func (ev *Eventos) Inscrever(p *Jogador, id string) Resultado {
+	if p.RenasceEm != 0 {
+		return Falha("Você está caído.")
+	}
 	o := ev.Vivas[id]
 	if o == nil {
 		return Falha("Esse evento já terminou.")
@@ -570,6 +577,7 @@ func (ev *Eventos) Inscrever(p *Jogador, id string) Resultado {
 }
 
 // Sair remove a inscrição de um jogador.
+// Desistir continua permitido enquanto o personagem está caído (quem caiu na luta pode sair sem apagar a queda).
 func (ev *Eventos) Sair(p *Jogador, id string) Resultado {
 	o := ev.Vivas[id]
 	var i *InscritoEvento
@@ -1617,8 +1625,14 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 					Parte:        fracao,
 					Modo:         maior,
 				}, ev.sorte)
-				if p := ev.mundo.Jogadores[i.Conta]; venceu && p != nil && ev.mundo.temVitoriaCheia(p) {
-					pr.encher(m.ID, i.Nivel)
+				if venceu && ev.mundo.Folego && !ev.mundo.Moradores[i.Conta] {
+					if p := ev.mundo.Jogadores[i.Conta]; p != nil {
+						if ev.mundo.temVitoriaCheia(p) {
+							pr.encher(m.ID, i.Nivel)
+						}
+					} else if ev.mundo.temVitoriaCheiaOffline(i.Conta) {
+						pr.encher(m.ID, i.Nivel)
+					}
 				}
 				premio = &pr
 			} else {
@@ -1656,8 +1670,14 @@ func (ev *Eventos) terminar(o *Ocorrencia, estado EstadoEvento, motivo string) {
 				return err
 			}
 			if premio != nil {
-				if err := ev.mundo.Premios.Criar(o.ID, ins.Conta, *premio); err != nil {
+				criada, err := ev.mundo.Premios.CriarContando(o.ID, ins.Conta, *premio)
+				if err != nil {
 					return err
+				}
+				if criada && premio.Cheia {
+					if err := ev.mundo.consumirVitoriaCheiaNaTx(ins.Conta); err != nil {
+						return err
+					}
 				}
 			}
 			if pontos > 0 {
@@ -1711,8 +1731,15 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 		delete(ev.recentes, ev.ordemRec[0])
 		ev.ordemRec = ev.ordemRec[1:]
 	}
+	contasCheias := []int64{}
+	for conta, r := range resultados {
+		if r.Premio != nil && r.Premio.Cheia {
+			contasCheias = append(contasCheias, conta)
+		}
+	}
 	f := &fechamentoEvento{
-		o: o,
+		o:      o,
+		contas: contasCheias,
 		gravar: func() error {
 			if err := ev.gravar(o); err != nil {
 				return err
@@ -1737,7 +1764,6 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 						extra = fmt.Sprintf(" Contribuição de %d%% da parte justa. +%d pontos de eco.", jsRound(r.Parte*100), r.Pontos)
 						if r.Premio != nil {
 							if f := ev.mundo.folego(p); r.Premio.Cheia && f != nil {
-								ev.mundo.usarVitoriaCheia(p)
 								extra += " Vitória cheia: " + vitoriasRestantes(f) + "."
 							}
 							// a lista e o estado da entrega saem só no aviso "premio"
@@ -1757,7 +1783,7 @@ func (ev *Eventos) encerrar(o *Ocorrencia, estado EstadoEvento, motivo string, l
 }
 
 func (ev *Eventos) fechar(f *fechamentoEvento) {
-	if err := ev.banco.Transacao(f.gravar); err != nil {
+	if err := ev.mundo.Atomico(f.contas, f.gravar); err != nil {
 		ev.mundo.Falhas++
 		fmt.Fprintf(os.Stderr, "Não foi possível gravar o fim de %s; nova tentativa em seguida: %v\n", f.o.ID, err)
 		return
