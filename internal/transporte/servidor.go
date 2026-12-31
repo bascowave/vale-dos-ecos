@@ -57,7 +57,7 @@ type Config struct {
 	Google             ConfigGoogle           // GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET: login social Google OIDC
 	Apple              ConfigApple            // APPLE_CLIENT_ID / APPLE_TEAM_ID / APPLE_KEY_ID / APPLE_PRIVATE_KEY: Sign in with Apple
 	ClienteApple       *ClienteApple          // opcional (testes/main); sobrepõe Apple
-	Email              ConfigEmail            // EMAIL_REMETENTE + EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
+	Email              ConfigEmail            // EMAIL_REMETENTE + EMAIL_BREVO_API_KEY (ou BREVO_API_KEY), EMAIL_RESEND_API_KEY ou EMAIL_SMTP_HOST
 	EnviadorEmail      EnviadorEmail          // opcional (testes); sobrepõe Email
 }
 
@@ -327,7 +327,7 @@ func (s *Servidor) Parar() {
 func (s *Servidor) lacoEmails() {
 	defer s.emailWG.Done()
 	for t := range s.emailFila {
-		ctxEnv, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctxEnv, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		if err := s.email.Enviar(ctxEnv, t.msg); err != nil {
 			fmt.Fprintf(os.Stderr, "Erro ao enviar e-mail de %s: %v\n", t.tipo, err)
 		}
@@ -1350,12 +1350,29 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 		var conta int64
 		var ok, voltou bool
 		var aerr error
+		var emailCadastro string
 		if rota == "/api/registrar" {
 			var erroNome string
 			nome, erroNome = validarNomeConta(nome)
 			if erroNome != "" {
 				erroJSON(w, 400, erroNome)
 				return
+			}
+			if rawEmail, tem := j["email"]; tem {
+				sEmail, okStr := rawEmail.(string)
+				if !okStr {
+					erroJSON(w, 400, "Informe um endereço de e-mail válido.")
+					return
+				}
+				sEmail = strings.TrimSpace(sEmail)
+				if sEmail != "" {
+					norm, okEmail := jogo.NormalizarEmail(sEmail)
+					if !okEmail {
+						erroJSON(w, 400, "Informe um endereço de e-mail válido.")
+						return
+					}
+					emailCadastro = norm
+				}
 			}
 			if ruim := SenhaRuim(senha, nome); ruim != "" {
 				erroJSON(w, 400, ruim)
@@ -1458,13 +1475,22 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			}
 		}
 		nomeDono, _ := s.banco.NomeDaConta(conta)
+		emailConfirmacao := false
+		if rota == "/api/registrar" && emailCadastro != "" && s.emailAtivo() {
+			s.enfileirarVerificacaoCadastro(req, conta, nomeDono, emailCadastro)
+			emailConfirmacao = true
+		}
 		if querCookie, _ := j["cookie"].(bool); querCookie && origem == "propria" {
 			setCookie, err := s.abrirSessao(w, req, conta)
 			if err != nil {
 				erroJSON(w, 500, "Erro interno.")
 				return
 			}
-			responderJSON(w, 200, map[string]any{"nome": nomeDono, "voltou": voltou}, map[string]string{"set-cookie": setCookie})
+			resp := map[string]any{"nome": nomeDono, "voltou": voltou}
+			if emailConfirmacao {
+				resp["emailConfirmacao"] = true
+			}
+			responderJSON(w, 200, resp, map[string]string{"set-cookie": setCookie})
 			return
 		}
 		var token string
@@ -1478,7 +1504,11 @@ func (s *Servidor) api(w http.ResponseWriter, req *http.Request, rota string) {
 			erroJSON(w, 500, "Erro interno.")
 			return
 		}
-		responderJSON(w, 200, map[string]any{"token": token, "nome": nomeDono, "voltou": voltou})
+		resp := map[string]any{"token": token, "nome": nomeDono, "voltou": voltou}
+		if emailConfirmacao {
+			resp["emailConfirmacao"] = true
+		}
+		responderJSON(w, 200, resp)
 		return
 	}
 	if rota == "/api/sair" {

@@ -108,8 +108,11 @@ services:
       APPLE_TEAM_ID: "${APPLE_TEAM_ID:-}"
       APPLE_KEY_ID: "${APPLE_KEY_ID:-}"
       APPLE_PRIVATE_KEY: "${APPLE_PRIVATE_KEY:-}"
-      # Opcionais: e-mail verificado e recuperação de senha (Resend HTTP ou SMTP TLS)
+      # Opcionais: e-mail verificado, recuperação e alertas de segurança (Brevo HTTP v3, Resend HTTP ou SMTP TLS com fallback)
       EMAIL_REMETENTE: "${EMAIL_REMETENTE:-}"
+      EMAIL_PROVEDOR: "${EMAIL_PROVEDOR:-}"
+      EMAIL_BREVO_API_KEY: "${EMAIL_BREVO_API_KEY:-}"
+      BREVO_API_KEY: "${BREVO_API_KEY:-}"
       EMAIL_RESEND_API_KEY: "${EMAIL_RESEND_API_KEY:-}"
       EMAIL_SMTP_HOST: "${EMAIL_SMTP_HOST:-}"
       EMAIL_SMTP_PORT: "${EMAIL_SMTP_PORT:-587}"

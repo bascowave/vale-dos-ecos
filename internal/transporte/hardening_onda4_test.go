@@ -261,7 +261,24 @@ func TestOnda4_B5_OrigemDuplicadaAppleParidadeEEmailCabecalhos(t *testing.T) {
 		t.Fatalf("token Apple válido falhou: cl=%+v err=%v", cl, err)
 	}
 
-	// 3. Proteção contra injeção de cabeçalhos SMTP/Resend (CR/LF/NUL/múltiplos destinatários).
+	// 3. Proteção contra injeção de cabeçalhos nos 3 provedores (Brevo, Resend e SMTP):
+	// CR/LF/NUL (inclusive em Tag) e múltiplos destinatários.
+	brevoEnv, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:   "Vale <nao-responder@valedosecos.com>",
+		BrevoAPIKey: "xkeysib_teste",
+		BrevoURL:    "https://127.0.0.1:1/v3/smtp/email",
+	})
+	if err != nil {
+		t.Fatalf("NewEnviadorEmail brevo: %v", err)
+	}
+	resendEnv, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:    "Vale <nao-responder@valedosecos.com>",
+		ResendAPIKey: "re_teste",
+		ResendURL:    "https://127.0.0.1:1/emails",
+	})
+	if err != nil {
+		t.Fatalf("NewEnviadorEmail resend: %v", err)
+	}
 	smtpEnv, err := NewEnviadorEmail(ConfigEmail{
 		Remetente: "Vale <nao-responder@valedosecos.com>",
 		SMTPHost:  "127.0.0.1",
@@ -271,14 +288,27 @@ func TestOnda4_B5_OrigemDuplicadaAppleParidadeEEmailCabecalhos(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEnviadorEmail smtp: %v", err)
 	}
-	for _, msg := range []MensagemEmail{
+	msgsMaliciosas := []MensagemEmail{
 		{Para: "vitima@exemplo.com\r\nBcc: atacante@exemplo.com", Assunto: "Ok", Texto: "x"},
+		{Para: "vitima@exemplo.com\x00atacante@exemplo.com", Assunto: "Ok", Texto: "x"},
 		{Para: "a@exemplo.com, b@exemplo.com", Assunto: "Ok", Texto: "x"},
+		{Para: "a@exemplo.com; b@exemplo.com", Assunto: "Ok", Texto: "x"},
 		{Para: "vitima@exemplo.com", Assunto: "Assunto\r\nBcc: atacante@exemplo.com", Texto: "x"},
 		{Para: "vitima@exemplo.com", Assunto: "Assunto\x00invalido", Texto: "x"},
+		{Para: "vitima@exemplo.com", Assunto: "Ok", Texto: "x", Tag: "seguranca\x00extra"},
+	}
+	for _, prov := range []struct {
+		nome string
+		env  EnviadorEmail
+	}{
+		{"brevo", brevoEnv},
+		{"resend", resendEnv},
+		{"smtp", smtpEnv},
 	} {
-		if err := smtpEnv.Enviar(context.Background(), msg); err == nil {
-			t.Errorf("SMTP deveria rejeitar cabeçalho malicioso: %+v", msg)
+		for _, msg := range msgsMaliciosas {
+			if err := prov.env.Enviar(context.Background(), msg); err == nil || !strings.Contains(err.Error(), "cabeçalho inválido") {
+				t.Errorf("%s deveria rejeitar cabeçalho malicioso (%+v), veio: %v", prov.nome, msg, err)
+			}
 		}
 	}
 }
@@ -447,6 +477,17 @@ func TestOnda4_Gov_AlertasEmailEventosCriticos(t *testing.T) {
 	msg1 := env.esperar(t, 1)
 	if msg1.Para != "dono@exemplo.com" || !strings.Contains(msg1.Assunto, "chave de agente") {
 		t.Fatalf("alerta de chave inesperado: %+v", msg1)
+	}
+	if msg1.Tag != "seguranca" || !strings.Contains(msg1.HTML, "Aviso de segurança") || !strings.Contains(msg1.HTML, "chave de agente") {
+		t.Fatalf("HTML/tag do alerta de segurança inesperados: tag=%q html=%s", msg1.Tag, msg1.HTML)
+	}
+	alertaXSS := MontarEmailAlertaSeguranca("Ana<script>", "ana@exemplo.com", "Senha alterada", "Chrome<b>")
+	if alertaXSS.Tag != "seguranca" ||
+		strings.Contains(alertaXSS.HTML, "<script>") ||
+		strings.Contains(alertaXSS.HTML, "<b>") ||
+		!strings.Contains(alertaXSS.HTML, "&lt;script&gt;") ||
+		!strings.Contains(alertaXSS.HTML, "&lt;b&gt;") {
+		t.Fatalf("MontarEmailAlertaSeguranca não escapou HTML/tag corretamente: tag=%q html=%s", alertaXSS.Tag, alertaXSS.HTML)
 	}
 
 	// Evento crítico 2: alterar senha.

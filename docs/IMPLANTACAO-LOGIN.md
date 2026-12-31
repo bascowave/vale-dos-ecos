@@ -153,28 +153,64 @@ GOOGLE_CLIENT_SECRET="<seu-client-secret>"
 
 ### 7.2 E-mail verificado e recuperação de senha
 
-Configure SPF, DKIM e DMARC no domínio remetente e defina `EMAIL_REMETENTE` junto com **um** dos provedores abaixo em `deploy/.env`:
+Configure SPF, DKIM e DMARC (ou autentique o domínio no provedor via DNS, como `valedosecos.com` na Brevo via Cloudflare) e defina `EMAIL_REMETENTE` junto com **um ou mais** provedores abaixo em `deploy/.env`.
 
-**Opção A — Resend (API HTTP):**
+**Opção A — Brevo (API HTTP v3 — padrão recomendado):**
 
 ```sh
-EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@valedosecos.com>"
+EMAIL_BREVO_API_KEY="xkeysib-..."   # também aceita BREVO_API_KEY como alias
+# EMAIL_BREVO_URL="https://api.brevo.com/v3/smtp/email"   # opcional (padrão)
+```
+
+> Com o domínio `valedosecos.com` autenticado na Brevo (DKIM/DMARC/DNS verificados), qualquer remetente `@valedosecos.com` é aceito automaticamente pela API `POST /v3/smtp/email` e pelo SMTP Relay. As mensagens são enviadas em texto puro + HTML seguro (escapado) e etiquetadas com as tags transacionais `verificacao` e `recuperacao`.
+
+**Opção B — Resend (API HTTP — alternativa ou fallback):**
+
+```sh
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@valedosecos.com>"
 EMAIL_RESEND_API_KEY="re_..."
 ```
 
-**Opção B — SMTP com TLS/STARTTLS (AWS SES, Postmark, Brevo etc.):**
+**Opção C — SMTP com TLS/STARTTLS (Brevo SMTP Relay, AWS SES, Postmark etc.):**
 
 ```sh
-EMAIL_REMETENTE="Vale dos Ecos <nao-responder@vale.exemplo.com>"
-EMAIL_SMTP_HOST="email-smtp.us-east-1.amazonaws.com"
+EMAIL_REMETENTE="Vale dos Ecos <nao-responder@valedosecos.com>"
+EMAIL_SMTP_HOST="smtp-relay.brevo.com"   # ou email-smtp.us-east-1.amazonaws.com etc.
 EMAIL_SMTP_PORT="587"
-EMAIL_SMTP_USER="..."
-EMAIL_SMTP_PASS="..."
+EMAIL_SMTP_USER="<login-smtp>"
+EMAIL_SMTP_PASS="<chave-smtp>"
 EMAIL_SMTP_TLS="starttls"   # ou "tls" na porta 465
 ```
 
-- [ ] Em Perfil → Conta, adicionar ou remover e-mail exige step-up de MFA quando a conta tem verificação em duas etapas ativa, e envia o link `/recuperar#verificar=...` (validade 30 min, uso único).
-- [ ] Em `/recuperar`, pedir recuperação sempre responde de forma neutra; o link `/recuperar#redefinir=...` (validade 15 min, uso único) redefine a senha, derruba todas as sessões, WebSockets e navegadores confiáveis (`mfa_dispositivos`) abertos, mantendo o MFA ativo e preservando chaves `eco_` e aplicativos OAuth conectados.
+#### Precedência e fallback automático (`EMAIL_PROVEDOR`)
+
+A camada de e-mail mantém **Brevo HTTP v3**, **Resend HTTP** e **SMTP** na mesma interface (`internal/transporte/email.go`, 100% Go stdlib), sem remover opções de self-hosting:
+
+- **Ordem padrão (quando `EMAIL_PROVEDOR` está vazia):** todos os provedores com credenciais presentes são encadeados na ordem `brevo` → `resend` → `smtp`. Na partida, o servidor registra no log quais ficaram ativos (ex.: `E-mail transacional: brevo (fallback: resend)`).
+- **Ordem explícita (`EMAIL_PROVEDOR`):** aceita uma lista separada por vírgulas com `brevo`, `resend` e/ou `smtp` (ex.: `EMAIL_PROVEDOR="brevo,resend"` ou `EMAIL_PROVEDOR="smtp"`). Se um provedor listado estiver sem credenciais ou tiver nome inválido, o servidor falha rápido na partida.
+- **Comportamento em falha:** cada provedor tem timeout de `8 s` (dentro de um orçamento total de `25 s` por e-mail na fila assíncrona). Se o primário falhar por rede, timeout ou erro HTTP (`402`, `429`, `5xx`), o servidor registra a falha no stderr (com o código de erro sanitizado, sem expor chaves) e tenta automaticamente o próximo provedor da lista. Erros locais de validação (como tentativa de injeção de cabeçalho CRLF) falham de imediato sem acionar fallback.
+- **Atenção ao escolher o provedor de fallback:** o **Brevo SMTP Relay** (`smtp-relay.brevo.com`) compartilha a **mesma cota diária** da API HTTP da conta Brevo. Para contingência contra estouro de cota diária do plano gratuito, configure um **segundo provedor independente** no fallback (ex.: `EMAIL_BREVO_API_KEY` + `EMAIL_RESEND_API_KEY`, ou `EMAIL_BREVO_API_KEY` + SMTP de SES/Postmark).
+
+#### Limites do plano Brevo (Free) e critérios de upgrade
+
+Verificados na conta Brevo do projeto (`Vale Dos Ecos`, moeda BRL) e na documentação oficial da Brevo:
+
+| Item | Limite no plano Free | Impacto operacional no Vale dos Ecos |
+|---|---|---|
+| Cota diária de envios | **300 e-mails/dia** (compartilhada entre transacionais e campanhas; reinicia diariamente sem acúmulo) | Suficiente para alpha fechado e início de beta; cobre cadastros com confirmação + recuperações diárias |
+| Fila de retry transacional (acima de 300/dia) | Até **1.000** transacionais excedentes entram na fila para o dia seguinte; acima disso são descartados | **Crítico:** nossos links vencem em **15 min** (recuperação) e **30 min** (confirmação). E-mails retidos para o dia seguinte chegam **já expirados** — portanto o teto útil real no Free é **300 envios/dia** |
+| Taxa da API `POST /v3/smtp/email` | Até **1.000 req/s** (`3.600.000 req/h`, tier geral) | Não é gargalo; o servidor também limita a `10` envios/10 min por IP, `5`/10 min por conta e `3`/h (`5`/dia) cadastros por IP |
+| Enfileiramento interno | Fila assíncrona de `128` mensagens em memória (`enfileirarEmail`) | Elimina oráculo de timing em `/api/recuperar/pedir` e `/api/conta/email/iniciar` |
+
+- **Quando escalar:** ao atingir ~150–200 envios transacionais/dia (ou antes de abrir convites em massa / lançamento público), ative um fallback independente ou faça upgrade na Brevo:
+  - **Plano Starter** (remove o teto diário de 300/dia): a partir de `R$ 40,00/mês` (`R$ 432,00/ano`) com `5.000 e-mails/mês` (escalável para 10k, 15k, 20k+).
+  - **Pay-As-You-Go** (créditos avulsos sem vencimento mensal para picos no Free): `5.000` créditos por `R$ 155,00`, `10.000` por `R$ 282,00`, `20.000` por `R$ 465,00`.
+
+#### Checklist de validação dos fluxos
+
+- [ ] No cadastro (`POST /api/registrar` / criador de personagem) ou em **Perfil → Conta**, informar um e-mail opcional envia o link `/recuperar#verificar=...` (validade 30 min, uso único, resposta neutra sem revelar se o endereço já está em uso). Em Perfil → Conta, adicionar ou remover e-mail exige senha atual (quando houver) e step-up de MFA quando a verificação em duas etapas está ativa.
+- [ ] Em `/recuperar`, pedir recuperação sempre responde de forma neutra; o link `/recuperar#redefinir=...` (validade 15 min, uso único) valida a força/HIBP da nova senha antes de queimar o token, redefine a senha e derruba imediatamente todas as sessões, WebSockets, navegadores confiáveis (`mfa_dispositivos`), chave do agente (`eco_`) e aplicativos OAuth conectados, mantendo o MFA ativo.
 
 ### 7.3 Sign in with Apple
 

@@ -322,9 +322,12 @@ bun protocol/test_parity.mjs
 | `URL_PUBLICA` | | endereço https do servidor, sem caminho (`https://vale.exemplo.com`). Liga o OAuth, o login com Google e links de recuperação por e-mail; sem ele, num servidor público, só a chave do painel Eco vale |
 | `OAUTH_HOSTS` | | hosts extras para onde o OAuth pode devolver a pessoa, separados por vírgula. `chatgpt.com` e programas na própria máquina já valem |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | | credenciais OAuth 2.0/OIDC do Google (opcionais; callback `<URL_PUBLICA>/auth/google/callback`). Sem elas o botão Google fica oculto |
-| `EMAIL_REMETENTE` | | remetente transacional (ex.: `Vale dos Ecos <nao-responder@vale.exemplo.com>`), usado com `EMAIL_RESEND_API_KEY` ou `EMAIL_SMTP_HOST` para e-mail opcional verificado e recuperação de senha |
-| `EMAIL_RESEND_API_KEY` | | chave da API HTTP da Resend para envio de e-mail transacional (opcional) |
-| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_SMTP_USER` / `EMAIL_SMTP_PASS` / `EMAIL_SMTP_TLS` | porta `587`, `starttls` | alternativa SMTP com TLS/STARTTLS (SES, Postmark, Brevo etc.) caso não use Resend |
+| `EMAIL_REMETENTE` | | remetente transacional (ex.: `Vale dos Ecos <nao-responder@valedosecos.com>`), obrigatório quando algum provedor de e-mail está configurado |
+| `EMAIL_PROVEDOR` | `brevo,resend,smtp` | ordem ou seleção explícita de provedores de e-mail (ex.: `brevo`, `brevo,resend`, `brevo,smtp`); vazio encadeia automaticamente os configurados com fallback |
+| `EMAIL_BREVO_API_KEY` (ou `BREVO_API_KEY`) | | chave da API HTTP v3 da Brevo para envio transacional (padrão recomendado; veja limites e fallback em [docs/IMPLANTACAO-LOGIN.md](docs/IMPLANTACAO-LOGIN.md)) |
+| `EMAIL_BREVO_URL` | `https://api.brevo.com/v3/smtp/email` | endpoint customizado da API da Brevo (opcional) |
+| `EMAIL_RESEND_API_KEY` | | chave da API HTTP da Resend para envio transacional ou fallback automático (opcional) |
+| `EMAIL_SMTP_HOST` / `EMAIL_SMTP_PORT` / `EMAIL_SMTP_USER` / `EMAIL_SMTP_PASS` / `EMAIL_SMTP_TLS` | porta `587`, `starttls` | alternativa ou fallback SMTP com TLS/STARTTLS (Brevo SMTP Relay `smtp-relay.brevo.com`, SES, Postmark etc.) |
 | `PROXY` | | `1` se houver um proxy na frente que preencha `X-Forwarded-For` |
 | `PROXY_SEGREDO` | | segredo compartilhado (>= 16 caracteres) com proxy de borda (ex.: Cloudflare Pages `_worker.js`) para autenticar `X-Vale-Client-IP` no limite de tentativas |
 

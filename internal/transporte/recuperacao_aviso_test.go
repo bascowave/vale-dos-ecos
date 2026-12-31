@@ -18,8 +18,8 @@ func TestRecuperacaoAvisaQueAgentesSaoDesligados(t *testing.T) {
 	if strings.Contains(tela, "continuam funcionando") {
 		t.Fatal("recuperar.js ainda diz que os agentes continuam funcionando")
 	}
-	email := MontarEmailRecuperacao("Clara", "clara@exemplo.test", "https://exemplo.test/x").Texto
-	for nome, texto := range map[string]string{"tela": tela, "e-mail": email} {
+	msg := MontarEmailRecuperacao("Clara", "clara@exemplo.test", "https://exemplo.test/x")
+	for nome, texto := range map[string]string{"tela": tela, "e-mail texto": msg.Texto, "e-mail html": msg.HTML} {
 		for _, trecho := range []string{"a chave do agente e os aplicativos conectados", "conectar o agente de novo"} {
 			if !strings.Contains(texto, trecho) {
 				t.Errorf("%s: falta %q", nome, trecho)

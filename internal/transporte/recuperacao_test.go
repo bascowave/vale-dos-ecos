@@ -85,7 +85,7 @@ func TestEnviadorResendESMTPLocal(t *testing.T) {
 		t.Fatal("esperava erro sem EMAIL_REMETENTE")
 	}
 
-	// Resend HTTP mockado.
+	// Resend HTTP mockado (TLS obrigatório).
 	var authRecebido string
 	var payload map[string]any
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

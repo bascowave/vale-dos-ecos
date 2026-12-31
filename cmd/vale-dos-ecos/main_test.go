@@ -239,3 +239,47 @@ func TestExecutarHealthcheck(t *testing.T) {
 		t.Fatal("esperava falha para HTTP 503")
 	}
 }
+
+func TestLerConfigEmail(t *testing.T) {
+	// Fallback para BREVO_API_KEY quando EMAIL_BREVO_API_KEY está vazia.
+	cfg1 := lerConfigEmail(func(k string) string {
+		switch k {
+		case "EMAIL_REMETENTE":
+			return "Vale dos Ecos <nao-responder@valedosecos.com>"
+		case "BREVO_API_KEY":
+			return "  xkeysib-cofre  "
+		default:
+			return ""
+		}
+	})
+	if cfg1.BrevoAPIKey != "xkeysib-cofre" || cfg1.SMTPPort != 587 {
+		t.Fatalf("fallback BREVO_API_KEY inesperado: %+v", cfg1)
+	}
+
+	// EMAIL_BREVO_API_KEY tem precedência sobre BREVO_API_KEY e lê demais campos.
+	cfg2 := lerConfigEmail(func(k string) string {
+		switch k {
+		case "EMAIL_REMETENTE":
+			return "Vale dos Ecos <nao-responder@valedosecos.com>"
+		case "EMAIL_PROVEDOR":
+			return "brevo,smtp"
+		case "EMAIL_BREVO_API_KEY":
+			return "xkeysib-especifica"
+		case "BREVO_API_KEY":
+			return "xkeysib-generica"
+		case "EMAIL_BREVO_URL":
+			return "https://api.brevo.com/v3/smtp/email"
+		case "EMAIL_SMTP_HOST":
+			return "smtp-relay.brevo.com"
+		case "EMAIL_SMTP_PORT":
+			return "465"
+		case "EMAIL_SMTP_TLS":
+			return "tls"
+		default:
+			return ""
+		}
+	})
+	if cfg2.BrevoAPIKey != "xkeysib-especifica" || cfg2.Provedor != "brevo,smtp" || cfg2.SMTPPort != 465 || cfg2.SMTPTLS != "tls" {
+		t.Fatalf("precedência EMAIL_BREVO_API_KEY inesperada: %+v", cfg2)
+	}
+}
