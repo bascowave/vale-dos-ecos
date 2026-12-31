@@ -3,12 +3,14 @@
 import { CAMPOS, OPCOES } from './aparencia.js';
 
 const TINTA = [0x2a, 0x1b, 0x33], OURO = '#f2b63d';
-const ARMADURAS = { // placa, segunda cor, detalhe
+const ARMADURAS = { // placa, segunda cor, detalhe[, camada base em pessoa.bin]
   gibao_couro: ['#a8713f', '#7d4f2c', '#e0b050'], manto_seda: ['#e9dcf0', '#9a6fb8', OURO], cota_ferro: ['#8b97a6', '#5f6a7c', '#d9a441'],
   cota_lua: ['#c4dcea', '#5f86b8', '#f7e6a4'], cota_estelar: ['#7f6bd8', '#463a86', '#9df0ff'],
+  cota_eco: ['#c86ee8', '#5c2c8a', '#ffd46c', 'cota_estelar'],
 };
-const ARMAS = { // lâmina, detalhe
+const ARMAS = { // lâmina, detalhe[, camada base em pessoa.bin]
   espada_treino: ['#b98350', '#8a5a3a'], espada_cobre: ['#d98a4e', '#8a5a3a'], espada_ferro: ['#b7c0ca', OURO], espada_lua: ['#cfe6f2', '#5f86b8'], espada_estelar: ['#a998f5', '#9df0ff'],
+  espada_eco: ['#de9ef8', '#ffd46c', 'espada_estelar'],
   machado: ['#b7c0ca', OURO], foice: ['#b7c0ca', OURO], picareta: ['#b7c0ca', OURO], martelo: ['#8b97a6', OURO], vara: ['#b7c0ca', '#c8503f'],
 };
 /** Qual ferramenta aparece em cada quadro. Nos outros, a arma equipada. */
@@ -45,10 +47,10 @@ export function montar(aparencia, eq, q) {
   poe('LINHO', rampa(rgb('#e6dcc8'), 0.5)); poe('CABO', rampa(rgb('#8a5a3a'))); poe('FITA', rampa(a.corRoupa === 0 ? rgb(OURO) : rgb('#c8503f'))); poe('DETALHE', rampa(rgb(OURO), 0.5)); poe('METAL', rampa(rgb('#8b97a6'), 0.42));
   poe('RASTRO', Array(4).fill([255, 246, 224]));
   const usar = [[`base-${corpo}`, base]], ar = Object.hasOwn(ARMADURAS, eq.armadura ?? '') && ARMADURAS[eq.armadura];
-  if (ar) { const p = [...base]; p[M.METAL] = rampa(rgb(ar[0]), 0.42); p[M.METAL2] = rampa(rgb(ar[1])); p[M.DETALHE] = rampa(rgb(ar[2]), 0.5); usar.push([`${eq.armadura}-${corpo}`, p]); } else usar.push([`traje${a.traje}-${corpo}`, base]);
+  if (ar) { const p = [...base]; p[M.METAL] = rampa(rgb(ar[0]), 0.42); p[M.METAL2] = rampa(rgb(ar[1])); p[M.DETALHE] = rampa(rgb(ar[2]), 0.5); usar.push([`${ar[3] ?? eq.armadura}-${corpo}`, p]); } else usar.push([`traje${a.traje}-${corpo}`, base]);
   if (a.cabelo) usar.push([`cabelo${a.cabelo}`, base]); if (a.barba) usar.push([`barba${a.barba}`, base]);
   const f = nome in FERRAMENTA ? FERRAMENTA[nome] ?? eq.ferramenta : eq.arma, arma = Object.hasOwn(ARMAS, f ?? '') && ARMAS[f];
-  if (arma) { const p = [...base]; p[M.LAMINA] = rampa(rgb(arma[0]), 0.7); p[M.DETALHE] = rampa(rgb(arma[1]), 0.5); usar.push([f, p]); if (nome === 'golpe') usar.push(['rastro1', base], ['rastro2', base]); }
+  if (arma) { const p = [...base]; p[M.LAMINA] = rampa(rgb(arma[0]), 0.7); p[M.DETALHE] = rampa(rgb(arma[1]), 0.5); usar.push([arma[2] ?? f, p]); if (nome === 'golpe') usar.push(['rastro1', base], ['rastro2', base]); }
 
   // o mais perto da câmera ganha cada pixel
   const SAIA = a.traje === 2 && !ar || eq.armadura === 'manto_seda', perna = v => (v - 1) >> 2 === M.CALCA || (v - 1) >> 2 === M.BOTA, risco = v => (v - 1) >> 2 === M.RASTRO;

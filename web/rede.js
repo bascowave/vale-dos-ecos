@@ -5,7 +5,7 @@ import * as P from './protocolo.js';
 
 const CACHE_PREFIXO = 'vale_mundo_';
 const CACHE_HASH_ATUAL = 'vale_mundo_hash';
-const CHAO_MAX_TILE = 13; // web/pintura.js CHAO tem 14 entradas (0..13)
+const CHAO_MAX_TILE = 14; // web/pintura.js CHAO tem 15 entradas (0..14)
 const WATCHDOG_MS = 45_000;
 const WATCHDOG_INTERVALO_MS = 5_000;
 const RESYNC_MIN_INTERVALO_MS = 1_000;

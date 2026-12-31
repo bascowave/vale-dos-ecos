@@ -103,6 +103,10 @@ var ITENS, ordemItens = montarMapa([]par[Item]{
 	{"minerio_estelar", Item{Nome: "Estelita bruta", Tipo: "recurso", Preco: 32}},
 	{"peixe_lua", Item{Nome: "Peixe-lua", Tipo: "recurso", Preco: 20}},
 	{"lirio_sal", Item{Nome: "Lírio-de-sal", Tipo: "recurso", Preco: 20}},
+	{"madeira_sino", Item{Nome: "Pau-sino", Tipo: "recurso", Preco: 44}},
+	{"minerio_eco", Item{Nome: "Ecolita bruta", Tipo: "recurso", Preco: 56}},
+	{"peixe_eco", Item{Nome: "Peixe-eco", Tipo: "recurso", Preco: 36}},
+	{"flor_eco", Item{Nome: "Flor-de-eco", Tipo: "recurso", Preco: 38}},
 
 	{"couro", Item{Nome: "Couro", Tipo: "material", Preco: 6}},
 	{"gosma", Item{Nome: "Gosma", Tipo: "material", Preco: 4}},
@@ -113,11 +117,14 @@ var ITENS, ordemItens = montarMapa([]par[Item]{
 	{"carapaca", Item{Nome: "Carapaça", Tipo: "material", Preco: 40}},
 	{"pele_branca", Item{Nome: "Pele branca", Tipo: "material", Preco: 46}},
 	{"nucleo_gelo", Item{Nome: "Núcleo de gelo", Tipo: "material", Preco: 95}},
+	{"cinza_viva", Item{Nome: "Cinza viva", Tipo: "material", Preco: 75}},
+	{"nucleo_eco", Item{Nome: "Núcleo de eco", Tipo: "material", Preco: 160}},
 	{"barra_cobre", Item{Nome: "Barra de cobre", Tipo: "material", Preco: 11}},
 	{"barra_ferro", Item{Nome: "Barra de ferro", Tipo: "material", Preco: 22}},
 	{"barra_aco", Item{Nome: "Barra de aço", Tipo: "material", Preco: 32}},
 	{"barra_lua", Item{Nome: "Barra de prata-lua", Tipo: "material", Preco: 44}},
 	{"barra_estelar", Item{Nome: "Barra de estelita", Tipo: "material", Preco: 95}},
+	{"barra_eco", Item{Nome: "Barra de ecolita", Tipo: "material", Preco: 170}},
 
 	{"pao", Item{Nome: "Pão da vila", Tipo: "comida", Preco: 2, Cura: 18, Loja: 7}},
 	{"lambari_assado", Item{Nome: "Lambari assado", Tipo: "comida", Preco: 6, Cura: 28}},
@@ -127,40 +134,49 @@ var ITENS, ordemItens = montarMapa([]par[Item]{
 	{"peixe_lua_assado", Item{Nome: "Peixe-lua assado", Tipo: "comida", Preco: 30, Cura: 170}},
 	{"tonico", Item{Nome: "Tônico de arnica", Tipo: "comida", Preco: 40, Cura: 195, Antidoto: true}},
 	{"elixir", Item{Nome: "Elixir do sal", Tipo: "comida", Preco: 62, Cura: 280, Antidoto: true}},
+	{"peixe_eco_assado", Item{Nome: "Peixe-eco assado", Tipo: "comida", Preco: 52, Cura: 240}},
+	{"elixir_eco", Item{Nome: "Elixir do Eco", Tipo: "comida", Preco: 105, Cura: 400, Antidoto: true}},
 
 	{"espada_treino", Item{Nome: "Espada de treino", Tipo: "equipamento", Preco: 3, Slot: SlotArma, Ataque: 3, Loja: 20}},
 	{"espada_cobre", Item{Nome: "Espada de cobre", Tipo: "equipamento", Preco: 48, Slot: SlotArma, Ataque: 8, Nivel: 4}},
 	{"espada_ferro", Item{Nome: "Espada de ferro", Tipo: "equipamento", Preco: 130, Slot: SlotArma, Ataque: 16, Nivel: 11}},
 	{"espada_lua", Item{Nome: "Lâmina de prata-lua", Tipo: "equipamento", Preco: 340, Slot: SlotArma, Ataque: 28, Nivel: 21}},
 	{"espada_estelar", Item{Nome: "Lâmina de estelita", Tipo: "equipamento", Preco: 900, Slot: SlotArma, Ataque: 42, Nivel: 31}},
+	{"espada_eco", Item{Nome: "Lâmina de ecolita", Tipo: "equipamento", Preco: 2200, Slot: SlotArma, Ataque: 58, Nivel: 41}},
 	{"gibao_couro", Item{Nome: "Gibão de couro", Tipo: "equipamento", Preco: 40, Slot: SlotArmadura, Defesa: 4, Nivel: 3}},
 	{"manto_seda", Item{Nome: "Manto de seda", Tipo: "equipamento", Preco: 85, Slot: SlotArmadura, Defesa: 7, Nivel: 8}},
 	{"cota_ferro", Item{Nome: "Cota de ferro", Tipo: "equipamento", Preco: 160, Slot: SlotArmadura, Defesa: 11, Nivel: 12}},
 	{"cota_lua", Item{Nome: "Cota de prata-lua", Tipo: "equipamento", Preco: 420, Slot: SlotArmadura, Defesa: 20, Nivel: 22}},
 	{"cota_estelar", Item{Nome: "Cota de estelita", Tipo: "equipamento", Preco: 1100, Slot: SlotArmadura, Defesa: 31, Nivel: 32}},
+	{"cota_eco", Item{Nome: "Cota de ecolita", Tipo: "equipamento", Preco: 2600, Slot: SlotArmadura, Defesa: 44, Nivel: 42}},
 	{"machado_tosco", Item{Nome: "Machado tosco", Tipo: "equipamento", Preco: 3, Slot: SlotMachado, Rapidez: 0.1, Loja: 25}},
 	{"machado_ferro", Item{Nome: "Machado de ferro", Tipo: "equipamento", Preco: 90, Slot: SlotMachado, Rapidez: 0.3, Nivel: 9}},
 	{"machado_aco", Item{Nome: "Machado de aço", Tipo: "equipamento", Preco: 150, Slot: SlotMachado, Rapidez: 0.33, Nivel: 15}},
 	{"machado_lua", Item{Nome: "Machado de prata-lua", Tipo: "equipamento", Preco: 240, Slot: SlotMachado, Rapidez: 0.45, Nivel: 19}},
 	{"machado_estelar", Item{Nome: "Machado de estelita", Tipo: "equipamento", Preco: 650, Slot: SlotMachado, Rapidez: 0.55, Nivel: 29}},
+	{"machado_eco", Item{Nome: "Machado de ecolita", Tipo: "equipamento", Preco: 1500, Slot: SlotMachado, Rapidez: 0.62, Nivel: 39}},
 	{"picareta_tosca", Item{Nome: "Picareta tosca", Tipo: "equipamento", Preco: 3, Slot: SlotPicareta, Rapidez: 0.1, Loja: 25}},
 	{"picareta_ferro", Item{Nome: "Picareta de ferro", Tipo: "equipamento", Preco: 90, Slot: SlotPicareta, Rapidez: 0.3, Nivel: 9}},
 	{"picareta_aco", Item{Nome: "Picareta de aço", Tipo: "equipamento", Preco: 150, Slot: SlotPicareta, Rapidez: 0.33, Nivel: 15}},
 	{"picareta_lua", Item{Nome: "Picareta de prata-lua", Tipo: "equipamento", Preco: 240, Slot: SlotPicareta, Rapidez: 0.45, Nivel: 19}},
 	{"picareta_estelar", Item{Nome: "Picareta de estelita", Tipo: "equipamento", Preco: 650, Slot: SlotPicareta, Rapidez: 0.55, Nivel: 29}},
+	{"picareta_eco", Item{Nome: "Picareta de ecolita", Tipo: "equipamento", Preco: 1500, Slot: SlotPicareta, Rapidez: 0.62, Nivel: 39}},
 	{"vara_tosca", Item{Nome: "Vara tosca", Tipo: "equipamento", Preco: 3, Slot: SlotVara, Rapidez: 0.1, Loja: 25}},
 	{"vara_ferro", Item{Nome: "Vara de ferro", Tipo: "equipamento", Preco: 85, Slot: SlotVara, Rapidez: 0.3, Nivel: 9}},
 	{"vara_aco", Item{Nome: "Vara de aço", Tipo: "equipamento", Preco: 140, Slot: SlotVara, Rapidez: 0.33, Nivel: 15}},
 	{"vara_lua", Item{Nome: "Vara de prata-lua", Tipo: "equipamento", Preco: 230, Slot: SlotVara, Rapidez: 0.45, Nivel: 19}},
 	{"vara_estelar", Item{Nome: "Vara de estelita", Tipo: "equipamento", Preco: 620, Slot: SlotVara, Rapidez: 0.55, Nivel: 29}},
+	{"vara_eco", Item{Nome: "Vara de ecolita", Tipo: "equipamento", Preco: 1450, Slot: SlotVara, Rapidez: 0.62, Nivel: 39}},
 	{"foice_tosca", Item{Nome: "Foice tosca", Tipo: "equipamento", Preco: 3, Slot: SlotFoice, Rapidez: 0.1, Loja: 25}},
 	{"foice_ferro", Item{Nome: "Foice de ferro", Tipo: "equipamento", Preco: 85, Slot: SlotFoice, Rapidez: 0.3, Nivel: 9}},
 	{"foice_aco", Item{Nome: "Foice de aço", Tipo: "equipamento", Preco: 140, Slot: SlotFoice, Rapidez: 0.33, Nivel: 15}},
 	{"foice_lua", Item{Nome: "Foice de prata-lua", Tipo: "equipamento", Preco: 230, Slot: SlotFoice, Rapidez: 0.45, Nivel: 19}},
 	{"foice_estelar", Item{Nome: "Foice de estelita", Tipo: "equipamento", Preco: 620, Slot: SlotFoice, Rapidez: 0.55, Nivel: 29}},
+	{"foice_eco", Item{Nome: "Foice de ecolita", Tipo: "equipamento", Preco: 1450, Slot: SlotFoice, Rapidez: 0.62, Nivel: 39}},
 
 	{"coroa", Item{Nome: "Coroa de cinzas", Tipo: "trofeu", Preco: 600}},
 	{"coroa_gelo", Item{Nome: "Coroa do inverno", Tipo: "trofeu", Preco: 2500}},
+	{"badalo_sino", Item{Nome: "Badalo do Sino", Tipo: "trofeu", Preco: 5000}},
 })
 
 // OrdemItens devolve as chaves de ITENS na ordem de declaração do TS.
@@ -206,19 +222,23 @@ var RECURSOS, ordemRecursos = montarMapa([]par[Recurso]{
 	{"arvore_aroeira", Recurso{Nome: "Aroeira", Pericia: PericiaCorte, Nivel: 14, Item: "madeira_aroeira", XP: 28, Tempo: 3700, Cargas: 5, Renasce: 65_000}},
 	{"arvore_brasa", Recurso{Nome: "Árvore de pau-brasa", Pericia: PericiaCorte, Nivel: 19, Item: "madeira_brasa", XP: 42, Tempo: 4200, Cargas: 5, Renasce: 80_000}},
 	{"arvore_cedro", Recurso{Nome: "Cedro-branco", Pericia: PericiaCorte, Nivel: 26, Item: "madeira_cedro", XP: 72, Tempo: 5000, Cargas: 5, Renasce: 100_000}},
+	{"arvore_sino", Recurso{Nome: "Árvore-sino", Pericia: PericiaCorte, Nivel: 39, Item: "madeira_sino", XP: 122, Tempo: 5600, Cargas: 5, Renasce: 120_000}},
 	{"cobre", Recurso{Nome: "Veio de cobre", Pericia: PericiaMineracao, Nivel: 1, Item: "minerio_cobre", XP: 11, Tempo: 2600, Cargas: 5, Renasce: 35_000}},
 	{"ferro", Recurso{Nome: "Veio de ferro", Pericia: PericiaMineracao, Nivel: 10, Item: "minerio_ferro", XP: 23, Tempo: 3500, Cargas: 5, Renasce: 55_000}},
 	{"hulha", Recurso{Nome: "Veio de hulha", Pericia: PericiaMineracao, Nivel: 15, Item: "hulha", XP: 29, Tempo: 4000, Cargas: 5, Renasce: 70_000}},
 	{"prata_lua", Recurso{Nome: "Veio de prata-lua", Pericia: PericiaMineracao, Nivel: 20, Item: "minerio_lua", XP: 47, Tempo: 4600, Cargas: 4, Renasce: 90_000}},
 	{"estelita", Recurso{Nome: "Veio de estelita", Pericia: PericiaMineracao, Nivel: 29, Item: "minerio_estelar", XP: 82, Tempo: 5600, Cargas: 4, Renasce: 110_000}},
+	{"ecolita", Recurso{Nome: "Veio de ecolita", Pericia: PericiaMineracao, Nivel: 40, Item: "minerio_eco", XP: 138, Tempo: 6200, Cargas: 4, Renasce: 130_000}},
 	{"cardume_lambari", Recurso{Nome: "Cardume de lambari", Pericia: PericiaPesca, Nivel: 1, Item: "lambari", XP: 10, Tempo: 2500, Cargas: 8, Renasce: 30_000}},
 	{"cardume_dourado", Recurso{Nome: "Cardume de dourado", Pericia: PericiaPesca, Nivel: 12, Item: "dourado", XP: 30, Tempo: 3800, Cargas: 6, Renasce: 50_000}},
 	{"cardume_tucunare", Recurso{Nome: "Cardume de tucunaré", Pericia: PericiaPesca, Nivel: 19, Item: "tucunare", XP: 40, Tempo: 4200, Cargas: 6, Renasce: 60_000}},
 	{"cardume_lua", Recurso{Nome: "Cardume de peixe-lua", Pericia: PericiaPesca, Nivel: 26, Item: "peixe_lua", XP: 58, Tempo: 4600, Cargas: 6, Renasce: 70_000}},
+	{"cardume_eco", Recurso{Nome: "Cardume de peixe-eco", Pericia: PericiaPesca, Nivel: 39, Item: "peixe_eco", XP: 118, Tempo: 5200, Cargas: 5, Renasce: 85_000}},
 	{"erva_sol", Recurso{Nome: "Erva-do-sol", Pericia: PericiaColeta, Nivel: 1, Item: "erva_sol", XP: 9, Tempo: 1700, Cargas: 2, Renasce: 28_000}},
 	{"flor_noturna", Recurso{Nome: "Flor-noturna", Pericia: PericiaColeta, Nivel: 12, Item: "flor_noturna", XP: 29, Tempo: 2600, Cargas: 2, Renasce: 50_000}},
 	{"arnica", Recurso{Nome: "Arnica-da-serra", Pericia: PericiaColeta, Nivel: 19, Item: "arnica", XP: 41, Tempo: 3100, Cargas: 2, Renasce: 57_000}},
 	{"lirio", Recurso{Nome: "Lírio-de-sal", Pericia: PericiaColeta, Nivel: 26, Item: "lirio_sal", XP: 56, Tempo: 3400, Cargas: 2, Renasce: 65_000}},
+	{"flor_eco", Recurso{Nome: "Flor-de-eco", Pericia: PericiaColeta, Nivel: 39, Item: "flor_eco", XP: 112, Tempo: 4000, Cargas: 2, Renasce: 80_000}},
 })
 
 type Veneno struct {
@@ -306,6 +326,11 @@ var CRIATURAS, ordemCriaturas = montarMapa([]par[Criatura]{
 	{"soberano", Criatura{Nome: "Soberano do Inverno", Nivel: 38, Vida: 21000, Ataque: 80, Defesa: 26, XP: 32000, Passo: 360, Agressivo: true, Ouro: [2]int{1200, 2000}, Renasce: 900_000, Chefe: true, Pancada: &Pancada{Cada: 6000, Aviso: 1300, Raio: 2, Forca: 2.2, Onde: "alvo"}, Invoca: &Invoca{Tipo: "lobo_branco", Quantos: 3, Em: []float64{0.75, 0.5, 0.25}}, Furia: &Furia{Apos: 200_000, Forca: 2.5}, Troca: 7000,
 		Falas: &Falas{Inicio: "Fale baixo.", Ajuda: []string{"Guia.", "Neblina.", "Fiel... ainda está aí?"}, Furia: "Vocês não sabem o que estão acordando.", Queda: "Escutem. Começou de novo."},
 		Saque: []Saque{{Item: "nucleo_gelo", Chance: 1, Min: 2, Max: 4}, {Item: "coroa_gelo", Chance: 0.25, Min: 1, Max: 1}}}},
+	{"cao_cinza", Criatura{Nome: "Cão-de-cinza", Nivel: 43, Vida: 1020, Ataque: 46, Defesa: 29, XP: 2400, Passo: 260, Agressivo: true, Ouro: [2]int{65, 120}, Renasce: 46_000, Bando: 3, Saque: []Saque{{Item: "cinza_viva", Chance: 0.65, Min: 1, Max: 2}, {Item: "pele_branca", Chance: 0.3, Min: 1, Max: 1}}}},
+	{"colosso_sino", Criatura{Nome: "Colosso do Sino", Nivel: 46, Vida: 1280, Ataque: 52, Defesa: 34, XP: 3600, Passo: 540, Agressivo: false, Ouro: [2]int{90, 165}, Renasce: 56_000, Pancada: &Pancada{Cada: 6500, Aviso: 1200, Raio: 2, Forca: 2.3, Onde: "si"}, Saque: []Saque{{Item: "nucleo_eco", Chance: 0.4, Min: 1, Max: 1}, {Item: "minerio_eco", Chance: 0.45, Min: 1, Max: 2}}}},
+	{"eco_sino", Criatura{Nome: "Eco do Sino", Nivel: 48, Vida: 28000, Ataque: 108, Defesa: 32, XP: 52000, Passo: 350, Agressivo: true, Ouro: [2]int{2000, 3400}, Renasce: 1_200_000, Chefe: true, Pancada: &Pancada{Cada: 5500, Aviso: 1200, Raio: 2, Forca: 2.3, Onde: "alvo"}, Invoca: &Invoca{Tipo: "cao_cinza", Quantos: 3, Em: []float64{0.75, 0.5, 0.25}}, Furia: &Furia{Apos: 220_000, Forca: 2.5}, Troca: 6500,
+		Falas: &Falas{Inicio: "O sino partiu. O som, não.", Ajuda: []string{"Primeira badalada.", "Segunda badalada.", "Terceira. Ninguém sai."}, Furia: "SETENTA NOITES! O FOGO NÃO APAGA!", Queda: "Silêncio... enfim, silêncio."},
+		Saque: []Saque{{Item: "nucleo_eco", Chance: 1, Min: 2, Max: 4}, {Item: "badalo_sino", Chance: 0.25, Min: 1, Max: 1}}}},
 })
 
 type Receita struct {
@@ -355,6 +380,15 @@ var RECEITAS, ordemReceitas = montarMapa([]par[Receita]{
 	{"foice_aco", Receita{Estacao: EstacaoBancada, Nivel: 15, XP: 320, Tempo: 5800, Ouro: 220, Ingredientes: map[string]int{"barra_aco": 2, "madeira_aroeira": 1, "couro": 3}}},
 	{"foice_lua", Receita{Estacao: EstacaoBancada, Nivel: 20, XP: 660, Tempo: 7000, Ouro: 500, Ingredientes: map[string]int{"barra_lua": 2, "madeira_brasa": 1, "osso": 2}}},
 	{"foice_estelar", Receita{Estacao: EstacaoBancada, Nivel: 29, XP: 1400, Tempo: 8000, Ouro: 2600, Ingredientes: map[string]int{"barra_estelar": 2, "madeira_cedro": 2, "carapaca": 2}}},
+	{"peixe_eco_assado", Receita{Estacao: EstacaoFogueira, Nivel: 39, XP: 310, Tempo: 3000, Ingredientes: map[string]int{"peixe_eco": 1}}},
+	{"elixir_eco", Receita{Estacao: EstacaoFogueira, Nivel: 40, XP: 480, Tempo: 4000, Ingredientes: map[string]int{"flor_eco": 1, "lirio_sal": 2, "cinza_viva": 1}}},
+	{"barra_eco", Receita{Estacao: EstacaoForja, Nivel: 39, XP: 760, Tempo: 5800, Ingredientes: map[string]int{"minerio_eco": 2, "madeira_cedro": 1}}},
+	{"machado_eco", Receita{Estacao: EstacaoBancada, Nivel: 39, XP: 2600, Tempo: 9000, Ouro: 9000, Ingredientes: map[string]int{"barra_eco": 3, "madeira_sino": 2}}},
+	{"picareta_eco", Receita{Estacao: EstacaoBancada, Nivel: 39, XP: 2600, Tempo: 9000, Ouro: 9000, Ingredientes: map[string]int{"barra_eco": 3, "madeira_sino": 2}}},
+	{"vara_eco", Receita{Estacao: EstacaoBancada, Nivel: 39, XP: 2600, Tempo: 9000, Ouro: 9000, Ingredientes: map[string]int{"barra_eco": 2, "madeira_sino": 2, "seda": 8}}},
+	{"foice_eco", Receita{Estacao: EstacaoBancada, Nivel: 39, XP: 2600, Tempo: 9000, Ouro: 9000, Ingredientes: map[string]int{"barra_eco": 3, "madeira_sino": 2, "cinza_viva": 2}}},
+	{"espada_eco", Receita{Estacao: EstacaoForja, Nivel: 41, XP: 3800, Tempo: 10500, Ouro: 15000, Ingredientes: map[string]int{"barra_eco": 5, "madeira_sino": 3, "nucleo_eco": 2}}},
+	{"cota_eco", Receita{Estacao: EstacaoForja, Nivel: 42, XP: 4400, Tempo: 11500, Ouro: 18000, Ingredientes: map[string]int{"barra_eco": 6, "cinza_viva": 6, "nucleo_eco": 2}}},
 })
 
 const NIVEL_MAXIMO = 50
@@ -409,7 +443,7 @@ const (
 	HORA_DOS_QUADROS          = 6 * 3_600_000 // 6 h em UTC, 3 h da manhã em Brasília
 	CONTRATOS_POR_QUADRO      = 3             // um de cada tamanho
 	CONTRATOS_ACEITOS         = 3             // em andamento ao mesmo tempo; aceito, não vence
-	CONTRATOS_POR_DIA         = 6             // concluídos por dia somando os 8 quadros
+	CONTRATOS_POR_DIA         = 6             // concluídos por dia somando os 9 quadros
 	CONTRATOS_GRANDES_POR_DIA = 2             // destes, no máximo 2 de tamanho "Trabalho de fôlego"
 	MERCADO_SOMA_MINIMA       = 12            // soma mínima de níveis para anunciar, encomendar ou fechar no mercado
 	DuraNoChao                int64 = 10 * 60_000 // o que não coube na mochila, ou foi largado, espera o dono este tempo

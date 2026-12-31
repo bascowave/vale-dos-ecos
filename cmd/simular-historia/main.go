@@ -468,6 +468,18 @@ func (s *sim) treinar(per jogo.Pericia) {
 	s.treinando = antes
 }
 
+// podeContratoHoje informa se a cota diária ainda deixa aceitar e concluir este contrato hoje.
+func (s *sim) podeContratoHoje(x jogo.Contrato) bool {
+	total, grandes := s.m.Contratos.RestamHoje(s.p)
+	if total <= 0 {
+		return false
+	}
+	if x.Tamanho == 2 && grandes <= 0 {
+		return false
+	}
+	return true
+}
+
 // contrato escolhe, entre os que dá para cumprir agora, o que rende mais confiança por segundo, e o aceita.
 func (s *sim) contrato(serve func(jogo.Contrato) bool) *jogo.Contrato {
 	aceitos := 0
@@ -480,7 +492,7 @@ func (s *sim) contrato(serve func(jogo.Contrato) bool) *jogo.Contrato {
 	taxa := 0.0
 	for i := range s.p.D.Contratos {
 		x := &s.p.D.Contratos[i]
-		if !serve(*x) || (!x.Aceito && aceitos >= jogo.CONTRATOS_ACEITOS) || (x.Tipo == "entregar" && !s.alcanca(x.Alvo)) {
+		if !serve(*x) || !s.podeContratoHoje(*x) || (!x.Aceito && aceitos >= jogo.CONTRATOS_ACEITOS) || (x.Tipo == "entregar" && !s.alcanca(x.Alvo)) {
 			continue
 		}
 		if v := float64(jogo.ConfiancaDoContrato(x.Tamanho)) / (60 + s.custoContrato(*x)); v > taxa {
@@ -492,7 +504,9 @@ func (s *sim) contrato(serve func(jogo.Contrato) bool) *jogo.Contrato {
 	}
 	c := *melhor
 	if !c.Aceito {
-		s.m.Contratos.Aceitar(s.p, c.ID)
+		if !s.m.Contratos.Aceitar(s.p, c.ID).Ok {
+			return nil
+		}
 	}
 	return &c
 }
@@ -648,7 +662,7 @@ func (s *sim) abrir(id string) (tarefa, bool) {
 		total += float64(pontos) * 450 // o contrato grande dá 4 pontos em 30 minutos
 		doQuadro := func(c jogo.Contrato) bool { return c.Quadro == id }
 		for _, x := range s.p.D.Contratos {
-			if doQuadro(x) && (x.Tipo == "cacar" || s.alcanca(x.Alvo)) {
+			if doQuadro(x) && s.podeContratoHoje(x) && (x.Tipo == "cacar" || s.alcanca(x.Alvo)) {
 				return tarefa{total, func() {
 					if c := s.contrato(doQuadro); c != nil {
 						s.no("contratos", func() { s.cumprir(*c) })

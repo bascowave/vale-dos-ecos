@@ -3,7 +3,7 @@
 // Roda em Node 24 e Bun sem dependências externas.
 
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -15,6 +15,51 @@ import worker, {
   validarOrigemBackend,
 } from './_worker.js';
 import { montarPacotePages } from './montar.mjs';
+import { tirarVersao, versionar } from './versao.mjs';
+
+// Todo .js e .css que uma página carrega, direto ou por importação, precisa sair com a versão do pacote:
+// um só endereço sem ela pode vir do cache do navegador e misturar versões.
+function testarVersao() {
+  const tmp = mkdtempSync(path.join(tmpdir(), 'vale-cf-versao-'));
+  try {
+    const { saida, versao } = montarPacotePages(path.join(tmp, 'a'));
+    assert.match(versao, /^[0-9a-f]{12}$/);
+    assert.equal(montarPacotePages(path.join(tmp, 'b')).versao, versao, 'o mesmo conteúdo deve dar a mesma versão');
+
+    const web = new URL('../../web/', import.meta.url);
+    const vistos = new Set();
+    const visitar = (de, url) => {
+      assert.ok(url.endsWith(`?v=${versao}`), `${de} pede ${url} sem a versão do pacote`);
+      const nome = url.split('?')[0];
+      if (vistos.has(nome)) return;
+      vistos.add(nome);
+      const texto = readFileSync(path.join(saida, nome), 'utf8');
+      if (!nome.endsWith('.js')) return;
+      assert.equal(tirarVersao(texto), readFileSync(new URL(nome, web), 'utf8'), `${nome} não volta ao original`);
+      // mais larga que a de versao.mjs, para pegar uma forma de importar que ela não conheça
+      for (const [, alvo] of texto.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"`]\.?\/([^'"`]+)['"`]/g)) visitar(nome, alvo);
+    };
+    for (const pagina of readdirSync(saida).filter(n => n.endsWith('.html') && n !== '404.html')) {
+      for (const [, alvo] of readFileSync(path.join(saida, pagina), 'utf8').matchAll(/(?:src|href)="\/([^"?]+\.(?:js|css)(?:\?[^"]*)?)"/g)) visitar(pagina, alvo);
+    }
+    const modulos = readdirSync(saida).filter(n => n.endsWith('.js') && !n.startsWith('_'));
+    assert.deepEqual(modulos.filter(n => !vistos.has(n)), [], 'módulo que nenhuma página alcança');
+
+    // Mudar um módulo qualquer troca a versão de todos.
+    const mudado = path.join(tmp, 'c');
+    mkdirSync(mudado);
+    cpSync(web, mudado, { recursive: true });
+    writeFileSync(path.join(mudado, 'pintura.js'), readFileSync(path.join(mudado, 'pintura.js'), 'utf8') + '\n// outra\n');
+    assert.notEqual(versionar(mudado).versao, versao);
+
+    const quebrado = path.join(tmp, 'd');
+    mkdirSync(quebrado);
+    writeFileSync(path.join(quebrado, 'a.js'), "import './sumiu.js';\n");
+    assert.throws(() => versionar(quebrado), /não está no pacote/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
 
 async function testarMontagem() {
   const tmp = mkdtempSync(path.join(tmpdir(), 'vale-cf-pages-'));
@@ -283,6 +328,7 @@ async function testarWorkerFetch() {
 }
 
 await testarMontagem();
+testarVersao();
 testarRoteamentoEOrigem();
 await testarWorkerFetch();
 console.log('OK: deploy/cloudflare-pages (montar.mjs + _worker.js)');

@@ -574,4 +574,57 @@ var Historias = map[string]Historia{
 			},
 		},
 	},
+	"fundicao_velha": {
+		Nome:   "O compasso sob a pedra",
+		Quem:   "Belchior",
+		Depois: "O chão calou, ao menos por enquanto. Se voltar a bater, você já sabe o caminho.",
+		Missoes: []Missao{
+			{
+				Nome:     "O que rolou da torre",
+				Abertura: "Quando Quitéria partiu o Sino de Toada, o badalo e os maiores pedaços rolaram para o sudeste e racharam a pedra. O chão lá nunca parou de vibrar. Quero ver o que saiu dele.",
+				Etapas: []Etapa{
+					{Tipo: TipoVisitar, Alvo: "fenda", Quantidade: 1, Texto: "Desça pela estrada das ruínas até a Fenda do Sino. Fique na borda antes de escutar o miolo."},
+					{Tipo: TipoEntregar, Alvo: "madeira_sino", Quantidade: 60, Texto: "Pau-sino da borda. É a única madeira que aguenta a bigorna quando o metal canta."},
+					{Tipo: TipoEntregar, Alvo: "minerio_eco", Quantidade: 50, Texto: "Ecolita bruta, como sai da rocha vitrificada. Não deixe encostar em ferro frio."},
+				},
+				Fim:   "Ainda vibra na mão. O metal do sino cristalizou a rocha inteira em volta dele.",
+				Itens: map[string]int{"peixe_eco_assado": 8},
+			},
+			{
+				Nome:     "Cinza que ainda arde",
+				Abertura: "Toda noite os cães-de-cinza saem da fenda atrás do calor das fornalhas. Sem limpar a descida e fundir ecolita limpa, ninguém aguenta o passo até o centro.",
+				Etapas: []Etapa{
+					{Tipo: TipoCacar, Alvo: "cao_cinza", Quantidade: 40, Texto: "Caçam em bando no anel da fenda. Não deixe que cerquem você."},
+					{Tipo: TipoEntregar, Alvo: "cinza_viva", Quantidade: 25, Texto: "A cinza que eles largam não apaga sozinha. Serve para segurar a tempera da forja."},
+					{Tipo: TipoFabricar, Alvo: "barra_eco", Quantidade: 25, Texto: "Funda vinte e cinco barras de ecolita com cedro-branco. O metal precisa parar de chiar no molde."},
+					{Tipo: TipoEntregar, Alvo: "barra_eco", Quantidade: 25, Texto: "Deixe esfriar aqui fora. Se bater em compasso, ainda está vivo."},
+					{Tipo: TipoDesafio, Alvo: "brasa_velha", Quantidade: 1, Texto: "Um cão maior subiu da fenda até a borda das ruínas atrás do calor das fornalhas. Enquanto ele rondar a estrada, ninguém trabalha em paz.", Nova: true},
+				},
+				Fim:   "Caladas, enfim. Com esse metal no braço já dá para encarar o que ficou lá embaixo.",
+				Itens: map[string]int{"elixir_eco": 8},
+			},
+			{
+				Nome:     "O molde que responde",
+				Abertura: "Os colossos guardam o anel carregando pedaços do sino no peito. Sem travar os moldes velhos e calar quem dita o passo no anel, ninguém chega inteiro ao centro.",
+				Etapas: []Etapa{
+					{Tipo: TipoCacar, Alvo: "colosso_sino", Quantidade: 35, Texto: "Saia de perto quando erguerem os braços: a pancada deles estremece a rocha toda."},
+					{Tipo: TipoEntregar, Alvo: "nucleo_eco", Quantidade: 10, Texto: "Traga dez núcleos de eco para travarmos os moldes velhos antes que ressoem juntos."},
+					{Tipo: TipoEntregar, Alvo: "minerio_estelar", Quantidade: 45, Texto: "Estelita bruta dos picos, para calçar o aro da forma antes que o bronze do sino rache o molde.", Nova: true},
+					{Tipo: TipoDesafio, Alvo: "badalo_rachado", Quantidade: 1, Texto: "Um colosso carregou a lasca maior do sino até a encosta dos picos, onde a estelita responde ao compasso. Derrube esse primeiro ou o anel inteiro entra no ritmo dele.", Nova: true},
+				},
+				Fim:   "O anel calou, mas o centro ainda pulsa. Agora só falta o próprio Eco.",
+				Itens: map[string]int{"elixir_eco": 10},
+			},
+			{
+				Nome:     "O último compasso",
+				Abertura: "No centro da Fenda o som do Sino ainda não acabou. Ninguém desce lá sozinho e volta inteiro: junte quatro ou cinco em ecolita.",
+				Etapas: []Etapa{
+					{Tipo: TipoVisitar, Alvo: "fenda", Quantidade: 1, Texto: "Desça até o miolo da Fenda do Sino e escute o compasso antes de chamar o grupo."},
+					{Tipo: TipoCacar, Alvo: "eco_sino", Quantidade: 1, Texto: "Desça ao centro da Fenda com o grupo cheio e cale o Eco do Sino antes que a fúria tome conta."},
+				},
+				Fim:   "Ouviu? Nada. Pela primeira vez desde as Sete Noites, o chão da fundição ficou quieto.",
+				Itens: map[string]int{"elixir_eco": 15},
+			},
+		},
+	},
 }

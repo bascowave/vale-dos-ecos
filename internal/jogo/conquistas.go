@@ -419,6 +419,13 @@ var DEPOIS_DA_1 = map[string]bool{
 	"coleta:arvore_aroeira": true, "coleta:hulha": true, "coleta:cardume_tucunare": true, "coleta:arnica": true,
 	"feito:barra_aco": true, "feito:tucunare_assado": true, "feito:tonico": true,
 	"feito:machado_aco": true, "feito:picareta_aco": true, "feito:vara_aco": true, "feito:foice_aco": true,
+	// Expansão 3/3 (Fenda do Sino, Fundição Velha e Tier 5 Ecolita): contadores gravados para a próxima edição.
+	"coleta:arvore_sino": true, "coleta:ecolita": true, "coleta:cardume_eco": true, "coleta:flor_eco": true,
+	"feito:peixe_eco_assado": true, "feito:elixir_eco": true, "feito:barra_eco": true,
+	"feito:machado_eco": true, "feito:picareta_eco": true, "feito:vara_eco": true, "feito:foice_eco": true,
+	"feito:espada_eco": true, "feito:cota_eco": true,
+	"abate:cao_cinza": true, "abate:colosso_sino": true, "vitoria:eco_sino": true,
+	"lugar:fenda": true, "lugar:fundicao_velha": true, "regiao:fenda": true,
 }
 
 // SEGUNDOS_NO_LUGAR é a permanência que torna um lugar conhecido.

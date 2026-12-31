@@ -13,6 +13,8 @@ import (
 
 func comidaPara(nivel int) string {
 	switch {
+	case nivel >= 39:
+		return "peixe_eco_assado"
 	case nivel >= 26:
 		return "peixe_lua_assado"
 	case nivel >= 12:

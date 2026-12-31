@@ -1,7 +1,7 @@
 // Enfeites do vale. As folhas nascem em arte/cenario.
 // Os pequenos são só aparência: não bloqueiam, não se coletam e o servidor não sabe deles. O sorteio depende só da casa, então todo mundo vê os mesmos.
 // As árvores e os objetos grandes ocupam lugar: quem os põe no mapa é o servidor (internal/jogo/cenario.go), e aqui só se desenha.
-const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6, ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12, neve: 13 };
+const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6, ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12, neve: 13, fenda: 14 };
 
 /** Onde cada peça está: [folha, coluna, linha], em casas de 16 × 16. `rasa`: deitada no chão, sem sombra e sob tudo. */
 export const PECAS = {
@@ -71,6 +71,8 @@ const REGIOES = {
   ruinas: [{ chao: [T.ruina], chance: 0.05, l: ['monte_cinza', 'monte_cinza', 'monte_cinza', 'viga_queimada', 'viga_queimada', 'vaso_quebrado', 'lapide'] }],
   costa: [{ chao: [T.areia], chance: 0.05, l: ['estrela_mar', 'estrela_mar', 'ancora', 'caixote', 'barril'] }],
   picos: [{ chao: [T.neve], chance: 0.05, l: ['arbusto_nevado'] }],
+  fenda: [{ chao: [T.fenda], chance: 0.04, l: ['monte_cinza', 'monte_cinza', 'viga_queimada'] }],
+  fundicao_velha: [{ chao: [T.rocha], chance: 0.3, l: ['barril', 'caixote', 'balde', 'carrinho_mina'], casa: true }, { chao: [T.rocha], chance: 0.04, l: ['pilha_lenha', 'barril', 'balde'] }],
 };
 
 /** A passarela do brejo, que ia para o lado do Pouso Seco: inteira só em terra firme, porque na água ninguém anda. Uma letra por casa. */

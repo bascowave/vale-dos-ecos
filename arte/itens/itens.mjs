@@ -1,14 +1,16 @@
-// Ícones de itens com silhueta própria. Folha de 80×176: cinco colunas e onze linhas de 16×16.
+// Ícones de itens com silhueta própria. Folha de 80×224: cinco colunas e catorze linhas de 16×16.
 // Cada ícone é desenhado sem contorno, em 14×14 no meio da casa; a tinta do jogo é passada no fim.
 import { criarFolha } from '../cenario/folha.mjs';
 
-const folha = criarFolha(80, 176, {
+const folha = criarFolha(80, 224, {
   A: '#cdeaf6', d: '#86b6d6', E: '#5f86b8', // prata-lua
   H: '#8a4430', k: '#1b1222', // cobre escuro, olho
   N: '#9fc6d6', O: '#5f8ba8', // lambari
   p: '#d9954f', Q: '#a85f33', T: '#6b3826', // assado
   $: '#c3d3ea', '%': '#8499bd', '&': '#50648c', '(': '#e3a58a', ')': '#8a5f52', '=': '#5f3d3c', // aço e aroeira
   W: '#c9c2f2', 9: '#8b80c8', 0: '#efe4f5', P: '#b79cc8', // peixe-lua e seda
+  '@': '#f0c4ff', '#': '#c86ee8', '^': '#7c38a8', '~': '#4b2a66', // ecolita (roxo-âmbar)
+  '!': '#ffe49c', '?': '#f2a83b', '+': '#9e5b2c', ';': '#ff783c', ':': '#64546e', // âmbar, bronze e cinza viva
 });
 let vez = 0;
 const item = (nome, desenhar) => { const n = vez++; folha.peca(nome, 'Itens', [n % 5 * 16, Math.floor(n / 5) * 16, 16, 16], desenhar); };
@@ -541,5 +543,149 @@ item('tonico', f => { // garrafa baixa e quadrada, com a flor no rótulo
     inwwwwwqK
     .InnnqqK.`);
 });
+
+// ---------- Tier 5: Fenda do Sino e Ecolita ----------
+item('espada_eco', diagonal((t, d) => { // lâmina ressonante roxo-âmbar com sulco dourado e guarda de sino
+  const a = Math.abs(d);
+  if (t >= -3) { const l = t >= 11 ? 1 : t >= 8 ? 2 : (t + 2) % 4 === 0 ? 4 : 3; return a <= l && t + a <= 14 ? (d === 0 && t < 10 ? (t % 3 === 0 ? '!' : '?') : d < 0 ? (a === l ? '!' : '@') : (a === l ? '^' : '#')) : null; }
+  if (t >= -6) return a <= 5 - (t === -6 ? 1 : 0) ? (a <= 1 ? '!' : lado(d, '?', '+', '+')) : null;
+  if (t >= -11) return a <= 1 ? lado(d, '^', '~', '~') : null;
+  return a <= 1 ? '?' : null;
+}));
+item('cota_eco', espelho(`
+  !......
+  !?.....
+  !@#?@..
+  @#^^#@.
+  ^^~###@
+  .~.^###
+  ...^#@!
+  ...^#@?
+  ...~^#?
+  ...~~^#
+  ...?!+?
+  ..@^~^#
+  ..#^.~^
+  ..~...~`));
+item('machado_eco', diagonal((t, d) => { // dois gumes de ecolita com núcleo âmbar
+  const a = Math.abs(d), c = Math.abs(t - 4);
+  if (a <= 1 && c <= 1.5) return c < 0.6 ? '!' : '?';
+  if (a >= 2 && a <= 8 && c <= 1.2 + (a - 2) * 0.72) return d < 0 ? (a >= 7 ? '!' : a >= 5 ? '@' : '#') : (a >= 7 ? '@' : a >= 5 ? '#' : '^');
+  if (t >= 9 && t <= 12 && a <= 1) return '?';
+  return t < -9 ? cabo(t, d, ['!', '?', '+']) : cabo(t, d, ['^', '~', '~']);
+}));
+item('picareta_eco', diagonal((t, d) => { // pontas ressonantes roxo-âmbar com encaixe de sino
+  const a = Math.abs(d); if (a <= 1 && t >= 5 && t <= 8) return t === 6 ? '!' : '?';
+  const q = arco(t, d, 9, 15, a % 4 < 2 ? 3.2 : 2.1); if (q !== null) return Math.abs(d) >= 8 ? '!' : q > 0.9 ? '@' : q > -0.2 ? '#' : '^';
+  return t <= 4 ? (t < -9 ? cabo(t, d, ['!', '?', '+']) : cabo(t, d, ['^', '~', '~'])) : null;
+}));
+item('vara_eco', f => { // caniço de pau-sino e ecolita, anéis âmbar e isca ressonante
+  canico('#^', '+~')(f); f.p(5, 10, '?'); f.p(9, 6, '?'); f.p(4, 8, '@'); f.p(8, 4, '@'); f.p(8, 5, '#'); f.p(5, 8, '#');
+  f.ret(12, 1, 2, 2, '?'); f.p(13, 1, '!'); fio(f, 13, 3, 8, '!'); f.txt(12, 9, `
+    .!.
+    !@#
+    @#^
+    .^.`);
+});
+item('foice_eco', f => { // lâmina curva de ecolita com dorso âmbar e cabo escuro
+  lamina(6.4, 4.5, -1.3, -1, (o, i) => (i < 0.9 ? '!' : o > 5.4 ? '^' : '#'))(f);
+  for (const [x, y] of [[14, 3], [14, 8], [12, 12], [8, 14]]) f.p(x, y, '?');
+  punho(f, '^', '~', '~'); f.ret(5, 10, 2, 2, '?'); f.p(5, 10, '!');
+});
+item('peixe_eco', quadro(`
+  ......^?......
+  .....^##?.....
+  ....^####?...!
+  ..^##@@##@?..+
+  .^##@@@##@##?!
+  ^k#@@@@@##@#?+
+  ^##@!@@#@@###!
+  ^!!@@@@#@@##?+
+  .^!!@@###@##?!
+  ..^!!!###@?..+
+  ....^!!!!?...!
+  .....^##?.....
+  ......^^......
+  ..............`));
+item('peixe_eco_assado', quadro(`
+  ..............
+  .....QQQQ.....
+  ....Q!?ppQ....
+  ..QQpTppTpQQ..
+  .QpppTppTppTQ.
+  Qkp!pTppTp!pQQ
+  QpppTppTppTpQQ
+  .QppTppTppTQ..
+  @#QQppppQQQ#@.
+  ^@@#!?!!?!#@@^
+  !^^@#!!!!#@^^~
+  .^^!!?!!?^^^^.
+  ...~~?!!?~~...
+  ..............`));
+item('flor_eco', quadro(`
+  ......@.......
+  ....@@#@@.....
+  ...@@!?!@@....
+  ..@#?!;!?#@...
+  ..@#^?!?^#@...
+  ..^##!?!##^...
+  ...^#####^....
+  ....^#^#^.....
+  ..^..+F+..^...
+  .^^..+F+..^^..
+  ..~..~F~..~...
+  .....~F~......
+  ......F.......
+  ......D.......`));
+item('elixir_eco', f => { // frasco alto de gargalo de sino com líquido roxo-âmbar
+  f.ret(6, 1, 4, 1, '!'); f.ret(6, 2, 4, 1, '?'); f.ret(7, 3, 2, 2, '+');
+  f.txt(3, 5, `
+    ..i@@^..
+    .i@@@@^.
+    i@#!!##^
+    i@#!?!#^
+    i@#!?!#^
+    i@##?##^
+    i^####~^
+    .i?!!?~.
+    ..^~~^..`);
+  f.p(7, 8, '!'); f.p(6, 9, '!'); f.p(7, 9, ';'); f.p(8, 9, '!'); f.p(7, 10, '?');
+});
+item('cinza_viva', quadro(`
+  ..............
+  ......;.......
+  ....!....;....
+  .....;..!...:.
+  ....:::;::::..
+  ...::;!?::;:..
+  ..:::!;;!::::.
+  ..::~:;!:~:::~
+  .::~::;;::::~~
+  .:::;~::~;:::~
+  ::!::::::!::~:
+  ~:::~:::~::::~
+  .~~~~~~~~~~~~.
+  ..............`));
+item('nucleo_eco', f => { // núcleo de basalto partido pulsando em roxo e âmbar
+  f.elipse(7.5, 7.5, 6.4, 6.4, (x, y, u, v) => (-u - v > 0.75 ? ':' : u + v > 0.7 ? '~' : '^'));
+  f.elipse(7.5, 7.5, 3.4, 3.4, (x, y, u, v) => (Math.hypot(u, v) < 0.45 ? '!' : -u - v > 0 ? '?' : '#'));
+  for (const [x, y] of [[4, 4], [3, 3], [11, 4], [12, 5], [11, 11], [10, 12], [4, 11], [3, 10]]) f.p(x, y, '?');
+  for (const [x, y] of [[5, 3], [12, 6], [10, 11], [3, 9]]) f.p(x, y, '@');
+});
+item('badalo_sino', espelho(`
+  .....+?
+  ....+?!
+  .....+?
+  ......?
+  .....+?
+  ....+?!
+  ....+?!
+  ...++?!
+  ..~@+?!
+  ..~@#?!
+  ..^@#?!
+  ...~^?!
+  ....~+?
+  .....~~`));
 
 export default folha;

@@ -7,10 +7,10 @@ import { ACIMA, busto, desenharPessoa, poseDe } from './personagem.js';
 import { icone } from './pintura.js';
 
 const FRASES = { // o que cada parada diz, além do nível e do lugar
-  guardiao: 'Pede três pessoas ou mais', soberano: 'Pede um grupo cheio', lobo_alfa: 'Caça em bando',
+  guardiao: 'Pede três pessoas ou mais', soberano: 'Pede um grupo cheio', eco_sino: 'Pede quatro ou cinco em ecolita', lobo_alfa: 'Caça em bando',
   escora_viva: 'Ainda segura o teto', contadora_cinzas: 'Ainda confere a conta', lanterneira_gelo: 'Ainda guarda a luz',
 };
-const LAR = { guardiao: 'ruinas', soberano: 'picos', lobo_alfa: 'bosque' };
+const LAR = { guardiao: 'ruinas', soberano: 'picos', eco_sino: 'fenda', lobo_alfa: 'bosque' };
 const FECHA = 260, ABRE = 380, SEGURA = 160; // o véu entre uma parada e outra, em ms
 const DURA = { vila: 14000, agora: 12000, chefe: 9500 };
 const CICLO = 5200, AVISA = 2500, BATE = 3900; // a luta: quando a chefe ergue o golpe e quando ele cai

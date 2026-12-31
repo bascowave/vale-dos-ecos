@@ -13,7 +13,7 @@ func main() {
 	t0 := time.Now()
 	m := jogo.NewMapa()
 	fmt.Println("gerado em", time.Since(t0).Milliseconds(), "ms")
-	s := ".\"-:~_^,#%o=+"
+	s := ".\"-:~_^,#%o=+*!"
 	for y := 0; y < m.Lado; y += 2 {
 		l := ""
 		for x := 0; x < m.Lado; x++ {

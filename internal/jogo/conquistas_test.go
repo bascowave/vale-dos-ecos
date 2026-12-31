@@ -100,8 +100,8 @@ func TestConquistasIdsNomesEMetas(t *testing.T) {
 	if m := POR_ID["capitulos_3"].Partes[0].Meta; m != 26 || m > totalMissoes {
 		t.Fatalf("capitulos_3 meta=%d, total missoes=%d", POR_ID["capitulos_3"].Partes[0].Meta, totalMissoes)
 	}
-	if POR_ID["casa_3"].Partes[0].Meta != len(QUADROS) {
-		t.Fatalf("casa_3 meta=%d != quadros=%d", POR_ID["casa_3"].Partes[0].Meta, len(QUADROS))
+	if m := POR_ID["casa_3"].Partes[0].Meta; m != 8 || m > len(QUADROS) {
+		t.Fatalf("casa_3 meta=%d, quadros=%d", POR_ID["casa_3"].Partes[0].Meta, len(QUADROS))
 	}
 }
 
@@ -128,11 +128,26 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 			}
 		}
 	}
+	lugaresSet := map[string]bool{}
+	regioesSet := map[string]bool{}
+	for _, l := range LUGARES {
+		lugaresSet[l.ID] = true
+		if !l.Vilarejo && l.ID != "vila" {
+			regioesSet[l.ID] = true
+		}
+	}
 	for k := range DEPOIS_DA_1 {
 		tipo, id, _ := strings.Cut(k, ":")
 		_, recurso := RECURSOS[id]
 		_, receita := RECEITAS[id]
-		if chaves[k] || !(tipo == "coleta" && recurso || tipo == "feito" && receita) {
+		cri, criatura := CRIATURAS[id]
+		valido := (tipo == "coleta" && recurso) ||
+			(tipo == "feito" && receita) ||
+			(tipo == "abate" && criatura && !cri.Chefe) ||
+			(tipo == "vitoria" && criatura && cri.Chefe) ||
+			(tipo == "lugar" && lugaresSet[id]) ||
+			(tipo == "regiao" && regioesSet[id])
+		if chaves[k] || !valido {
 			t.Fatalf("DEPOIS_DA_1 com chave da primeira edição ou que não existe: %s", k)
 		}
 	}
@@ -146,7 +161,7 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 		if c.Chefe {
 			pref = "vitoria:"
 		}
-		if !chaves[pref+k] {
+		if !chaves[pref+k] && !DEPOIS_DA_1[pref+k] {
 			t.Fatalf("criatura sem meta: %s", k)
 		}
 	}
@@ -198,9 +213,11 @@ func TestConquistasCoberturaConteudo(t *testing.T) {
 func TestConquistasLugaresRegioesEQuadrantes(t *testing.T) {
 	lug1 := append([]string(nil), LUGARES_1...)
 	sort.Strings(lug1)
-	lugMapa := make([]string, len(LUGARES))
-	for i, l := range LUGARES {
-		lugMapa[i] = l.ID
+	lugMapa := make([]string, 0, len(LUGARES))
+	for _, l := range LUGARES {
+		if !DEPOIS_DA_1["lugar:"+l.ID] {
+			lugMapa = append(lugMapa, l.ID)
+		}
 	}
 	sort.Strings(lugMapa)
 	if len(LUGARES_1) != 20 || !slices.Equal(lug1, lugMapa) {
@@ -210,7 +227,7 @@ func TestConquistasLugaresRegioesEQuadrantes(t *testing.T) {
 	sort.Strings(reg1)
 	var regMapa []string
 	for _, l := range LUGARES {
-		if !l.Vilarejo && l.ID != "vila" {
+		if !l.Vilarejo && l.ID != "vila" && !DEPOIS_DA_1["regiao:"+l.ID] {
 			regMapa = append(regMapa, l.ID)
 		}
 	}
