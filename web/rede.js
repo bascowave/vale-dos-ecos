@@ -292,6 +292,7 @@ function criarEuPadrao(cat) {
     agenteTetoOuroHora: 0,
     agenteGastoHora: 0,
     agenteVivo: false,
+    guarda: false,
   };
 }
 
@@ -626,6 +627,7 @@ export function criarRede(opts) {
       euBase.assumido = !!eh.assumido;
       euBase.agente = !!eh.agente;
       euBase.agenteVivo = !!eh.agenteVivo;
+      euBase.guarda = !!eh.guarda;
     }
 
     emitirEu(agora);

@@ -79,6 +79,7 @@ export const EU_FLAG_FUGA = 0x04;
 export const EU_FLAG_ASSUMIDO = 0x08;
 export const EU_FLAG_AGENTE = 0x10;
 export const EU_FLAG_AGENTE_VIVO = 0x20;
+export const EU_FLAG_GUARDA = 0x40;
 
 export const FX_DANO = 0;
 export const FX_VENENO = 1;
@@ -1166,6 +1167,7 @@ function decodificarTickPayload(cab, payload, cat) {
           eh.assumido = (fl & EU_FLAG_ASSUMIDO) !== 0;
           eh.agente = (fl & EU_FLAG_AGENTE) !== 0;
           eh.agenteVivo = (fl & EU_FLAG_AGENTE_VIVO) !== 0;
+          eh.guarda = (fl & EU_FLAG_GUARDA) !== 0;
         }
         if (mask & EU_HAS_EXT) {
           const extLen = sl.count(MAX_STRING);

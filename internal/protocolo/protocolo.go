@@ -124,6 +124,7 @@ const (
 	EuFlagAssumido   uint8 = 0x08
 	EuFlagAgente     uint8 = 0x10
 	EuFlagAgenteVivo uint8 = 0x20
+	EuFlagGuarda     uint8 = 0x40
 )
 
 // Tipos de efeito em SecFX (todos os 18 tipos do jogo).

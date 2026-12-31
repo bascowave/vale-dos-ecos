@@ -159,6 +159,8 @@ for (const tc of vectors.frames) {
     assert.equal(tf.euHot.caido, true);
     assert.equal(tf.euHot.assumido, true);
     assert.equal(tf.euHot.agenteVivo, true);
+    assert.equal(tf.euHot.guarda, true);
+    assert.equal(tf.euHot.fuga, false);
     assert.equal(tf.grupoVitals.length, 2);
     assert.equal(tf.grupoVitals[0].i, 'j5');
     assert.equal(tf.grupoVitals[1].v, undefined);

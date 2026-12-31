@@ -303,6 +303,7 @@ const (
 	FlagAssumido   uint8 = 1 << 3
 	FlagAgente     uint8 = 1 << 4
 	FlagAgenteVivo uint8 = 1 << 5
+	FlagGuarda     uint8 = 1 << 6 // só o Mundo sabe: veja flagsDe
 )
 
 // MarcarDBSujo sinaliza que p.D teve alteração persistente e deve ser gravado no próximo SalvarTudo.
