@@ -2,6 +2,8 @@ package transporte
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -15,6 +17,24 @@ import (
 
 	"github.com/bascowave/vale-dos-ecos/internal/jogo"
 )
+
+func clienteTLSTeste(t *testing.T, servers ...*httptest.Server) *http.Client {
+	t.Helper()
+	pool := x509.NewCertPool()
+	for _, s := range servers {
+		if cert := s.Certificate(); cert != nil {
+			pool.AddCert(cert)
+		}
+	}
+	cli := &http.Client{
+		Timeout: 2 * time.Second,
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool},
+		},
+	}
+	t.Cleanup(cli.CloseIdleConnections)
+	return cli
+}
 
 type reqBrevoCapturada struct {
 	APIKey      string
@@ -41,7 +61,7 @@ func TestEnviadorBrevoHTTPv3(t *testing.T) {
 	var corpoResp atomic.Value
 	corpoResp.Store(`{"messageId":"<msg-1@relay.brevo.com>"}`)
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var c reqBrevoCapturada
 		_ = json.NewDecoder(r.Body).Decode(&c)
 		c.APIKey = r.Header.Get("api-key")
@@ -250,14 +270,14 @@ func TestEnviadorEmailFallbackEOrdemProvedores(t *testing.T) {
 	var resendHTML string
 	var mu sync.Mutex
 
-	tsBrevo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tsBrevo := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		brevoHits.Add(1)
 		w.WriteHeader(int(brevoStatus.Load()))
 		_, _ = w.Write([]byte(`{"code":"too_many_requests"}`))
 	}))
 	defer tsBrevo.Close()
 
-	tsResend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tsResend := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resendHits.Add(1)
 		var p map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&p)
@@ -271,6 +291,7 @@ func TestEnviadorEmailFallbackEOrdemProvedores(t *testing.T) {
 	}))
 	defer tsResend.Close()
 
+	cliTLS := clienteTLSTeste(t, tsBrevo, tsResend)
 	smtpHost, smtpPort, smtpCh := iniciarSMTPFakeLocal(t)
 
 	// Cadeia padrão: brevo -> resend -> smtp.
@@ -283,7 +304,7 @@ func TestEnviadorEmailFallbackEOrdemProvedores(t *testing.T) {
 		SMTPHost:     smtpHost,
 		SMTPPort:     smtpPort,
 		SMTPTLS:      "nenhum",
-		HTTPClient:   &http.Client{Timeout: 2 * time.Second},
+		HTTPClient:   cliTLS,
 	})
 	if err != nil {
 		t.Fatalf("NewEnviadorEmail cadeia: %v", err)
@@ -344,7 +365,7 @@ func TestEnviadorEmailFallbackEOrdemProvedores(t *testing.T) {
 		BrevoURL:     tsBrevo.URL,
 		ResendAPIKey: "re_1",
 		ResendURL:    tsResend.URL,
-		HTTPClient:   &http.Client{Timeout: 2 * time.Second},
+		HTTPClient:   cliTLS,
 	})
 	if err != nil {
 		t.Fatalf("NewEnviadorEmail ordem explícita: %v", err)
@@ -399,7 +420,7 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 	brevoCh := make(chan reqBrevoCapturada, 8)
 	resendCh := make(chan map[string]any, 8)
 
-	tsBrevo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tsBrevo := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if brevoFalhar.Load() {
 			w.WriteHeader(429)
 			_, _ = w.Write([]byte(`{"code":"too_many_requests","message":"daily limit"}`))
@@ -414,7 +435,7 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 	}))
 	defer tsBrevo.Close()
 
-	tsResend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	tsResend := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var p map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&p)
 		w.WriteHeader(200)
@@ -449,7 +470,7 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 			BrevoURL:     tsBrevo.URL,
 			ResendAPIKey: "re_fallback_43",
 			ResendURL:    tsResend.URL,
-			HTTPClient:   &http.Client{Timeout: 2 * time.Second},
+			HTTPClient:   clienteTLSTeste(t, tsBrevo, tsResend),
 		},
 	})
 	t.Cleanup(func() {
@@ -592,5 +613,240 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 	}, map[string]string{"Origin": org})
 	if rEnt.StatusCode != 200 {
 		t.Fatalf("login com senha redefinida via fallback falhou: %d", rEnt.StatusCode)
+	}
+}
+
+func TestEnviadorEmailExigeURLHTTPS(t *testing.T) {
+	urlsInvalidas := []struct {
+		nome string
+		url  string
+	}{
+		{"http_remoto", "http://api.brevo.com/v3/smtp/email"},
+		{"http_loopback", "http://127.0.0.1:8080/v3/smtp/email"},
+		{"esquema_ftp", "ftp://api.brevo.com/v3/smtp/email"},
+		{"esquema_file", "file:///etc/passwd"},
+		{"sem_esquema", "//api.brevo.com/v3/smtp/email"},
+		{"opaca", "https:api.brevo.com/v3/smtp/email"},
+		{"sem_host", "https:///v3/smtp/email"},
+		{"sem_hostname", "https://:443/v3/smtp/email"},
+		{"com_userinfo_senha", "https://usuario:segredo-oculto@api.brevo.com/v3/smtp/email"},
+		{"com_userinfo_sem_senha", "https://usuario@api.brevo.com/v3/smtp/email"},
+		{"com_crlf", "https://api.brevo.com/v3/smtp/email\r\nX-Inject: 1"},
+		{"com_lf_final", "https://api.brevo.com/v3/smtp/email\n"},
+		{"com_cr_final", "https://api.brevo.com/v3/smtp/email\r"},
+		{"com_nul", "https://api.brevo.com/v3/smtp/email\x00"},
+		{"porta_invalida", "https://api.brevo.com:invalida/v3/smtp/email"},
+	}
+
+	for _, tc := range urlsInvalidas {
+		t.Run("brevo_"+tc.nome, func(t *testing.T) {
+			_, err := NewEnviadorEmail(ConfigEmail{
+				Remetente:   "Vale dos Ecos <nao-responder@valedosecos.com>",
+				BrevoAPIKey: "xkeysib-teste",
+				BrevoURL:    tc.url,
+			})
+			if err == nil {
+				t.Fatalf("EMAIL_BREVO_URL %q deveria ser rejeitada na partida", tc.url)
+			}
+			if !strings.Contains(err.Error(), "EMAIL_BREVO_URL") {
+				t.Fatalf("erro deveria identificar EMAIL_BREVO_URL: %v", err)
+			}
+			if strings.Contains(err.Error(), "segredo-oculto") || strings.Contains(err.Error(), "xkeysib-teste") {
+				t.Fatalf("erro vazou credencial: %v", err)
+			}
+		})
+
+		t.Run("resend_"+tc.nome, func(t *testing.T) {
+			_, err := NewEnviadorEmail(ConfigEmail{
+				Remetente:    "Vale dos Ecos <nao-responder@valedosecos.com>",
+				ResendAPIKey: "re_teste",
+				ResendURL:    tc.url,
+			})
+			if err == nil {
+				t.Fatalf("EMAIL_RESEND_URL %q deveria ser rejeitada na partida", tc.url)
+			}
+			if !strings.Contains(err.Error(), "EMAIL_RESEND_URL") {
+				t.Fatalf("erro deveria identificar EMAIL_RESEND_URL: %v", err)
+			}
+			if strings.Contains(err.Error(), "segredo-oculto") || strings.Contains(err.Error(), "re_teste") {
+				t.Fatalf("erro vazou credencial: %v", err)
+			}
+		})
+	}
+
+	// Mesmo configurada como fallback, URL não-HTTPS do segundo provedor falha rápido na partida.
+	if _, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:    "Vale dos Ecos <nao-responder@valedosecos.com>",
+		BrevoAPIKey:  "xkeysib-teste",
+		BrevoURL:     "https://api.brevo.com/v3/smtp/email",
+		ResendAPIKey: "re_teste",
+		ResendURL:    "http://api.resend.com/emails",
+	}); err == nil || !strings.Contains(err.Error(), "EMAIL_RESEND_URL") {
+		t.Fatalf("esperava erro fail-fast para EMAIL_RESEND_URL http:// no fallback, obteve: %v", err)
+	}
+
+	// URLs https:// válidas (incluindo maiúsculas no esquema e espaços laterais) são aceitas.
+	for _, u := range []string{
+		"https://api.brevo.com/v3/smtp/email",
+		"  https://api.brevo.com/v3/smtp/email  ",
+		"HTTPS://api.brevo.com:443/v3/smtp/email",
+		"https://[::1]:8443/v3/smtp/email",
+	} {
+		env, err := NewEnviadorEmail(ConfigEmail{
+			Remetente:    "Vale dos Ecos <nao-responder@valedosecos.com>",
+			BrevoAPIKey:  "xkeysib-ok",
+			BrevoURL:     u,
+			ResendAPIKey: "re_ok",
+			ResendURL:    u,
+		})
+		if err != nil || env == nil {
+			t.Fatalf("URL https válida %q deveria ser aceita: env=%v err=%v", u, env, err)
+		}
+	}
+}
+
+func TestEnviadorEmailBloqueiaRedirectENaoMutaHTTPClient(t *testing.T) {
+	var destinoHits atomic.Int32
+	var destinoAPIKey atomic.Value
+	var destinoAuth atomic.Value
+
+	tsDestino := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		destinoHits.Add(1)
+		destinoAPIKey.Store(r.Header.Get("api-key"))
+		destinoAuth.Store(r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer tsDestino.Close()
+
+	var statusRedirect atomic.Int32
+	statusRedirect.Store(http.StatusFound)
+	tsRedirect := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", tsDestino.URL+"/capturar-credencial")
+		w.WriteHeader(int(statusRedirect.Load()))
+	}))
+	defer tsRedirect.Close()
+
+	msg := MensagemEmail{Para: "clara@exemplo.com", Assunto: "Teste redirect", Texto: "Corpo"}
+
+	// 1. Brevo: bloqueia 302 e 307 sem encaminhar api-key nem mutar HTTPClient do chamador
+	// (e aplica emailTimeout na cópia quando o Timeout do chamador é <= 0).
+	var sentinelBrevo atomic.Int32
+	cliChamadorBrevo := clienteTLSTeste(t, tsRedirect, tsDestino)
+	cliChamadorBrevo.Timeout = 0
+	cliChamadorBrevo.CheckRedirect = func(*http.Request, []*http.Request) error {
+		sentinelBrevo.Add(1)
+		return nil
+	}
+
+	envBrevo, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:   "Vale dos Ecos <nao-responder@valedosecos.com>",
+		BrevoAPIKey: "xkeysib-segredo-nao-vazar",
+		BrevoURL:    tsRedirect.URL,
+		HTTPClient:  cliChamadorBrevo,
+	})
+	if err != nil {
+		t.Fatalf("NewEnviadorEmail brevo redirect: %v", err)
+	}
+	eb, ok := envBrevo.(*enviadorBrevo)
+	if !ok {
+		t.Fatalf("esperava *enviadorBrevo, obteve %T", envBrevo)
+	}
+	if eb.http == cliChamadorBrevo {
+		t.Fatal("NewEnviadorEmail não fez cópia rasa de cfg.HTTPClient")
+	}
+	if eb.http.Timeout != emailTimeout {
+		t.Fatalf("cópia deveria receber emailTimeout (%v) quando Timeout <= 0, obteve %v", emailTimeout, eb.http.Timeout)
+	}
+	if cliChamadorBrevo.Timeout != 0 {
+		t.Fatalf("Timeout do HTTPClient do chamador foi mutado para %v", cliChamadorBrevo.Timeout)
+	}
+
+	for _, cod := range []int32{http.StatusFound, http.StatusTemporaryRedirect} {
+		statusRedirect.Store(cod)
+		err = envBrevo.Enviar(context.Background(), msg)
+		if err == nil || !strings.Contains(err.Error(), "redirecionamento HTTP bloqueado") || !strings.Contains(err.Error(), strconv.Itoa(int(cod))) {
+			t.Fatalf("brevo status %d deveria retornar erro explícito de redirect bloqueado, obteve: %v", cod, err)
+		}
+		if strings.Contains(err.Error(), "xkeysib-segredo-nao-vazar") || strings.Contains(err.Error(), tsDestino.URL) {
+			t.Fatalf("erro de redirect vazou segredo ou destino: %v", err)
+		}
+	}
+	if destinoHits.Load() != 0 {
+		t.Fatalf("redirect da Brevo foi seguido (%d hits, api-key=%v)", destinoHits.Load(), destinoAPIKey.Load())
+	}
+	if sentinelBrevo.Load() != 0 {
+		t.Fatalf("CheckRedirect do chamador não deveria ter sido usado pela Brevo (chamadas=%d)", sentinelBrevo.Load())
+	}
+	// Verifica que o CheckRedirect original do chamador continua intacto.
+	if errOrig := cliChamadorBrevo.CheckRedirect(nil, nil); errOrig != nil || sentinelBrevo.Load() != 1 {
+		t.Fatalf("CheckRedirect do HTTPClient do chamador foi mutado: err=%v sentinel=%d", errOrig, sentinelBrevo.Load())
+	}
+
+	// 2. Resend: bloqueia 302 sem encaminhar Authorization, preserva Timeout > 0 na cópia
+	// e não muta o HTTPClient do chamador.
+	statusRedirect.Store(http.StatusFound)
+	var sentinelResend atomic.Int32
+	cliChamadorResend := clienteTLSTeste(t, tsRedirect, tsDestino)
+	cliChamadorResend.Timeout = 3 * time.Second
+	cliChamadorResend.CheckRedirect = func(*http.Request, []*http.Request) error {
+		sentinelResend.Add(1)
+		return nil
+	}
+
+	envResend, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:    "Vale dos Ecos <nao-responder@valedosecos.com>",
+		ResendAPIKey: "re_segredo_nao_vazar",
+		ResendURL:    tsRedirect.URL,
+		HTTPClient:   cliChamadorResend,
+	})
+	if err != nil {
+		t.Fatalf("NewEnviadorEmail resend redirect: %v", err)
+	}
+	er, ok := envResend.(*enviadorResend)
+	if !ok {
+		t.Fatalf("esperava *enviadorResend, obteve %T", envResend)
+	}
+	if er.http == cliChamadorResend {
+		t.Fatal("NewEnviadorEmail não fez cópia rasa de cfg.HTTPClient para Resend")
+	}
+	if er.http.Timeout != 3*time.Second {
+		t.Fatalf("cópia deveria preservar Timeout positivo (3s), obteve %v", er.http.Timeout)
+	}
+
+	err = envResend.Enviar(context.Background(), msg)
+	if err == nil || !strings.Contains(err.Error(), "redirecionamento HTTP bloqueado") || !strings.Contains(err.Error(), "302") {
+		t.Fatalf("resend status 302 deveria retornar erro explícito de redirect bloqueado, obteve: %v", err)
+	}
+	if strings.Contains(err.Error(), "re_segredo_nao_vazar") || strings.Contains(err.Error(), tsDestino.URL) {
+		t.Fatalf("erro de redirect Resend vazou segredo ou destino: %v", err)
+	}
+	if destinoHits.Load() != 0 {
+		t.Fatalf("redirect da Resend foi seguido (%d hits, auth=%v)", destinoHits.Load(), destinoAuth.Load())
+	}
+	if sentinelResend.Load() != 0 {
+		t.Fatalf("CheckRedirect do chamador não deveria ter sido usado pela Resend (chamadas=%d)", sentinelResend.Load())
+	}
+	if cliChamadorResend.Timeout != 3*time.Second {
+		t.Fatalf("Timeout do HTTPClient do chamador Resend foi mutado para %v", cliChamadorResend.Timeout)
+	}
+	if errOrig := cliChamadorResend.CheckRedirect(nil, nil); errOrig != nil || sentinelResend.Load() != 1 {
+		t.Fatalf("CheckRedirect do HTTPClient do chamador Resend foi mutado: err=%v sentinel=%d", errOrig, sentinelResend.Load())
+	}
+
+	// 3. Cliente HTTP padrão (cfg.HTTPClient == nil) nasce com emailTimeout e CheckRedirect bloqueando redirects.
+	envPadrao, err := NewEnviadorEmail(ConfigEmail{
+		Remetente:   "Vale dos Ecos <nao-responder@valedosecos.com>",
+		BrevoAPIKey: "xkeysib-padrao",
+	})
+	if err != nil {
+		t.Fatalf("NewEnviadorEmail padrão: %v", err)
+	}
+	ep := envPadrao.(*enviadorBrevo)
+	if ep.http == nil || ep.http.Timeout != emailTimeout || ep.http.CheckRedirect == nil {
+		t.Fatalf("cliente padrão mal configurado: %+v", ep.http)
+	}
+	if errCR := ep.http.CheckRedirect(nil, nil); errCR != http.ErrUseLastResponse {
+		t.Fatalf("CheckRedirect padrão deveria devolver http.ErrUseLastResponse, obteve %v", errCR)
 	}
 }

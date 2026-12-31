@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -56,9 +57,9 @@ type ConfigEmail struct {
 	Remetente    string // EMAIL_REMETENTE (ex.: "Vale dos Ecos <nao-responder@valedosecos.com>")
 	Provedor     string // EMAIL_PROVEDOR (opcional; ex.: "brevo", "brevo,resend", "brevo,smtp")
 	BrevoAPIKey  string // EMAIL_BREVO_API_KEY (ou fallback BREVO_API_KEY)
-	BrevoURL     string // EMAIL_BREVO_URL (opcional, padrão https://api.brevo.com/v3/smtp/email)
+	BrevoURL     string // EMAIL_BREVO_URL (opcional, exige https://; padrão https://api.brevo.com/v3/smtp/email)
 	ResendAPIKey string // EMAIL_RESEND_API_KEY
-	ResendURL    string // EMAIL_RESEND_URL (opcional, padrão https://api.resend.com/emails)
+	ResendURL    string // EMAIL_RESEND_URL (opcional, exige https://; padrão https://api.resend.com/emails)
 	SMTPHost     string // EMAIL_SMTP_HOST
 	SMTPPort     int    // EMAIL_SMTP_PORT (padrão 587)
 	SMTPUser     string // EMAIL_SMTP_USER
@@ -139,6 +140,46 @@ func resolverOrdemProvedores(cfg ConfigEmail) ([]string, bool, error) {
 	return ordem, false, nil
 }
 
+func bloquearRedirectEmail(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func prepararHTTPClientEmail(base *http.Client) *http.Client {
+	var cli http.Client
+	if base != nil {
+		cli = *base
+	}
+	if cli.Timeout <= 0 {
+		cli.Timeout = emailTimeout
+	}
+	cli.CheckRedirect = bloquearRedirectEmail
+	return &cli
+}
+
+func validarEndpointEmail(variavel, bruto, padrao string) (string, error) {
+	if strings.ContainsAny(bruto, "\r\n\x00") {
+		return "", fmt.Errorf("email: %s inválida (caractere de controle não permitido)", variavel)
+	}
+	endpoint := strings.TrimSpace(bruto)
+	if endpoint == "" {
+		endpoint = padrao
+	}
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", fmt.Errorf("email: %s inválida", variavel)
+	}
+	if !strings.EqualFold(u.Scheme, "https") {
+		return "", fmt.Errorf("email: %s deve usar esquema https://", variavel)
+	}
+	if u.Host == "" || u.Hostname() == "" {
+		return "", fmt.Errorf("email: %s inválida (host ausente)", variavel)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("email: %s inválida (credenciais na URL não são permitidas)", variavel)
+	}
+	return endpoint, nil
+}
+
 // NewEnviadorEmail cria o enviador configurado (ou cadeia com fallback automático quando há mais de um provedor).
 // Devolve (nil, nil) quando o envio não está habilitado.
 func NewEnviadorEmail(cfg ConfigEmail) (EnviadorEmail, error) {
@@ -162,10 +203,16 @@ func NewEnviadorEmail(cfg ConfigEmail) (EnviadorEmail, error) {
 		return nil, errors.New("email: EMAIL_REMETENTE inválido")
 	}
 
-	cliHTTP := cfg.HTTPClient
-	if cliHTTP == nil {
-		cliHTTP = &http.Client{Timeout: emailTimeout}
+	brevoEndpoint, err := validarEndpointEmail("EMAIL_BREVO_URL", cfg.BrevoURL, brevoURLPadrao)
+	if err != nil {
+		return nil, err
 	}
+	resendEndpoint, err := validarEndpointEmail("EMAIL_RESEND_URL", cfg.ResendURL, resendURLPadrao)
+	if err != nil {
+		return nil, err
+	}
+
+	cliHTTP := prepararHTTPClientEmail(cfg.HTTPClient)
 
 	lista := make([]enviadorNomeado, 0, len(ordem))
 	for _, nome := range ordem {
@@ -178,15 +225,11 @@ func NewEnviadorEmail(cfg ConfigEmail) (EnviadorEmail, error) {
 				}
 				continue
 			}
-			endpoint := strings.TrimSpace(cfg.BrevoURL)
-			if endpoint == "" {
-				endpoint = brevoURLPadrao
-			}
 			lista = append(lista, &enviadorBrevo{
 				remetenteNome: strings.TrimSpace(addr.Name),
 				remetenteAddr: addr.Address,
 				apiKey:        chave,
-				url:           endpoint,
+				url:           brevoEndpoint,
 				http:          cliHTTP,
 			})
 		case "resend":
@@ -197,14 +240,10 @@ func NewEnviadorEmail(cfg ConfigEmail) (EnviadorEmail, error) {
 				}
 				continue
 			}
-			endpoint := strings.TrimSpace(cfg.ResendURL)
-			if endpoint == "" {
-				endpoint = resendURLPadrao
-			}
 			lista = append(lista, &enviadorResend{
 				remetente: rem,
 				apiKey:    chave,
-				url:       endpoint,
+				url:       resendEndpoint,
 				http:      cliHTTP,
 			})
 		case "smtp":
@@ -360,6 +399,9 @@ func (e *enviadorBrevo) Enviar(ctx context.Context, msg MensagemEmail) error {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("email brevo: redirecionamento HTTP bloqueado (status %d)", resp.StatusCode)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if cod := extrairCodigoErroJSON(body); cod != "" {
 			return fmt.Errorf("email brevo: status %d (%s)", resp.StatusCode, cod)
@@ -411,6 +453,9 @@ func (e *enviadorResend) Enviar(ctx context.Context, msg MensagemEmail) error {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("email resend: redirecionamento HTTP bloqueado (status %d)", resp.StatusCode)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("email resend: status %d", resp.StatusCode)
 	}
