@@ -64,10 +64,11 @@ var COBERTURA = map[string]struct {
 	Raio  float64
 	Troca map[string]string
 }{
-	"abrigo":   {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
-	"ladeira":  {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
-	"porteira": {Troca: map[string]string{"macieira": "pinheiro_alto", "ipe_rosa": "pinheiro_alto"}},
-	"pouso":    {T.Terra, 8, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
+	"abrigo":         {T.Neve, 10.5, map[string]string{"macieira": "pinheiro_nevado", "ipe_rosa": "pinheiro_nevado"}},
+	"ladeira":        {T.Rocha, 9.5, map[string]string{"macieira": "betula", "ipe_rosa": "lampiao"}},
+	"porteira":       {Troca: map[string]string{"macieira": "pinheiro_alto", "ipe_rosa": "pinheiro_alto"}},
+	"pouso":          {T.Terra, 8, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
+	"fundicao_velha": {T.Rocha, 8.5, map[string]string{"macieira": "arvore_seca", "ipe_rosa": "lampiao"}},
 }
 
 // casasDe devolve as casas que a peça ocupa.
@@ -187,6 +188,35 @@ func (m *Mapa) plantar(seed uint32) {
 	naTerra = true
 	m.fixar(TENDAS, cabe)
 	naTerra = false
+	// Peças de cenário da Fenda do Sino: sorteio próprio antes dos renques, sem deslocar o resto do vale.
+	for i := range LUGARES {
+		if LUGARES[i].ID == "fenda" {
+			sorteFenda := CriarSorteio(seed ^ 0xf34da9)
+			porFenda := func(peca string, quantos int) {
+				postos := 0
+				for k := 0; k < quantos*120 && postos < quantos; k++ {
+					ang := sorteFenda() * math.Pi * 2
+					d := math.Sqrt(sorteFenda()) * float64(LUGARES[i].Raio)
+					if d < 5.5 {
+						continue
+					}
+					e := Enfeite{Peca: peca, X: jsRound(float64(LUGARES[i].X) + float64(math.Cos(ang)*d)), Y: jsRound(float64(LUGARES[i].Y) + float64(math.Sin(ang)*d))}
+					if !cabe(e) || m.Chao[m.I(e.X, e.Y)] != T.Fenda {
+						continue
+					}
+					m.Cenario = append(m.Cenario, e)
+					for _, c := range e.casasDe() {
+						m.Bloqueado[m.I(c.X, c.Y)] = 1
+					}
+					postos++
+				}
+			}
+			porFenda("cristais_estelita", 4)
+			porFenda("coluna_quebrada", 4)
+			porFenda("tocha", 4)
+			break
+		}
+	}
 	m.plantarRenques(seed, cabe)
 }
 

@@ -6,6 +6,7 @@ import "math"
 var GRUPO_CHEFE = map[string]struct{ Pessoas, Nivel int }{
 	"guardiao": {3, 24},
 	"soberano": {4, 36},
+	"eco_sino": {4, 46},
 }
 
 // VistaChefe é o que a tela mostra de um chefe do mundo, de qualquer distância.

@@ -486,10 +486,14 @@ func TestFeitosExploracaoLugaresQuadrantesRaizes(t *testing.T) {
 	if totalFeito(p, "lugar:vila") != 120 {
 		t.Fatalf("permanência deveria travar em 120: %d", totalFeito(p, "lugar:vila"))
 	}
-	var outros []Lugar
+	porID := map[string]Lugar{}
 	for _, l := range LUGARES {
-		if l.ID != "vila" {
-			outros = append(outros, l)
+		porID[l.ID] = l
+	}
+	var outros []Lugar
+	for _, id := range LUGARES_1 {
+		if id != "vila" {
+			outros = append(outros, porID[id])
 		}
 	}
 	ultimoLugar := outros[len(outros)-1]

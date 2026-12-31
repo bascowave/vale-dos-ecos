@@ -31,7 +31,7 @@ export function desenharCasa(g, k, x, y, Z, quadros = null, t = 0) {
   }
   if (k.obra === 'moinho') g.drawImage(folha, PAS.parado * 64, PAS.y, 64, 64, px, py, 64 * Z, 64 * Z);
 }
-const NATURAL = new Set([0, 1, 3, 5, 7, 9, 13]); // relva, mata, areia, rocha, ruína, brejo e neve
+const NATURAL = new Set([0, 1, 3, 5, 7, 9, 13, 14]); // relva, mata, areia, rocha, ruína, brejo, neve e fenda
 /** A casa encosta no chão `tipo`? Basta um pedaço de um dos lados dela. */
 const encosta = (chao, lado, k, tipo) => { for (let y = k.y; y < k.y + k.a; y++) if (chao[y * lado + k.x - 1] === tipo || chao[y * lado + k.x + k.l] === tipo) return true; return false; };
 export const naNeve = (chao, lado, k) => encosta(chao, lado, k, 13);

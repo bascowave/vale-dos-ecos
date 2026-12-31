@@ -2690,6 +2690,33 @@ func (m *Mundo) mascara(teto int) []uint8 {
 	return mask
 }
 
+// contornarChefes faz a viagem passar ao largo das feras chefes que não são o destino: custa mais, nunca proíbe.
+// Quem parte de dentro da área ou vai até ela segue direto. `perigo` pode vir do cache e não é alterado.
+func (m *Mundo) contornarChefes(deX, deY, x, y int, perigo []uint8) []uint8 {
+	var novo []uint8
+	for _, c := range m.Criaturas {
+		def := CRIATURAS[c.Tipo]
+		if !def.Chefe || !def.Agressivo || cheb(deX, deY, c.OrigemX, c.OrigemY) <= vigia || cheb(x, y, c.OrigemX, c.OrigemY) <= vigia {
+			continue
+		}
+		if novo == nil {
+			novo = make([]uint8, m.Mapa.Lado*m.Mapa.Lado)
+			copy(novo, perigo)
+		}
+		for j := c.OrigemY - vigia; j <= c.OrigemY+vigia; j++ {
+			for i := c.OrigemX - vigia; i <= c.OrigemX+vigia; i++ {
+				if m.Mapa.Dentro(i, j) && !m.Mapa.Seguro(i, j) {
+					novo[m.Mapa.I(i, j)] = 1
+				}
+			}
+		}
+	}
+	if novo == nil {
+		return perigo
+	}
+	return novo
+}
+
 func (m *Mundo) guardaAtiva(p *Jogador) *Guarda {
 	if p.D.Plano != nil && p.D.Plano.Situacao == "rodando" {
 		return p.D.Plano.Plano.Guarda
@@ -2705,6 +2732,10 @@ func (m *Mundo) rotaSegura(p *Jogador, x, y, dist int, rigido bool) []int {
 	var perigo []uint8
 	if g := m.guardaAtiva(p); g != nil {
 		perigo = m.mascara(m.tetoDa(p, g))
+	}
+	// Só no modo flexível: no rígido a área do chefe viraria proibição e poderia sumir o caminho.
+	if !rigido && p.SalaID == SalaMundo {
+		perigo = m.contornarChefes(p.X, p.Y, x, y, perigo)
 	}
 	return m.Mapa.CaminhoComPerigo(p.X, p.Y, x, y, dist, perigo, rigido)
 }

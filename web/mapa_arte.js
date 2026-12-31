@@ -35,7 +35,7 @@ function ruido(x, y, s) {
   return (azar(xi, yi, s) * (1 - u) + azar(xi + 1, yi, s) * u) * (1 - v) + (azar(xi, yi + 1, s) * (1 - u) + azar(xi + 1, yi + 1, s) * u) * v;
 }
 
-const CHAO = [ // [sombra, base, luz] — 14 tipos reais do terreno
+const CHAO = [ // [sombra, base, luz] — 15 tipos reais do terreno
   ['#7fab55', '#8dba5c', '#a2ca68'], // 0 Relva
   ['#4f8354', '#5b915a', '#6da262'], // 1 Mata
   ['#b98a56', '#cb9c62', '#dbb074'], // 2 Terra
@@ -50,6 +50,7 @@ const CHAO = [ // [sombra, base, luz] — 14 tipos reais do terreno
   ['#8dba5c', '#8dba5c', '#8dba5c'], // 11 Casa (chão sob casa comum = relva base)
   ['#8d5c39', '#a26d43', '#b58052'], // 12 Tábua
   ['#cddbe6', '#e2ecf3', '#f6fafc'], // 13 Neve
+  ['#43344f', '#544162', '#6d5377'], // 14 Fenda (basalto vitrificado roxo-âmbar)
 ].map(l => l.map(rgb));
 
 const TELHADOS = [
@@ -87,6 +88,7 @@ export const INFO_LUGARES = Object.fromEntries([
   ['ruinas', ['combate'], 'Anéis de muralha com esqueletos e o Guardião de Cinzas.', { tipo: 'guardiao', nome: 'Guardião de Cinzas', nivel: 24, pessoas: 3 }, { id: 'cofre_cinzas', nome: 'Cofre das Cinzas', chefe: 'Contadora de Cinzas', nivel: 16, pessoas: '1-5' }],
   ['costa', ['pesca', 'erva'], 'Peixe-lua, lírio-de-sal e caranguejos-couraça.'],
   ['picos', ['minerio', 'combate'], 'Cedro-branco, estelita, gelo e o Soberano do Inverno.', { tipo: 'soberano', nome: 'Soberano do Inverno', nivel: 36, pessoas: 4 }],
+  ['fenda', ['minerio', 'combate'], 'Basalto vitrificado, pau-sino, ecolita, peixe-eco, flor-de-eco e o Eco do Sino.', { tipo: 'eco_sino', nome: 'Eco do Sino', nivel: 46, pessoas: 4 }],
   ['moinho', ['vilarejo'], 'Roças e moinho parado a caminho do acampamento.'],
   ['porteira', ['vilarejo'], 'Casas de lenhadores entre o Pinheiral e o Bosque Antigo.'],
   ['ladeira', ['vilarejo'], 'Povoado de mineiros na subida para as Minas Altas.'],
@@ -94,6 +96,7 @@ export const INFO_LUGARES = Object.fromEntries([
   ['pouso', ['vilarejo'], 'Parada de tropeiros entre o brejo e as ruínas.'],
   ['salina', ['vilarejo'], 'Povoado salineiro ao sul da Costa Partida.'],
   ['abrigo', ['vilarejo'], 'Último teto seguro antes dos Picos do Inverno.'],
+  ['fundicao_velha', ['vilarejo'], 'Antigo galpão de moldagem a leste das ruínas, base segura para a Fenda do Sino.'],
 ].map(([id, icones, resumo, chefe, masmorra]) => [id, { icones, resumo, ...(chefe ? { chefe } : {}), ...(masmorra ? { masmorra } : {}) }]));
 
 // ---------- ícones de interface e pinos de sobreposição ----------
@@ -171,10 +174,10 @@ const MINI_OBJ = {
   arco_ruina: [138, 130, 148, 0.72], coluna: [148, 142, 158, 0.68], coluna_quebrada: [136, 130, 146, 0.62],
   estandarte: [114, 86, 168, 0.7], cristais_estelita: [142, 122, 224, 0.75],
   tocha: [218, 152, 78, 0.65], lampiao: [224, 176, 96, 0.62],
-  cobre: [176, 110, 76, 0.68], ferro: [148, 126, 120, 0.68], prata_lua: [156, 194, 218, 0.72], estelita: [142, 122, 220, 0.72],
-  arvore_aroeira: [95, 154, 120, 0.72], hulha: [56, 54, 82, 0.75], arnica: [224, 134, 68, 0.5],
-  erva_sol: [176, 178, 76, 0.48], flor_noturna: [138, 124, 176, 0.48], lirio: [214, 206, 212, 0.5],
-  cardume_lambari: [132, 200, 203, 0.45], cardume_dourado: [168, 184, 126, 0.45], cardume_tucunare: [143, 220, 106, 0.45], cardume_lua: [148, 168, 208, 0.45],
+  cobre: [176, 110, 76, 0.68], ferro: [148, 126, 120, 0.68], prata_lua: [156, 194, 218, 0.72], estelita: [142, 122, 220, 0.72], ecolita: [204, 122, 234, 0.76],
+  arvore_aroeira: [95, 154, 120, 0.72], arvore_sino: [212, 148, 86, 0.74], hulha: [56, 54, 82, 0.75], arnica: [224, 134, 68, 0.5],
+  erva_sol: [176, 178, 76, 0.48], flor_noturna: [138, 124, 176, 0.48], lirio: [214, 206, 212, 0.5], flor_eco: [224, 166, 240, 0.58],
+  cardume_lambari: [132, 200, 203, 0.45], cardume_dourado: [168, 184, 126, 0.45], cardume_tucunare: [143, 220, 106, 0.45], cardume_lua: [148, 168, 208, 0.45], cardume_eco: [244, 196, 108, 0.55],
   carroca: [154, 98, 56, 0.68], carroca_lona: [216, 196, 162, 0.7], mula: [140, 106, 78, 0.68],
   escora: [138, 92, 56, 0.7], escora_brotada: [110, 148, 86, 0.72], lampiao_apagado: [120, 112, 126, 0.62],
   tenda_couro: [168, 108, 66, 0.72], tenda_lona: [210, 188, 148, 0.7], tenda_barco: [136, 98, 66, 0.72], tenda_ossos: [214, 206, 196, 0.72], tenda_galhos: [94, 122, 68, 0.72],
@@ -288,15 +291,18 @@ const SP_DEF = {
   carvalho: ['..112../.11223./1122334/1223344/.23344./..tbB../..bBB../..bBB..', { 1: '#a9b84c', 2: '#748f3e', 3: '#4d6a38' }],
   arvore_aroeira: ['..112../.1r223./11223r4/122r344/.23344./..tbB../..bBB../..bBB..', { 1: '#5f9a78', 2: '#3f6f66', 3: '#2c4a52', 4: '#243a42', r: '#e58a86' }],
   arvore_brasa: ['..pcc../.ccpcq./ccqqqQQ/cpqqQQQ/.qqQQQ./..bBB../..bBB../..BBB..'],
+  arvore_sino: ['..pyy../.yypvq./yvqqvQQ/ypvvQQQ/.vvQQQ./..bBB../..bBB../..BBB..', { p: '#ffe49c', y: '#e4a448', v: '#9e528c', q: '#6b3868', Q: '#472852', b: '#5c4166', B: '#3d2a4a' }],
   cobre: [MINERIO_LIN, { 1: '#ee9a62', 2: '#b8623c' }],
   ferro: [MINERIO_LIN, { 1: '#e6cbb8', 2: '#b08a78' }],
   hulha: [MINERIO_LIN, { 1: '#4c5f8f', 2: '#2d3752', L: '#645d73', l: '#4c4658', g: '#332c3d', G: '#1f1826' }],
   prata_lua: [MINERIO_LIN, { 1: '#dff4fc', 2: '#86c2e2' }],
   estelita: ['..x../.lXl./lXgzG/gzgXG/GGGGG'],
+  ecolita: ['..y../.lXl./lXgzG/gzgYG/GGGGG', { y: '#ffe49c', Y: '#f2a83b', X: '#de9ef8', z: '#8640b8', l: '#6d5377', g: '#544162', G: '#3b2b4a' }],
   arnica: [PLANTA_LIN, { 1: '#ffe08a', 2: '#f0743c', f: '#7cc46a', F: '#4d9457' }],
   erva_sol: [PLANTA_LIN, { 1: '#f7cf4e', 2: '#e07a35', f: '#7cc46a', F: '#4d9457' }],
   flor_noturna: [PLANTA_LIN, { 1: '#f3e6a2', 2: '#a98bee', f: '#7cc46a', F: '#4d9457' }],
   lirio: [PLANTA_LIN, { 1: '#fff6e0', 2: '#ff9db0', f: '#7cc46a', F: '#4d9457' }],
+  flor_eco: [PLANTA_LIN, { 1: '#ffd46c', 2: '#de9ef8', f: '#8e528c', F: '#4b2a58' }],
   // 24 peças grandes reais de cenário
   macieira: ['..112../.1r223./11223r4/1r23344/.23344./..tbB../..bBB../..bBB..'],
   ipe_rosa: ['..556../.55667./5566778/5667788/.67788./..tbB../..bBB../.6bBB5.'],
@@ -353,7 +359,7 @@ const SP_DEF = {
   est_placa: ['.Ll./lggG/lgGG/lggG/GGGG'],
 };
 
-const CARDUME_COR = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5' };
+const CARDUME_COR = { cardume_lambari: '#dff2f4', cardume_dourado: '#f2c14d', cardume_tucunare: '#8fdc6a', cardume_lua: '#b9adf5', cardume_eco: '#ffd46c' };
 
 function estamparSp(g, chave, cx, by, sombraL = 3) {
   const def = SP_DEF[chave]; if (!def) return;
@@ -634,6 +640,10 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
       if (sx % 2 === 0) luz -= 18;
     } else if (t === 7) { // Ruína: juntas de lajes antigas
       if ((sx === 0 || sy === 0) && grao > 0.32) luz -= 18;
+    } else if (t === 14) { // Fenda: basalto vitrificado com veios roxo-âmbar
+      const veio = Math.abs(ruido(X / 14 + 7, Y / 14 - 3, 23) - 0.5);
+      if (veio < 0.025) { [r, v, b] = [232, 166, 76]; luz = 8; }
+      else if (veio < 0.055) { [r, v, b] = [148, 86, 188]; luz = 4; }
     } else if (t === 6 || t === 8) { // Penhasco e Muro: topo claro + face sul escura + fiadas + contorno #2a1b33
       const bN = em(tx, ty - 1) !== t, bS = em(tx, ty + 1) !== t, bO = em(tx - 1, ty) !== t, bL = em(tx + 1, ty) !== t;
       if ((bS && sy === 3) || (bN && sy === 0) || (bO && sx === 0) || (bL && sx === 3)) {

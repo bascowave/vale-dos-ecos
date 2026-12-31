@@ -5,10 +5,10 @@ package jogo
 import "math"
 
 var T = struct {
-	Relva, Mata, Terra, Areia, Agua, Rocha, Penhasco, Ruina, Muro, Brejo, Praca, Casa, Tabua, Neve uint8
+	Relva, Mata, Terra, Areia, Agua, Rocha, Penhasco, Ruina, Muro, Brejo, Praca, Casa, Tabua, Neve, Fenda uint8
 }{
 	Relva: 0, Mata: 1, Terra: 2, Areia: 3, Agua: 4, Rocha: 5, Penhasco: 6,
-	Ruina: 7, Muro: 8, Brejo: 9, Praca: 10, Casa: 11, Tabua: 12, Neve: 13,
+	Ruina: 7, Muro: 8, Brejo: 9, Praca: 10, Casa: 11, Tabua: 12, Neve: 13, Fenda: 14,
 }
 
 func bloqueiaChao(t uint8) bool {
@@ -104,6 +104,7 @@ var REGIOES = []Lugar{
 	{ID: "ruinas", Nome: "Ruínas de Cinza", X: 134, Y: 130, Raio: 17, Nivel: "16-30", Descricao: "Esqueletos e o Guardião de Cinzas, um chefe para 3 ou mais."},
 	{ID: "costa", Nome: "Costa Partida", X: 142, Y: 60, Raio: 13, Nivel: "26-32", Descricao: "Peixe-lua, lírio-de-sal e caranguejos-couraça."},
 	{ID: "picos", Nome: "Picos do Inverno", X: 31, Y: 23, Raio: 15, Nivel: "28-40", Descricao: "Cedro-branco, estelita, lobos-brancos, golens de gelo e o Soberano do Inverno, chefe para um grupo cheio."},
+	{ID: "fenda", Nome: "Fenda do Sino", X: 166, Y: 162, Raio: 18, Nivel: "40-50", Descricao: "Basalto vitrificado com veios roxo-âmbar a sudeste das ruínas: pau-sino, ecolita, peixe-eco, flor-de-eco, cães-de-cinza, colossos do sino e o Eco do Sino, chefe para 4 ou 5."},
 }
 
 var LUGARES = montarLugares()
@@ -270,9 +271,9 @@ func (m *Mapa) gerar(seed uint32) {
 		}
 		return nil
 	}
-	originais := make([]Lugar, 0, len(REGIOES)-1)
+	originais := make([]Lugar, 0, len(REGIOES))
 	for _, l := range REGIOES {
-		if l.ID != "grota" {
+		if l.ID != "grota" && l.ID != "fenda" {
 			originais = append(originais, l)
 		}
 	}
@@ -653,6 +654,9 @@ func (m *Mapa) gerar(seed uint32) {
 		perto := false
 		for i := range REGIOES {
 			l := &REGIOES[i]
+			if l.ID == "fenda" {
+				continue
+			}
 			if math.Hypot(float64(l.X-x), float64(l.Y-y)) < float64(l.Raio)*1.15 {
 				perto = true
 				break
@@ -827,6 +831,15 @@ func (m *Mapa) gerar(seed uint32) {
 				break
 			}
 		}
+		if !perto {
+			for i := range VILAREJOS {
+				v := &VILAREJOS[i]
+				if math.Hypot(float64(v.X-x), float64(v.Y-y)) < 12 {
+					perto = true
+					break
+				}
+			}
+		}
 		if perto {
 			continue
 		}
@@ -845,6 +858,108 @@ func (m *Mapa) gerar(seed uint32) {
 			m.Bloqueado[m.I(x, y)] = 1
 			plantasExp++
 		}
+	}
+
+	// Fenda do Sino (166, 162, raio 18, Nv 40-50): terreno basalto vitrificado (T.Fenda), lagoas minerais
+	// na borda e povoamento com PRNG isolado no fim da geração, preservando 100% de 0..159.
+	{
+		f := lugar("fenda")
+		ocupados := make(map[int]bool, len(m.Recursos)+len(m.Criaturas))
+		for _, r := range m.Recursos {
+			ocupados[m.I(r.X, r.Y)] = true
+		}
+		for _, c := range m.Criaturas {
+			ocupados[m.I(c.X, c.Y)] = true
+		}
+		for y := f.Y - f.Raio - 4; y <= f.Y+f.Raio+4; y++ {
+			for x := f.X - f.Raio - 4; x <= f.X+f.Raio+4; x++ {
+				if !m.Dentro(x, y) {
+					continue
+				}
+				k := m.I(x, y)
+				c := chao[k]
+				if ocupados[k] || c == T.Agua || c == T.Areia || c == T.Terra || c == T.Tabua || c == T.Praca || c == T.Casa || c == T.Muro {
+					continue
+				}
+				dist := math.Hypot(float64(x-f.X), float64(y-f.Y))
+				if dist+(ruido(float64(x)/7, float64(y)/7)-0.5)*7 >= float64(f.Raio) {
+					continue
+				}
+				t := T.Fenda
+				// Cristas esparsas de basalto no anel intermediário, deixando livre a arena central (dist <= 6) e a faixa externa.
+				if dist > 6.5 && dist < 13 && (x >= mapaLadoOriginal || y >= mapaLadoOriginal) && ruido2(float64(x)/4.5, float64(y)/4.5) > 0.74 {
+					t = T.Penhasco
+				}
+				chao[k] = t
+				if bloqueiaChao(t) {
+					m.Bloqueado[k] = 1
+				} else {
+					m.Bloqueado[k] = 0
+				}
+			}
+		}
+		// Duas lagoas minerais na borda sul/sudeste da Fenda (dist > 13, fora de 0..159) para cardume_eco.
+		lagoaMineral := func(cx, cy, rx, ry int) {
+			for y := cy - ry - 2; y <= cy+ry+2; y++ {
+				for x := cx - rx - 2; x <= cx+rx+2; x++ {
+					if !m.Dentro(x, y) || (x < mapaLadoOriginal && y < mapaLadoOriginal) {
+						continue
+					}
+					k := m.I(x, y)
+					if ocupados[k] || chao[k] == T.Terra || chao[k] == T.Tabua || chao[k] == T.Praca || chao[k] == T.Casa {
+						continue
+					}
+					d := math.Hypot(float64(x-cx)/float64(rx), float64(y-cy)/float64(ry)) + (ruido(float64(x)/4, float64(y)/4)-0.5)*0.3
+					if d < 1 {
+						chao[k] = T.Agua
+						m.Bloqueado[k] = 1
+					} else if d < 1.35 && chao[k] != T.Agua {
+						chao[k] = T.Fenda
+						m.Bloqueado[k] = 0
+					}
+				}
+			}
+		}
+		lagoaMineral(156, 174, 4, 3)
+		lagoaMineral(177, 173, 4, 3)
+
+		// Estrada ligando Ruínas de Cinza à Fenda do Sino.
+		ru := lugar("ruinas")
+		for _, k := range m.Caminho(f.X, f.Y, ru.X, ru.Y, 2) {
+			x, y := k%lado, k/lado
+			if chao[k] == T.Terra || chao[k] == T.Tabua {
+				break
+			}
+			for _, pt := range [][2]int{{x, y}, {x + 1, y}} {
+				if m.Livre(pt[0], pt[1]) {
+					kk := m.I(pt[0], pt[1])
+					if !ocupados[kk] && chao[kk] != T.Praca {
+						chao[kk] = T.Terra
+					}
+				}
+			}
+		}
+
+		alcance = m.alcancaveis()
+		sorte = CriarSorteio(seed ^ 0xf34da5)
+		naBordaFenda := func(x, y int) bool {
+			return podeBloquear(x, y) && (x >= mapaLadoOriginal || y >= mapaLadoOriginal) && math.Hypot(float64(x-f.X), float64(y-f.Y)) > 13
+		}
+		margemFenda := func(x, y int) bool {
+			return (x >= mapaLadoOriginal || y >= mapaLadoOriginal) && math.Hypot(float64(x-f.X), float64(y-f.Y)) > 13 && margem(x, y)
+		}
+		espalhar("fenda", "arvore_sino", 16, naBordaFenda, true)
+		espalhar("fenda", "ecolita", 13, naBordaFenda, true)
+		for k, antes := 0, len(m.Recursos); k < 60 && len(m.Recursos) < antes+8; k++ {
+			espalhar("fenda", "cardume_eco", 1, margemFenda, false)
+		}
+		espalhar("fenda", "flor_eco", 16, naBordaFenda, true)
+
+		// Povoamento: Cão-de-cinza no anel intermediário (alcançável pela invocação do chefe dentro de COLEIRA-1),
+		// Colosso do Sino mais ao largo e o chefe Eco do Sino no centro.
+		povoar("fenda", "cao_cinza", 7, 0.58, 8)
+		povoar("fenda", "colosso_sino", 6, 1, 10)
+		povoar("fenda", "eco_sino", 1, 0.15, 0)
 	}
 
 	// Um recurso posto depois pode ter cercado alguém: ninguém nasce onde não se chega.

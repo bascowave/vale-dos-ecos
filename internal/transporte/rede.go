@@ -1684,7 +1684,7 @@ func dadosMundoJSON(m *jogo.Mundo, versao string) []byte {
 	return b
 }
 
-// empacotarMapa4Bit empacota 2 tiles (0..13) por byte: byte[k] = (chao[2k] & 0x0F) | ((chao[2k+1] & 0x0F) << 4).
+// empacotarMapa4Bit empacota 2 tiles (0..14) por byte: byte[k] = (chao[2k] & 0x0F) | ((chao[2k+1] & 0x0F) << 4).
 func empacotarMapa4Bit(chao []uint8) []byte {
 	n := (len(chao) + 1) / 2
 	out := make([]byte, n)
