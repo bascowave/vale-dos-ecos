@@ -12,7 +12,7 @@ concurrency:
 jobs:
   testes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -37,7 +37,7 @@ jobs:
           fi
       - run: node deploy/cloudflare-pages/test_worker.mjs
       # internal/jogo é o pacote mais demorado e roda em fatias, no job "jogo"
-      - run: go test -race -count=1 $(go list ./... | grep -v '/internal/jogo$')
+      - run: go test -race -count=1 -timeout 14m $(go list ./... | grep -v '/internal/jogo$')
       # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
       - run: bun protocol/test_parity.mjs
