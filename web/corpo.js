@@ -16,7 +16,7 @@ const ARMAS = { // lâmina, detalhe[, camada base em pessoa.bin]
 };
 /** Qual ferramenta aparece em cada quadro. Nos outros, a arma equipada. */
 const FERRAMENTA = { bater: null, pescar: 'vara', oficio: 'martelo', coleta: 'foice', queda: '' };
-const TOM_PARA_32 = [0, 10, 21, 31];
+const TOM_PARA_32 = [0, 9, 18, 31];
 const MAT_IRIS = 24, MAT_CILIOS = 25, MAT_BOCA = 26, MAT_SOBRANCELHA = 27;
 const MAT_ARMA_DETALHE = 28, MAT_AR_METAL = 29, MAT_AR_METAL2 = 30, MAT_AR_DETALHE = 31;
 const MAX_CACHE_GEO = 600;
@@ -29,12 +29,13 @@ const rampa = (c, brilho = 0.28) => [
   c,
   mis(c, [255, 246, 220], brilho),
 ];
-const rampaRica = (c, brilho = 0.28, sobra = [0x4a, 0x25, 0x4a], fTinta = 0.55, fSobra = 0.3) => {
-  const e0 = mis(c, TINTA, fTinta);
-  const e1 = mis(c, sobra, fSobra);
-  const e2 = c;
-  const e3 = mis(c, [255, 246, 220], brilho);
-  return [e0, mis(e0, e1, 0.5), e1, mis(e1, e2, 0.5), e2, mis(e2, e3, 0.45), mis(e2, e3, 0.78), e3];
+const rampa32 = stops4 => {
+  const out = new Array(32);
+  for (let s = 0; s < 3; s++) {
+    const a0 = TOM_PARA_32[s], a1 = TOM_PARA_32[s + 1];
+    for (let t = a0; t <= a1; t++) out[t] = mis(stops4[s], stops4[s + 1], (t - a0) / (a1 - a0));
+  }
+  return out;
 };
 const claro = c => c[0] + c[1] + c[2] > 330;
 
@@ -190,32 +191,32 @@ export function montarPaleta(aparencia, eq = {}, nomeQuadro = '') {
   const rampas = [];
   const poe = (n, r) => { rampas[M[n]] = r; };
 
-  poe('PELE', rampaRica(pele, 0.2, [0x7a, 0x2f, 0x3a], 0.5, 0.24));
-  poe('CABELO', claro(cabelo)
-    ? rampaRica(cabelo, 0.4)
-    : rampaRica(mis(cabelo, [255, 226, 192], 0.06), 0.24, TINTA, 0.6, 0.25));
-  poe('RALO', rampaRica(mis(pele, cabelo, 0.55), 0.12));
-  poe('ROUPA', rampaRica(cor('corRoupa')));
-  poe('CALCA', rampaRica(cor('corCalca')));
-  poe('BOTA', rampaRica(rgb('#6e4128')));
-  poe('LINHO', rampaRica(rgb('#e6dcc8'), 0.5));
-  poe('CABO', rampaRica(rgb('#8a5a3a')));
-  poe('FITA', rampaRica(a.corRoupa === 0 ? rgb(OURO) : rgb('#c8503f')));
-  poe('DETALHE', rampaRica(rgb(OURO), 0.5));
-  poe('METAL', rampaRica(rgb('#8b97a6'), 0.42));
+  poe('PELE', rampa32([mis(pele, TINTA, 0.5), mis(pele, [0x7a, 0x2f, 0x3a], 0.24), pele, mis(pele, [255, 246, 220], 0.2)]));
+  poe('CABELO', rampa32(claro(cabelo)
+    ? rampa(cabelo, 0.4)
+    : [mis(cabelo, TINTA, 0.6), mis(cabelo, TINTA, 0.25), mis(cabelo, [255, 226, 192], 0.06), mis(cabelo, [255, 226, 192], 0.24)]));
+  poe('RALO', rampa32(rampa(mis(pele, cabelo, 0.55), 0.12)));
+  poe('ROUPA', rampa32(rampa(cor('corRoupa'))));
+  poe('CALCA', rampa32(rampa(cor('corCalca'))));
+  poe('BOTA', rampa32(rampa(rgb('#6e4128'))));
+  poe('LINHO', rampa32(rampa(rgb('#e6dcc8'), 0.5)));
+  poe('CABO', rampa32(rampa(rgb('#8a5a3a'))));
+  poe('FITA', rampa32(rampa(a.corRoupa === 0 ? rgb(OURO) : rgb('#c8503f'))));
+  poe('DETALHE', rampa32(rampa(rgb(OURO), 0.5)));
+  poe('METAL', rampa32(rampa(rgb('#8b97a6'), 0.42)));
   poe('RASTRO', [[255, 246, 224]]);
 
   const { ar, arma } = resolverEquip(eq, nomeQuadro);
   if (ar) {
     const pAr = ARMADURAS[ar];
-    rampas[MAT_AR_METAL] = rampaRica(rgb(pAr[0]), 0.42);
-    rampas[MAT_AR_METAL2] = rampaRica(rgb(pAr[1]));
-    rampas[MAT_AR_DETALHE] = rampaRica(rgb(pAr[2]), 0.5);
+    rampas[MAT_AR_METAL] = rampa32(rampa(rgb(pAr[0]), 0.42));
+    rampas[MAT_AR_METAL2] = rampa32(rampa(rgb(pAr[1])));
+    rampas[MAT_AR_DETALHE] = rampa32(rampa(rgb(pAr[2]), 0.5));
   }
   if (arma) {
     const pArma = ARMAS[arma];
-    rampas[M.LAMINA] = rampaRica(rgb(pArma[0]), 0.7);
-    rampas[MAT_ARMA_DETALHE] = rampaRica(rgb(pArma[1]), 0.5);
+    rampas[M.LAMINA] = rampa32(rampa(rgb(pArma[0]), 0.7));
+    rampas[MAT_ARMA_DETALHE] = rampa32(rampa(rgb(pArma[1]), 0.5));
   }
 
   const noEscuro = pele[0] + pele[1] + pele[2] < 400;

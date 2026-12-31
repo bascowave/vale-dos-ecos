@@ -279,7 +279,9 @@ function formatarValor(v) {
   if (typeof v === 'number') return Number.isInteger(v) ? String(v) : fmt(v, 2);
   if (typeof v === 'boolean') return v ? 'sim' : 'não';
   if (v === null || v === undefined) return '-';
-  if (typeof v === 'object') return JSON.stringify(v);
+  if (typeof v === 'object') {
+    try { return JSON.stringify(v); } catch { return String(v); }
+  }
   return String(v);
 }
 
@@ -478,7 +480,7 @@ function atualizarPainel() {
 }
 
 function iniciarTimer() {
-  if (timerId !== null || !temWindow) return;
+  if (timerId !== null || !temWindow || (temDoc && document.hidden)) return;
   timerId = window.setInterval(atualizarPainel, INTERVALO_ATUALIZACAO_MS);
 }
 
@@ -525,12 +527,22 @@ function alternar() {
 }
 
 function tratarTecla(e) {
-  if (!e || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (e.key?.toLowerCase() !== 'p') return;
+  if (!e || e.repeat || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  if (e.code !== 'KeyP' && e.key?.toLowerCase() !== 'p') return;
   const tag = e.target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+  if (temDoc && document.querySelector('dialog[open]')) return;
   e.preventDefault();
   alternar();
+}
+
+function tratarVisibilidade() {
+  if (!temDoc) return;
+  if (document.hidden) pararTimer();
+  else if (visivel && refs) {
+    atualizarPainel();
+    iniciarTimer();
+  }
 }
 
 export const medidor = {
@@ -559,5 +571,6 @@ if (temWindow) {
     modoGpu: (valor) => (valor === undefined ? lerModoGpu() : acionarAlternarGpu(valor)),
   };
   window.addEventListener('keydown', tratarTecla);
+  if (temDoc) document.addEventListener('visibilitychange', tratarVisibilidade);
   if (lerAtivacaoInicial()) mostrar(false);
 }

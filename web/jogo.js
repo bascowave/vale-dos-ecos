@@ -1366,10 +1366,12 @@ requestAnimationFrame(quadro);
 medidor.configurarAcoes({
   modoGpu: () => (getConfigGPU().ativo ? 'gpu' : 'cpu'),
   alternarGpu: valor => {
-    const prox = valor === 'gpu' || valor === 'webgl' ? 'webgl' : valor === 'cpu' ? 'cpu' : (getConfigGPU().ativo ? 'cpu' : 'webgl');
+    const antes = getConfigGPU().ativo;
+    const prox = valor === 'gpu' || valor === 'webgl' ? 'webgl' : valor === 'cpu' ? 'cpu' : (antes ? 'cpu' : 'webgl');
     setModoGPU(prox);
-    limparCacheRender();
-    return getConfigGPU().ativo ? 'gpu' : 'cpu';
+    const depois = getConfigGPU().ativo;
+    if (antes !== depois) limparCacheRender();
+    return depois ? 'gpu' : 'cpu';
   },
 });
 medidor.registrarFonte('personagens', () => {

@@ -138,7 +138,8 @@ export function criarIntroducao(J, { calmo, chaoEm, aoFim }) {
   function fantasma(q) {
     if (ecos.has(q)) return ecos.get(q);
     const o = pessoa(palco.a, palco.eq, q), e = document.createElement('canvas'); e.width = o.width; e.height = o.height;
-    const x = e.getContext('2d'), im = o.getContext('2d').getImageData(0, 0, o.width, o.height), p = im.data;
+    const x = e.getContext('2d'); x.drawImage(o, 0, 0);
+    const im = x.getImageData(0, 0, o.width, o.height), p = im.data;
     for (let k = 0; k < p.length; k += 4) { if (!p[k + 3]) continue; const l = (p[k] * 0.3 + p[k + 1] * 0.59 + p[k + 2] * 0.11) / 255; [p[k], p[k + 1], p[k + 2]] = l < 0.2 ? [63, 159, 133] : l > 0.62 ? [195, 248, 231] : [127, 224, 192]; }
     x.putImageData(im, 0, 0); ecos.set(q, e); return e;
   }

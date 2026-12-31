@@ -107,7 +107,7 @@ function aoPerderContexto(ev) {
 function aoRestaurarContexto() {
   limparReferenciasGL();
   falhaPermanente = false;
-  webglOk = gl !== null;
+  webglOk = false;
 }
 
 function compilarShader(tipo, fonte) {
@@ -187,6 +187,10 @@ function criarRecursosGL() {
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, tPal);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, PALETA_LARGURA, PALETA_ALTURA, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
 
     gl.disable(gl.BLEND);
     gl.disable(gl.DEPTH_TEST);
@@ -345,11 +349,33 @@ export function criarPaleta32x32(rampasPorMaterial, tintaRGB = TINTA_PADRAO) {
  * @param {[number, number, number]} [tintaRGB]
  * @returns {Uint8ClampedArray}
  */
+function buffersValidos(indiceRGBA, lado, paleta32x32) {
+  return (
+    Number.isInteger(lado) &&
+    lado > 0 &&
+    ArrayBuffer.isView(indiceRGBA) &&
+    ArrayBuffer.isView(paleta32x32) &&
+    indiceRGBA.byteLength >= lado * lado * 4 &&
+    paleta32x32.byteLength >= PALETA_LARGURA * PALETA_ALTURA * 4
+  );
+}
+
+function contextoAtivo() {
+  return (
+    modoConfig !== 'cpu' &&
+    webglOk &&
+    gl !== null &&
+    !(typeof gl.isContextLost === 'function' && gl.isContextLost())
+  );
+}
+
 export function recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PADRAO) {
   opsCpu += 1;
-  if (!indiceRGBA || !paleta32x32 || lado <= 0) {
+  if (!buffersValidos(indiceRGBA, lado, paleta32x32)) {
     return new Uint8ClampedArray(0);
   }
+  const idx = comoUint8Array(indiceRGBA);
+  const pal = comoUint8Array(paleta32x32);
 
   const totalBytes = lado * lado * 4;
   const saida = new Uint8ClampedArray(totalBytes);
@@ -360,9 +386,9 @@ export function recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PAD
   const maxTom = PALETA_LARGURA - 1;
 
   for (let i = 0; i < totalBytes; i += 4) {
-    if (indiceRGBA[i + 3] < 128) continue;
+    if (idx[i + 3] < 128) continue;
 
-    const flag = indiceRGBA[i + 2];
+    const flag = idx[i + 2];
     if (flag === FLAG_TINTA) {
       saida[i] = tr;
       saida[i + 1] = tg;
@@ -385,12 +411,12 @@ export function recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PAD
       continue;
     }
 
-    const mat = indiceRGBA[i] > maxMat ? maxMat : indiceRGBA[i];
-    const tom = indiceRGBA[i + 1] > maxTom ? maxTom : indiceRGBA[i + 1];
+    const mat = idx[i] > maxMat ? maxMat : idx[i];
+    const tom = idx[i + 1] > maxTom ? maxTom : idx[i + 1];
     const p = (mat * PALETA_LARGURA + tom) * 4;
-    saida[i] = paleta32x32[p];
-    saida[i + 1] = paleta32x32[p + 1];
-    saida[i + 2] = paleta32x32[p + 2];
+    saida[i] = pal[p];
+    saida[i + 1] = pal[p + 1];
+    saida[i + 2] = pal[p + 2];
     saida[i + 3] = 255;
   }
 
@@ -411,7 +437,7 @@ export function recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PAD
  * @returns {{ origem: HTMLCanvasElement, modo: 'webgl' } | { pixels: Uint8ClampedArray, modo: 'cpu' }}
  */
 export function recolorirGPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PADRAO) {
-  if (modoConfig === 'cpu' || !indiceRGBA || !paleta32x32 || lado <= 0) {
+  if (modoConfig === 'cpu' || !buffersValidos(indiceRGBA, lado, paleta32x32)) {
     return { pixels: recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB), modo: 'cpu' };
   }
 
@@ -420,29 +446,29 @@ export function recolorirGPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PAD
   }
 
   try {
-    if (ladoAtual !== lado) {
-      sharedCanvas.width = lado;
-      sharedCanvas.height = lado;
-      ladoAtual = lado;
-      gl.viewport(0, 0, lado, lado);
-    }
-
     const idxBytes = comoUint8Array(indiceRGBA);
     const palBytes = comoUint8Array(paleta32x32);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texIndice);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lado, lado, 0, gl.RGBA, gl.UNSIGNED_BYTE, idxBytes);
+    if (ladoAtual !== lado) {
+      sharedCanvas.width = lado;
+      sharedCanvas.height = lado;
+      ladoAtual = lado;
+      gl.viewport(0, 0, lado, lado);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, lado, lado, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, lado, lado, gl.RGBA, gl.UNSIGNED_BYTE, idxBytes);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, texPaleta);
-    gl.texImage2D(
+    gl.texSubImage2D(
       gl.TEXTURE_2D,
       0,
-      gl.RGBA,
+      0,
+      0,
       PALETA_LARGURA,
       PALETA_ALTURA,
-      0,
       gl.RGBA,
       gl.UNSIGNED_BYTE,
       palBytes,
@@ -456,6 +482,12 @@ export function recolorirGPU(indiceRGBA, lado, paleta32x32, tintaRGB = TINTA_PAD
     );
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+      errosGpu += 1;
+      webglOk = false;
+      limparReferenciasGL();
+      return { pixels: recolorirCPU(indiceRGBA, lado, paleta32x32, tintaRGB), modo: 'cpu' };
+    }
     opsGpu += 1;
     return { origem: sharedCanvas, modo: 'webgl' };
   } catch {
@@ -488,7 +520,7 @@ export function getConfigGPU() {
   if (modoConfig !== 'cpu' && !tentouInit && typeof document !== 'undefined') garantirWebGL();
   return {
     modoConfig,
-    ativo: modoConfig !== 'cpu' && webglOk && gl !== null,
+    ativo: contextoAtivo(),
     webglOk,
     versaoGL,
   };
@@ -503,7 +535,7 @@ export function getStatsGPU() {
   if (modoConfig !== 'cpu' && !tentouInit && typeof document !== 'undefined') garantirWebGL();
   return {
     modoConfig,
-    ativo: modoConfig !== 'cpu' && webglOk && gl !== null,
+    ativo: contextoAtivo(),
     webglOk,
     versaoGL,
     opsGpu,

@@ -65,7 +65,7 @@ function agendarConversaoBitmap(k, canvas) {
 function processarFilaBitmap(deadline) {
   idleBitmapAgendado = false;
   let feitos = 0;
-  while (filaBitmap.length && feitos < 4 && (!deadline || deadline.timeRemaining() > 1)) {
+  while (filaBitmap.length && feitos < 4 && (!deadline || deadline.didTimeout || deadline.timeRemaining() > 1)) {
     const item = filaBitmap.shift();
     chavesBitmap.delete(item.k);
     if (quente.get(item.k) !== item.canvas && morno.get(item.k) !== item.canvas) continue;
@@ -94,7 +94,7 @@ function montarImediato(aparencia, eq, q, k) {
   const out = montarParaCanvas(aparencia, eq || {}, q);
   if (out.modo === 'webgl' && out.origem) {
     g.drawImage(out.origem, 0, 0);
-  } else {
+  } else if (out.pixels?.length === LADO * LADO * 4) {
     tmpImg ??= g.createImageData(LADO, LADO);
     tmpImg.data.set(out.pixels);
     g.putImageData(tmpImg, 0, 0);
@@ -108,7 +108,7 @@ function processarFilaBg(deadline) {
   idleBgAgendado = false;
   if (!pronto()) { filaBg.length = 0; chavesNaFila.clear(); return; }
   const inicio = performance.now();
-  while (filaBg.length && performance.now() - inicio < 3 && (!deadline || deadline.timeRemaining() > 1)) {
+  while (filaBg.length && performance.now() - inicio < 3 && (!deadline || deadline.didTimeout || deadline.timeRemaining() > 1)) {
     const item = filaBg.shift();
     chavesNaFila.delete(item.k);
     if (temEmCache(item.k)) continue;
