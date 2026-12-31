@@ -58,7 +58,11 @@ func TestOnda3CaronaEmGrupoFolegoESalaID(t *testing.T) {
 	exigir(t, len(m.Grupos.PertoNaSala(m.Grupos.De(carregador), Ponto{80, 80}, 0)) == 2, "PertoNaSala vazou sala")
 
 	// Carona parado (0 dano) é limitado ao rendimento do combatente (5%, sem bônus de descanso) e gasta fôlego.
-	exigir(t, ganhoCarona <= ganhoCarregador, "carona ganhou mais XP que carregador exausto:", ganhoCarona, ">", ganhoCarregador)
+	// parcial() arredonda estocasticamente entre floor e ceil (273*0,05 = 13,65 -> 13 ou 14), então validamos o teto exato de 5%.
+	xpGrupo := (float64(CRIATURAS["urso"].XP) * 1.4) / 2.0
+	tetoExausto := int(math.Ceil(xpGrupo * m.rendimento(carregador).XP))
+	exigir(t, ganhoCarregador <= tetoExausto && ganhoCarona <= tetoExausto && ganhoCarona <= ganhoCarregador+1,
+		"carona superou o teto exausto do carregador:", ganhoCarona, "carregador:", ganhoCarregador, "teto:", tetoExausto)
 	exigir(t, m.folego(carona).Gasto > 0, "carona parado deveria gastar fôlego ao receber XP do grupo")
 
 	// Em co-op real (parceiro na mesma sala causando metade do dano), o parceiro cheio preserva seu próprio rendimento (100%).
