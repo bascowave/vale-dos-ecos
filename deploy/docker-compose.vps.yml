@@ -10,11 +10,14 @@
 #
 # Já tem jogadores num SQLite? Importe ANTES de subir o jogo (README, "Trazer os jogadores do SQLite").
 
+# Logs via systemd-journald. Na VPS, configure Storage=persistent, SystemMaxUse e
+# MaxRetentionSec em /etc/systemd/journald.conf para manter >= 7 dias de histórico.
+# Após recriar o container, `docker logs` mostra o atual e `journalctl CONTAINER_NAME=<nome>`
+# lê os anteriores. Em produção (Dokploy), aplique junto de um deploy combinado.
 x-logging: &default-logging
-  driver: json-file
+  driver: journald
   options:
-    max-size: "50m"
-    max-file: "5"
+    tag: "{{.Name}}"
 
 services:
   postgres:
