@@ -54,8 +54,8 @@ globalThis.fetch = async (url) => {
 };
 
 const { OPCOES } = await import('../web/aparencia.js');
-const { QUADROS, carregar, desenharArmaGrandeProcedural, montar } = await import('../web/corpo.js');
-const { CICLOS } = await import('../web/personagem.js');
+const { carregar, desenharArmaGrandeProcedural, montar } = await import('../web/corpo.js');
+const { poseDe } = await import('../web/personagem.js');
 
 const D = carregar(binRaw.buffer.slice(binRaw.byteOffset, binRaw.byteOffset + binRaw.byteLength));
 assert.ok(D && D.quadros.length > 0, 'pessoa.bin deve carregar');
@@ -221,9 +221,15 @@ const contarDiff = (a, b) => {
   }
   return n;
 };
-for (const cicloNome of ['combate_parado', 'comemorar']) {
-  const ciclo = CICLOS[cicloNome];
-  const quadrosUnicos = [...new Set(ciclo.seq.map(i => QUADROS[ciclo.base][i]))];
+const temposPose = [0, 120, 150, 240, 300, 450, 600, 750];
+for (const [cicloNome, opts] of [['combate_parado', { emCombate: true }], ['comemorar', { comemorando: true }]]) {
+  const quadrosUnicos = new Set();
+  for (const t of temposPose) {
+    const pose = poseDe(t, opts);
+    assert.equal(pose.mov, cicloNome, `poseDe(${t}, ${JSON.stringify(opts)}) deveria retornar mov=${cicloNome}`);
+    quadrosUnicos.add(pose.q);
+  }
+  assert.ok(quadrosUnicos.size >= 1, `${cicloNome}: poseDe não retornou quadros`);
   for (const corpo of [0, 1]) {
     for (let cabelo = 0; cabelo < OPCOES.cabelo.length; cabelo++) {
       const ap = [corpo, 3, cabelo, 2, 0, 0, 0, 1, 0];
@@ -249,7 +255,7 @@ const fakeCtx = {
   scale() {},
   drawImage() { desenhou++; },
 };
-for (const p of [0.05, 0.13, 0.78, 0.95]) {
+for (const p of [0.05, 0.13, 0.70, 0.78, 0.95]) {
   desenhou = 0;
   desenharArmaGrandeProcedural(fakeCtx, 'espada_estelar', { mov: 'golpe', progressoGolpe: p }, 0, 0, 2);
   assert.equal(desenhou, 0, `arco não deveria desenhar em p=${p}`);
@@ -259,4 +265,14 @@ desenhou = 0;
 desenharArmaGrandeProcedural(fakeCtx, 'espada_estelar', { mov: 'golpe', progressoGolpe: 0.45 }, 0, 0, 2);
 assert.equal(desenhou, 1, 'arco deveria desenhar em p=0.45 via 1 drawImage cacheado');
 
-console.log('test_personagem.mjs: OK (paridade 0/255, espadas >= 15 px em combate_parado/comemorar, janela do arco)');
+// Verifica diretamente via poseDe(1000, { golpe: ms }).
+for (const ms of [20, 260, 280, 320]) {
+  desenhou = 0;
+  desenharArmaGrandeProcedural(fakeCtx, 'espada_estelar', poseDe(1000, { golpe: ms }), 0, 0, 2);
+  assert.equal(desenhou, 0, `arco não deveria desenhar em golpe=${ms}ms`);
+}
+desenhou = 0;
+desenharArmaGrandeProcedural(fakeCtx, 'espada_estelar', poseDe(1000, { golpe: 120 }), 0, 0, 2);
+assert.equal(desenhou, 1, 'arco deveria desenhar em golpe=120ms via 1 drawImage cacheado');
+
+console.log('test_personagem.mjs: OK (paridade 0/255, espadas >= 15 px em poseDe combate_parado/comemorar, janela do arco <= 252ms)');

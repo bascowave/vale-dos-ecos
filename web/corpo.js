@@ -358,10 +358,10 @@ export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = fals
   const cfg = ARMAS_GRANDES[arma];
   const rawP = typeof pose?.progressoGolpe === 'number' && Number.isFinite(pose.progressoGolpe) ? pose.progressoGolpe : 0.5;
   const p = Math.max(0, Math.min(1, rawP));
-  if (p < 0.14 || p >= 0.78) return; // fora de q=12..13 a mão recolhe: sem arco fantasma solto
+  if (p < 0.14 || p >= 0.70) return; // fora de 50..252 ms (q=12..13) a mão recolhe: sem arco fantasma solto
 
-  const u = (p - 0.14) / 0.64;
-  const env = u < 0.12 ? 0.5 + (u / 0.12) * 0.5 : u > 0.70 ? Math.max(0, (1 - u) / 0.30) : 1;
+  const u = (p - 0.14) / 0.56;
+  const env = u < 0.12 ? 0.5 + (u / 0.12) * 0.5 : u > 0.65 ? Math.max(0, (1 - u) / 0.35) : 1;
   if (env <= 0) return;
 
   const brilho = corDetalheHex || cfg.corBrilho;
