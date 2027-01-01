@@ -1,5 +1,7 @@
 # Auditoria Final de Segurança — Trilha de Autenticação (Sprint 4)
 
+> **Status histórico (01/01/2027):** relatório pontual de 29/12/2026 referente às Sprints 1–4 da trilha de autenticação (quando `github.com/jackc/pgx/v5` foi elevado para `v5.9.2`; hoje o módulo está em `v5.14.1` sobre Go 1.27). Os achados e o checklist permanecem válidos para aquela base; entregas posteriores incluíram o endurecimento **Hardening Ondas 1–3** (`#116`, `#134`, `#142`) e o envio de e-mail via **Brevo HTTP v3** com fallback Resend/SMTP (`#141`, `internal/transporte/email.go`). Veja o procedimento operacional vigente em [IMPLANTACAO-LOGIN.md](IMPLANTACAO-LOGIN.md) e o histórico completo em [../CHANGELOG.md](../CHANGELOG.md). O texto original abaixo é preservado como registro histórico.
+
 Data: 29/12/2026  
 Escopo: Sprints 1 a 4 da trilha de autenticação e segurança do **Vale dos Ecos** (`bascowave/vale-dos-ecos`), cobrindo dependências Go, cabeçalhos HTTP (incluindo espelhamento no Cloudflare Pages), CSRF/cookies, limites de taxa, gestão de sessões/dispositivos, trilha de segurança completa, rotação de chaves e integração Sign in with Apple.
 

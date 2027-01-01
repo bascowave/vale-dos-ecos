@@ -1,5 +1,7 @@
 # Proposta: mercado, profissões e árvore de habilidades
 
+> **Status histórico (01/01/2027):** estudo de 24/12/2026 da fase pré-Go (cita `src/conteudo.ts`, teto no nível `40` e `24` receitas). A **Etapa 1** (mercado com encomendas e moradores fabricantes) foi implementada e endurecida posteriormente em **Go 1.27** (`internal/jogo/mercado.go` e `internal/jogo/conteudo.go`, com `MERCADO_SOMA_MINIMA=12`, faixas de preço e limites por janela/dia nos PRs `#106`, `#110` e `#142`); as **Etapas 2 e 3** (profissões e árvore de habilidades) permanecem como **propostas não implementadas**. O jogo atual opera com teto no **nível 50**, **88 itens**, **46 receitas**, **41 capítulos** e **26 desafios**. Veja as regras econômicas vigentes em [PROPOSTA-FOLEGO.md](PROPOSTA-FOLEGO.md) e os próximos passos em [ROTEIRO.md](ROTEIRO.md). O texto original abaixo é preservado como registro histórico.
+
 Estudo de 24/12/2026. **Etapa 1 implementada** no mesmo dia; as etapas 2 e 3 ainda são proposta. A seção "O problema de hoje" descreve o jogo antes da etapa 1.
 
 ## O problema de hoje

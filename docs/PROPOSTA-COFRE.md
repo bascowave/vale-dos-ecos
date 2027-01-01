@@ -11,11 +11,11 @@ Etapa 3 das masmorras, de 25/12/2026. Desligada por padrão: `MASMORRAS=1` abre 
 - **Prêmio:** ouro e experiência, mais 10% de experiência por outra pessoa no time. Não dá equipamento.
 - **Duração:** 4 a 6 minutos no nível mínimo.
 
-| Dificuldade | Combate | Ouro | Experiência | O que muda na luta |
-|---|---|---|---|---|
-| Normal | 16 | 600 | 3.000 | a luta descrita abaixo |
-| Difícil | 24 | 1.200 | 6.000 | 1,5 vez a vida, mais ataque, uma moeda a mais por vez, 15% menos espera |
-| Pesadelo | 34 | 2.400 | 12.000 | 2,1 vezes a vida, mais ataque, uma moeda a mais por vez, 30% menos espera |
+| Dificuldade | Combate | Chefe | Ouro | Experiência | O que muda na luta |
+|---|---|---|---|---|---|
+| Normal | 16 | 20 | 600 | 3.000 | a luta descrita abaixo |
+| Difícil | 24 | 28 | 1.200 | 6.000 | 1,5 vez a vida, mais ataque, uma moeda a mais por vez, 15% menos espera |
+| Pesadelo | 34 | 38 | 2.400 | 12.000 | 2,1 vezes a vida, mais ataque, uma moeda a mais por vez, 30% menos espera |
 
 ## Quem é ela
 
@@ -54,4 +54,4 @@ Para medir de novo: `COVIL_QUAL=cofre COVIL_MEDIR=20 go test ./internal/jogo -ru
 
 - `internal/jogo/cofre.go`: a luta. `covil.go` guarda o que é comum às chefes, e `masmorra.go`, a lista `MASMORRAS` com entrada, dificuldades e prêmio de cada uma.
 - `web/covil.js`: tela das masmorras.
-- `arte/cofre/contadora.mjs` desenha a chefe; `python arte/cofre/montar.py` gera a folha do jogo.
+- `arte/cofre/contadora.mjs` desenha a chefe; `python3 arte/cofre/montar.py` gera a folha do jogo.

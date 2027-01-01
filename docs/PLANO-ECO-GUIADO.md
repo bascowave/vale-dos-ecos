@@ -1,5 +1,7 @@
 # Plano técnico: jornada guiada pelo Eco
 
+> **Status histórico (01/01/2027):** plano da base `107f9d6` entregue no PR `#129` (Eco guiado) e aprimorado nos PRs `#148`–`#156` (continuidade após reinício e guarda defensiva). Todos os módulos citados abaixo estão ativos no código atual (`internal/jogo/sessao.go`, `internal/jogo/jornada.go`, `internal/jogo/previa.go`, `internal/jogo/objetivos.go`, `internal/jogo/progresso.go`, `web/jornada.js`, `web/evolucao.js`, `web/planos.js`, `web/comparar.js`, além de `web/embed.go` e `PUBLICOS` em `internal/transporte/servidor.go`), no estado vigente em Go 1.27, VEP-v2.2, nível 50 e 41 capítulos. Veja também [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) e [ROTEIRO.md](ROTEIRO.md). O texto original abaixo é preservado como registro histórico.
+
 Primeiro pacote do benchmark com o Alvorada. Objetivo: a experiência inteira funciona sem IA externa, e o agente por MCP continua opcional. Do Alvorada vem só a ideia de UX (objetivo guiado, painel de rendimento, comparação de peças); nenhum texto, arte ou código.
 
 **Base:** commit `107f9d6` (`origin/main`).

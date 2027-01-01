@@ -1,5 +1,7 @@
 # ADR 001: login e criptografia
 
+> **Status histórico (01/01/2027):** registro original de 24/12/2026 redigido na fase pré-Go (cita `src/cripto.ts`, `node:crypto`, `npm run check` e concorrência "dois por vez"). Após a migração para **Go 1.27** (`internal/jogo/cripto.go` e `internal/transporte/acesso.go`), o servidor adotou `ARGON_CONCORRENCIA=1` por padrão (configurável de `1` a `4`, fila de `40`), **MFA TOTP** cifrado em cofre AES-256-GCM (`MFA_ENCRYPTION_KEYS` / `MFA_ENCRYPTION_ACTIVE`), verificação **HIBP** (`HIBP_ATIVO`), **Google OIDC**, **Sign in with Apple** (`internal/transporte/apple.go`) e envio transacional de e-mail (`internal/transporte/email.go`). Veja o estado operacional vigente em [IMPLANTACAO-LOGIN.md](IMPLANTACAO-LOGIN.md) e a auditoria posterior em [AUDITORIA-SEGURANCA-AUTH.md](AUDITORIA-SEGURANCA-AUTH.md). O texto original abaixo é preservado como registro histórico.
+
 24/12/2026 · aceito para teste, ainda não implantado
 
 ## Contexto

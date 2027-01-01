@@ -8,7 +8,7 @@ Aprovado em 26/12/2026 e já no jogo: `web/introducao.js` toca os quadros e `web
 - **Duração:** 33 segundos e meio. O botão "Pular", Esc, Enter ou Espaço encerram; um toque na imagem ou a seta para a direita passa ao próximo quadro.
 - **Quando toca:** uma vez, logo depois de criar o personagem. Quem só entra na conta não vê.
 - **Para rever:** um link na tela inicial, ao lado de "Ler a história do vale".
-- **O que conta:** só a camada 1 de [Quem sabe o quê](HISTORIA.md#quem-sabe-o-quê). Toada, o Sino, as Sete Noites pelo nome, Quitéria e o rei ficam para quem jogar.
+- **O que conta:** só a camada 1 de [A história do Vale dos Ecos](HISTORIA-PUBLICA.md). Toada, o Sino, as Sete Noites pelo nome, Quitéria e o rei ficam para quem jogar.
 
 ## Os quadros
 
@@ -63,7 +63,7 @@ Aprovado em 26/12/2026 e já no jogo: `web/introducao.js` toca os quadros e `web
 - **Cores:** as da paleta do [design system](DESIGN-SYSTEM.md). O verde-água aparece só nos ecos, para o jogador já chegar sabendo ler essa cor.
 - **Luz:** amanhecer, noite, fogo, dia claro e, por fim, a luz do próprio jogo.
 - **Passagens:** escurecer entre os quadros. Entre o 2 e o 3 o corte é seco, porque a rua é a mesma.
-- **Som:** nenhum, porque o jogo ainda não tem. O ritmo precisa funcionar em silêncio.
+- **Som:** a introdução permanece em silêncio — o ritmo precisa funcionar sem áudio (hoje o jogo já conta com 32 SFX e 4 trilhas procedurais Web Audio em `web/audio.js` e `web/musica.js`).
 
 ## Cuidados
 

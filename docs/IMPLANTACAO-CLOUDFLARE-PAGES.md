@@ -5,7 +5,7 @@ Este guia descreve como publicar a pasta `web/` no **Cloudflare Pages** mantendo
 ## 1. Arquitetura na mesma origem
 
 - **Domínio público (Cloudflare Pages):** `https://valedosecos.com` — entrega HTML, JS, CSS, fontes, sprites e `/arte/pessoa.bin` direto pela CDN sem invocar Functions.
-- **Domínio de origem (Dokploy/Traefik):** `https://origem.valedosecos.com` — recebe apenas as rotas dinâmicas encaminhadas pelo `_worker.js` do Pages (`/ws`, `/api/*`, `/auth/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, `/codigo`, `/wiki.json`, `/mercado.json`, `/dados.<ver>.json`, `/mapa.<ver>.bin`).
+- **Domínio de origem (Dokploy/Traefik):** `https://origem.valedosecos.com` — recebe apenas as rotas dinâmicas encaminhadas pelo `_worker.js` do Pages (`/ws`, `/api/*`, `/auth/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, `/codigo`, `/wiki.json`, `/mercado.json`, `/dados.<ver>.json`, `/mapa.<ver>.bin`, `/mapa-blocos.<ver>.bin`).
 
 Como o navegador fala apenas com o domínio público do Pages:
 
@@ -73,25 +73,15 @@ Quando `PROXY_SEGREDO` está definido, o servidor Go valida `X-Vale-Proxy-Segred
 - Não habilite middleware de compressão HTTP em `/ws` nem sobre `/arte/pessoa.bin`.
 - Restrinja o acesso direto a `origem.valedosecos.com` fora da borda da Cloudflare (por exemplo, liberando apenas as faixas de IP da Cloudflare no firewall da VPS, usando Cloudflare Tunnel `cloudflared`, ou exigindo o cabeçalho `X-Vale-Proxy-Segredo` no Traefik).
 
-## 5. Integração no workflow do GitHub Actions (PR #100)
+## 5. Integração no workflow do GitHub Actions (`.github/workflows/pages.yml`)
 
-No workflow `.github/workflows/pages.yml`, monte o pacote antes do `wrangler pages deploy` e evite publicar o frontend novo automaticamente antes de o backend Go atualizar no Dokploy (use disparo manual `workflow_dispatch` ou acione/aguarde o deploy do Dokploy e valide `/api/estado` antes do upload):
+O workflow [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) já automatiza toda a sequência segura após o sucesso do workflow **Testes** na `main` (ou por disparo manual `workflow_dispatch`):
 
-```yaml
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-
-      - name: Montar pacote Cloudflare Pages
-        run: node deploy/cloudflare-pages/montar.mjs dist/cloudflare-pages
-
-      - name: Publicar no Cloudflare Pages
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist/cloudflare-pages --project-name=vale-dos-ecos --branch=main
-```
+1. valida o worker (`node deploy/cloudflare-pages/test_worker.mjs`);
+2. monta o pacote versionado (`node deploy/cloudflare-pages/montar.mjs dist/cloudflare-pages`);
+3. aciona o webhook de deploy do backend Go no Dokploy (`DOKPLOY_DEPLOY_WEBHOOK`);
+4. aguarda a origem já servir a mesma versão (`node deploy/cloudflare-pages/conferir_origem.mjs dist/cloudflare-pages https://origem.valedosecos.com 720`), evitando publicar frontend incompatível se o build do backend falhar;
+5. publica no Cloudflare Pages (`wrangler-action@v3`) e valida HTTP `200` em `/`, `/api/estado`, `/wiki`, `/excluir-conta` e `/arte/pessoa.bin`.
 
 ## 6. Observação de escala (plano gratuito do Pages Functions)
 

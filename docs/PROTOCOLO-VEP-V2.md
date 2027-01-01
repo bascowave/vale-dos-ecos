@@ -21,7 +21,7 @@ O **VEP-v2** adota um desenho **híbrido**:
 |---|---|---|
 | **Hot-path** (`OP_TICK`, `OP_KEYFRAME`, controle) | Binário compacto sem esquema externo (uvarint, bitmasks, interning de catálogo, nibbles) | Elimina repetição de chaves JSON e strings em 100% dos ticks (`-96,85%` de bytes L7 vs `vale-v1`, `2,8×` menos CPU no servidor). |
 | **Cold-path** (`OP_JSON_COLD`: mercado, perfil, wiki, `eu_cold`, `chats`, grupo estrutural, eventos, covil) | UTF-8 JSON com `deflate-raw` stateless seletivo (`>= 1024 B`) | Evolução aditiva trivial para painéis de UI, sem acoplamento binário e sem overhead em mensagens raras. |
-| **Mundo estático** (`/dados.<ver>.json` + `/mapa.<ver>.bin`) | HTTP imutável (`max-age=31536000, immutable`) + `localStorage` por `mundoHash` | Retira o mapa e as tabelas do handshake WebSocket; o chão usa 4 bits por casa (`2` tiles/byte). |
+| **Mundo estático** (`/dados.<ver>.json` + `/mapa.<ver>.bin` + `/mapa-blocos.<ver>.bin`) | HTTP imutável (`max-age=31536000, immutable`) + `localStorage` por `mundoHash` | Retira o mapa e as tabelas do handshake WebSocket; o chão usa 4 bits por casa (`2` tiles/byte) e blocos sob demanda (`web/blocos_mapa.js`) reduzem o download inicial. |
 
 **Por que não Protobuf / FlatBuffers / MessagePack?**
 - Protobuf e FlatBuffers exigem pipeline de codegen/bundler no frontend, quebrando o princípio do projeto de zero bundler/zero dependências em `web/` e stdlib pura em `internal/protocolo/`.
@@ -197,10 +197,11 @@ O estado pessoal `eu` é dividido entre dados de alta frequência (binários) e 
 - No primeiro ingresso (`entrar`), envia o retrato completo (`euColdInicialBytes`).
 - Nos ticks seguintes, envia **apenas os subcampos frios sujos** (`euColdParcialBytes`): `contratos`/`renova`, `quadros`, `cofre`, `grimorio`, `instintos`, `plano`/`pensamento`, `dicas`, `primeiros`, `aparencia`, `equipado`/`ataque`/`defesa`, `folego`, além de `venda` e `conserto` deduplicados contra o último valor enviado (`ultimoVenda`/`ultimoConserto`) para evitar frames redundantes.
 
-### 5.3 Hidratação Estática (`/dados.<ver>.json` e `/mapa.<ver>.bin`) e Batching de `chats`
+### 5.3 Hidratação Estática (`/dados.<ver>.json`, `/mapa.<ver>.bin` e `/mapa-blocos.<ver>.bin`) e Batching de `chats`
 
-- **Ativos imutáveis do mundo:** `OP_HELLO_S` informa `versao`, `mundoHash`, `dadosUrl` (`/dados.<ver>.json`) e `mapaUrl` (`/mapa.<ver>.bin`). Ambos são pré-gerados no boot e servidos com `Cache-Control: public, max-age=31536000, immutable` e `ETag` SHA-256.
-- **Mapa 4-bit:** cada byte de `/mapa.<ver>.bin` empacota dois tiles (`0..13`): `byte[k] = (chao[2k] & 0x0F) | ((chao[2k+1] & 0x0F) << 4)`. O cliente desempacota em `Uint8Array(lado * lado)` clampando tiles `> 13` para `0`.
+- **Ativos imutáveis do mundo:** `OP_HELLO_S` informa `versao`, `mundoHash`, `dadosUrl` (`/dados.<ver>.json`), `mapaUrl` (`/mapa.<ver>.bin`) e `mapaBlocosUrl` (`/mapa-blocos.<ver>.bin`). São pré-gerados no boot e servidos com `Cache-Control: public, max-age=31536000, immutable` e `ETag` SHA-256.
+- **Mapa 4-bit:** cada byte de `/mapa.<ver>.bin` empacota dois tiles (`0..14`, cobrindo até `Fenda=14`): `byte[k] = (chao[2k] & 0x0F) | ((chao[2k+1] & 0x0F) << 4)`. O cliente desempacota em `Uint8Array(lado * lado)` clampando tiles `> 14` para `0` (`CHAO_MAX_TILE = 14`).
+- **Blocos sob demanda (`/mapa-blocos.<ver>.bin`):** `web/blocos_mapa.js` solicita blocos de `16 × 16` casas (`TamanhoBlocoMapa = 16`, lotes de até `24` blocos) com cache LRU (`LIMITE_LRU_BLOCOS = 48`). Cada pacote começa com `[versao:u8=1][tamBloco:u8][count:u16_le]`, seguido por `[bx:u8][by:u8][z:u8][flags:u8]` + tiles empacotados em 4 bits.
 - **Cache em 3 camadas no cliente:** (1) memória da aba (`mundoMemoria`), (2) `localStorage` chaveado por `vale_mundo_<mundoHash>` (validando `versao`, `eventosAtivo`, `covilAtivo`, `folegoAtivo` e `conquistas`), (3) `fetch` paralelo de `/dados.<ver>.json` + `/mapa.<ver>.bin`.
 - **Grupo:** o retrato completo (`{"t":"grupo"}`, em `OP_JSON_COLD`) só vai a quem teve membros, liderança ou convites mudados, conferidos a cada `grupoCada = 8` quadros por `chaveGrupo`. Vida, posição e presença dos membros vão em `SEC_GRUPO_VITALS`, só para quem é do grupo.
 - **Guia e sessão:** `{"t":"jornada"}` e `{"t":"sessao"}` são JSON frio, enviados só quando mudam e nunca a uma aba oculta (`jornada` recalculada no máximo a cada 40 quadros; `sessao` enviada no máximo a cada 60). `{"t":"previa"}` e `{"t":"licoes"}` só respondem a um pedido do cliente.

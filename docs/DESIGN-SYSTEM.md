@@ -18,7 +18,9 @@ Interface escura e quente, em roxo-ameixa, sobre um mundo de pixel art. Duas cor
 - **Sobre `humano` e `eco`** o texto é sempre `tinta`.
 - **No mundo**: `sinal-`, `rotulo-`, `balao-`, `barra-` e `ponto-` são desenhados no canvas.
 - **`chao-`** é o terreno, sempre em sombra, base e luz. **`arte-`** é a paleta de cenário e itens. **`obra-`** é a das construções.
-- **`pele-`, `cabelo-`, `olhos-`, `roupa-` e `calca-`** são as opções do criador de personagem.
+- **`pele-`, `cabelo-`, `olhos-`, `roupa-`, `calca-` e `detalhe-`** são as opções do criador de personagem (10 campos empacotados em 5 bytes no `vep-v2.2`, incluindo tingimento duplo com `corDetalhe`, botão *Manter cores*, apelidos e link compartilhável `#visual=...`).
+
+> **Atualização (01/01/2027):** os novos módulos e componentes de interface já estão integrados no cliente — portal de entrada pública com passeio ao vivo (`web/vitrine.js`, `#133`), Eco guiado (`web/jornada.js`, `web/evolucao.js`, `web/planos.js`, `web/comparar.js`, `#evolucao`, `#objetivo`, `#painel-pe`, `#129`), barra de fôlego na ficha (`#f-folego`), recoloração GPU WebGL (`web/gpu_paleta.js`, `#137`), mapa em blocos sob demanda (`web/blocos_mapa.js`, `#138`) e medidor de desempenho `?debug=true` (`web/medidor.js`, `#137`).
 
 O jogo só tem tema escuro.
 
@@ -87,7 +89,7 @@ O agente se chama **Eco**. O mundo é **o vale**, em minúscula.
 
 ## Lugares
 
-- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora têm a sua as Ruínas de Cinza, o Abrigo da Neve, onde o mundo é azul e só a porta aberta é quente, e a Ladeira, com pó de pedra na luz das lamparinas. Na Porteira, a luz é dourada e caem folhas do Pinheiral. No Pouso Seco, a bruma do brejo chega pelo oeste e some para quem entregou o recado. Na Grota, a bruma fica só na borda da tela e o meio, onde se luta, continua limpo. Nos Picos, a neve corre de lado e o vento amansa para quem levou a manta. No Brejo, a névoa abre para quem entregou o recado e ficam só os vaga-lumes. No Acampamento é sempre fim de tarde, e a única fogueira acesa muda de lugar a cada noite do vale. As Minas são escuras, e nelas as tochas valem de dia. O Lago Espelho é claro e parado, e o reflexo de quem chega à margem se atrasa (`web/reflexo.js`). No Prado, o sol mostra os sulcos retos das lavouras antigas sob a relva, e o trigo novo do Moinho nasce fora de fila.
+- **Um lugar, uma luz, uma marca.** Cada região deve ter luz própria e uma peça que só existe nela. A luz fica em `web/atmosfera.js`. Por ora têm a sua as Ruínas de Cinza, o Abrigo da Neve, onde o mundo é azul e só a porta aberta é quente, e a Ladeira, com pó de pedra na luz das lamparinas. Na Porteira, a luz é dourada e caem folhas do Pinheiral. No Pouso Seco, a bruma do brejo chega pelo oeste e some para quem entregou o recado. Na Grota, a bruma fica só na borda da tela e o meio, onde se luta, continua limpo. Nos Picos, a neve corre de lado e o vento amansa para quem levou a manta. No Brejo, a névoa abre para quem entregou o recado e ficam só os vaga-lumes. No Acampamento é sempre fim de tarde, e a única fogueira acesa muda de lugar a cada noite do vale. As Minas são escuras, e nelas as tochas valem de dia. O Lago Espelho é claro e parado, e o reflexo de quem chega à margem se atrasa (`web/reflexo.js`). No Prado, o sol mostra os sulcos retos das lavouras antigas sob a relva, e o trigo novo do Moinho nasce fora de fila. Na **Fenda do Sino**, o basalto vitrificado tinge o ar de roxo-âmbar (`ressonancia`) com centelhas que sobem devagar sem tapar a luta; na **Fundição Velha**, fagulhas quentes sobem diante da pousada dos ferreiros.
 - **A mão e a repetição.** O que a vila fez é torto, remendado e quente, como a torre da Atalaia. O que a cidade antiga fez é reto, repetido e frio, como as fachadas das ruínas, todas iguais de propósito.
 - **O ar nunca esconde perigo.** Névoa, cinza e neve não podem tapar um inimigo nem um golpe anunciado.
 - **A história deixa marca.** O que muda com o progresso de cada pessoa é só desenho: o sino na capela, as pedras da Atalaia, as botas e os sinos do Abrigo, e as lamparinas, o pão e a galeria escorada da Ladeira, e a porteira nova, as mudas os lobos da Porteira, e a janela forrada e a lata do Pouso Seco.
@@ -196,6 +198,7 @@ Coluna que mostra quem está jogando, e o componente mais importante do jogo.
 - A cor nunca vem sozinha: `#c-quem` escreve "Você", "Sua rotina" ou "Seu agente de IA".
 - O botão principal fica sempre no mesmo lugar: "Parar", "Assumir", "Devolver" ou "Retomar". Antes dele, `#c-segundo` traz a saída com calma: "Pausar" (vai a um lugar seguro), "Continuar" (desiste da pausa) ou "Encerrar" (com o plano já em pausa).
 - Passos: riscado para feito, `alto` com negrito para o atual e `fraco` para os próximos.
+- **Fôlego e Eco guiado na lateral (`#lado`):** `#f-folego` mostra o fôlego diário e as vitórias cheias logo abaixo da ficha; `#evolucao` (`web/evolucao.js`) exibe o rendimento da sessão com atalho para Perícias; `#objetivo` (`web/jornada.js`) traz o cartão do próximo objetivo com cantoneiras em `humano`. No painel do Eco, `#painel-pe` fixa o resumo e os botões de confirmação da prévia (`web/planos.js`).
 
 ### Aviso
 
@@ -240,7 +243,7 @@ Troca de conteúdo dentro de um painel, com um traço de 3px sob a aba atual.
 
 ## Tabela de cores
 
-São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar uma cor no jogo, mude aqui também.
+São **245 cores** no código atual (alinhadas a [imagens/paleta.svg](imagens/paleta.svg), incluindo os 3 tons `chao-fenda-*` de `web/mapa_arte.js`/`web/pintura.js` e os 10 tons `detalhe-*` de `web/aparencia.js`). Se mudar uma cor no jogo, mude aqui também.
 
 ![Paleta completa do Vale dos Ecos](imagens/paleta.svg)
 
@@ -313,7 +316,7 @@ São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar u
 </details>
 
 <details>
-<summary>Terreno (40)</summary>
+<summary>Terreno (43)</summary>
 
 | Nome | Valor | Uso |
 | --- | --- | --- |
@@ -357,6 +360,9 @@ São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar u
 | `chao-neve-sombra` | `#cddbe6` | Neve, manchas escuras do ruído. |
 | `chao-neve-base` | `#e2ecf3` | Neve, tom principal; também é a cor no minimapa. |
 | `chao-neve-luz` | `#f6fafc` | Neve, manchas claras do ruído. |
+| `chao-fenda-sombra` | `#43344f` | Fenda do Sino (basalto vitrificado), manchas escuras do ruído. |
+| `chao-fenda-base` | `#544162` | Fenda do Sino (basalto vitrificado), tom principal; também é a cor no minimapa. |
+| `chao-fenda-luz` | `#6d5377` | Fenda do Sino (basalto vitrificado), manchas claras do ruído. |
 
 </details>
 
@@ -475,7 +481,7 @@ São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar u
 </details>
 
 <details>
-<summary>Criador de personagem (42)</summary>
+<summary>Criador de personagem (52)</summary>
 
 | Nome | Valor | Uso |
 | --- | --- | --- |
@@ -521,6 +527,16 @@ São 232 cores, copiadas do código em 25/12/2026 (commit `c82f8e8`). Se mudar u
 | `calca-couro` | `#8a6a48` | Calça: opção "Couro" do criador de personagem. |
 | `calca-musgo` | `#55604a` | Calça: opção "Musgo" do criador de personagem. |
 | `calca-preto` | `#3a3145` | Calça: opção "Preto" do criador de personagem. |
+| `detalhe-ouro` | `#f2b63d` | Detalhe (`corDetalhe`): opção "Ouro" do criador de personagem. |
+| `detalhe-carmim` | `#c8503f` | Detalhe (`corDetalhe`): opção "Carmim" do criador de personagem. |
+| `detalhe-prata` | `#cfd8e3` | Detalhe (`corDetalhe`): opção "Prata" do criador de personagem. |
+| `detalhe-esmeralda` | `#4fb477` | Detalhe (`corDetalhe`): opção "Esmeralda" do criador de personagem. |
+| `detalhe-safira` | `#4a82d0` | Detalhe (`corDetalhe`): opção "Safira" do criador de personagem. |
+| `detalhe-ametista` | `#9b6bd8` | Detalhe (`corDetalhe`): opção "Ametista" do criador de personagem. |
+| `detalhe-cobre` | `#d98a4e` | Detalhe (`corDetalhe`): opção "Cobre" do criador de personagem. |
+| `detalhe-obsidiana` | `#3a3145` | Detalhe (`corDetalhe`): opção "Obsidiana" do criador de personagem. |
+| `detalhe-marfim` | `#f5ecd8` | Detalhe (`corDetalhe`): opção "Marfim" do criador de personagem. |
+| `detalhe-turquesa` | `#52c7b8` | Detalhe (`corDetalhe`): opção "Turquesa" do criador de personagem. |
 
 </details>
 
@@ -623,7 +639,7 @@ Medidas fixas de componentes.
 | `icone` | `32px` | Ícone de 16 pixels em 2x. |
 | `icone-peq` | `16px` | Ícone em 1x, ao lado de preços. |
 | `painel` | `420px` | Largura do painel; o largo tem 640px. |
-| `lado` | `250px` | Coluna lateral; 190px em tela pequena. |
+| `lado` | `274px` | Coluna lateral (`#lado`); até `236px` em retrato estreito e `212px` em paisagem baixa. |
 
 ## O que falta aqui
 

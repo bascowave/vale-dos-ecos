@@ -9,15 +9,15 @@ Proposta de 25/12/2026. **As três dificuldades já estão no código**, desliga
 - **Uma sala por grupo:** quem entra primeiro abre a sala, escolhe o tamanho do time e começa a luta. O resto do grupo entra enquanto ela não começou. Todas as salas usam o mesmo canto do mapa, e uma não vê nem atinge a outra.
 - **Companheiros (bots):** ocupam as vagas livres do time, de 1 a 5 (o padrão é 3). Têm o nível médio das pessoas e o equipamento desse nível, desviam, comem, soltam quem está preso e quebram casulos. Não ganham prêmio, e não lutam se não houver nenhuma pessoa de pé.
 - **Cair:** não custa ouro. A pessoa acorda na entrada e, se o time vencer, recebe o prêmio do mesmo jeito. Quem sai por vontade própria não recebe.
-- **Prêmio:** uma peça sorteada no material da dificuldade (espada e cota com o triplo da chance de machado, picareta, vara e foice) e experiência, mais 10% por outra pessoa no time. É preciso ter causado 4% da vida da chefe.
-- **Limite:** 2 prêmios por dia somando todas as masmorras. O dia vira às 3 h de Brasília. Depois disso dá para lutar, sem prêmio.
+- **Prêmio:** no Normal e no Difícil, uma peça sorteada no material da dificuldade (espada e cota com o triplo da chance de machado, picareta, vara e foice) e experiência, mais 10% por outra pessoa no time. No **Pesadelo**, há **`50%` de chance de peça de estelita** e **`50%` de `4× barra_estelar` (no cofre) + `1.000` de ouro**. É preciso ter causado 4% da vida da chefe.
+- **Limite:** `2` prêmios por dia somando todas as masmorras (`PREMIOS_DE_MASMORRA = 2`). O dia vira às 3 h de Brasília. Depois disso dá para lutar, sem prêmio.
 - **Conquistas:** as quatro do Covil aparecem com a masmorra ligada.
 
-| Dificuldade | Combate | Prêmio | Experiência | O que muda na luta |
-|---|---|---|---|---|
-| Normal | 16 | ferro | 3.000 | a luta descrita abaixo |
-| Difícil | 24 | prata-lua | 6.000 | 1,7 vez a vida, mais ataque, uma raiz a mais por vez, 15% menos espera entre raízes e casulos |
-| Pesadelo | 34 | estelita | 12.000 | 2,5 vezes a vida, mais ataque, uma raiz a mais por vez, 30% menos espera |
+| Dificuldade | Combate | Chefe | Prêmio | Experiência | O que muda na luta |
+|---|---|---|---|---|---|
+| Normal | 16 | 20 | peça de ferro | 3.000 | a luta descrita abaixo |
+| Difícil | 24 | 28 | peça de prata-lua | 6.000 | 1,7 vez a vida, mais ataque, uma raiz a mais por vez, 15% menos espera entre raízes e casulos |
+| Pesadelo | 34 | 38 | `50%` peça de estelita / `50%` `4× barra_estelar` + `1.000` ouro | 12.000 | 2,5 vezes a vida, mais ataque, uma raiz a mais por vez, 30% menos espera |
 
 A segunda masmorra, o [Cofre das Cinzas](PROPOSTA-COFRE.md), dá ouro, e a terceira, a [Mina Congelada](PROPOSTA-MINA.md), recursos raros. As lascas e as duas peças exclusivas da proposta original ficaram de fora.
 

@@ -1,5 +1,7 @@
 # Benchmarks de Produção — VPS (2 vCPU / 12 GB RAM / 5 TB/mês)
 
+> **Status histórico (01/01/2027):** relatório de carga de 25/12/2026 (Round 1 `caf9798` vs Round 2 `09170e0`) medido com `vep-v2.0`, mapa `160×160` e PostgreSQL `18.7` de benchmark. A stack de produção atual em [../deploy/docker-compose.vps.yml](../deploy/docker-compose.vps.yml) utiliza **PostgreSQL 17** (`postgres:17-alpine`), e o jogo evoluiu para **Go 1.27**, **nível 50**, **41 capítulos**, **26 desafios**, mapa **`192×192`**, protocolo **`vep-v2.2`** e carregamento do mapa em blocos (`/mapa-blocos.<ver>.bin`, Fatias 1–4). Veja a especificação vigente do protocolo em [PROTOCOLO-VEP-V2.md](PROTOCOLO-VEP-V2.md) e os limites atuais em [ROTEIRO.md](ROTEIRO.md). O texto original abaixo é preservado como registro histórico.
+
 Registro reproduzível das medições de carga realistas do **Vale dos Ecos** com protocolo **VEP-v2**, agentes **MCP** e **PostgreSQL real**, comparando a rodada base (**Round 1**, commit `caf9798`) com a rodada final após otimizações de banco, salvamento assíncrono, batching de chat e integração dos PRs #19 (`FOLEGO=1`) e #20 (`Desafios`) (**Round 2**, commit `09170e0`).
 
 ---

@@ -51,7 +51,7 @@ internal/protocolo/     codec binário VEP-v2 em Go (stdlib pura)
   protocolo_test.go     testes unitários, geração/verificação de vetores de ouro
 
 internal/transporte/    camada HTTP, WebSocket, OAuth 2.1 e MCP
-  servidor.go           rotas HTTP, PUBLICOS, cache estático pré-comprimido, /dados.<ver>.json, /mapa.<ver>.bin, laço do tick
+  servidor.go           rotas HTTP, PUBLICOS, cache estático pré-comprimido, /dados.<ver>.json, /mapa.<ver>.bin, /mapa-blocos.<ver>.bin, laço do tick
   rede.go               pipeline 2 fases (CapturarQuadro -> TransmitirQuadro), VEP-v2 + fallback vale-v1, AOI, cadência adaptativa
   envio.go              escritor assíncrono G2 por socket (fila limitada, close-on-overflow)
   mcp.go                JSON-RPC 2.0 Streamable HTTP (/mcp), lote <= 10, gzip >= 1024 B, rate limit 240/min
@@ -70,25 +70,32 @@ web/                    cliente Canvas em ES Modules vanilla (embutido via //go:
   jogo.js               laço principal, entrada, câmera, cálculo de viewport AOI
   dom.js                helper seguro de DOM (textContent, zero HTML vindo de jogadores)
   paineis.js, pintura.js, animacao.js, aparencia.js, personagem.js, corpo.js,
+  gpu_paleta.js         recoloração GPU WebGL com LUT 32×32 (paridade exata + context loss)
+  blocos_mapa.js        mapa 192×192 em blocos sob demanda (/mapa-blocos.<ver>.bin) e lazy loading
+  medidor.js            medidor de desempenho in-game ativado via ?debug=true
+  audio.js, musica.js   SFX v4 stereo offline-baked e 4 trilhas procedurais Web Audio (zero MP3)
+  mapa_arte.js, entrada.js, porteira.js, reflexo.js, recuperar.js, seguranca.js, social.js, moderacao.js,
+  privacy.html, terms.html,
   criador.js, conquistas.js, eventos.js, agenda.js, covil.js, cena.js, introducao.js, vitrine.js, cenario.js, atmosfera.js,
   itens.js, construcoes.js, wiki.js, autorizar.js, sessao.js,
   jornada.js            cartão do próximo objetivo e aba Guia (o servidor escolhe em jornada.go; aqui só se mostra)
   planos.js             modelos, rascunho editável e prévia de plano; evolucao.js: painel da sessão; comparar.js: peça vestida × candidata
   excluir.js            excluir a conta: janela no Perfil e página /excluir-conta (excluir.html)
-  app.webmanifest       aplicativo instalável (PWA); ícones em arte/icone-*.png, gerados por arte/icone/gerar.py
+  app.webmanifest       aplicativo instalável (PWA); ícones em web/arte/icone-*.png, gerados por arte/icone/gerar.py
 
-deploy/                 stack pronta de produção VPS
-  docker-compose.vps.yml  PostgreSQL 17 + vale-dos-ecos + Caddy 2
+deploy/                 stack pronta de produção VPS + borda Cloudflare Pages
+  docker-compose.vps.yml  PostgreSQL 17 + vale-dos-ecos + Caddy 2 (logs em journald)
   postgresql.conf         tuning para 2 vCPU / 12 GB RAM / 100 GB NVMe
   Caddyfile               TLS 1.2/1.3, headers de segurança, proxy WebSocket sem dupla compressão
   backup-pg.sh            backup pg_dump -Fc verificado com pg_restore --list (7 diários + 4 semanais; envio opcional R2/age)
+  cloudflare-pages/       _worker.js (mesma origem + PROXY_SEGREDO), _routes.json, _headers, montar.mjs (?v= unificado), conferir_origem.mjs, test_worker.mjs
 ```
 
 ## 3. Regras e Invariantes do Protocolo VEP-v2 e Frontend
 
 Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md).
 
-1. **SSOT obrigatório:** `protocol/vep-v2.json` é a fonte única de verdade (`schema_id: "vep-v2.1"`, `schema_hash_algo: "fnv1a-32"`, subprotocolos `["vale-v2", "vale-v1"]`). Qualquer mudança no formato binário precisa atualizar simultaneamente `protocol/vep-v2.json`, `internal/protocolo/protocolo.go`, `web/protocolo.js` e `protocol/vectors.json`.
+1. **SSOT obrigatório:** `protocol/vep-v2.json` é a fonte única de verdade (`schema_id: "vep-v2.2"`, `schema_hash_algo: "fnv1a-32"`, subprotocolos `["vale-v2", "vale-v1"]`, 10 campos de aparência em 5 bytes com `corDetalhe`). Qualquer mudança no formato binário precisa atualizar simultaneamente `protocol/vep-v2.json`, `internal/protocolo/protocolo.go`, `web/protocolo.js` e `protocol/vectors.json`.
 2. **Paridade Go ↔ JS:** Toda alteração no codec precisa passar em `go test ./internal/protocolo/...` e `node protocol/test_parity.mjs` (10 vetores de ouro + `deflate-raw` + desafios + fuzz).
 3. **Zero bundler e zero BigInt no frontend:** `web/protocolo.js` e `web/rede.js` são ES Modules puros sem dependências externas e **sem `BigInt`** (aritmética unsigned 32-bit com `>>> 0` e `Math.imul`).
 4. **IDs canônicos na fronteira JS:** `web/rede.js` sempre reconstrói IDs de string canônicos (`j<n>`, `c<n>`, `r<n>`, `e<n>`, `s<n>`) antes de entregar ao resto do cliente.
@@ -139,7 +146,7 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
 5. **Endurecimento do MCP (`internal/transporte/mcp.go`):**
    - Lote JSON-RPC 2.0 limitado a no máximo `10` chamadas (`mcpMaxLote = 10`).
    - Respostas `>= 1024 B` comprimidas com gzip via `sync.Pool` (`mcpGzipMin = 1024`).
-   - Limite de taxa de `240` chamadas/minuto por conta; limpeza periódica de baldes/cursores (TTL `5 min`).
+   - Limite de taxa de `240` chamadas/minuto por conta; limpeza periódica de baldes (TTL `5 min`) e cursores (TTL `7 dias`).
    - Pré-validação de formato/tamanho do Bearer (`eco_`/`vat_`) antes do banco e limite por IP de `60` falhas `401` a cada 10 min (`429 Retry-After: 600`), que nunca barra quem tem chave válida.
    - `aguardar` espera fora de `m.mu`.
 6. **Chat global e batching VEP-v2:** Chat global tem balde suave (`chatGlobalMax = 3.0`, recarga `1 msg/s`; chat de grupo sem limite). Em `vale-v2`, falas são coalescidas por ciclo de flush num único `OP_JSON_COLD` `{"t":"chats","lista":[...]}` (até `64` pendentes por conexão).
@@ -150,10 +157,12 @@ O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/t
 
 1. **Job `testes` (Go + Node 24 + Bun, SQLite):**
    - `go vet ./...`
+   - `go run golang.org/x/vuln/cmd/govulncheck@latest ./...`
    - `go build ./...`
    - `go test -race -count=1` em todos os pacotes, menos `internal/jogo`
-   - `node protocol/test_parity.mjs` (V8, motor do Chrome)
-   - `bun protocol/test_parity.mjs` (JavaScriptCore, motor do Safari)
+   - `node protocol/test_parity.mjs` e `bun protocol/test_parity.mjs` (V8 + JavaScriptCore)
+   - `node deploy/cloudflare-pages/test_worker.mjs` e `bun deploy/cloudflare-pages/test_worker.mjs`
+   - `node scripts/test_personagem.mjs` e `bun scripts/test_personagem.mjs`
 2. **Job `jogo` (SQLite, 3 fatias paralelas):**
    - `bash .github/fatia-testes.sh <fatia> 3 -race -count=1 ./internal/jogo` (a lista vem do `go test -list`, então teste novo entra sozinho)
 3. **Job `postgres` (serviço `postgres:17-alpine`, 3 fatias paralelas):**
@@ -163,7 +172,9 @@ O pipeline oficial está em [`.github/workflows/testes.yml`](.github/workflows/t
 
 ## 7. Documentação Relacionada
 
+- [CHANGELOG.md](CHANGELOG.md) — histórico completo do projeto desde o primeiro commit (`6126cb3`) até a `main` atual.
 - [CLAUDE.md](CLAUDE.md) — resumo executivo e checklist rápido das invariantes.
+- [docs/IMPLANTACAO-CLOUDFLARE-PAGES.md](docs/IMPLANTACAO-CLOUDFLARE-PAGES.md) — frontend no Cloudflare Pages com `_worker.js` mesma origem e Dokploy/Traefik.
 - [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md) — especificação completa do protocolo VEP-v2, máquina de estados do cliente e guia de evolução de schema.
 - [docs/BENCHMARKS-VPS.md](docs/BENCHMARKS-VPS.md) — provas de desempenho com k6 + PostgreSQL real em 2 vCPU (Round 1 vs Round 2).
 - [docs/BACKUP-CLOUDFLARE-R2.md](docs/BACKUP-CLOUDFLARE-R2.md) — backup off-site no Cloudflare R2 (Dokploy, Bucket Lock, Lifecycle e `backup-pg.sh`).

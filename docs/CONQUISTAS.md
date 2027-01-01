@@ -1,6 +1,12 @@
 # Conquistas
 
-170 conquistas na primeira edição: 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), 8.435 pontos ao todo. Outras 10 ficam ocultas: 6 aparecem com os eventos ligados e 4 esperam a masmorra. Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
+O catálogo em `internal/jogo/conquistas.go` (`CONQUISTAS`) soma **188 entradas ao todo**:
+
+- **170 conquistas base (Edição 1 congelada):** 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), **8.435 pontos ao todo** (`42 + 39 + 8 + 39 + 21 + 12 + 3 + 6`).
+- **6 conquistas de eventos** (atrás de `EVENTOS=1`).
+- **12 conquistas de masmorras** (atrás de `MASMORRAS=1` — 4 por masmorra: 3 marcas de tentativa sem pontos + 9 com pontos).
+
+Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
 
 | Família | Conquistas | Conta |
 |---|---|---|
@@ -10,7 +16,7 @@
 | Ofício | 39 | itens feitos na bancada |
 | Perícias e patentes | 21 | níveis e soma |
 | Contratos e histórias | 12 | entregas, capítulos e quadros "Da casa" |
-| Exploração | 3 | 2 minutos em cada um dos 20 lugares, 380 quadrantes, trabalho nas 12 regiões |
+| Exploração | 3 | 2 minutos em cada um dos 20 lugares (`LUGARES_1=20`), 380 quadrantes, trabalho nas 12 regiões da edição 1 (`REGIOES_1=12`) |
 | Coleções | 6 | bestiário e natureza |
 
 Comprar, receber ou recolher do chão não conta. Moradores ficam de fora. Níveis, contratos, capítulos e confiança de antes valem, porque há prova; coletas, abates, chefes e visitas começam do zero.
@@ -42,7 +48,7 @@ Voltar para `0`, ou para uma versão sem conquistas, não apaga nada: a tabela `
 
 ## Eventos
 
-Com `CONQUISTAS=1` e `EVENTOS=1` aparecem mais 6 conquistas: 3 do Lobo Alfa e 3 da Invasão do Prado (176 ao todo). As chaves são independentes, e as duas vêm desligadas.
+Com `CONQUISTAS=1` e `EVENTOS=1` entram as **6 conquistas de eventos**: 3 do Lobo Alfa e 3 da Invasão do Prado (somando com as 170 da edição 1 dá 176; com as 12 de masmorras, o catálogo completo tem 188). As chaves são independentes, e vêm desligadas por padrão.
 
 - Conta a vitória com participação elegível, pela regra do motor de eventos. Derrota e participação abaixo do mínimo não contam. O modo vem das parcelas gravadas em `participacoes`.
 - `Eventos.aoTerminar` avisa depois que o resultado está gravado, e a conta é refeita a partir de `ocorrencias` e `participacoes`. Aviso repetido, queda ou reinício não somam de novo.
@@ -54,6 +60,13 @@ Com `CONQUISTAS=1` e `EVENTOS=1` aparecem mais 6 conquistas: 3 do Lobo Alfa e 3 
 
 Falta homologar com gente de verdade: os testes jogam os eventos com o motor real, mas com personagens fictícios.
 
-## Masmorra (pendente)
+## Masmorras
 
-As 4 conquistas de masmorra seguem ocultas: não há masmorra no jogo. O caminho será o mesmo, com `categoria = 'masmorra'` e `ligarOcorrencias(..., ['eventos', 'masmorras'])`. Tentar deixa uma marca sem pontos; a primeira conclusão é rara; contam até 2 por dia (UTC).
+As **3 masmorras** já estão implementadas atrás de `MASMORRAS=1` (**Covil das Raízes**, **Cofre das Cinzas** e **Mina Congelada**). O catálogo em `internal/jogo/conquistas.go` define **12 conquistas** com `ReqMasmorras` (4 por masmorra):
+
+- **Tentativa** (sem pontos): ir até o fim da masmorra com participação válida, mesmo perdendo (*Boca do Covil*, *Do lado de dentro*, *Fim da linha*).
+- **1ª conclusão** (rara, 35 pts): *Fundo do Covil*, *A conta fechou*, *Luz acesa*.
+- **10ª conclusão** (rara, 35 pts; valem até 2/dia): *Raiz por raiz*, *Prova dos nove*, *Turno da noite*.
+- **50ª conclusão** (épica, 100 pts; valem até 2/dia): *O que cresce no escuro*, *Tesouro de Toada*, *Quem volta da montanha*.
+
+> **Nota de expansão (`DEPOIS_DA_1`):** a **Edição 1 permanece congelada** em `LUGARES_1=20` e `REGIOES_1=12`, embora o mapa atual já conte com **14 regiões** (Vila do Eco + 13 regiões externas) e **8 vilarejos**. Em `internal/jogo/conquistas.go`, o mapa `DEPOIS_DA_1` já grava desde já os contadores das expansões — recursos intermediários (*aroeira*, *hulha*, *tucunaré*, *arnica*, aço) e conteúdos da **Fenda do Sino** / **Fundição Velha** / **Eco do Sino** (`coleta:arvore_sino`, `coleta:ecolita`, `coleta:cardume_eco`, `coleta:flor_eco`, peças `*_eco`, `abate:cao_cinza`, `abate:colosso_sino`, `vitoria:eco_sino`, `lugar:fenda`, `lugar:fundicao_velha`, `regiao:fenda`) — preservando a integridade do catálogo sem quebrar a edição 1.
