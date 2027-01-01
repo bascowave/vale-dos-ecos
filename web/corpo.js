@@ -20,6 +20,15 @@ const TOM_PARA_32 = [0, 9, 18, 31];
 const MAT_IRIS = 24, MAT_CILIOS = 25, MAT_BOCA = 26, MAT_SOBRANCELHA = 27;
 const MAT_ARMA_DETALHE = 28, MAT_AR_METAL = 29, MAT_AR_METAL2 = 30, MAT_AR_DETALHE = 31;
 const MAX_CACHE_GEO = 600;
+const ARCO_LADO = 48, ARCO_MEIO = 24, PASSOS_ARCO = 8, MAX_CACHE_ARCO = 128;
+const arcoGrid = new Uint8Array(ARCO_LADO * ARCO_LADO);
+const cacheArco = new Map();
+/** Metadados das armas com rastro/lâmina estendida procedural (fora do cache 48×48). */
+export const ARMAS_GRANDES = {
+  espada_lua: { alcance: 17, espessura: 2, corArco: '#cfe6f2', corBrilho: '#7cc8ff', tipo: 'arco' },
+  espada_estelar: { alcance: 19, espessura: 3, corArco: '#b9a6ff', corBrilho: '#9df0ff', tipo: 'arco' },
+  espada_eco: { alcance: 19, espessura: 3, corArco: '#de9ef8', corBrilho: '#ffd46c', tipo: 'arco' },
+};
 
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mis = (a, b, f) => a.map((x, i) => Math.round(x * (1 - f) + b[i] * f));
@@ -101,17 +110,27 @@ function obterGeometria(a, eq, q) {
   const val = new Uint8Array(L * L), prof = new Uint8Array(L * L).fill(255), dono = new Uint8Array(L * L);
   usar.forEach((n, k) => {
     const c = D.camadas[n]?.[q]; if (!c) return;
-    const [x0, y0, l, h, i] = c;
-    for (let y = 0; y < h; y++) for (let x = 0; x < l; x++) {
-      const v = bytes[i + y * l + x], z = bytes[i + l * h + y * l + x], p = (y0 + y) * L + x0 + x;
-      if (v && (!val[p] || risco(v) || (!risco(val[p]) && (z < prof[p] || (SAIA && k === 1 && perna(val[p])))))) {
-        val[p] = v; prof[p] = z; dono[p] = k;
+    const [x0, y0, l, h, i, ox = 0, oy = 0] = c;
+    for (let y = 0; y < h; y++) {
+      const py = y0 - oy + y;
+      if (py < 0 || py >= L) continue;
+      for (let x = 0; x < l; x++) {
+        const px = x0 - ox + x;
+        if (px < 0 || px >= L) continue;
+        const v = bytes[i + y * l + x];
+        if (!v) continue;
+        const z = bytes[i + l * h + y * l + x];
+        const p = py * L + px;
+        if (!val[p] || risco(v) || (!risco(val[p]) && (z < prof[p] || (SAIA && k === 1 && perna(val[p]))))) {
+          val[p] = v; prof[p] = z; dono[p] = k;
+        }
       }
     }
   });
 
   const VIZ = [1, -1, L, -L], mat = p => (val[p] - 1) >> 2, fino = m => m === M.LAMINA || m === M.CABO || m === M.RASTRO;
-  for (let p = L; p < L * L - L; p++) { // tapa furos entre duas camadas e tira pixels soltos
+  for (let y = 1; y < L - 1; y++) for (let x = 1; x < L - 1; x++) { // tapa furos entre duas camadas e tira pixels soltos
+    const p = y * L + x;
     const v = VIZ.filter(d => val[p + d] && mat(p + d) !== M.RASTRO);
     if (!val[p] && v.length === 4) {
       const o = p + v.reduce((m, d) => (prof[p + d] > prof[p + m] ? d : m), v[0]);
@@ -130,18 +149,20 @@ function obterGeometria(a, eq, q) {
     indiceRGBA[o + 2] = flag;
     indiceRGBA[o + 3] = 255;
   };
-  for (let p = L; p < L * L - L; p++) {
+  for (let y = 0; y < L; y++) for (let x = 0; x < L; x++) {
+    const p = y * L + x;
+    const interior = x > 0 && x < L - 1 && y > 0 && y < L - 1;
     if (!val[p]) {
-      if (VIZ.some(d => val[p + d] && mat(p + d) !== M.RASTRO)) porPixel(p, 0, 0, FLAG_TINTA);
+      if (interior && VIZ.some(d => val[p + d] && mat(p + d) !== M.RASTRO)) porPixel(p, 0, 0, FLAG_TINTA);
       continue;
     }
     let m = mat(p);
     if (m === M.RASTRO) {
-      porPixel(p, 0, 0, VIZ.some(d => !val[p + d]) ? FLAG_RASTRO_BORDA : FLAG_RASTRO_MIOLO);
+      porPixel(p, 0, 0, interior && VIZ.some(d => !val[p + d]) ? FLAG_RASTRO_BORDA : FLAG_RASTRO_MIOLO);
       continue;
     }
     let t = (val[p] - 1) & 3;
-    if (VIZ.some(d => val[p + d] && dono[p + d] !== dono[p] && mat(p + d) !== M.RASTRO && prof[p] - prof[p + d] > 5)) {
+    if (interior && VIZ.some(d => val[p + d] && dono[p + d] !== dono[p] && mat(p + d) !== M.RASTRO && prof[p] - prof[p + d] > 5)) {
       t = Math.min(t, m === M.PELE || m === M.LAMINA ? 1 : 0); // sombra da camada da frente
     }
     if (ar && dono[p] === 1) {
@@ -242,4 +263,119 @@ export function montar(aparencia, eq, q) {
   const geo = obterGeometria(a, eq, q);
   const paleta = montarPaleta(aparencia, eq, nome);
   return recolorirCPU(geo.indiceRGBA, geo.lado, paleta, TINTA);
+}
+
+function obterSpriteArco(arma, mov, step, cfg, brilho) {
+  const chave = `${arma}|${mov}|${step}|${brilho}`;
+  const emCache = cacheArco.get(chave);
+  if (emCache) {
+    cacheArco.delete(chave);
+    cacheArco.set(chave, emCache);
+    return emCache;
+  }
+
+  const u = (step + 0.5) / PASSOS_ARCO;
+  const reverso = mov === 'golpe_reverso';
+  const inicio = reverso ? 0.95 : -1.45;
+  const fim = reverso ? -1.45 : 0.95;
+  const dir = fim >= inicio ? 1 : -1;
+  const ang = inicio + (fim - inicio) * u;
+  const raio = Math.min(22, cfg.alcance);
+  const esp = Math.max(1, cfg.espessura);
+  const varredura = 1.15;
+  const passos = Math.max(10, Math.ceil(raio * varredura));
+
+  arcoGrid.fill(0);
+  const marcar = (gx, gy, camada) => {
+    const ix = Math.round(gx) + ARCO_MEIO;
+    const iy = Math.round(gy) + ARCO_MEIO;
+    if (ix < 0 || ix >= ARCO_LADO || iy < 0 || iy >= ARCO_LADO) return;
+    const idx = iy * ARCO_LADO + ix;
+    if (camada > arcoGrid[idx]) arcoGrid[idx] = camada;
+  };
+  const riscar = (a, rDe, rAte, camada) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (let r = rDe; r <= rAte; r++) marcar(ca * r, sa * r, camada);
+  };
+
+  // Camada 1: contorno #2a1b33
+  const rCabo = 2;
+  for (let i = -1; i <= passos + 1; i++) {
+    const t = Math.max(0, Math.min(1, i / passos));
+    const a = ang - dir * varredura * (1 - t);
+    const rMin = Math.max(2, raio - Math.max(1, Math.round(esp * (0.25 + 0.75 * t))) - 1);
+    riscar(a, rMin, raio + 1, 1);
+  }
+  for (let dr = -1; dr <= 1; dr++) riscar(ang + dr * 0.06, rCabo, raio + 1, 1);
+
+  // Camada 2: corpo do arco/lâmina
+  for (let i = 0; i <= passos; i++) {
+    const t = i / passos;
+    const a = ang - dir * varredura * (1 - t);
+    const larg = Math.max(1, Math.round(esp * (0.25 + 0.75 * t)));
+    riscar(a, Math.max(3, raio - larg + 1), raio, 2);
+  }
+  riscar(ang, rCabo, raio, 2);
+
+  // Camada 3: fio de destaque
+  const inicioFio = Math.floor(passos * 0.55);
+  for (let i = inicioFio; i <= passos; i++) {
+    const t = i / passos;
+    const a = ang - dir * varredura * (1 - t);
+    const rFio = t > 0.85 ? raio - 1 : raio;
+    riscar(a, rFio, raio, 3);
+  }
+  riscar(ang, Math.max(rCabo + 1, raio - 5), raio, 3);
+
+  const cv = document.createElement('canvas');
+  cv.width = ARCO_LADO;
+  cv.height = ARCO_LADO;
+  const cg = cv.getContext('2d');
+  const img = cg.createImageData(ARCO_LADO, ARCO_LADO);
+  const d = img.data;
+  const pal = [null, TINTA, rgb(cfg.corArco), rgb(brilho)];
+  for (let i = 0; i < arcoGrid.length; i++) {
+    const cam = arcoGrid[i];
+    if (!cam) continue;
+    const c = pal[cam], o = i * 4;
+    d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; d[o + 3] = 255;
+  }
+  cg.putImageData(img, 0, 0);
+  cacheArco.set(chave, cv);
+  if (cacheArco.size > MAX_CACHE_ARCO) cacheArco.delete(cacheArco.keys().next().value);
+  return cv;
+}
+
+/**
+ * Desenha rastro e lâmina estendida procedural em pixel-art para armas grandes (48×48 cacheado),
+ * apenas durante a varredura ativa do golpe (q=12..13) para nunca soltar da mão no recuo/fim.
+ */
+export function desenharArmaGrandeProcedural(g, arma, pose, x, y, Z, vira = false, corDetalheHex = '') {
+  if (!g || !(Z > 0) || !arma || !Object.hasOwn(ARMAS_GRANDES, arma)) return;
+  const mov = pose?.mov;
+  if (mov !== 'golpe' && mov !== 'golpe_reverso') return;
+
+  const cfg = ARMAS_GRANDES[arma];
+  const rawP = typeof pose?.progressoGolpe === 'number' && Number.isFinite(pose.progressoGolpe) ? pose.progressoGolpe : 0.5;
+  const p = Math.max(0, Math.min(1, rawP));
+  if (p < 0.14 || p >= 0.70) return; // fora de 50..252 ms (q=12..13) a mão recolhe: sem arco fantasma solto
+
+  const u = (p - 0.14) / 0.56;
+  const env = u < 0.12 ? 0.5 + (u / 0.12) * 0.5 : u > 0.65 ? Math.max(0, (1 - u) / 0.35) : 1;
+  if (env <= 0) return;
+
+  const brilho = corDetalheHex || cfg.corBrilho;
+  const step = Math.min(PASSOS_ARCO - 1, Math.floor(u * PASSOS_ARCO));
+  const sprite = typeof document !== 'undefined' ? obterSpriteArco(arma, mov, step, cfg, brilho) : null;
+
+  // Ancora no pivô real da mão (espada em q=12..13 sai de ~27..30,30 no quadro 48×48).
+  g.save();
+  g.globalAlpha *= env;
+  g.translate(x + 8 * Z, y + 9 * Z);
+  if (vira) g.scale(-1, 1);
+  g.translate(3 * Z, 1 * Z);
+  if (sprite) {
+    g.drawImage(sprite, -ARCO_MEIO * Z, -ARCO_MEIO * Z, ARCO_LADO * Z, ARCO_LADO * Z);
+  }
+  g.restore();
 }

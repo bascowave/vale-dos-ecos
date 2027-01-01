@@ -58,7 +58,7 @@ const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 9
 let dprEfetivo = dprTeto(), escalaTravada = false, cooldownDprAte = 0;
 let ultimoT = 0, ultimoP95 = 0, ultimoFps = 0, janelasLentas = 0, janelasLeves = 0, dtsSoma = 0;
 const dts = [], filaContato = [], relogioAcao = new Map(), tirosPend = new Map();
-let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map();
+let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map(), relogioComemorar = new Map();
 const paineis = criarPaineis(J);
 const calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const musica = criarMusica();
@@ -192,7 +192,8 @@ function podarTransientes(t = performance.now()) {
   relogioAcao.clear();
   podarTirosPend(t);
   for (const [id, b] of baloes) if (t > b.ate) baloes.delete(id);
-  for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id);
+  for (const [id, rg] of relogioGolpe) if (t - rg.t > 5000) relogioGolpe.delete(id);
+  for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id);
   for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k);
   for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id);
   covil.podar(t);
@@ -455,7 +456,10 @@ function efeito(f, t) {
     const av = de?.k === 'c' ? relogioAviso.get(de.i) : null;
     const emPosAviso = !!(av && Math.abs(t - (av.t + av.dura)) <= 130);
     const danoAmbiental = !!(de?.k === 'c' && de.t === 'lanterneira_gelo' && a && Math.max(Math.abs(a.x - de.x), Math.abs(a.y - de.y)) > 1);
-    if (f.de && !veioDeTiro && !emPosAviso && !danoAmbiental) relogioGolpe.set(f.de, t);
+    if (f.de && !veioDeTiro && !emPosAviso && !danoAmbiental) {
+      const prev = relogioGolpe.get(f.de);
+      relogioGolpe.set(f.de, { t, n: prev ? (prev.n + 1) : 1 });
+    }
     let atraso = 0;
     if (veioDeTiro) atraso = 220;
     else if (de?.k === 'j') atraso = ATRASO_GOLPE_PESSOA;
@@ -517,9 +521,11 @@ function efeito(f, t) {
     }
   } else if (f.k === 'nivel') {
     flutuantes.push({ x: f.x, y: f.y, s: `${f.p} ${f.n}`, cor: cor.nivel, t, grande: 1 });
+    if (f.i) relogioComemorar.set(f.i, t);
     if (f.i === J.id) som.marco('subir_nivel', { dist: 0 });
   } else if (f.k === 'conquista') {
     flutuantes.push({ x: f.x, y: f.y, s: 'Conquista épica', cor: cor.nivel, t, grande: 1 });
+    if (f.i) relogioComemorar.set(f.i, t);
     if (f.i === J.id) som.marco('conquista_epica', { dist: 0 });
   } else if (f.k === 'morte') {
     let pend = null;
@@ -840,7 +846,12 @@ function quadro(t) {
   }
   if (!covil.dentro()) { // o espelho do lago, por baixo das vitórias-régias
     const agua = (x, y) => x >= 0 && y >= 0 && x < n && y < n && chao[y * n + x] === 4, perto = [];
-    for (const e of J.ent.values()) if (e.k === 'j' && e.a && noLago(J.mundo.lugares, e.px, e.py)) perto.push([e.i, { x: e.px, y: e.py, a: e.a, eq: { arma: e.q[0], armadura: e.q[1] }, vira: e.dir < 0, pose: poseDe(t, { anda: t < e.ate, golpe: t - (relogioGolpe.get(e.i) ?? -1e9), acao: e.z, tAcao: e._tAcao, morto: e.v <= 0, fase: Number(e.i.slice(1)) || 0, calmo }) }]);
+    for (const e of J.ent.values()) if (e.k === 'j' && e.a && noLago(J.mundo.lugares, e.px, e.py)) {
+      const rg = relogioGolpe.get(e.i);
+      const emCombate = e.i === J.id && J.ent.get(J.eu?.alvo)?.k === 'c';
+      const comemorando = t - (relogioComemorar.get(e.i) ?? -1e9) < 1500;
+      perto.push([e.i, { x: e.px, y: e.py, a: e.a, eq: { arma: e.q[0], armadura: e.q[1] }, vira: e.dir < 0, pose: poseDe(t, { anda: t < e.ate, golpe: rg ? t - rg.t : Infinity, combo: rg?.n ?? 0, acao: e.z, tAcao: e._tAcao, morto: e.v <= 0, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando }) }]);
+    }
     lembrar(t, perto); desenharReflexos(g, t, atrasoDe(J.eu?.quadros), agua, X, Y, Z);
   }
   const prado = covil.dentro() ? null : J.mundo.lugares?.find(l => l.id === 'prado');
@@ -943,7 +954,7 @@ function quadro(t) {
   if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
   gerenciadorBlocos?.encerrarQuadro();
   encerrarQuadroRender();
-  if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, em] of relogioGolpe) if (t - em > 5000) relogioGolpe.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
+  if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, rg] of relogioGolpe) if (t - rg.t > 5000) relogioGolpe.delete(id); for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
@@ -998,7 +1009,8 @@ function desenharEntidade(e, x, y, t) {
     const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
     sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); if (desenharVolta(g, e, x, y, Z, t, volta, calmo)) return; g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
   }
-  const anda = t < e.ate, golpe = t - (relogioGolpe.get(e.i) ?? -1e9);
+  const rg = relogioGolpe.get(e.i);
+  const anda = t < e.ate, golpe = rg ? t - rg.t : Infinity, combo = rg?.n ?? 0;
   const folha = e.k === 'c' && animacao(e.t);
   if (folha) {
     const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
@@ -1008,8 +1020,10 @@ function desenharEntidade(e, x, y, t) {
   if (e.k === 'j') {
     if (covil.dentro() && covil.guardado(e)) return; // dentro do casulo
     const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
+    const emCombate = e.i === J.id && J.ent.get(J.eu?.alvo)?.k === 'c';
+    const comemorando = t - (relogioComemorar.get(e.i) ?? -1e9) < 1500;
     sombra(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6); g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
-    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo }), x, y, Z, e.dir < 0); g.restore();
+    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, combo, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando }), x, y, Z, e.dir < 0); g.restore();
     if (e.i === J.id && J.eu?.veneno && !morto) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (2 - f * 9) * Z, 2 * Z, 2 * Z); }
     return;
   }
@@ -1209,7 +1223,7 @@ mini.addEventListener('click', () => paineis.abrir('mapa'));
 $('#falar').addEventListener('submit', e => { e.preventDefault(); const f = $('#fala'), s = f.value.trim(); if (s && !enviar({ t: 'chat', texto: s, grupo: paineis.canalGrupo() })) return; f.value = ''; paineis.falou(); });
 
 // ---------- portal ----------
-function paraFora() { fecharPasseio(false); registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.nome = ''; J.chaveNova = ''; J.temChave = false; J.ausencia = null; J.mercado = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
+function paraFora() { fecharPasseio(false); registro?.tirar(); registro = null; vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando'); som.pararTudo(); filaContato.length = 0; tirosPend.clear(); relogioAcao.clear(); relogioGolpe.clear(); relogioComemorar.clear(); equipadoAntes = null; intro?.parar(); aguardandoIntro = false; emCena = false; paineis.ev.sair(); paineis.agenda.sair(); covil.sair(); esquecerArea(); J.id = null; J.eu = null; J.nome = ''; J.chaveNova = ''; J.temChave = false; J.ausencia = null; J.mercado = null; J.progresso = J.rota = J.apps = J.acesso = J.mfa = null; J.acessoErro = false; cam.pronta = false; document.body.classList.add('fora'); $('#jogo').hidden = true; $('#queda').hidden = true; sincronizarAtenuacao(); sincronizarMusica(); faixa(); }
 J.semMouse = semMouse;
 let carregandoAcesso = false;
 J.carregarAcesso = async (forcar = false) => {
