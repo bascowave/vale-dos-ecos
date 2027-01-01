@@ -360,7 +360,7 @@ O criador de personagens suporta **10 campos de aparência empacotados em apenas
 | **Cliente Web** | **ES Modules vanilla (zero bundler, zero deps):** Canvas + **recoloração GPU WebGL (LUT 32×32)** (`gpu_paleta.js`), **mapa em blocos sob demanda (`/mapa-blocos.<ver>.bin`)** (`blocos_mapa.js`), lazy loading de sprites, armas grandes e subcamadas, **medidor `?debug=true`** (`medidor.js`). |
 | **Áudio & Música** | **100% Web Audio API (zero MP3):** `audio.js` (32 SFX v4 foley estéreo offline-baked, IR `0,22 s`) e `musica.js` (4 trilhas originais com streaming double-buffer `OfflineAudioContext`). |
 | **Auth & Segurança** | Argon2id fora de `m.mu` (`ARGON_CONCORRENCIA`), HIBP k-anonymity, **MFA TOTP** (cofre AES-256-GCM + navegador confiável), **OAuth 2.1 PKCE**, **Google OIDC**, **Sign in with Apple**, e-mail transacional **Brevo HTTP v3** (com fallback Resend/SMTP), dispositivos conectados, trilha de segurança, `/privacy`, `/terms` e `/excluir-conta`. |
-| **Borda & Produção** | **Docker Compose** (PostgreSQL 17 + Go + Caddy 2 + logs `journald`), **Cloudflare Pages** (`_worker.js` mesma origem + hash `?v=` unificado + `PROXY_SEGREDO`) e backup cifrado no **Cloudflare R2** (`deploy/backup-pg.sh`). |
+| **Borda & Produção** | **Docker Compose** (PostgreSQL 17 + Go + Caddy 2 + logs `journald`), **Cloudflare Pages** (`_worker.js` mesma origem + hash `?v=` unificado + `PROXY_SEGREDO`) e envio opcional de backup cifrado ao **Cloudflare R2** (`deploy/backup-pg.sh`). |
 
 ### Estrutura do repositório
 

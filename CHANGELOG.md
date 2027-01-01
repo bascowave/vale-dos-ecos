@@ -8,7 +8,7 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 
 ## [Não publicado / Estado atual da `main`] — 2027-01-01
 
-**Head da `main`:** `2e647b2` · **Protocolo:** `vep-v2.2` · **Mapa:** `192×192` · **Nível máximo:** `50` · **126 PRs mergeados**
+**Head da `main`:** `2e647b2` · **Protocolo:** `vep-v2.2` · **Mapa:** `192×192` · **Nível máximo:** `50` · **127 PRs mergeados**
 
 ### Adicionado
 - **Fatia 4 — Tingimento duplo, memória de cor, apelidos e link do visual (#140):**
@@ -30,8 +30,8 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
   - `web/medidor.js`: medidor de desempenho in-game ativado via `?debug=true` (desktop e mobile).
 
 ### Infraestrutura
-- **Logs persistentes e compose endurecido (#158, refs #155):**
-  - Persistência de logs em `journald` / rotação configurada e endurecimento de `deploy/docker-compose.vps.yml`.
+- **Logs persistentes em `journald` (#158, refs #155):**
+  - Persistência de logs em `journald` em `deploy/docker-compose.vps.yml`.
 
 ---
 
