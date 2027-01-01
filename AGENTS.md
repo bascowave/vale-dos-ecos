@@ -37,6 +37,7 @@ internal/jogo/          núcleo da simulação, regras, economia e persistência
   snapshot.go           CapturarQuadro (QuadroSnap imutável p/ serialização fora de m.mu)
   banco.go              persistência SQLite (modernc.org/sqlite), API pública do Banco, cache de sessões
   banco_pg.go           backend PostgreSQL 17 (pgx/v5/stdlib), DDL, tradutor b.q(), multi-row upsert
+  migracoes.go          histórico versionado de migrações (schema_migrations, MigracoesAplicadas())
   curva.go              curva de XP (FOLEGO=1) e migração atômica UsarCurva()
   cripto.go             Argon2id (ARGON_CONCORRENCIA), scrypt legado, tokens, PKCE, envelope
   medidor.go            telemetria de ticks lentos e SONDA=1
@@ -127,6 +128,7 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
 7. **Índice parcial `plano_ativo`:** `personagens.plano_ativo` é mantida atomicamente com `d.Plano != nil` e coberta por `idx_personagens_plano_ativo` (`WHERE plano_ativo = TRUE` no PG / `= 1` no SQLite). `ComPlanoAtivo()` usa Index Only Scan (`~0,11 ms`) no boot — nunca reintroduza varredura JSON na tabela `personagens`.
 8. **Cache de sessões (`ContaDaSessaoRapida`):** `sessoesCache` (`sync.Map`) evita tocar no banco e em `m.mu` na sonda WS e em rotas HTTP. Toda revogação precisa passar por `EncerrarSessao`, `EncerrarSessoesDaConta`, `AlterarSenha` ou `RemoverConta` para manter invalidação síncrona do cache.
 9. **Migração de curva (`UsarCurva` / `FOLEGO=1`):** `banco.UsarCurva(folego)` converte a XP de todas as fichas e atualiza `ranking_resumo` numa única transação antes de `jogo.NewMundo` abrir.
+10. **Histórico de migrações (`schema_migrations`):** `internal/jogo/migracoes.go` unifica as migrações estruturais (versões `1..8`) entre SQLite (`preparar`) e PostgreSQL 17 (`prepararPostgres`), gravando versão, nome e timestamp (`MigracoesAplicadas()`). As versões legadas `1..8` permanecem idempotentes (`sempre: true`) para suportar bancos antigos e testes que derrubam colunas; novas migrações devem usar `sempre: false`. `schema_migrations` fica intencionalmente fora de `tabelasImportar` (`importar.go`), pois o destino já é aberto com `Abrir(dsn)` antes da cópia.
 
 ## 5. Regras de Concorrência e Transporte
 

@@ -434,6 +434,10 @@ var esquema = []string{
 		email TEXT NOT NULL, criado INTEGER NOT NULL, expira INTEGER NOT NULL, usado_em INTEGER)`,
 	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_conta ON tokens_recuperacao (conta, tipo)`,
 	`CREATE INDEX IF NOT EXISTS idx_tokens_recuperacao_expira ON tokens_recuperacao (expira)`,
+	`CREATE TABLE IF NOT EXISTS schema_migrations (
+		versao INTEGER PRIMARY KEY,
+		nome TEXT NOT NULL,
+		aplicada_em INTEGER NOT NULL)`,
 }
 
 var indicesOfertas = []string{
@@ -456,65 +460,13 @@ func (b *Banco) preparar(ctx context.Context) error {
 		}
 	}
 
-	// Bancos antigos só tinham anúncios de venda, sem prazo: ganham o prazo
-	// cheio a partir de agora. A coluna "vendedor" guarda o dono, dos dois lados.
-	temLado, err := b.temColuna(ctx, "ofertas", "lado")
-	if err != nil {
-		return err
-	}
-	if !temLado {
-		err := b.Transacao(func() error {
-			if _, err := b.exec(`ALTER TABLE ofertas ADD COLUMN lado TEXT NOT NULL DEFAULT 'venda'`); err != nil {
-				return err
-			}
-			if _, err := b.exec(`ALTER TABLE ofertas ADD COLUMN vence INTEGER NOT NULL DEFAULT 0`); err != nil {
-				return err
-			}
-			_, err := b.exec(`UPDATE ofertas SET vence = ?`, agora()+prazoAnuncio)
-			return err
-		})
-		if err != nil {
-			return fmt.Errorf("banco: migração de ofertas: %w", err)
-		}
-	}
-
-	temArgon, err := b.temColuna(ctx, "contas", "argon")
-	if err != nil {
-		return err
-	}
-	if !temArgon {
-		if _, err := b.exec(`ALTER TABLE contas ADD COLUMN argon TEXT`); err != nil {
-			return fmt.Errorf("banco: migração de contas.argon: %w", err)
-		}
-	}
-	if err := b.garantirExclusao(ctx); err != nil {
-		return err
-	}
-	if err := b.garantirMFA(ctx); err != nil {
-		return err
-	}
-	if err := b.garantirAcessoSocialEEmail(ctx); err != nil {
-		return err
-	}
-	if err := b.garantirDispositivosESeguranca(ctx); err != nil {
+	if err := b.aplicarMigracoes(ctx); err != nil {
 		return err
 	}
 	if !b.manterScrypt {
 		if err := b.aposentarScryptPendentes(); err != nil {
 			return err
 		}
-	}
-
-	for _, stmt := range indicesOfertas {
-		if _, err := b.DB.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("banco: índices: %w", err)
-		}
-	}
-	if err := b.garantirPlanoAtivo(ctx); err != nil {
-		return err
-	}
-	if err := b.popularRankingResumo(ctx); err != nil {
-		return err
 	}
 	return nil
 }

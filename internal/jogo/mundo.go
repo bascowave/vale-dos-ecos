@@ -1380,6 +1380,9 @@ func (m *Mundo) Retirar(id int64) {
 }
 
 func (m *Mundo) podeSair(p *Jogador) bool {
+	if m.Moradores[p.D.ID] {
+		return false
+	}
 	if p.Conexoes > 0 || p.SoltaEm != 0 || len(p.Ouvintes) > 0 || p.RenasceEm != 0 || p.Veneno != nil || m.Agora-p.AgenteEm < AGENTE_PRESENTE || m.Agora-p.CombateEm < 10_000 {
 		return false
 	}

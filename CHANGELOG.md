@@ -11,6 +11,9 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 **Head da `main`:** `2e647b2` · **Protocolo:** `vep-v2.2` · **Mapa:** `192×192` · **Nível máximo:** `50` · **127 PRs mergeados**
 
 ### Adicionado
+- **Histórico versionado de migrações (`schema_migrations`):**
+  - Novo arquivo `internal/jogo/migracoes.go` registrando as 8 migrações estruturais do banco (`1..8`: `esquema_base`, `ofertas_lado_e_vence`, `contas_argon`, `contas_exclusao`, `mfa_totp_e_codigos`, `identidades_sociais_e_email`, `dispositivos_e_seguranca`, `personagens_plano_ativo_e_ranking_resumo`) com versão, nome e timestamp em SQLite e PostgreSQL 17.
+  - Método `Banco.MigracoesAplicadas()` para inspeção do histórico ordenado, com execução idempotente unificada entre `preparar` (SQLite) e `prepararPostgres` (PostgreSQL 17).
 - **Fatia 4 — Tingimento duplo, memória de cor, apelidos e link do visual (#140):**
   - 10º campo de aparência (`corDetalhe`) empacotado nos mesmos **5 bytes** do protocolo (`vep-v2.2`, zero bytes extras na rede).
   - Botão **Manter cores** no criador/perfil para sortear apenas formas preservando a paleta.
@@ -28,6 +31,12 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
   - `web/gpu_paleta.js`: pintura acelerada por GPU via WebGL com LUT `32×32` de paridade exata de cores e tratamento de perda de contexto (`context loss`).
   - `ImageBitmap` na introdução e montagem assíncrona de sprites fora da thread crítica.
   - `web/medidor.js`: medidor de desempenho in-game ativado via `?debug=true` (desktop e mobile).
+
+### Corrigido
+- **Ticks lentos e loop de expulsão dos moradores (GH#161):**
+  - `Mundo.podeSair` agora isenta moradores (`m.Moradores[p.D.ID]`), eliminando o ciclo infinito de expulsão + 10 gravações síncronas no PostgreSQL a cada 2 s (~18.000 gravações/h inúteis) e os micro-engasgos no tick/healthcheck (`/api/estado`).
+  - `NewMoradores` agora limita `quantos` ao intervalo `[0, len(nomesMoradores)]` e marca os excedentes como aposentados (`nomesMoradores[:quantos]`), fazendo `MORADORES=0` e reduções funcionarem mesmo em bancos já populados.
+  - `Moradores.vender` e `Moradores.fabricar` reaproveitam a leitura de ofertas abertas (`vendasAbertas`) e filtram itens elegíveis em memória antes de consultar `oferecido(item)`, evitando consultas repetidas ao banco.
 
 ### Infraestrutura
 - **Logs persistentes em `journald` (#158, refs #155):**

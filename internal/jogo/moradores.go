@@ -75,6 +75,9 @@ func NewMoradores(mundo *Mundo, banco *Banco, quantos int, sorte ...func() float
 	if !banco.Ler("moradores", &conhecidos) || conhecidos == nil {
 		conhecidos = map[string]int64{}
 	}
+	if quantos < 0 {
+		quantos = 0
+	}
 	if quantos > len(nomesMoradores) {
 		quantos = len(nomesMoradores)
 	}
@@ -104,7 +107,7 @@ func NewMoradores(mundo *Mundo, banco *Banco, quantos int, sorte ...func() float
 	}
 	_ = banco.Gravar("moradores", conhecidos)
 	ativos := map[string]bool{}
-	for _, n := range nomesMoradores {
+	for _, n := range nomesMoradores[:quantos] {
 		ativos[n] = true
 	}
 	for nome, id := range conhecidos {
@@ -434,6 +437,7 @@ func (m *Moradores) fabricar(p *Jogador) []Passo {
 	if len(minhas) == 0 {
 		return nil
 	}
+	vendaAberta := m.vendasAbertas(p)
 	fim := m.fim("")
 	for _, rec := range minhas {
 		k, r := rec.Chave, rec.Valor
@@ -447,7 +451,7 @@ func (m *Moradores) fabricar(p *Jogador) []Passo {
 		if peca {
 			limite = 1
 		}
-		if int64(m.tem(p, k))+m.mundo.Mercado.Aberto(p, LadoVenda, k) >= limite {
+		if int64(m.tem(p, k))+vendaAberta[k] >= limite {
 			continue // já tem o bastante para vender
 		}
 		minDa := loteMorador / 2
@@ -472,7 +476,7 @@ func (m *Moradores) fabricar(p *Jogador) []Passo {
 			continue
 		}
 		if m.tem(p, k) >= loteMorador &&
-			int64(m.tem(p, k))+m.mundo.Mercado.Aberto(p, LadoVenda, k) >= int64(3*loteMorador) &&
+			int64(m.tem(p, k))+vendaAberta[k] >= int64(3*loteMorador) &&
 			float64(m.mundo.PrecoDeVenda(k)) >= float64(ITENS[k].Preco)*0.95 {
 			passos := []Passo{{Acao: "vender", Item: ptrStr(k)}}
 			if n := minInt(loteMorador, p.D.Cofre[k]); n > 0 { // o resto do lote já está na mochila
@@ -581,13 +585,30 @@ func (m *Moradores) oferecido(item string) int64 {
 	return s
 }
 
+// vendasAbertas soma as quantidades anunciadas à venda por item em uma única consulta ao banco.
+func (m *Moradores) vendasAbertas(p *Jogador) map[string]int64 {
+	abertas := map[string]int64{}
+	ofertas, err := m.banco.OfertasDe(p.D.ID)
+	if err != nil {
+		return abertas
+	}
+	for _, o := range ofertas {
+		if o.Lado == LadoVenda {
+			abertas[o.Item] += o.Quantidade
+		}
+	}
+	return abertas
+}
+
 // vender anuncia o que fabricou e as sobras da coleta, um item por vez.
 func (m *Moradores) vender(p *Jogador) {
+	vendaAberta := map[string]int64{}
 	if ofertas, err := m.banco.OfertasDe(p.D.ID); err == nil {
 		vendas := 0
 		for _, o := range ofertas {
 			if o.Lado == LadoVenda {
 				vendas++
+				vendaAberta[o.Item] += o.Quantidade
 			}
 		}
 		if vendas >= 3 {
@@ -612,23 +633,28 @@ func (m *Moradores) vender(p *Jogador) {
 		if fab {
 			limite = 5
 		}
-		// slot: exige que o item tenha receita em algum lugar; o resto: quantidade mínima
-		condicao := m.mundo.Mercado.Aberto(p, LadoVenda, item) == 0 &&
-			(!uso[item] || fab) &&
-			m.oferecido(item) < 40
-		if i.Slot != "" {
-			condicao = condicao && temReceita
-		} else {
-			condicao = condicao && p.D.Cofre[item] >= limite
+		if uso[item] && !fab {
+			continue
 		}
-		if condicao {
+		if vendaAberta[item] != 0 {
+			continue
+		}
+		// slot: exige que o item tenha receita em algum lugar; o resto: quantidade mínima
+		if i.Slot != "" {
+			if !temReceita {
+				continue
+			}
+		} else if p.D.Cofre[item] < limite {
+			continue
+		}
+		if m.oferecido(item) < 40 {
 			k = item
 			break
 		}
 	}
 	if k == "" {
 		for _, item := range chavesOrdenadas(p.D.Mochila) {
-			if m.fabrica(p, item) && m.mundo.Mercado.Aberto(p, LadoVenda, item) == 0 {
+			if m.fabrica(p, item) && vendaAberta[item] == 0 {
 				k = item
 				break
 			}
