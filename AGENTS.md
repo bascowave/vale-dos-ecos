@@ -81,14 +81,14 @@ web/                    cliente Canvas em ES Modules vanilla (embutido via //go:
   jornada.js            cartão do próximo objetivo e aba Guia (o servidor escolhe em jornada.go; aqui só se mostra)
   planos.js             modelos, rascunho editável e prévia de plano; evolucao.js: painel da sessão; comparar.js: peça vestida × candidata
   excluir.js            excluir a conta: janela no Perfil e página /excluir-conta (excluir.html)
-  app.webmanifest       aplicativo instalável (PWA); ícones em arte/icone-*.png, gerados por arte/icone/gerar.py
+  app.webmanifest       aplicativo instalável (PWA); ícones em web/arte/icone-*.png, gerados por arte/icone/gerar.py
 
 deploy/                 stack pronta de produção VPS + borda Cloudflare Pages
   docker-compose.vps.yml  PostgreSQL 17 + vale-dos-ecos + Caddy 2 (logs em journald)
   postgresql.conf         tuning para 2 vCPU / 12 GB RAM / 100 GB NVMe
   Caddyfile               TLS 1.2/1.3, headers de segurança, proxy WebSocket sem dupla compressão
   backup-pg.sh            backup pg_dump -Fc verificado com pg_restore --list (7 diários + 4 semanais; envio opcional R2/age)
-  cloudflare-pages/       _worker.js (mesma origem + PROXY_SEGREDO), _routes.json, _headers, montar.mjs (?v= unificado), test_worker.mjs
+  cloudflare-pages/       _worker.js (mesma origem + PROXY_SEGREDO), _routes.json, _headers, montar.mjs (?v= unificado), conferir_origem.mjs, test_worker.mjs
 ```
 
 ## 3. Regras e Invariantes do Protocolo VEP-v2 e Frontend
@@ -146,7 +146,7 @@ Especificação completa em [docs/PROTOCOLO-VEP-V2.md](docs/PROTOCOLO-VEP-V2.md)
 5. **Endurecimento do MCP (`internal/transporte/mcp.go`):**
    - Lote JSON-RPC 2.0 limitado a no máximo `10` chamadas (`mcpMaxLote = 10`).
    - Respostas `>= 1024 B` comprimidas com gzip via `sync.Pool` (`mcpGzipMin = 1024`).
-   - Limite de taxa de `240` chamadas/minuto por conta; limpeza periódica de baldes/cursores (TTL `5 min`).
+   - Limite de taxa de `240` chamadas/minuto por conta; limpeza periódica de baldes (TTL `5 min`) e cursores (TTL `7 dias`).
    - Pré-validação de formato/tamanho do Bearer (`eco_`/`vat_`) antes do banco e limite por IP de `60` falhas `401` a cada 10 min (`429 Retry-After: 600`), que nunca barra quem tem chave válida.
    - `aguardar` espera fora de `m.mu`.
 6. **Chat global e batching VEP-v2:** Chat global tem balde suave (`chatGlobalMax = 3.0`, recarga `1 msg/s`; chat de grupo sem limite). Em `vale-v2`, falas são coalescidas por ciclo de flush num único `OP_JSON_COLD` `{"t":"chats","lista":[...]}` (até `64` pendentes por conexão).

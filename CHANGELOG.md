@@ -8,7 +8,7 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 
 ## [Não publicado / Estado atual da `main`] — 2027-01-01
 
-**Head da `main`:** `2e647b2` · **Protocolo:** `vep-v2.2` · **Mapa:** `192×192` · **Nível máximo:** `50` · **127 PRs mergeados**
+**Head da `main`:** `2e647b2` · **Protocolo:** `vep-v2.2` · **Mapa:** `192×192` · **Nível máximo:** `50` · **126 PRs mergeados**
 
 ### Adicionado
 - **Fatia 4 — Tingimento duplo, memória de cor, apelidos e link do visual (#140):**
@@ -40,9 +40,9 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 ### Adicionado
 - **Expansão (3/3): Fenda do Sino, Tier 5 (Ecolita), Fundição Velha e chefe Eco do Sino (#132):**
   - Nova região **Fenda do Sino** (Nv. 40–50) com basalto vitrificado, veios roxo-âmbar, recursos Tier 5 (*pau-sino*, *ecolita bruta*, *peixe-eco*, *flor-de-eco*).
-  - Novo vilarejo **Fundição Velha** (9º quadro de contratos, NPC **Belchior**, 41 capítulos totais de história).
+  - Novo vilarejo **Fundição Velha** (8º vilarejo, 9º quadro de contratos com a Vila do Eco, NPC **Belchior**, totalizando **41 capítulos de história** e **26 desafios**).
   - Novas criaturas: **Cão-de-cinza** (Nv. 43), **Colosso do Sino** (Nv. 46) e chefe de mundo **Eco do Sino** (Nv. 48, 28.000 PV, grupo 4–5).
-  - Novos equipamentos, consumíveis e receitas Tier 5 (*barra_eco*, *espada_eco*, *cota_eco*, ferramentas *eco*, *peixe_eco_assado*, *elixir_eco*).
+  - Novos equipamentos, consumíveis e receitas Tier 5 (*barra_eco*, *espada_eco*, *cota_eco*, ferramentas *eco*, *peixe_eco_assado*, *elixir_eco*), fechando o catálogo em **88 itens** (**22 recursos**, **17 materiais**, **10 comidas e poções**, **36 equipamentos**, **3 troféus**), **46 receitas** e **188 conquistas** (`170` base + `6` eventos + `12` masmorras).
 - **E-mail transacional com Brevo HTTP v3, fallback automático e confirmação no cadastro (#141, refs #43):**
   - Suporte nativo à API HTTP v3 da **Brevo** (`EMAIL_BREVO_API_KEY` / `BREVO_API_KEY`) com encadeamento/fallback automático para **Resend** e **SMTP TLS/STARTTLS** (`EMAIL_PROVEDOR`).
   - Confirmação de e-mail no cadastro e recuperação de senha protegidas contra redirects abertos e exigindo HTTPS.

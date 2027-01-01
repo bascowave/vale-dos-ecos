@@ -1,5 +1,7 @@
 # Homologação dos eventos: Lobo Alfa e Invasão do Prado
 
+> **Status histórico (01/01/2027):** roteiro histórico de homologação de eventos (`Lobo Alfa` e `Invasão do Prado`). As mecânicas e ferramentas conferidas abaixo (`EVENTOS=1`, `Reunir` de `30 s` e `10 s` em `internal/jogo/ocorrencias.go`, `internal/jogo/escala_eventos.go`, `cmd/relatorio-eventos` e `cmd/simular-eventos`) permanecem válidas no código atual (Go 1.27, VEP-v2.2, nível 50, 41 capítulos, 26 desafios); o balanceamento vigente adicionou o limite de `VITORIAS_INTEIRAS = 3` prêmios/dia por evento (`internal/jogo/premios.go`, PR `#106`) e `6` conquistas específicas de eventos quando `CONQUISTAS=1`. Veja as regras econômicas vigentes em [PROPOSTA-FOLEGO.md](PROPOSTA-FOLEGO.md) e as conquistas em [CONQUISTAS.md](CONQUISTAS.md). O texto original abaixo é preservado como registro histórico.
+
 Roteiro para conferir num servidor separado, com contas fictícias. A chave `EVENTOS=1` liga tudo; sem ela, o jogo é o de sempre.
 
 ## Antes

@@ -1,5 +1,7 @@
 # Pesquisa de arte 2D gratuita
 
+> **Status histórico (01/01/2027):** levantamento exploratório de 24/12/2026 (fase pré-Go, citando `src/servidor.ts`, `src/conteudo.ts`, `src/mapa.ts` e `src/wiki.ts`). Nenhum dos pacotes externos listados abaixo foi adotado: o projeto optou por **arte 100% original** (`arte/` e `web/arte/`, com scripts próprios, recoloração GPU WebGL em `web/gpu_paleta.js`, sprites oversize e `corDetalhe`) e migrou o backend para **Go 1.27** (PR `#3`, com `web/embed.go` e lista fechada `PUBLICOS` em `internal/transporte/servidor.go`). Veja a documentação visual vigente em [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) e [../README.md](../README.md). O texto original abaixo é preservado como registro histórico.
+
 Levantamento de 24/12/2026, feito nas páginas dos autores. Nenhum pacote foi baixado: conteúdo e estilo foram avaliados pelas descrições e imagens de prévia. Confira a licença de novo no dia de baixar e guarde o arquivo de licença junto da arte. Isto não é parecer jurídico.
 
 ## O filtro que mais elimina

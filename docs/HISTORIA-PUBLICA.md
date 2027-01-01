@@ -54,6 +54,7 @@ A maioria dos Ecos repete o que o dono ensinou. De uns tempos para cá, alguns c
 - **Ruínas de Cinza:** o que resta de Toada. A guarda ainda faz a ronda.
 - **Costa Partida:** onde caiu a lasca da estrela.
 - **Picos do Inverno:** onde caiu a estrela, e onde o inverno não acaba.
+- **Fenda do Sino:** quando Quitéria partiu o Sino de Toada a marretadas, o badalo e os maiores fragmentos rolaram pela encosta a sudeste das ruínas, rachando a pedra. O metal nunca parou de vibrar e cristalizou o subsolo na ecolita.
 
 ## Os vilarejos
 
@@ -66,3 +67,4 @@ Cada um tem o próprio quadro de contratos e alguém que responde por ele, como 
 - **Pouso Seco** (Anastácia): parada de tropeiros entre o brejo e as ruínas.
 - **Salina** (Honorato): vive do sal que o mar deixou na rachadura da lasca.
 - **Abrigo da Neve** (Quirina): a última porta aberta antes dos picos.
+- **Fundição Velha** (Belchior): antigo galpão de moldagem a leste das ruínas onde alguns ferreiros reabriram pousada para quem desce à Fenda. Belchior mantém o quadro de contratos e alerta quem passa depois do entardecer.

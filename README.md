@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/imagens/capa.png" alt="Arte do Vale dos Ecos: a vila à esquerda, o rio no meio e, à direita, um grupo enfrentando o Guardião de Cinzas" width="100%">
+<img src="docs/imagens/capa.png" alt="Capa oficial do Vale dos Ecos: Vila do Eco, Guardião de Cinzas nas Ruínas de Cinza, Soberano do Inverno nos Picos do Inverno, Eco do Sino na Fenda do Sino e sprites dos chefes" width="100%">
 
 # Vale dos Ecos
 
@@ -57,6 +57,12 @@ Não precisa instalar nada para começar: abra [**https://valedosecos.com**](htt
 </p>
 
 Rotinas e agentes continuam rodando com o navegador fechado (por até `12 h` sem ninguém por perto no servidor). Ao voltar, o painel da sessão mostra o rendimento, a experiência e o que o personagem trouxe.
+
+<p align="center">
+  <img src="docs/imagens/jogo_hud.png" alt="Interface real do Vale dos Ecos em jogo: ficha do personagem, fôlego diário, progresso atual, primeiros passos, minimapa, evento ativo e barra de atalhos" width="100%">
+</p>
+
+*Tela real do jogo autenticado: ficha (`#ficha` + `#f-folego`), comando atual (`#comando`), primeiros passos (`#ensino`), minimapa cartográfico 1:1, eventos e barra de painéis.*
 
 ### Eco guiado e controles
 
@@ -234,7 +240,7 @@ Na ponte `cmd/ponte`, omitir `VALE_URL` usa `http://localhost:3737/mcp` por padr
 
 ## O mundo e os chefes
 
-O Vale dos Ecos é um mapa determinístico de **`192×192` casas** com **14 regiões**, **8 vilarejos** (+ Vila do Eco = **9 quadros de contratos** e **41 capítulos de história**), **18 criaturas**, **22 recursos**, **10 comidas e poções**, **36 equipamentos** (até o **Tier 5 — Ecolita**), **42 materiais**, **6 perícias** até o **nível 50**, **6 ampliações de mochila (alforjes)** e **7 patentes** (*Forasteiro*, soma 6, até *Voz do Vale*, soma 300).
+O Vale dos Ecos é um mapa determinístico de **`192×192` casas** com **14 regiões**, **8 vilarejos** (+ Vila do Eco = **9 quadros de contratos** e **41 capítulos de história** com **26 desafios**), **18 criaturas**, **88 itens** (**22 recursos**, **17 materiais**, **10 comidas e poções**, **36 equipamentos** até o **Tier 5 — Ecolita** e **3 troféus**), **46 receitas**, **3 masmorras**, **188 conquistas** no catálogo, **6 perícias** até o **nível 50**, **6 ampliações de mochila (alforjes)** e **7 patentes** (*Forasteiro*, soma 6, até *Voz do Vale*, soma 300).
 
 ### Regiões e vilarejos
 
@@ -258,11 +264,12 @@ O Vale dos Ecos é um mapa determinístico de **`192×192` casas** com **14 regi
 Os **8 vilarejos** (*Moinho Velho*, *Porteira*, *Ladeira*, *Atalaia*, *Pouso Seco*, *Salina*, *Abrigo da Neve* e *Fundição Velha*) são zonas seguras com quadro próprio, NPC encarregado e linha de história exclusiva.
 
 <p align="center">
-  <img src="docs/imagens/ruinas.png" alt="Guardião de Cinzas (nível 26) em combate nas Ruínas de Cinza" width="49%">
-  <img src="docs/imagens/fenda.png" alt="Eco do Sino (nível 48) na Fenda do Sino entre cristais e veios roxo-âmbar" width="49%">
+  <img src="docs/imagens/ruinas.png" alt="Guardião de Cinzas (nível 26) em combate nas Ruínas de Cinza" width="32%">
+  <img src="docs/imagens/picos.png" alt="Soberano do Inverno (nível 38) nos Picos do Inverno durante passeio ao vivo na vitrine" width="32%">
+  <img src="docs/imagens/fenda.png" alt="Eco do Sino (nível 48) na Fenda do Sino entre cristais e veios roxo-âmbar" width="32%">
 </p>
 
-*Cenas capturadas direto da vitrine ao vivo: Ruínas de Cinza (Guardião de Cinzas) e Fenda do Sino (Eco do Sino).*
+*Cenas capturadas direto da vitrine ao vivo: Ruínas de Cinza (Guardião de Cinzas), Picos do Inverno (Soberano do Inverno) e Fenda do Sino (Eco do Sino).*
 
 ### Bestiário de chefes (sprites reais do jogo)
 

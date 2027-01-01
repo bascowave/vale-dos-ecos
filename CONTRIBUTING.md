@@ -7,7 +7,7 @@
    - `node deploy/cloudflare-pages/test_worker.mjs` (quando mexer em `deploy/cloudflare-pages/`)
    - `node scripts/test_personagem.mjs` (quando mexer em `web/personagem.js` ou `web/corpo.js`)
    - Consulte as invariantes de arquitetura em [AGENTS.md](AGENTS.md) e o histórico em [CHANGELOG.md](CHANGELOG.md).
-   - O CI oficial roda no GitHub Actions (`.github/workflows/testes.yml`).
+   - O CI oficial roda no GitHub Actions ([`.github/workflows/testes.yml`](.github/workflows/testes.yml)).
 3. Abra um pull request explicando o que mudou e escreva nele: **"Li e aceito os termos de contribuição."**
 
 ## Termos de contribuição

@@ -1,6 +1,6 @@
 # Proposta: fôlego diário e ritmo da progressão
 
-> **Status (01/01/2027):** ativo em produção (`FOLEGO=1`) com piso ajustado para **5%** após 10 h (PR `#106`), cotas diárias de contratos (**6/dia**, máx. 2 grandes), até **3 revanches premiadas/dia** e teto exato de 5% em grupo validado no Hardening Onda 3 (PR `#142`).
+> **Status histórico (01/01/2027):** `FOLEGO=1` segue ativo em produção com piso ajustado para **5%** após 10 h (`RENDE_MINIMO = 0.05`, PR `#106`), cotas de **6 contratos/dia** (máx. 2 grandes) somando os **9 quadros** atuais, até **3 revanches premiadas/dia**, até **3 vitórias premiadas/dia** por evento (`VITORIAS_INTEIRAS=3`), `2` prêmios/dia de masmorra e teto exato de 5% em grupo validado no Hardening Onda 3 (PR `#142`). As seções originais de 25/12/2026 e 28/12/2026 abaixo registram os marcos pré-Expansão-3/3 (**36 capítulos**, **8 quadros**, **24 desafios**, **nível 40**), enquanto o jogo atual (Go 1.27, VEP-v2.2) conta com **41 capítulos**, **9 quadros**, **26 desafios** e **nível 50** (além de `60 min` de vitória cheia para o `eco_sino`). Veja também [RITMO-DA-HISTORIA.md](RITMO-DA-HISTORIA.md) e [CONQUISTAS.md](CONQUISTAS.md). O texto original abaixo é preservado como registro histórico.
 
 Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis só funcionam com `FOLEGO=1` no servidor, ligado em produção em 25/12/2026.** Os desafios das missões também estão no ar e não dependem dessa chave. Os recursos intermediários estão programados e valem assim que a versão for publicada.
 

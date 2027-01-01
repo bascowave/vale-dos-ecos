@@ -11,11 +11,11 @@
 - **Prêmio:** recursos e experiência, mais 10% de experiência por outra pessoa no time. Não dá ouro nem equipamento.
 - **Duração:** cerca de 4 minutos no nível mínimo.
 
-| Dificuldade | Combate | Recursos | Experiência | O que muda na luta |
-|---|---|---|---|---|
-| Normal | 16 | 6 barras de aço, 10 pratas-lua brutas, 3 núcleos de golem | 3.000 | a luta descrita abaixo |
-| Difícil | 24 | 10 barras de prata-lua, 10 paus-brasa, 6 núcleos de golem, 4 estelitas brutas | 6.000 | mais vida e ataque, o gelo racha uma vez a mais, 15% menos espera |
-| Pesadelo | 34 | 8 barras de estelita, 10 cedros-brancos, 4 núcleos de gelo, 4 peles brancas, 4 carapaças | 12.000 | mais vida e ataque, o gelo racha uma vez a mais, 30% menos espera |
+| Dificuldade | Combate | Chefe | Recursos | Experiência | O que muda na luta |
+|---|---|---|---|---|---|
+| Normal | 16 | 20 | 6 barras de aço, 10 pratas-lua brutas, 3 núcleos de golem | 3.000 | a luta descrita abaixo |
+| Difícil | 24 | 28 | 10 barras de prata-lua, 10 paus-brasa, 6 núcleos de golem, 4 estelitas brutas | 6.000 | mais vida e ataque, o gelo racha uma vez a mais, 15% menos espera |
+| Pesadelo | 34 | 38 | 8 barras de estelita, 10 cedros-brancos, 4 núcleos de gelo, 4 peles brancas, 4 carapaças | 12.000 | mais vida e ataque, o gelo racha uma vez a mais, 30% menos espera |
 
 São os materiais que as peças de cada etapa pedem. Vendidos na loja, rendem menos que o ouro do Cofre: ganha mais quem forja. Um teste garante isso.
 
@@ -54,4 +54,4 @@ Para medir de novo: `COVIL_QUAL=mina COVIL_MEDIR=20 go test ./internal/jogo -run
 
 - `internal/jogo/mina.go`: a luta. `covil.go` guarda o que é comum às chefes, e `masmorra.go`, a lista `MASMORRAS`.
 - `web/covil.js`: tela das três masmorras.
-- `arte/mina/lanterneira.mjs` desenha a chefe; `python arte/mina/montar.py` gera a folha do jogo.
+- `arte/mina/lanterneira.mjs` desenha a chefe; `python3 arte/mina/montar.py` gera a folha do jogo.

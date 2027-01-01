@@ -1,5 +1,7 @@
 # Homologação: planejador, andamento, guarda e OAuth
 
+> **Status histórico (01/01/2027):** roteiro de homologação de 24/12/2026 já concluído e integrado ao jogo atual (Go 1.27, VEP-v2.2, nível 50, 41 capítulos). O planejador e o guarda evoluíram posteriormente com a entrega do **Eco guiado** (PR `#129`) e das melhorias de continuidade após reinício e guarda defensiva (`#148`–`#156`). Veja os fluxos evoluídos em [PLANO-ECO-GUIADO.md](PLANO-ECO-GUIADO.md) e [ROTEIRO.md](ROTEIRO.md). O texto original abaixo é preservado como registro histórico.
+
 Roteiro para conferir esta entrega num servidor separado, com contas criadas para o teste. Nada aqui usa personagens de verdade.
 
 ## Antes

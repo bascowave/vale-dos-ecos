@@ -8,7 +8,7 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 - **VPS alvo:** `2 vCPU / 12 GB RAM / 100 GB disco NVMe-SSD / 5 TB/mês egress` (`deploy/docker-compose.vps.yml`: PostgreSQL 17 + binário Go + Caddy 2).
 - **Mapa rápido:**
   - `cmd/vale-dos-ecos/`: entrypoint do servidor (e utilitários em `cmd/`).
-  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go`, mapa `192×192`, nível máx. `50`, Tier 5 Ecolita), banco SQLite/PG (`banco.go`, `banco_pg.go`, `curva.go`), cripto (`cripto.go`).
+  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go` — 88 itens, 46 receitas, 18 criaturas, 22 recursos, mapa `192×192`, nível máx. `50`, Tier 5 Ecolita; `desafios.go` — 26 desafios; `conquistas.go` — 188 conquistas), banco SQLite/PG (`banco.go`, `banco_pg.go`, `curva.go`), cripto (`cripto.go`).
   - `internal/protocolo/`: codec binário VEP-v2.2 (`protocolo.go`, 10 campos de aparência em 5 bytes com `corDetalhe`).
   - `internal/transporte/`: HTTP/cache + `/mapa-blocos.<ver>.bin` (`servidor.go`), WebSocket 2 fases (`rede.go`), writer assíncrono G2 (`envio.go`), MCP (`mcp.go`), OAuth 2.1 (`oauth.go`), Google OIDC, Sign in with Apple e e-mail (Brevo/Resend/SMTP).
   - `protocol/`: SSOT `vep-v2.json` (`vep-v2.2`), vetores de ouro `vectors.json`, teste de paridade `test_parity.mjs`.

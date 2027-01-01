@@ -8,7 +8,7 @@ O que muda para quem joga: a tela de entrada. Ninguém precisa trocar a senha ne
 
 - [ ] Backup, como em [IMPLANTACAO-INTEGRIDADE.md](IMPLANTACAO-INTEGRIDADE.md), e cópia levada para fora do servidor.
 - [ ] Imagem com o binário Go compilado (Go 1.27 ou mais novo).
-- [ ] O site abre em https e o proxy preserva o `Host`. Fora de `localhost`, entrar por http passa a ser recusado.
+- [ ] O site abre em https e o proxy preserva o `Host`. Fora de `localhost`, entrar por http passa a ser recusado (exceto em rede de teste com `HTTP_NA_REDE=1`).
 - [ ] Memória livre: ~46 MiB por hash simultâneo de Argon2id (`ARGON_CONCORRENCIA=1` por padrão; configurável de `1` a `4`, até ~184 MiB). A fila de 40 requisições responde `503 Retry-After: 5` em picos extremos.
 - [ ] `PROXY=1` se houver proxy, para o limite de tentativas contar o IP certo.
 

@@ -1,5 +1,7 @@
 # Plano de correção de UX/UI
 
+> **Status histórico (01/01/2027):** auditoria UX/UI de 24/12/2026 sobre o commit `c532426` da fase pré-Go (cita `src/mundo.ts`, `src/rede.ts`, `test/controle.test.ts` e `test/primeiros.test.ts`). Todas as **7 etapas** listadas foram entregues, migradas para a base atual em **Go 1.27 + VEP-v2.2** e expandidas por entregas posteriores de interface, jornada guiada e motor gráfico (`#83`–`#85`, `#129`, `#133`, `#137`–`#140`). Veja a especificação visual e de fluxo vigente em [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) e [PLANO-ECO-GUIADO.md](PLANO-ECO-GUIADO.md). O texto original abaixo é preservado como registro histórico.
+
 Auditoria de 24/12/2026, feita por cinco especialistas (direção visual, celular, primeira experiência, acessibilidade e painéis) numa cópia isolada do jogo.
 
 **Base:** commit `c532426`. As linhas citadas são desse commit. Os itens no chão, ainda em andamento, já mudaram `jogo.js`, `paineis.js` e `estilo.css`: use o nome da função quando a linha não bater.

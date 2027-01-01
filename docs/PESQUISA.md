@@ -1,5 +1,7 @@
 # Pesquisa e decisões
 
+> **Status histórico (01/01/2027):** levantamento inicial de 24/12/2026 da fase pré-Go (cita `ws`, `zod` e SDK MCP em Node). O servidor foi posteriormente reescrito em **Go 1.27** (PR `#3`, zero dependências JS em runtime) com servidor MCP Streamable HTTP JSON-RPC 2.0 nativo em `internal/transporte/mcp.go` e protocolo binário `VEP-v2.2`, preservando as decisões originais de planos compartilhados, ferramentas de alto nível e ralos de ouro (hoje no nível 50, 41 capítulos, 88 itens, 46 receitas). Veja a arquitetura vigente em [../AGENTS.md](../AGENTS.md), [../README.md](../README.md) e [PROTOCOLO-VEP-V2.md](PROTOCOLO-VEP-V2.md). O texto original abaixo é preservado como registro histórico.
+
 Levantamento de 24/12/2026. Licença e atividade conferidas na API do GitHub.
 
 ## Projetos open-source avaliados

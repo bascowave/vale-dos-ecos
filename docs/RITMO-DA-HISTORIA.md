@@ -1,6 +1,6 @@
 # Ritmo da história
 
-> **Nota (01/01/2027):** esta medição histórica cobriu os **36 capítulos** antes da Expansão 3/3 (PR `#132`). Hoje o jogo conta com **9 quadros** e **41 capítulos** (incluindo *Fundição Velha*, Nv. 28–50).
+> **Status histórico (01/01/2027):** esta medição histórica de 26/12/2026 cobriu os **36 capítulos** antes da Expansão 3/3 (PR `#132`). Hoje o jogo (Go 1.27, VEP-v2.2) conta com **9 quadros**, **41 capítulos**, **26 desafios** e teto no **nível 50** (incluindo *Fundição Velha*, Nv. 28–50). As flags de linha de comando documentadas abaixo (`-dias`, `-aproveita`, `-minutos`, `-vitorias`, `-csv`, além de `-sementes`) foram validadas em `cmd/simular-historia/main.go`. Veja também [PROPOSTA-FOLEGO.md](PROPOSTA-FOLEGO.md) e [ROTEIRO.md](ROTEIRO.md). O texto original abaixo é preservado como registro histórico.
 
 Medição de 26/12/2026 com `go run ./cmd/simular-historia`: em que dia cada perfil termina cada um dos 36 capítulos, e o que o segura entre um e outro.
 
