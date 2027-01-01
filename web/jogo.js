@@ -1463,25 +1463,33 @@ async function iniciarPortalSocial() {
   const linkVisual = lerVisualDaUrl();
   if (linkVisual) visualDoLink = linkVisual;
   const ret = lerRetornoSocial();
-  const p = await provedores().catch(() => ({}));
-  const box = $('#acesso-social');
-  if (box && (p.google || p.apple)) {
-    box.replaceChildren(...blocoSocial({
-      google: p.google,
-      apple: p.apple,
-      textoGoogle: 'Continuar com Google',
-      textoApple: 'Continuar com Apple',
-      aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
-      aoApple: () => iniciarApple({ acao: 'entrar' }),
-      aoErro: x => { $('#acesso-erro').textContent = x.message; },
-    }));
-    box.hidden = false;
-  }
-  emailAtivoPortal = !!p.email;
-  const recWrap = $('#link-recuperar-wrap');
-  if (recWrap) recWrap.hidden = !p.email;
+  const promProvedores = provedores().then(p => {
+    const box = $('#acesso-social');
+    if (box && (p.google || p.apple)) {
+      box.replaceChildren(...blocoSocial({
+        google: p.google,
+        apple: p.apple,
+        textoGoogle: 'Continuar com Google',
+        textoApple: 'Continuar com Apple',
+        aoGoogle: () => iniciarGoogle({ acao: 'entrar' }),
+        aoApple: () => iniciarApple({ acao: 'entrar' }),
+        aoErro: x => { $('#acesso-erro').textContent = x.message; },
+      }));
+      box.hidden = false;
+    }
+    emailAtivoPortal = !!p.email;
+    const recWrap = $('#link-recuperar-wrap');
+    if (recWrap) recWrap.hidden = !p.email;
+  }).catch(() => {});
   if (linkVisual && !J.dentro && !ret && !registro && location.hash !== '#ranking') {
-    abrirCadastroNovo(linkVisual);
+    Promise.race([
+      promProvedores,
+      new Promise(res => { setTimeout(res, 3000); }),
+    ]).then(() => {
+      if (!J.id && !J.dentro && !registro && visualDoLink && location.hash !== '#ranking') {
+        abrirCadastroNovo(visualDoLink);
+      }
+    });
   }
   if (!ret) return;
   if (ret.erro) {

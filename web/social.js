@@ -20,14 +20,26 @@ let cacheProvedores = null;
 /** Consulta quais métodos opcionais (Google, Apple, e-mail) estão ligados neste servidor. */
 export async function provedores(forcar = false) {
   if (cacheProvedores && !forcar) return cacheProvedores;
+  let ctrl = null;
+  let timer = 0;
   try {
-    const r = await fetch('/api/auth/provedores', { cache: 'no-store' });
+    let signal;
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      signal = AbortSignal.timeout(5000);
+    } else if (typeof AbortController === 'function') {
+      ctrl = new AbortController();
+      timer = setTimeout(() => ctrl.abort(), 5000);
+      signal = ctrl.signal;
+    }
+    const r = await fetch('/api/auth/provedores', { cache: 'no-store', ...(signal ? { signal } : {}) });
     if (!r.ok) return { google: false, apple: false, email: false };
     const j = await r.json().catch(() => ({}));
     cacheProvedores = { google: !!j.google, apple: !!j.apple, email: !!j.email };
     return cacheProvedores;
   } catch {
     return { google: false, apple: false, email: false };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
