@@ -395,6 +395,15 @@ func (b *Banco) garantirDispositivosESeguranca(ctx context.Context) error {
 // CriarSessaoDetalhada cria uma sessão de 30 dias com rótulo de dispositivo, identificador público opaco
 // e marcação opcional de segundo fator.
 func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs int64) (string, error) {
+	return b.CriarSessaoTemporaria(conta, mfaEm, rotulo, agoraMs, DiasSessao*msPorDia)
+}
+
+// CriarSessaoTemporaria cria uma sessão com prazo explícito em ms (usada também para o modo temporário
+// "Usar outro personagem" no consentimento OAuth) e varre entradas expiradas de sessoesToque.
+func (b *Banco) CriarSessaoTemporaria(conta, mfaEm int64, rotulo string, agoraMs, ttlMs int64) (string, error) {
+	if ttlMs <= 0 {
+		ttlMs = DiasSessao * msPorDia
+	}
 	token, err := tokenAleatorio(32)
 	if err != nil {
 		return "", err
@@ -412,7 +421,7 @@ func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs 
 	if wall > expBase {
 		expBase = wall
 	}
-	expira := expBase + DiasSessao*msPorDia
+	expira := expBase + ttlMs
 	limpeza := now
 	if wall < limpeza {
 		limpeza = wall
@@ -441,7 +450,33 @@ func (b *Banco) CriarSessaoDetalhada(conta, mfaEm int64, rotulo string, agoraMs 
 	if b.revogacoes.Load() == versao {
 		b.sessoesToque.Store(hash, now)
 	}
+	b.VarrerSessoesToque(limpeza)
 	return token, nil
+}
+
+// VarrerSessoesToque remove entradas antigas de sessoesToque (fora da janela de amortecimento)
+// e entradas já expiradas de sessoesCache, impedindo crescimento ilimitado em memória.
+func (b *Banco) VarrerSessoesToque(agoraMs int64) int {
+	if agoraMs <= 0 {
+		agoraMs = agora()
+	}
+	corteToque := agoraMs - 2*IntervaloToqueSessaoMs
+	removidas := 0
+	b.sessoesToque.Range(func(k, v any) bool {
+		if ts, ok := v.(int64); !ok || ts < corteToque {
+			b.sessoesToque.Delete(k)
+			removidas++
+		}
+		return true
+	})
+	b.sessoesCache.Range(func(k, v any) bool {
+		if e, ok := v.(sessaoCacheEntry); !ok || e.expiraEm <= agoraMs {
+			b.sessoesCache.Delete(k)
+			b.sessoesToque.Delete(k)
+		}
+		return true
+	})
+	return removidas
 }
 
 // TocarSessao atualiza sessoes.ultimo_uso com amortecimento de 5 minutos por sessão,

@@ -3270,6 +3270,9 @@ func (m *Mundo) LargarItem(p *Jogador, item string, qtd *int) Resultado {
 	if p.RenasceEm != 0 {
 		return Falha("Você está caído.")
 	}
+	if p.SalaID != SalaMundo {
+		return Falha("Não dá para largar itens dentro da masmorra.")
+	}
 	if len(p.D.Chao) >= MaxNoChao {
 		return Falha("Você já tem coisas demais no chão. Pegue algumas antes.")
 	}
@@ -3387,25 +3390,36 @@ func (m *Mundo) fator(item string) float64 {
 	return 1 - (1-d.Fator)*math.Pow(0.5, math.Max(0, float64(m.Agora-d.Em))/600_000)
 }
 
-// PrecoDeVenda é quanto a mercadora paga pelo item agora.
+// PrecoDeVenda é quanto a mercadora paga por 1 unidade do item agora.
 func (m *Mundo) PrecoDeVenda(item string) int64 {
-	return int64(math.Max(1, math.Round(float64(ITENS[item].Preco)*m.fator(item))))
+	ouro, _ := m.Orcar(item, 1)
+	return ouro
 }
 
 // Orcar diz quanto a mercadora paga agora por n unidades e o novo fator de demanda.
 func (m *Mundo) Orcar(item string, n int) (int64, float64) {
 	f := m.fator(item)
+	if n <= 0 {
+		return 0, f
+	}
 	total := 0.0
 	for k := 0; k < n; k++ {
 		total += float64(ITENS[item].Preco) * f
 		f = math.Max(0.25, f*0.99)
 	}
-	return int64(math.Max(1, math.Floor(total))), f
+	return int64(math.Floor(total)), f
 }
 
 // venderNpc: a mercadora paga menos a cada unidade: farm em massa derruba o próprio preço.
+// Se o total orçado der 0 (demanda baixa em quantidade pequena), recusa sem retirar o item nem alterar a demanda.
 func (m *Mundo) venderNpc(p *Jogador, item string, n int) int64 {
+	if n <= 0 {
+		return 0
+	}
 	ouro, f := m.Orcar(item, n)
+	if ouro <= 0 {
+		return 0
+	}
 	m.demanda[item] = Demanda{Fator: f, Em: m.Agora}
 	m.TirarDe(p.D.Mochila, item, n)
 	m.naSessao(p, func(s *Sessao) { mais(&s.Vendidos, item, n) })
@@ -5225,7 +5239,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 		if m.Espaco(p) < 1 {
 			fez := fmt.Sprintf(" Fez %d de %s.", e.Feito, intTexto(passo.Quantidade))
 			if sobra := sobraDe(p.D.Mochila, ""); sobra != "" {
-				falhar(fmt.Sprintf("o cofre lotou (%d) e a mochila está cheia: não coube %s.%s", ESPACOS_COFRE, sobra, fez))
+				if vende {
+					falhar(fmt.Sprintf("a mochila está cheia e a mercadora não paga nem 1 de ouro por %s agora.%s", sobra, fez))
+				} else {
+					falhar(fmt.Sprintf("o cofre lotou (%d) e a mochila está cheia: não coube %s.%s", ESPACOS_COFRE, sobra, fez))
+				}
 			} else {
 				falhar("a mochila está cheia de comida ou equipamento." + fez)
 			}
@@ -5397,23 +5415,35 @@ func (m *Mundo) conduzir(p *Jogador) {
 		}
 		var ouro int64
 		total := 0
+		recusados := 0
 		for _, k := range itens {
 			n := p.D.Mochila[k]
 			if passo.Quantidade != nil && *passo.Quantidade < n {
 				n = *passo.Quantidade
 			}
 			if n > 0 {
-				ouro += m.venderNpc(p, k, n)
-				total += n
+				if ganho := m.venderNpc(p, k, n); ganho > 0 {
+					ouro += ganho
+					total += n
+				} else {
+					recusados += n
+				}
 			}
 		}
-		if ouro != 0 {
+		if total > 0 {
 			e.Avancou = true
 			nomeV := "itens"
 			if passo.Item != nil {
 				nomeV = ITENS[*passo.Item].Nome
 			}
-			m.Evento(p, "venda", fmt.Sprintf("Vendeu %d× %s por %d de ouro.", total, nomeV, ouro))
+			if recusados > 0 {
+				m.Evento(p, "venda", fmt.Sprintf("Vendeu %d× %s por %d de ouro (%d sem valor agora ficaram na mochila).", total, nomeV, ouro, recusados))
+			} else {
+				m.Evento(p, "venda", fmt.Sprintf("Vendeu %d× %s por %d de ouro.", total, nomeV, ouro))
+			}
+		} else if recusados > 0 {
+			falhar("a mercadora não paga nem 1 de ouro por essa quantidade agora: junte mais unidades ou espere o preço subir.")
+			return
 		} else {
 			m.Evento(p, "venda", "Nada para vender na mochila.")
 		}
@@ -5426,6 +5456,11 @@ func (m *Mundo) conduzir(p *Jogador) {
 		item := ""
 		if passo.Item != nil {
 			item = *passo.Item
+		}
+		itLoja, okLoja := ITENS[item]
+		if !okLoja || itLoja.Loja <= 0 {
+			falhar("a mercadora não vende esse item.")
+			return
 		}
 		q := 1
 		if passo.Quantidade != nil {

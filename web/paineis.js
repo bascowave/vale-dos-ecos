@@ -58,7 +58,18 @@ export function criarPaineis(J) {
     b.dataset.confirma = chave; b.repintar = () => pintar(b); pintar(b); return b;
   }
   /** Botões de venda à mercadora, com o que ela paga pela pilha. */
-  const vender = (k, n) => { const v = J.eu.venda[k] ?? 0, b = (r, extra) => el('button', { class: 'fino', onclick: () => plano([{ acao: 'vender', item: k, ...extra }]) }, r); return n > 1 ? [b('Vender 1', { quantidade: 1 }), b(`Vender tudo por cerca de ${num(v)}`, {})] : [b(`Vender por cerca de ${num(v)}`, {})]; };
+  const vender = (k, n, unit) => {
+    const v = n === 1 && unit !== undefined ? unit : (J.eu.venda[k] ?? 0);
+    const b = (r, extra, disabled = false, title = '') => el('button', { class: 'fino', disabled, title, onclick: () => plano([{ acao: 'vender', item: k, ...extra }]) }, r);
+    if (n > 1) {
+      const semUnit = unit !== undefined && unit < 1;
+      return [
+        b('Vender 1', { quantidade: 1 }, semUnit, semUnit ? 'A mercadora paga 0 por 1 unidade agora; venda mais de uma vez.' : ''),
+        b(`Vender tudo por cerca de ${num(v)}`, {}, v < 1, v < 1 ? 'A mercadora não paga nem 1 de ouro por essa quantidade agora.' : ''),
+      ];
+    }
+    return [b(`Vender por cerca de ${num(v)}`, {}, v < 1, v < 1 ? 'A mercadora paga 0 por 1 unidade agora; junte mais ou espere o preço subir.' : '')];
+  };
   /** Tarefa curta: passa na frente da rotina, que continua depois. */
   const plano = (passos, extra = {}) => J.enviar({ t: 'plano', breve: true, plano: { passos, repetir: 1, ...extra } });
   const nivel = xp => { let n = 1; while (n < J.mundo.niveis.length - 1 && xp >= J.mundo.niveis[n]) n++; return n; };
@@ -331,10 +342,34 @@ export function criarPaineis(J) {
 
   let xpAnterior = null, ultimoGanho = null, periciaAtiva = 'combate', lugarSig = '', alvoSig = '', agirSig = '', chipsSig = '';
   const ABREV_SLOT = { arma: 'Esp.', armadura: 'Cota', machado: 'Mac.', picareta: 'Pic.', vara: 'Vara', foice: 'Foice' };
-  const ICO_CICLO = {
-    dia: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="4" width="4" height="4" fill="#ffd27a"/><rect x="3" y="5" width="6" height="2" fill="#ffd27a"/><rect x="5" y="3" width="2" height="6" fill="#ffd27a"/><rect x="5" y="0" width="2" height="2" fill="#ffd27a"/><rect x="5" y="10" width="2" height="2" fill="#ffd27a"/><rect x="0" y="5" width="2" height="2" fill="#ffd27a"/><rect x="10" y="5" width="2" height="2" fill="#ffd27a"/><rect x="2" y="2" width="1" height="1" fill="#ffeec2"/><rect x="9" y="2" width="1" height="1" fill="#ffeec2"/><rect x="2" y="9" width="1" height="1" fill="#ffeec2"/><rect x="9" y="9" width="1" height="1" fill="#ffeec2"/></svg>',
-    noite: '<svg class="lg-ico" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="2" width="4" height="2" fill="#9cc9ff"/><rect x="3" y="4" width="3" height="4" fill="#9cc9ff"/><rect x="4" y="8" width="4" height="2" fill="#9cc9ff"/><rect x="8" y="3" width="1" height="1" fill="#fff6e0"/></svg>',
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const RETS_CICLO = {
+    dia: [
+      [4, 4, 4, 4, '#ffd27a'], [3, 5, 6, 2, '#ffd27a'], [5, 3, 2, 6, '#ffd27a'],
+      [5, 0, 2, 2, '#ffd27a'], [5, 10, 2, 2, '#ffd27a'], [0, 5, 2, 2, '#ffd27a'], [10, 5, 2, 2, '#ffd27a'],
+      [2, 2, 1, 1, '#ffeec2'], [9, 2, 1, 1, '#ffeec2'], [2, 9, 1, 1, '#ffeec2'], [9, 9, 1, 1, '#ffeec2'],
+    ],
+    noite: [
+      [4, 2, 4, 2, '#9cc9ff'], [3, 4, 3, 4, '#9cc9ff'], [4, 8, 4, 2, '#9cc9ff'], [8, 3, 1, 1, '#fff6e0'],
+    ],
   };
+  function criarIconeCiclo(noite) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'lg-ico');
+    svg.setAttribute('viewBox', '0 0 12 12');
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [x, y, w, h, fill] of noite ? RETS_CICLO.noite : RETS_CICLO.dia) {
+      const r = document.createElementNS(SVG_NS, 'rect');
+      r.setAttribute('x', String(x));
+      r.setAttribute('y', String(y));
+      r.setAttribute('width', String(w));
+      r.setAttribute('height', String(h));
+      r.setAttribute('fill', fill);
+      svg.append(r);
+    }
+    return svg;
+  }
   function atualizarBarraXp(e, euEnt) {
     const z = euEnt?.z, pAcao = z && J.mundo.pericias[z] ? z : null;
     if (pAcao) periciaAtiva = pAcao;
@@ -417,9 +452,8 @@ export function criarPaineis(J) {
       if (sig !== lugarSig) {
         lugarSig = sig;
         fl.classList.toggle('seguro', seguro);
-        const ico = document.createElement('span'); ico.innerHTML = noite ? ICO_CICLO.noite : ICO_CICLO.dia;
         fl.replaceChildren(
-          el('div', { class: 'lg-linha1' }, ico.firstChild, el('span', {}, nomeL)),
+          el('div', { class: 'lg-linha1' }, criarIconeCiclo(noite), el('span', {}, nomeL)),
           el('div', { class: 'lg-linha2' },
             el('span', { class: seguro ? 'lg-seg' : '' }, faixaL),
             el('span', { class: 'so-desktop' }, `(${euEnt.x}, ${euEnt.y}) · ${noite ? 'Noite' : 'Dia'}`)));
@@ -1016,7 +1050,7 @@ export function criarPaineis(J) {
     const e = J.eu, m = J.mundo, loja = Object.entries(m.itens).filter(([, i]) => i.loja), vendaveis = Object.entries(e.mochila);
     return [
       el('p', { class: 'fraco' }, 'Iara compra o que está na sua mochila. Quanto mais do mesmo item ela recebe, menos paga; o preço volta em alguns minutos.'),
-      vendaveis.map(([k, n]) => el('div', { class: 'oferta venda' }, img(k), el('div', {}, el('strong', {}, `${nome(k)} × ${n}`), el('p', { class: 'fraco' }, `paga cerca de ${d.precos[k]} cada${d.precos[k] < m.itens[k].preco ? ` (cheio: ${m.itens[k].preco})` : ''}`)), el('div', { class: 'acoes' }, vender(k, n)))),
+      vendaveis.map(([k, n]) => el('div', { class: 'oferta venda' }, img(k), el('div', {}, el('strong', {}, `${nome(k)} × ${n}`), el('p', { class: 'fraco' }, d.precos[k] < 1 ? `paga 0 por unidade (cheio: ${m.itens[k].preco}) — venda mais de uma vez` : `paga cerca de ${d.precos[k]} cada${d.precos[k] < m.itens[k].preco ? ` (cheio: ${m.itens[k].preco})` : ''}`)), el('div', { class: 'acoes' }, vender(k, n, d.precos[k])))),
       el('h3', {}, 'À venda na loja'),
       loja.map(([k, i]) => el('div', { class: 'oferta' }, img(k), el('div', {}, el('strong', {}, i.nome), el('p', { class: 'fraco' }, `custa ${i.loja}`)), el('button', { class: 'fino', disabled: e.ouro < i.loja, onclick: () => plano([{ acao: 'comprar', item: k, quantidade: 1 }]) }, 'Comprar'))),
       falando && [el('h3', {}, 'Ampliar a mochila'), espacos(vendaveis.reduce((s, [, n]) => s + n, 0))],

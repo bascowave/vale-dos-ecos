@@ -24,7 +24,7 @@ func TestAuditoriaCabecalhosCSRFELimites(t *testing.T) {
 		"Referrer-Policy":         "no-referrer",
 		"X-Frame-Options":         "DENY",
 		"Permissions-Policy":      "camera=(), microphone=(), geolocation=()",
-		"Content-Security-Policy": csp,
+		"Content-Security-Policy": st.srv.csp,
 	} {
 		if got := resp.Header.Get(hdr); got != esperado {
 			t.Errorf("GET / cabeçalho %s = %q, esperado %q", hdr, got, esperado)

@@ -258,6 +258,10 @@ func (m *Mcp) AcordarConta(conta int64) {
 
 // ServeHTTP atende POST /mcp (JSON-RPC 2.0, objeto único ou lote).
 func (m *Mcp) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("cache-control", "no-store")
+	w.Header().Set("x-content-type-options", "nosniff")
+	w.Header().Set("referrer-policy", "no-referrer")
+	w.Header().Set("x-frame-options", "DENY")
 	negar := func(status int, msg string, extra map[string]string) {
 		for k, v := range extra {
 			w.Header().Set(k, v)

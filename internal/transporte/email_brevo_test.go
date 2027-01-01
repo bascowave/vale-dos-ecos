@@ -552,6 +552,14 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 	var mCh map[string]string
 	_ = json.Unmarshal(bCh, &mCh)
 	chaveMCP := mCh["chave"]
+	select {
+	case alertaCh := <-brevoCh:
+		if len(alertaCh.Tags) != 1 || alertaCh.Tags[0] != "seguranca" {
+			t.Fatalf("tag Brevo esperada seguranca para alerta de chave, obteve %+v", alertaCh.Tags)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("alerta de segurança da chave não chegou na Brevo")
+	}
 	ws := dialWSComCookie(t, org, org, cookieElena, "")
 
 	rPed, bPed := st.req("POST", "/api/recuperar/pedir", map[string]any{"identificador": "elena@exemplo.com"}, map[string]string{"Origin": org})
@@ -583,6 +591,14 @@ func TestFluxoCadastroConfirmacaoERecuperacaoComBrevo(t *testing.T) {
 	}
 	if _, okCh := banco.ContaDaChave(chaveMCP); okCh {
 		t.Fatal("chave MCP deveria ser revogada na recuperação")
+	}
+	select {
+	case alertaRec := <-brevoCh:
+		if len(alertaRec.Tags) != 1 || alertaRec.Tags[0] != "seguranca" {
+			t.Fatalf("tag Brevo esperada seguranca para alerta de senha redefinida, obteve %+v", alertaRec.Tags)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("alerta de segurança de senha redefinida não chegou na Brevo")
 	}
 
 	// 5. Brevo fora da cota (429): recuperação aciona fallback automático para Resend e conclui!

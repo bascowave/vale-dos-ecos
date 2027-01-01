@@ -44,6 +44,16 @@ export function lerRetornoSocial() {
   return { ticket, erro: '' };
 }
 
+const HOSTS_LOOPBACK_SOCIAL = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+function urlSocialSegura(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.protocol === 'https:') return u.toString();
+    if (u.protocol === 'http:' && location.protocol === 'http:' && HOSTS_LOOPBACK_SOCIAL.has(u.hostname.toLowerCase())) return u.toString();
+  } catch { /* inválida */ }
+  return '';
+}
+
 /** Inicia o fluxo social (Google OIDC ou Sign in with Apple) no servidor e redireciona. */
 export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', outro = false, origem = '', senhaAtual = '' } = {}) {
   const nome = nomeProvedor(provedor);
@@ -53,7 +63,9 @@ export async function iniciarSocial(provedor, { acao = 'entrar', pedido = '', ou
   const { url } = acao === 'vincular'
     ? await garantirStepUp(chamar, { motivo: `Confirme o código do autenticador para conectar sua conta ${nome}.` })
     : await chamar();
-  location.assign(url);
+  const destino = urlSocialSegura(url);
+  if (!destino) throw new Error(`Endereço de autenticação ${nome} inválido.`);
+  location.assign(destino);
 }
 
 /** Inicia o fluxo Google OIDC no servidor (com cookie SameSite=Lax temporário) e redireciona. */
@@ -333,7 +345,7 @@ export function abrirEmailRecuperacao({ nome = '', temSenha = true, emailAtual =
     },
   },
   el('h2', {}, titulo),
-  el('p', {}, 'O e-mail é opcional e usado apenas para recuperar o acesso se você esquecer a senha. Enviaremos um link de confirmação antes de ativá-lo.'),
+  el('p', {}, 'O e-mail é opcional e usado para recuperar o acesso se você esquecer a senha e receber avisos de segurança em alterações críticas da conta. Enviaremos um link de confirmação antes de ativá-lo.'),
   el('input', { class: 'so-leitor', name: 'username', autocomplete: 'username', value: nome, readOnly: true, tabIndex: -1, ariaHidden: 'true' }),
   el('div', { class: 'entrada' }, el('label', { htmlFor: 'em-addr' }, 'E-mail'), cEmail),
   temSenha && el('div', { class: 'entrada' }, el('label', { htmlFor: 'em-senha' }, 'Senha atual'), el('div', { class: 'com-olho' }, cSenha, olho), caps),

@@ -38,8 +38,8 @@ type MensagemEmail struct {
 	Para    string
 	Assunto string
 	Texto   string
-	HTML    string // opcional; versão HTML escapada gerada por MontarEmailVerificacao/MontarEmailRecuperacao
-	Tag     string // opcional; etiqueta transacional (ex.: "verificacao", "recuperacao")
+	HTML    string // opcional; versão HTML escapada gerada por MontarEmailVerificacao/MontarEmailRecuperacao/MontarEmailAlertaSeguranca
+	Tag     string // opcional; etiqueta transacional (ex.: "verificacao", "recuperacao", "seguranca")
 }
 
 // EnviadorEmail abstrai o provedor transacional (Brevo HTTP v3, Resend HTTP, SMTP, fallback ou fake em testes).
@@ -69,14 +69,30 @@ type ConfigEmail struct {
 }
 
 func contemQuebra(s string) bool {
-	return strings.ContainsAny(s, "\r\n")
+	return strings.ContainsAny(s, "\r\n\x00")
 }
 
-func validarMensagemEmail(msg MensagemEmail) error {
-	if strings.TrimSpace(msg.Para) == "" || contemQuebra(msg.Para) || contemQuebra(msg.Assunto) || contemQuebra(msg.Tag) {
-		return errors.New("email: cabeçalho inválido")
+func validarDestinatarioEmail(para string) (string, error) {
+	if contemQuebra(para) {
+		return "", errors.New("email: destinatário inválido")
 	}
-	return nil
+	p := strings.TrimSpace(para)
+	if p == "" || strings.ContainsAny(p, ",;") {
+		return "", errors.New("email: destinatário inválido")
+	}
+	addr, err := mail.ParseAddress(p)
+	if err != nil || addr == nil || addr.Address == "" || addr.Address != p || contemQuebra(addr.Address) {
+		return "", errors.New("email: destinatário inválido")
+	}
+	return addr.Address, nil
+}
+
+func validarMensagemEmail(msg MensagemEmail) (string, error) {
+	dest, err := validarDestinatarioEmail(msg.Para)
+	if err != nil || contemQuebra(msg.Assunto) || contemQuebra(msg.Tag) {
+		return "", errors.New("email: cabeçalho inválido")
+	}
+	return dest, nil
 }
 
 // DescreverEnviadorEmail resume os provedores ativos para log de inicialização (sem segredos).
@@ -298,7 +314,7 @@ func (f *enviadorFallback) nomeProvedor() string {
 }
 
 func (f *enviadorFallback) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if err := validarMensagemEmail(msg); err != nil {
+	if _, err := validarMensagemEmail(msg); err != nil {
 		return err
 	}
 	var erros []error
@@ -359,7 +375,8 @@ type enviadorBrevo struct {
 func (e *enviadorBrevo) nomeProvedor() string { return "brevo" }
 
 func (e *enviadorBrevo) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if err := validarMensagemEmail(msg); err != nil {
+	dest, err := validarMensagemEmail(msg)
+	if err != nil {
 		return err
 	}
 	if contemQuebra(e.remetenteAddr) || contemQuebra(e.remetenteNome) {
@@ -371,7 +388,7 @@ func (e *enviadorBrevo) Enviar(ctx context.Context, msg MensagemEmail) error {
 	}
 	payload := map[string]any{
 		"sender":      sender,
-		"to":          []map[string]string{{"email": msg.Para}},
+		"to":          []map[string]string{{"email": dest}},
 		"subject":     msg.Assunto,
 		"textContent": msg.Texto,
 		"htmlContent": htmlDoEmail(msg),
@@ -421,12 +438,13 @@ type enviadorResend struct {
 func (e *enviadorResend) nomeProvedor() string { return "resend" }
 
 func (e *enviadorResend) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if err := validarMensagemEmail(msg); err != nil {
-		return err
+	dest, err := validarMensagemEmail(msg)
+	if err != nil || contemQuebra(e.remetente) {
+		return errors.New("email: cabeçalho inválido")
 	}
 	payload := map[string]any{
 		"from":    e.remetente,
-		"to":      []string{msg.Para},
+		"to":      []string{dest},
 		"subject": msg.Assunto,
 		"text":    msg.Texto,
 	}
@@ -475,7 +493,8 @@ type enviadorSMTP struct {
 func (e *enviadorSMTP) nomeProvedor() string { return "smtp" }
 
 func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
-	if err := validarMensagemEmail(msg); err != nil {
+	dest, err := validarMensagemEmail(msg)
+	if err != nil {
 		return err
 	}
 	if contemQuebra(e.remetenteCab) {
@@ -486,7 +505,6 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	tlsCfg := &tls.Config{ServerName: e.host, MinVersion: tls.VersionTLS12}
 
 	var conn net.Conn
-	var err error
 	if e.modoTLS == "tls" {
 		td := &tls.Dialer{NetDialer: dialer, Config: tlsCfg}
 		conn, err = td.DialContext(ctx, "tcp", endereco)
@@ -522,7 +540,7 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	if err := cli.Mail(e.remetenteAddr); err != nil {
 		return fmt.Errorf("email smtp MAIL FROM: %w", err)
 	}
-	if err := cli.Rcpt(msg.Para); err != nil {
+	if err := cli.Rcpt(dest); err != nil {
 		return fmt.Errorf("email smtp RCPT TO: %w", err)
 	}
 	w, err := cli.Data()
@@ -532,7 +550,7 @@ func (e *enviadorSMTP) Enviar(ctx context.Context, msg MensagemEmail) error {
 	assuntoCab := mime.QEncoding.Encode("utf-8", msg.Assunto)
 	textoNorm := strings.ReplaceAll(strings.ReplaceAll(msg.Texto, "\r\n", "\n"), "\n", "\r\n")
 	payload := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n",
-		e.remetenteCab, msg.Para, assuntoCab, textoNorm)
+		e.remetenteCab, dest, assuntoCab, textoNorm)
 	if _, err := w.Write([]byte(payload)); err != nil {
 		_ = w.Close()
 		return fmt.Errorf("email smtp escrever: %w", err)
@@ -616,5 +634,62 @@ func MontarEmailRecuperacao(nome, para, link string) MensagemEmail {
 			aviso,
 		),
 		Tag: "recuperacao",
+	}
+}
+
+func montarEmailAlertaHTML(titulo, saudacao, evento, detalhe, rodape string) string {
+	t := html.EscapeString(titulo)
+	s := html.EscapeString(saudacao)
+	ev := html.EscapeString(evento)
+	rod := html.EscapeString(rodape)
+	blocoDetalhe := ""
+	if d := strings.TrimSpace(detalhe); d != "" {
+		blocoDetalhe = fmt.Sprintf(`<p style="margin:0 0 16px;padding:10px 12px;background:#f5f1ea;border-left:3px solid #2a1b33;font-size:14px;"><strong>Detalhe:</strong> %s</p>`, html.EscapeString(d))
+	}
+	return fmt.Sprintf(`<!doctype html>
+<html lang="pt-BR">
+<body style="margin:0;padding:24px;background:#f5f1ea;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#2a1b33;">
+  <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background:#ffffff;border:2px solid #2a1b33;border-radius:6px;overflow:hidden;">
+    <tr>
+      <td style="background:#2a1b33;color:#ffd27a;padding:18px 24px;font-size:20px;font-weight:700;">Vale dos Ecos</td>
+    </tr>
+    <tr>
+      <td style="padding:24px;font-size:15px;line-height:1.55;">
+        <h1 style="margin:0 0 12px;font-size:20px;color:#2a1b33;">%s</h1>
+        <p style="margin:0 0 12px;">%s</p>
+        <p style="margin:0 0 12px;">Registramos uma alteração de segurança na sua conta do Vale dos Ecos:</p>
+        <p style="margin:0 0 16px;"><strong>Evento:</strong> %s</p>
+        %s
+        <p style="margin:0;font-size:13px;color:#5a4a63;border-top:1px solid #e7dfd1;padding-top:14px;">%s</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`, t, s, ev, blocoDetalhe, rod)
+}
+
+// MontarEmailAlertaSeguranca cria um aviso automático para eventos críticos da conta.
+func MontarEmailAlertaSeguranca(nome, para, tituloEvento, detalhe string) MensagemEmail {
+	assunto := strings.NewReplacer("\r", " ", "\n", " ", "\x00", "").Replace("Aviso de segurança: " + tituloEvento + " · Vale dos Ecos")
+	extra := ""
+	if d := strings.TrimSpace(detalhe); d != "" {
+		extra = "\nDetalhe: " + d
+	}
+	rodape := "Se foi você, não é preciso fazer nada. Se você não reconhece essa ação, troque sua senha imediatamente, revogue as outras sessões em Perfil → Segurança da conta e confira suas chaves de agente e contas vinculadas."
+	return MensagemEmail{
+		Para:    para,
+		Assunto: assunto,
+		Texto: fmt.Sprintf(
+			"Olá, %s.\n\nRegistramos uma alteração de segurança na sua conta do Vale dos Ecos:\nEvento: %s%s\n\n%s",
+			nome, tituloEvento, extra, rodape,
+		),
+		HTML: montarEmailAlertaHTML(
+			"Aviso de segurança",
+			fmt.Sprintf("Olá, %s.", nome),
+			tituloEvento,
+			detalhe,
+			rodape,
+		),
+		Tag: "seguranca",
 	}
 }

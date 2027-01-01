@@ -1,6 +1,8 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -216,6 +218,25 @@ func TestLerProxySegredo(t *testing.T) {
 	}
 	if got, err := lerProxySegredo(envBom); err != nil || got != bom {
 		t.Fatalf("PROXY_SEGREDO válido: got=%q err=%v", got, err)
+	}
+}
+
+func TestExecutarHealthcheck(t *testing.T) {
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer okSrv.Close()
+	if err := executarHealthcheck(okSrv.URL); err != nil {
+		t.Fatalf("esperava healthcheck OK: %v", err)
+	}
+
+	erroSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer erroSrv.Close()
+	if err := executarHealthcheck(erroSrv.URL); err == nil {
+		t.Fatal("esperava falha para HTTP 503")
 	}
 }
 

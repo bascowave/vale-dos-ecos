@@ -465,24 +465,46 @@ func (m *Mundo) conferirVendaNaPrevia(p *Jogador, plano Plano) []Conferido {
 					limite = q
 				}
 			}
+			var ganhoPasso, recusadosMin, qtdRecusada int64
+			itemRecusado := ""
 			for _, item := range itens {
 				vMin, vMax := bolsaMin[item], bolsaMax[item]
 				if limite > 0 {
 					vMin, vMax = min(vMin, limite), min(vMax, limite)
 				}
+				var o int64
 				if vMin > 0 {
-					o, _ := m.Orcar(item, int(vMin))
+					o, _ = m.Orcar(item, int(vMin))
 					ouroMin += o
+					ganhoPasso += o
+					if o == 0 {
+						recusadosMin += vMin
+						if itemRecusado == "" {
+							itemRecusado, qtdRecusada = item, vMin
+						}
+					}
 				}
 				if vMax > 0 { // teto: preço cheio, sem a queda da demanda de agora
 					ouroMax += int64(ITENS[item].Preco) * vMax
 				}
-				tirar(bolsaMin, item, vMin)
+				if vMin == 0 || o > 0 {
+					tirar(bolsaMin, item, vMin)
+					tirar(totalMin, item, vMin)
+				}
 				tirar(bolsaMax, item, vMax)
-				tirar(totalMin, item, vMin)
 				tirar(totalMax, item, vMax)
 				if s.Quantidade == nil { // sem quantidade, a venda leva tudo o que há do item
-					bolsaMin[item], bolsaMax[item], totalMin[item], totalMax[item] = 0, 0, 0, 0
+					if vMin == 0 || o > 0 {
+						bolsaMin[item], totalMin[item] = 0, 0
+					}
+					bolsaMax[item], totalMax[item] = 0, 0
+				}
+			}
+			if ganhoPasso == 0 && recusadosMin > 0 {
+				if s.Item != nil && *s.Item != "" {
+					anota(AvisoCondicional, fmt.Sprintf("a mercadora paga 0 de ouro por %d× %s agora e vai recusar a venda até o preço subir ou você vender mais unidades juntas.", qtdRecusada, ITENS[itemRecusado].Nome))
+				} else {
+					anota(AvisoCondicional, "a mercadora paga 0 de ouro por esses itens agora e vai recusar a venda até o preço subir ou você juntar mais unidades.")
 				}
 			}
 			vendeu = true

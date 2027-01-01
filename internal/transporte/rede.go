@@ -517,10 +517,9 @@ func (r *Rede) EncerrarSessao(token string) {
 	if token == "" {
 		return
 	}
-	alvos := r.snapshotConexoes()
 	r.mundo.Travar()
 	defer r.mundo.Destravar()
-	for _, c := range alvos {
+	for _, c := range r.snapshotConexoes() {
 		c.stMu.Lock()
 		bate := c.p != nil && c.sessao == token
 		c.stMu.Unlock()
@@ -537,10 +536,9 @@ func (r *Rede) EncerrarSessaoPorHash(conta int64, hash string) {
 		return
 	}
 	hashBytes := []byte(hash)
-	alvos := r.snapshotConexoes()
 	r.mundo.Travar()
 	defer r.mundo.Destravar()
-	for _, c := range alvos {
+	for _, c := range r.snapshotConexoes() {
 		c.stMu.Lock()
 		bate := c.p != nil && c.p.D.ID == conta && jogo.Iguais([]byte(c.sessaoHash), hashBytes)
 		c.stMu.Unlock()
@@ -633,7 +631,7 @@ type dadosMsg struct {
 
 func inteiroDe(v any) (int, bool) {
 	f, ok := v.(float64)
-	if !ok || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) {
+	if !ok || math.Trunc(f) != f || math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > 1<<53 {
 		return 0, false
 	}
 	return int(f), true

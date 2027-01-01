@@ -723,8 +723,8 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 			return
 		}
 		if temMFA {
-			querCookie := !(tk.acao == "autorizar" && tk.outro)
-			s.entrarComMFAComEstado(w, req, conta, querCookie, origem, true)
+			outro := tk.acao == "autorizar" && tk.outro
+			s.entrarComMFAOpcoes(w, req, conta, !outro, origem, true, outro)
 			return
 		}
 		voltou, err := s.banco.CancelarExclusao(conta)
@@ -737,7 +737,7 @@ func (s *Servidor) apiSocialConcluir(w http.ResponseWriter, req *http.Request, o
 		}
 		nomeDono, _ := s.banco.NomeDaConta(conta)
 		if tk.acao == "autorizar" && tk.outro {
-			sessTok, err := s.banco.CriarSessaoDetalhada(conta, 0, s.rotuloDispositivo(req), s.agoraMs())
+			sessTok, err := s.banco.CriarSessaoTemporaria(conta, 0, s.rotuloDispositivo(req), s.agoraMs(), ttlSessaoTemporariaMs)
 			if err != nil {
 				erroJSON(w, 500, "Erro interno.")
 				return

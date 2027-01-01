@@ -61,7 +61,7 @@ func TestContratoCloudflarePages(t *testing.T) {
 		"Referrer-Policy: no-referrer",
 		"X-Frame-Options: DENY",
 		"Permissions-Policy: camera=(), microphone=(), geolocation=()",
-		"Content-Security-Policy: " + csp,
+		"Content-Security-Policy: " + montarCSP("https://valedosecos.com"),
 		"! Cache-Control",
 		"Cache-Control: public, max-age=604800",
 		"/arte/pessoa.bin",

@@ -12,23 +12,32 @@ concurrency:
 jobs:
   testes:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: '1.4.5'
       - run: go vet ./...
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - run: go build ./...
+      - name: Garantir ausência de HTML dinâmico inseguro no frontend
+        run: |
+          if grep -rnE '\.(innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(' web/*.js; then
+            echo "::error::Uso proibido de innerHTML/outerHTML/insertAdjacentHTML em web/*.js (use DOM/createElementNS)."
+            exit 1
+          fi
+      - run: node deploy/cloudflare-pages/test_worker.mjs
       # internal/jogo é o pacote mais demorado e roda em fatias, no job "jogo"
-      - run: go test -race -count=1 $(go list ./... | grep -v '/internal/jogo$')
+      - run: go test -race -count=1 -timeout 14m $(go list ./... | grep -v '/internal/jogo$')
       # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
       - run: bun protocol/test_parity.mjs
@@ -40,8 +49,10 @@ jobs:
       matrix:
         fatia: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - run: bash .github/fatia-testes.sh ${{ matrix.fatia }} 3 -race -count=1 ./internal/jogo
@@ -54,7 +65,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_USER: vale
           POSTGRES_PASSWORD: vale
@@ -67,8 +78,10 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
       - name: Testes Go com PostgreSQL 17
@@ -79,7 +92,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - run: docker build -t vale-dos-ecos:ci .
       - name: Subir o container e esperar o HEALTHCHECK
         run: |
