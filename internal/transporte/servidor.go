@@ -405,6 +405,8 @@ func montarPublicos() map[string]string {
 		"/aparencia.js":            "aparencia.js",
 		"/personagem.js":           "personagem.js",
 		"/corpo.js":                "corpo.js",
+		"/gpu_paleta.js":           "gpu_paleta.js",
+		"/medidor.js":              "medidor.js",
 		"/criador.js":              "criador.js",
 		"/paineis.js":              "paineis.js",
 		"/conquistas.js":           "conquistas.js",
