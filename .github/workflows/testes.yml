@@ -32,6 +32,8 @@ jobs:
       # Node usa o motor do Chrome (V8) e Bun o do Safari (JavaScriptCore)
       - run: node protocol/test_parity.mjs
       - run: bun protocol/test_parity.mjs
+      - run: node deploy/cloudflare-pages/test_worker.mjs
+      - run: bun deploy/cloudflare-pages/test_worker.mjs
   jogo:
     runs-on: ubuntu-latest
     timeout-minutes: 10

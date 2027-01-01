@@ -182,22 +182,57 @@ export function marcasDaHistoria(quadros, lado) {
 export const pecaDaHistoria = (peca, quadros) => (peca === 'cerca' && (quadros?.porteira?.missao ?? 0) >= 4 ? 'cerca_aroeira'
   : (peca === 'galeria_torta' || peca === 'galeria_remendada') && (quadros?.ladeira?.missao ?? 0) >= 4 ? `${peca}_acesa` : peca);
 
-const FOLHAS = {};
-/** Carrega as folhas no navegador. Enquanto não chegam, ou se falharem, o vale aparece sem enfeites. */
-export function carregarFolhas() {
-  for (const n of new Set([...Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]), 'animado'])) { const img = new Image(); img.src = `/arte/${n}.png`; img.decode().then(() => { FOLHAS[n] = img; }, () => { /* sem enfeites */ }); }
+const FOLHAS = {}, ESTADO_FOLHA = {}, FALHAS_FOLHA = {}, RETRY_FOLHA = {};
+const CONJUNTO_FOLHAS = new Set([...Object.values({ ...PECAS, ...GRANDES }).map(p => p[0]), 'animado']);
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    for (const n of CONJUNTO_FOLHAS) {
+      if (!FOLHAS[n]) { RETRY_FOLHA[n] = 0; FALHAS_FOLHA[n] = 0; }
+    }
+  });
 }
-/** Uma folha já carregada, ou nada. */
-export const folhaPronta = nome => FOLHAS[nome];
+/** Dispara o download de uma folha de cenário sob demanda com retry em erro. */
+function garantirFolhaCenario(nome) {
+  if (!nome || !CONJUNTO_FOLHAS.has(nome) || FOLHAS[nome] || ESTADO_FOLHA[nome] === 'carregando') return;
+  if (Date.now() < (RETRY_FOLHA[nome] || 0)) return;
+  ESTADO_FOLHA[nome] = 'carregando';
+  const img = new Image(); img.src = `/arte/${nome}.png`;
+  img.decode().then(
+    () => {
+      if (!img.complete || !(img.naturalWidth > 0)) throw new Error('imagem vazia');
+      FOLHAS[nome] = img;
+      ESTADO_FOLHA[nome] = 'pronta';
+      FALHAS_FOLHA[nome] = 0;
+      RETRY_FOLHA[nome] = 0;
+    },
+    () => {
+      ESTADO_FOLHA[nome] = '';
+      const n = Math.min(4, FALHAS_FOLHA[nome] || 0);
+      FALHAS_FOLHA[nome] = n + 1;
+      RETRY_FOLHA[nome] = Date.now() + Math.min(30_000, 3000 * (2 ** n));
+    },
+  );
+}
+/** Mantida por compatibilidade: folhas agora são carregadas sob demanda ao desenhar. */
+export function carregarFolhas() {}
+/** Uma folha já carregada, ou nada (disparando carga sob demanda). */
+export const folhaPronta = nome => { if (!FOLHAS[nome]) garantirFolhaCenario(nome); return FOLHAS[nome]; };
 export const rasa = nome => PECAS[nome][3] === 'rasa';
 export function desenharEnfeite(g, nome, x, y, Z, sombra) {
-  const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) return;
+  const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) { garantirFolhaCenario(folha); return; }
   sombra?.(x + 8 * Z, y + 14.5 * Z, 6); g.drawImage(img, col * 16, lin * 16, 16, 16, x, y, 16 * Z, 16 * Z);
 }
 /** Desenha uma peça grande com o pé na casa em (x, y), no `quadro` dado; com -1, ou sem a folha animada, parada. As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
 export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
-  const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) return;
+  const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) { garantirFolhaCenario(folha); return; }
   const larga = ocupaDuas(l, a); sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
+  if (quadro >= 0 && !FOLHAS.animado) garantirFolhaCenario('animado');
   const viva = quadro >= 0 && FOLHAS.animado;
   g.drawImage(viva || img, viva ? quadro * l : sx, viva ? ANIMADAS[nome].y : sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
+}
+/** Contagem das folhas de cenário já carregadas. */
+export function statsCenario() {
+  let carregadas = 0;
+  for (const n of CONJUNTO_FOLHAS) if (FOLHAS[n]) carregadas++;
+  return { carregadas, total: CONJUNTO_FOLHAS.size };
 }

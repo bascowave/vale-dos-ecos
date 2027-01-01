@@ -19,6 +19,7 @@ const PREFIXOS_DINAMICOS = [
 
 const RE_DADOS_VERSIONADO = /^\/dados\.[A-Za-z0-9_-]+\.json$/;
 const RE_MAPA_VERSIONADO = /^\/mapa\.[A-Za-z0-9_-]+\.bin$/;
+const RE_MAPA_BLOCOS_VERSIONADO = /^\/mapa-blocos\.[A-Za-z0-9_-]+\.bin$/;
 
 export const HEADER_PROXY_IP = 'x-vale-client-ip';
 export const HEADER_PROXY_SEGREDO = 'x-vale-proxy-segredo';
@@ -35,7 +36,7 @@ export function deveEncaminhar(pathname) {
       return true;
     }
   }
-  return RE_DADOS_VERSIONADO.test(pathname) || RE_MAPA_VERSIONADO.test(pathname);
+  return RE_DADOS_VERSIONADO.test(pathname) || RE_MAPA_VERSIONADO.test(pathname) || RE_MAPA_BLOCOS_VERSIONADO.test(pathname);
 }
 
 export function validarOrigemBackend(valor) {
@@ -96,6 +97,19 @@ export function montarPedidoOrigem(request, env) {
     headers,
     redirect: 'manual',
   };
+  const rotaImutavel = (request.method === 'GET' || request.method === 'HEAD') && (
+    RE_DADOS_VERSIONADO.test(reqURL.pathname)
+    || RE_MAPA_VERSIONADO.test(reqURL.pathname)
+    || RE_MAPA_BLOCOS_VERSIONADO.test(reqURL.pathname)
+  );
+  if (rotaImutavel) {
+    headers.delete('cookie');
+    headers.delete('authorization');
+    init.cf = {
+      cacheEverything: true,
+      cacheTtlByStatus: { '200-299': 31536000, '400-599': -1 },
+    };
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.body != null) {
     init.body = request.body;
     init.duplex = 'half';

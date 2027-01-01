@@ -1458,9 +1458,10 @@ func (r *Rede) tratarBinario(c *conexao, dado []byte, agoraMs int64) []byte {
 			EventosAtivo: r.mundo.Eventos != nil,
 			CovilAtivo:   r.mundo.Masmorra != nil,
 			FolegoAtivo:  r.mundo.Folego,
-			DadosURL:     "/dados." + r.versao + ".json",
-			MapaURL:      "/mapa." + r.versao + ".bin",
-			Epoch:        epoch,
+			DadosURL:      "/dados." + r.versao + ".json",
+			MapaURL:       "/mapa." + r.versao + ".bin",
+			MapaBlocosURL: "/mapa-blocos." + r.versao + ".bin",
+			Epoch:         epoch,
 			TickHz:       uint8(1000 / jogo.TICK),
 			RoomID:       roomID,
 		}

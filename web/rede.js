@@ -2,6 +2,23 @@
 // ES Module vanilla (zero bundler, zero deps). Isola o estado de protocolo de J.ent
 // e entrega apenas Plain Objects `{}` / Arrays `[]` (exceto `mundo.chao: Uint8Array`).
 import * as P from './protocolo.js';
+import { TAM_BLOCO_MAPA, desempacotarPacoteBlocos } from './blocos_mapa.js';
+
+const urlRelativaSegura = (u, fallback) => (
+  typeof u === 'string' && u.startsWith('/') && !u.startsWith('//') ? u : fallback
+);
+
+function criarTimeoutFetch(ms) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { signal: AbortSignal.timeout(ms), limpar: () => {} };
+  }
+  if (typeof AbortController === 'function') {
+    const ctrl = new AbortController();
+    const id = setTimeout(() => ctrl.abort(), ms);
+    return { signal: ctrl.signal, limpar: () => clearTimeout(id) };
+  }
+  return { signal: undefined, limpar: () => {} };
+}
 
 const CACHE_PREFIXO = 'vale_mundo_';
 const CACHE_HASH_ATUAL = 'vale_mundo_hash';
@@ -84,6 +101,22 @@ export function desempacotarMapa4Bit(bytes, lado) {
     }
   }
   return chao;
+}
+
+/**
+ * Empacota `Uint8Array(lado * lado)` de volta em 4 bits por casa (espelho de `desempacotarMapa4Bit`, zero BigInt).
+ * @param {Uint8Array} chao
+ * @returns {Uint8Array}
+ */
+export function empacotarMapa4Bit(chao) {
+  const total = chao.length;
+  const out = new Uint8Array((total + 1) >> 1);
+  for (let i = 0; i < total; i += 2) {
+    const lo = (chao[i] <= CHAO_MAX_TILE ? chao[i] : 0) & 0x0f;
+    const hi = i + 1 < total ? ((chao[i + 1] <= CHAO_MAX_TILE ? chao[i + 1] : 0) & 0x0f) : 0;
+    out[i >> 1] = lo | (hi << 4);
+  }
+  return out;
 }
 
 /**
@@ -391,6 +424,9 @@ export function criarRede(opts) {
   let mundoHashAtual = '';
   let mundoMemoria = null;
   let mundoMemoriaMeta = null;
+  let ultimoHelloMundo = null;
+  let ultimoDadosMundo = null;
+  let ultimoMapaUrl = '';
 
   let euBase = null;
   let euColdRecebido = false;
@@ -1059,20 +1095,101 @@ export function criarRede(opts) {
       return doCache;
     }
 
-    // 3. Download paralelo `/dados.<ver>.json` + `/mapa.<ver>.bin`
-    const dadosUrl = hello.dadosUrl || `/dados.${hello.versao}.json`;
-    const mapaUrl = hello.mapaUrl || `/mapa.${hello.versao}.bin`;
-    const [resDados, resMapa] = await Promise.all([fetch(dadosUrl), fetch(mapaUrl)]);
-    if (!resDados.ok || !resMapa.ok) {
-      const err = new Error(`falha ao baixar mundo (${resDados.status}/${resMapa.status})`);
-      err.httpStatus = !resDados.ok ? resDados.status : resMapa.status;
-      throw err;
+    // 3. Download paralelo `/dados.<ver>.json` + blocos iniciais (ou `/mapa.<ver>.bin` completo)
+    const dadosUrl = urlRelativaSegura(hello.dadosUrl, `/dados.${hello.versao}.json`);
+    const mapaUrl = urlRelativaSegura(hello.mapaUrl, `/mapa.${hello.versao}.bin`);
+    const blocosUrl = hello.mapaBlocosUrl ? urlRelativaSegura(hello.mapaBlocosUrl, '') : '';
+    ultimoMapaUrl = mapaUrl;
+    let dados;
+    let chao;
+    let blocosIniciais = null;
+    let mapaBlocosUsado = '';
+
+    if (blocosUrl) {
+      const qsIniciais = '4:4,5:4,6:4,4:5,5:5,6:5,4:6,5:6,6:6';
+      const sep = blocosUrl.includes('?') ? '&' : '?';
+      const { signal, limpar } = criarTimeoutFetch(8000);
+      let resDados;
+      let resBlocos;
+      try {
+        [resDados, resBlocos] = await Promise.all([
+          fetch(dadosUrl),
+          fetch(`${blocosUrl}${sep}b=${qsIniciais}&z=0`, signal ? { signal } : undefined).catch(() => null),
+        ]);
+      } finally {
+        limpar();
+      }
+      if (!resDados.ok) {
+        const err = new Error(`falha ao baixar dados do mundo (${resDados.status})`);
+        err.httpStatus = resDados.status;
+        throw err;
+      }
+      dados = await resDados.json();
+      if (resBlocos && resBlocos.ok) {
+        try {
+          const pacote = desempacotarPacoteBlocos(await resBlocos.arrayBuffer());
+          const lado = dados.lado;
+          const tam = pacote.tamBloco;
+          if (tam !== TAM_BLOCO_MAPA || pacote.blocos.length === 0) {
+            throw new Error(`pacote inicial inválido (tam=${tam}, count=${pacote.blocos.length})`);
+          }
+          const nb = Math.ceil(lado / TAM_BLOCO_MAPA);
+          chao = new Uint8Array(lado * lado);
+          chao.fill(4); // blocos ainda não baixados começam como água, nunca grama
+          blocosIniciais = [];
+          for (const bl of pacote.blocos) {
+            if (bl.z !== 0 || bl.bx >= nb || bl.by >= nb) continue;
+            for (let dy = 0; dy < tam; dy++) {
+              const wy = bl.by * tam + dy;
+              if (wy >= lado) break;
+              for (let dx = 0; dx < tam; dx++) {
+                const wx = bl.bx * tam + dx;
+                if (wx >= lado) break;
+                chao[wy * lado + wx] = bl.tiles[dy * tam + dx];
+              }
+            }
+            blocosIniciais.push({ bx: bl.bx, by: bl.by, z: bl.z });
+          }
+          if (blocosIniciais.length === 0) throw new Error('nenhum bloco inicial válido');
+          mapaBlocosUsado = blocosUrl;
+        } catch {
+          chao = null;
+          blocosIniciais = null;
+        }
+      }
+    } else {
+      const [resDados, resMapa] = await Promise.all([fetch(dadosUrl), fetch(mapaUrl)]);
+      if (!resDados.ok || !resMapa.ok) {
+        const err = new Error(`falha ao baixar mundo (${resDados.status}/${resMapa.status})`);
+        err.httpStatus = !resDados.ok ? resDados.status : resMapa.status;
+        throw err;
+      }
+      const [dadosJson, mapaBuf] = await Promise.all([resDados.json(), resMapa.arrayBuffer()]);
+      dados = dadosJson;
+      const mapaBytes = new Uint8Array(mapaBuf);
+      chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
+      salvarCacheMundo(hello, dados, mapaBytes);
     }
-    const [dados, mapaBuf] = await Promise.all([resDados.json(), resMapa.arrayBuffer()]);
-    const mapaBytes = new Uint8Array(mapaBuf);
-    const chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
-    salvarCacheMundo(hello, dados, mapaBytes);
+
+    if (!chao) {
+      const resMapa = await fetch(mapaUrl);
+      if (!resMapa.ok) {
+        const err = new Error(`falha ao baixar mapa (${resMapa.status})`);
+        err.httpStatus = resMapa.status;
+        throw err;
+      }
+      const mapaBytes = new Uint8Array(await resMapa.arrayBuffer());
+      chao = desempacotarMapa4Bit(mapaBytes, dados.lado);
+      salvarCacheMundo(hello, dados, mapaBytes);
+    }
+
     const mundo = normalizarMundo(dados, chao, hello);
+    ultimoHelloMundo = hello;
+    ultimoDadosMundo = dados;
+    if (mapaBlocosUsado && blocosIniciais) {
+      mundo.mapaBlocosUrl = mapaBlocosUsado;
+      mundo.blocosIniciais = blocosIniciais;
+    }
     mundoMemoria = mundo;
     mundoMemoriaMeta = {
       mundoHash: hello.mundoHash,
@@ -1513,6 +1630,39 @@ export function criarRede(opts) {
     window.__VALE_PROTO__ = inspetor;
   }
 
+  function salvarMapaCompleto(chao) {
+    if (!ultimoHelloMundo || !ultimoDadosMundo || !(chao instanceof Uint8Array)) return;
+    if (chao.length !== ultimoDadosMundo.lado * ultimoDadosMundo.lado) return;
+    salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, empacotarMapa4Bit(chao));
+    if (mundoMemoria) {
+      mundoMemoria.chao = chao;
+      mundoMemoria.mapaBlocosUrl = '';
+      mundoMemoria.blocosIniciais = null;
+    }
+  }
+
+  async function baixarMapaCompleto() {
+    if (!ultimoHelloMundo || !ultimoDadosMundo || !ultimoMapaUrl) return null;
+    const { signal, limpar } = criarTimeoutFetch(10_000);
+    try {
+      const resp = await fetch(ultimoMapaUrl, signal ? { signal } : undefined);
+      if (!resp.ok) return null;
+      const mapaBytes = new Uint8Array(await resp.arrayBuffer());
+      const chao = desempacotarMapa4Bit(mapaBytes, ultimoDadosMundo.lado);
+      salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, mapaBytes);
+      if (mundoMemoria) {
+        mundoMemoria.chao = chao;
+        mundoMemoria.mapaBlocosUrl = '';
+        mundoMemoria.blocosIniciais = null;
+      }
+      return chao;
+    } catch {
+      return null;
+    } finally {
+      limpar();
+    }
+  }
+
   return {
     conectar,
     reconectar,
@@ -1520,6 +1670,8 @@ export function criarRede(opts) {
     enviar,
     conectado,
     atualizarViewport: enviarViewportSeMudou,
+    salvarMapaCompleto,
+    baixarMapaCompleto,
     inspetor,
   };
 }

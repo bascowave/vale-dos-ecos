@@ -114,6 +114,7 @@ function testarRoteamentoEOrigem() {
     '/mercado.json',
     '/dados.012345abcdef.json',
     '/mapa.012345abcdef.bin',
+    '/mapa-blocos.012345abcdef.bin',
   ];
   for (const r of dinamicas) {
     assert.equal(deveEncaminhar(r), true, `deveria encaminhar ${r}`);
@@ -136,6 +137,9 @@ function testarRoteamentoEOrigem() {
     '/outro.json',
     '/outro.bin',
     '/dados..json',
+    '/mapa-blocos..bin',
+    '/mapa-blocos.v1.bin/extra',
+    '/mapa-blocos.a/b.bin',
     '/api',
   ];
   for (const r of estaticas) {
@@ -258,6 +262,36 @@ async function testarWorkerFetch() {
       assert.equal(capturado.corpo, formBody);
       assert.equal(res.status, 303);
       assert.equal(res.headers.get('location'), '/#social=ticket-apple');
+    }
+
+    // 3c. /mapa-blocos.<ver>.bin preserva query, remove Cookie/Authorization e ativa cache na borda.
+    {
+      let capturado = null;
+      globalThis.fetch = async (url, init) => {
+        capturado = { url, init };
+        return new Response(new Uint8Array([1, 16, 0, 0]), { status: 200 });
+      };
+      const req = new Request('https://valedosecos.com/mapa-blocos.012345abcdef.bin?b=4:4,5:4&z=0', {
+        method: 'GET',
+        headers: {
+          cookie: '__Host-vale=sess123',
+          authorization: 'Bearer eco_abc',
+          'cf-connecting-ip': '198.51.100.55',
+        },
+      });
+      const res = await worker.fetch(req, {
+        BACKEND_ORIGIN: 'https://origem.valedosecos.com',
+        PROXY_SEGREDO: 'segredo-borda-muito-forte-1234',
+      });
+      assert.equal(res.status, 200);
+      assert.equal(capturado.url, 'https://origem.valedosecos.com/mapa-blocos.012345abcdef.bin?b=4:4,5:4&z=0');
+      assert.equal(capturado.init.headers.get('cookie'), null);
+      assert.equal(capturado.init.headers.get('authorization'), null);
+      assert.equal(capturado.init.headers.get(HEADER_PROXY_IP), '198.51.100.55');
+      assert.equal(capturado.init.headers.get(HEADER_PROXY_SEGREDO), 'segredo-borda-muito-forte-1234');
+      assert.equal(capturado.init.cf?.cacheEverything, true);
+      assert.equal(capturado.init.cf?.cacheTtlByStatus?.['200-299'], 31536000);
+      assert.equal(capturado.init.cf?.cacheTtlByStatus?.['400-599'], -1);
     }
 
     // 4. Sem PROXY_SEGREDO no env, remove qualquer X-Vale-Client-IP/Segredo vindo do cliente.

@@ -1,6 +1,6 @@
 // Vitrine: o que acontece atrás da entrada. A câmera passeia pela vila e pelas chefes; no registro, o personagem que se monta já está na praça.
 // É só imagem, e só para quem ainda está fora: quem passeia e quem luta aqui não existe no servidor. Quem aparece com nome é gente de verdade.
-import { animacao, carregarFolhasDoCovil, desenharQuadro, quadroDe, retratoAnimado } from './animacao.js';
+import { animacao, carregarFolhasDoCovil, desenharQuadro, garantirFolha, quadroDe, retratoAnimado, temFolhaPronta } from './animacao.js';
 import { sortear } from './aparencia.js';
 import { el } from './dom.js';
 import { ACIMA, busto, desenharPessoa, poseDe } from './personagem.js';
@@ -19,10 +19,10 @@ const HUMANO = '#ffd27a', ECO = '#7fe3c4', TINTA = '#2a1b33';
 const entre = (v, a, b) => Math.min(1, Math.max(0, (v - a) / (b - a))), suave = f => f * f * (3 - 2 * f);
 
 /** `J`: o estado do jogo. `chaoEm(x, y)`: o tipo de chão da casa. `alvo()`: a casa que o servidor está mostrando. `medir()`: refaz o zoom. */
-export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
+export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir, blocoPronto = () => true, garantirArea = null }) {
   const caixa = document.querySelector('#vitrine'), nome = caixa.querySelector('strong'), linha = caixa.querySelector('p'), elenco = caixa.querySelector('.elenco'), pausa = caixa.querySelector('.pausa');
   let paradas = [], atual = null, desde = 0, parado = calmo, troca = null, veu = 0, montadoCom = null, agora = 0;
-  let gente = [], registro = null, festa = null, zoom = 0, visto = '', pintadoEm = -1e9;
+  let gente = [], registro = null, festa = null, zoom = 0, visto = '', pintadoEm = -1e9, querPasseio = false;
 
   // ---------- onde se pode pisar ----------
   const ocupadas = new Set();
@@ -62,14 +62,25 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
     paradas = [{ id: 'vila', nome: v.nome, linha: 'Forja, mercado e fogueira. Aqui nada ataca você.', x: v.x, y: v.y, dura: DURA.vila }, { id: 'agora', nome: 'Agora no vale', dura: DURA.agora }];
     for (const [tipo, id] of Object.entries(LAR)) { const l = M.lugares.find(q => q.id === id), p = l && chefe(tipo, { x: l.x, y: l.y, raio: 8 }, l.nome); if (p) paradas.push(p); }
     for (const q of M.covil?.masmorras ?? []) { const s = M.estruturas.find(e => e.papel === 'Masmorra' && e.nome === q.nome), p = s && chefe(q.chefe, { x: s.x, y: s.y + 4, raio: 4 }, q.nome); if (p) paradas.push(p); }
-    if (M.covil?.masmorras?.length) setTimeout(() => { if (!J.id) carregarFolhasDoCovil(); }, 2500); // depois do que a primeira tela precisa
+    if (M.covil?.masmorras?.length) setTimeout(() => { if (!J.id && !registro) carregarFolhasDoCovil(); }, 2500); // depois do que a primeira tela precisa
+    if (querPasseio && !registro) for (const p of paradas) if (p.tipo) garantirFolha(p.tipo);
     gente = Array.from({ length: 7 }, (_, i) => passante(v, i));
     atual = paradas[0]; desde = agora; zoom = 0; visto = ''; caixa.hidden = false;
   }
   const deVerdade = () => { const a = alvo(); if (!a) return null; let m = null, d = 2.5; for (const e of J.ent.values()) if (e.k === 'j' && e.v > 0) { const q = Math.hypot(e.x - a.x, e.y - a.y); if (q < d) { d = q; m = e; } } return m; };
-  const da = p => (p.id === 'vila' ? true : p.id === 'agora' ? !!deVerdade() : !!animacao(p.tipo));
+  const da = p => (p.id === 'vila' ? true : p.id === 'agora' ? !!deVerdade() : temFolhaPronta(p.tipo));
   function preparar(p) {
-    if (!p.tipo || p.x) return; Object.assign(p, folga(p.perto.x, p.perto.y, p.perto.raio, 4, 2));
+    if (!p.tipo) return;
+    if (p.tipo) garantirFolha(p.tipo);
+    if (!blocoPronto(p.perto.x, p.perto.y)) {
+      garantirArea?.(p.perto.x, p.perto.y, 1);
+      if (!p.x) { p.x = p.perto.x; p.y = p.perto.y; p.time = []; }
+      p.posicionada = false;
+      return;
+    }
+    if (p.posicionada) return;
+    p.posicionada = true;
+    Object.assign(p, folga(p.perto.x, p.perto.y, p.perto.raio, 4, 2));
     p.time = [[-3, 1, 'espada_lua', 'cota_ferro'], [3, 0, 'espada_ferro', 'gibao_couro'], [-2, 2, 'espada_estelar', 'cota_lua']].filter(([a, b]) => livre(p.x + a, p.y + b)).map(([dx, dy, arma, armadura], i) => ({ dx, dy, eq: { arma, armadura }, a: sortear(), eco: i === 1, i }));
   }
   /** Fecha o véu, faz a mudança no escuro e abre. Sem animação, muda na hora. */
@@ -114,10 +125,13 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
   }
   /** O personagem ficou pronto: a praça comemora. Resolve quando a cena termina. */
   function festejar() { if (!registro) return Promise.resolve(); festa = { t: agora }; return new Promise(r => { setTimeout(r, calmo ? 1400 : FESTA); }); }
-  function encerrar() { registro = festa = troca = null; veu = 0; if (zoom) { zoom = 0; medir(); } atual = paradas[0] ?? null; desde = agora; }
+  function encerrar() { registro = festa = troca = null; veu = 0; querPasseio = false; if (zoom) { zoom = 0; medir(); } atual = paradas[0] ?? null; desde = agora; }
 
   /** O passeio vai aparecer: conta o tempo de agora, não de quando o desenho parou. */
-  function acordar() { agora = performance.now(); desde = agora; pintadoEm = -1e9; }
+  function acordar() {
+    agora = performance.now(); desde = agora; pintadoEm = -1e9; querPasseio = true;
+    for (const p of paradas) if (p.tipo) garantirFolha(p.tipo);
+  }
 
   // ---------- por quadro ----------
   /** Um passo por quadro. Devolve o centro da câmera em pixels do mundo, ou null para seguir quem o servidor mostra. */
@@ -131,6 +145,7 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
     if (atual.id === 'agora' && !registro && !deVerdade() && !troca && t - desde > 3000) ir(paradas[0]);
     if (t - pintadoEm > 250) { pintadoEm = t; pintar(); }
     if (registro?.pronto) return { x: registro.x * 16 + 8, y: registro.y * 16 - 4 };
+    if (atual?.tipo && !atual.posicionada) preparar(atual);
     if (atual.id === 'agora') return null;
     const f = calmo ? 0 : Math.sin((t - desde) / 5200) * 20; // a câmera nunca fica bem parada
     return atual.tipo ? { x: atual.x * 16 + 8 + f * 0.6, y: atual.y * 16 - 14 } : { x: atual.x * 16 + 8 + f, y: atual.y * 16 + 4 };
@@ -199,6 +214,7 @@ export function criarVitrine(J, { calmo, chaoEm, alvo, lugarDe, medir }) {
     return p.tipo ? animacao(p.tipo) && retratoAnimado(animacao(p.tipo)) : icone('ui_mapa');
   }
   function pintar() {
+    if (registro) return;
     const vivo = deVerdade(); // só o que existe agora: a folha que não chegou e a hora sem ninguém ficam de fora
     const l = paradas.filter(da), quem = atual.id === 'agora' && vivo, chave = `${l.map(p => p.id)}|${atual.id}|${vivo?.i}|${parado}`;
     nome.textContent = atual.nome;
