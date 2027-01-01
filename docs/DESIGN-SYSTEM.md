@@ -18,7 +18,9 @@ Interface escura e quente, em roxo-ameixa, sobre um mundo de pixel art. Duas cor
 - **Sobre `humano` e `eco`** o texto é sempre `tinta`.
 - **No mundo**: `sinal-`, `rotulo-`, `balao-`, `barra-` e `ponto-` são desenhados no canvas.
 - **`chao-`** é o terreno, sempre em sombra, base e luz. **`arte-`** é a paleta de cenário e itens. **`obra-`** é a das construções.
-- **`pele-`, `cabelo-`, `olhos-`, `roupa-` e `calca-`** são as opções do criador de personagem.
+- **`pele-`, `cabelo-`, `olhos-`, `roupa-`, `calca-` e `detalhe-`** são as opções do criador de personagem (10 campos empacotados em 5 bytes no `vep-v2.2`, incluindo tingimento duplo com `corDetalhe`, botão *Manter cores*, apelidos e link compartilhável `#visual=...`).
+
+> **Atualização (01/01/2027):** veja também os novos componentes adicionados após a edição inicial — portal de entrada pública com passeio ao vivo (`#133`), Eco guiado (`web/jornada.js`, `web/evolucao.js`, `web/planos.js`, `web/comparar.js`, `#129`), recoloração GPU WebGL (`web/gpu_paleta.js`, `#137`) e medidor de desempenho `?debug=true` (`web/medidor.js`, `#137`).
 
 O jogo só tem tema escuro.
 

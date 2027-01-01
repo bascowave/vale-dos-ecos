@@ -5,7 +5,7 @@ Este guia descreve como publicar a pasta `web/` no **Cloudflare Pages** mantendo
 ## 1. Arquitetura na mesma origem
 
 - **Domínio público (Cloudflare Pages):** `https://valedosecos.com` — entrega HTML, JS, CSS, fontes, sprites e `/arte/pessoa.bin` direto pela CDN sem invocar Functions.
-- **Domínio de origem (Dokploy/Traefik):** `https://origem.valedosecos.com` — recebe apenas as rotas dinâmicas encaminhadas pelo `_worker.js` do Pages (`/ws`, `/api/*`, `/auth/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, `/codigo`, `/wiki.json`, `/mercado.json`, `/dados.<ver>.json`, `/mapa.<ver>.bin`).
+- **Domínio de origem (Dokploy/Traefik):** `https://origem.valedosecos.com` — recebe apenas as rotas dinâmicas encaminhadas pelo `_worker.js` do Pages (`/ws`, `/api/*`, `/auth/*`, `/oauth/*`, `/.well-known/*`, `/mcp`, `/codigo`, `/wiki.json`, `/mercado.json`, `/dados.<ver>.json`, `/mapa.<ver>.bin`, `/mapa-blocos.<ver>.bin`).
 
 Como o navegador fala apenas com o domínio público do Pages:
 

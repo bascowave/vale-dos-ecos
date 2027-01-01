@@ -1,6 +1,6 @@
 # Conquistas
 
-170 conquistas na primeira edição: 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), 8.435 pontos ao todo. Outras 10 ficam ocultas: 6 aparecem com os eventos ligados e 4 esperam a masmorra. Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
+170 conquistas na primeira edição: 54 comuns (10 pontos), 57 raras (35) e 59 épicas (100), 8.435 pontos ao todo. Além delas, existem **6 conquistas de eventos** (atrás de `EVENTOS=1`) e **12 conquistas de masmorras** (atrás de `MASMORRAS=1` — 4 por masmorra). Só dão insígnia e título: nada de ouro, experiência ou força. O ranking de níveis e os Pontos de Eco não mudam.
 
 | Família | Conquistas | Conta |
 |---|---|---|
@@ -54,6 +54,13 @@ Com `CONQUISTAS=1` e `EVENTOS=1` aparecem mais 6 conquistas: 3 do Lobo Alfa e 3 
 
 Falta homologar com gente de verdade: os testes jogam os eventos com o motor real, mas com personagens fictícios.
 
-## Masmorra (pendente)
+## Masmorras
 
-As 4 conquistas de masmorra seguem ocultas: não há masmorra no jogo. O caminho será o mesmo, com `categoria = 'masmorra'` e `ligarOcorrencias(..., ['eventos', 'masmorras'])`. Tentar deixa uma marca sem pontos; a primeira conclusão é rara; contam até 2 por dia (UTC).
+As **3 masmorras** já estão implementadas atrás de `MASMORRAS=1` (**Covil das Raízes**, **Cofre das Cinzas** e **Mina Congelada**). O catálogo em `internal/jogo/conquistas.go` define **12 conquistas** com `ReqMasmorras` (4 por masmorra):
+
+- **Tentativa** (sem pontos): ir até o fim da masmorra com participação válida, mesmo perdendo (*Boca do Covil*, *Do lado de dentro*, *Fim da linha*).
+- **1ª conclusão** (rara, 35 pts): *Fundo do Covil*, *A conta fechou*, *Luz acesa*.
+- **10ª conclusão** (rara, 35 pts; valem até 2/dia): *Raiz por raiz*, *Prova dos nove*, *Turno da noite*.
+- **50ª conclusão** (épica, 100 pts; valem até 2/dia): *O que cresce no escuro*, *Tesouro de Toada*, *Quem volta da montanha*.
+
+> **Nota de expansão (Fenda do Sino / Eco do Sino):** os novos alvos (`abate:cao_cinza`, `abate:colosso_sino`, `vitoria:eco_sino`, `lugar:fenda`, `lugar:fundicao_velha`, `regiao:fenda`) já estão mapeados para manter a integridade do catálogo sem quebrar a edição 1.

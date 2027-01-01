@@ -1,5 +1,7 @@
 # Proposta: fôlego diário e ritmo da progressão
 
+> **Status (01/01/2027):** ativo em produção (`FOLEGO=1`) com piso ajustado para **5%** após 10 h (PR `#106`), cotas diárias de contratos (**6/dia**, máx. 2 grandes), até **3 revanches premiadas/dia** e teto exato de 5% em grupo validado no Hardening Onda 3 (PR `#142`).
+
 Proposta de 25/12/2026. **O fôlego, as vitórias cheias e o custo dos níveis só funcionam com `FOLEGO=1` no servidor, ligado em produção em 25/12/2026.** Os desafios das missões também estão no ar e não dependem dessa chave. Os recursos intermediários estão programados e valem assim que a versão for publicada.
 
 ## O problema

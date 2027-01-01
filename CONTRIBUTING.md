@@ -1,7 +1,13 @@
 # Como contribuir
 
 1. Abra uma issue antes de mudanças grandes.
-2. Crie um ramo, faça a mudança e rode `go vet ./...` e `go test ./...`.
+2. Crie um ramo, faça a mudança e valide:
+   - `go vet ./...` e `go test ./...`
+   - `node protocol/test_parity.mjs` e `bun protocol/test_parity.mjs` (quando mexer no protocolo ou em `web/protocolo.js`)
+   - `node deploy/cloudflare-pages/test_worker.mjs` (quando mexer em `deploy/cloudflare-pages/`)
+   - `node scripts/test_personagem.mjs` (quando mexer em `web/personagem.js` ou `web/corpo.js`)
+   - Consulte as invariantes de arquitetura em [AGENTS.md](AGENTS.md) e o histórico em [CHANGELOG.md](CHANGELOG.md).
+   - O CI oficial roda no GitHub Actions (`.github/workflows/testes.yml`).
 3. Abra um pull request explicando o que mudou e escreva nele: **"Li e aceito os termos de contribuição."**
 
 ## Termos de contribuição

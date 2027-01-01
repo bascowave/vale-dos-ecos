@@ -21,7 +21,7 @@ O **VEP-v2** adota um desenho **híbrido**:
 |---|---|---|
 | **Hot-path** (`OP_TICK`, `OP_KEYFRAME`, controle) | Binário compacto sem esquema externo (uvarint, bitmasks, interning de catálogo, nibbles) | Elimina repetição de chaves JSON e strings em 100% dos ticks (`-96,85%` de bytes L7 vs `vale-v1`, `2,8×` menos CPU no servidor). |
 | **Cold-path** (`OP_JSON_COLD`: mercado, perfil, wiki, `eu_cold`, `chats`, grupo estrutural, eventos, covil) | UTF-8 JSON com `deflate-raw` stateless seletivo (`>= 1024 B`) | Evolução aditiva trivial para painéis de UI, sem acoplamento binário e sem overhead em mensagens raras. |
-| **Mundo estático** (`/dados.<ver>.json` + `/mapa.<ver>.bin`) | HTTP imutável (`max-age=31536000, immutable`) + `localStorage` por `mundoHash` | Retira o mapa e as tabelas do handshake WebSocket; o chão usa 4 bits por casa (`2` tiles/byte). |
+| **Mundo estático** (`/dados.<ver>.json` + `/mapa.<ver>.bin` + `/mapa-blocos.<ver>.bin`) | HTTP imutável (`max-age=31536000, immutable`) + `localStorage` por `mundoHash` | Retira o mapa e as tabelas do handshake WebSocket; o chão usa 4 bits por casa (`2` tiles/byte) e blocos sob demanda (`web/blocos_mapa.js`) reduzem o download inicial. |
 
 **Por que não Protobuf / FlatBuffers / MessagePack?**
 - Protobuf e FlatBuffers exigem pipeline de codegen/bundler no frontend, quebrando o princípio do projeto de zero bundler/zero dependências em `web/` e stdlib pura em `internal/protocolo/`.

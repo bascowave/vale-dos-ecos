@@ -1,5 +1,7 @@
 # Plano técnico: jornada guiada pelo Eco
 
+> **Status (01/01/2027):** entregue no PR `#129` (Eco guiado) e aprimorado nos PRs `#148`–`#156` (continuidade após reinício e guarda defensiva). O texto abaixo preserva o plano original.
+
 Primeiro pacote do benchmark com o Alvorada. Objetivo: a experiência inteira funciona sem IA externa, e o agente por MCP continua opcional. Do Alvorada vem só a ideia de UX (objetivo guiado, painel de rendimento, comparação de peças); nenhum texto, arte ou código.
 
 **Base:** commit `107f9d6` (`origin/main`).

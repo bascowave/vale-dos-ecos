@@ -8,12 +8,14 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 - **VPS alvo:** `2 vCPU / 12 GB RAM / 100 GB disco NVMe-SSD / 5 TB/mês egress` (`deploy/docker-compose.vps.yml`: PostgreSQL 17 + binário Go + Caddy 2).
 - **Mapa rápido:**
   - `cmd/vale-dos-ecos/`: entrypoint do servidor (e utilitários em `cmd/`).
-  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go`), banco SQLite/PG (`banco.go`, `banco_pg.go`, `curva.go`), cripto (`cripto.go`).
-  - `internal/protocolo/`: codec binário VEP-v2 (`protocolo.go`).
-  - `internal/transporte/`: HTTP/cache (`servidor.go`), WebSocket 2 fases (`rede.go`), writer assíncrono G2 (`envio.go`), MCP (`mcp.go`), OAuth 2.1 (`oauth.go`).
-  - `protocol/`: SSOT `vep-v2.json`, vetores de ouro `vectors.json`, teste de paridade `test_parity.mjs`.
-  - `web/`: cliente JS (`protocolo.js`, `rede.js`, `jogo.js`, `dom.js`, `embed.go`).
-  - `deploy/`: `docker-compose.vps.yml`, `postgresql.conf`, `Caddyfile`, `backup-pg.sh`.
+  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go`, mapa `192×192`, nível máx. `50`, Tier 5 Ecolita), banco SQLite/PG (`banco.go`, `banco_pg.go`, `curva.go`), cripto (`cripto.go`).
+  - `internal/protocolo/`: codec binário VEP-v2.2 (`protocolo.go`, 10 campos de aparência em 5 bytes com `corDetalhe`).
+  - `internal/transporte/`: HTTP/cache + `/mapa-blocos.<ver>.bin` (`servidor.go`), WebSocket 2 fases (`rede.go`), writer assíncrono G2 (`envio.go`), MCP (`mcp.go`), OAuth 2.1 (`oauth.go`), Google OIDC, Sign in with Apple e e-mail (Brevo/Resend/SMTP).
+  - `protocol/`: SSOT `vep-v2.json` (`vep-v2.2`), vetores de ouro `vectors.json`, teste de paridade `test_parity.mjs`.
+  - `web/`: cliente JS (`protocolo.js`, `rede.js`, `jogo.js`, `dom.js`, `gpu_paleta.js`, `blocos_mapa.js`, `medidor.js`, `audio.js`, `musica.js`, `embed.go`).
+  - `deploy/`: `docker-compose.vps.yml` (logs em journald), `postgresql.conf`, `Caddyfile`, `backup-pg.sh`, `cloudflare-pages/`.
+  - `scripts/`: `test_personagem.mjs`.
+  - Histórico completo: [CHANGELOG.md](CHANGELOG.md).
 
 ## Invariantes Inegociáveis
 
@@ -42,7 +44,7 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 ## Verificação (CI)
 
 Definida em [`.github/workflows/testes.yml`](.github/workflows/testes.yml):
-- Job `testes`: `go vet ./...`, `go build ./...`, `go test -race -count=1` em tudo menos `internal/jogo`, `node protocol/test_parity.mjs` (Node 24) e `bun protocol/test_parity.mjs` (Bun 1.4.5).
+- Job `testes`: `go vet ./...`, `govulncheck`, `go build ./...`, `go test -race -count=1` em tudo menos `internal/jogo`, `test_parity.mjs`, `deploy/cloudflare-pages/test_worker.mjs` e `scripts/test_personagem.mjs` (em Node 24 e Bun 1.4.5).
 - Job `jogo`: `internal/jogo` com `-race` em 3 fatias paralelas (`.github/fatia-testes.sh`).
 - Job `postgres`: as mesmas 3 fatias com `TEST_DATABASE_URL=...` sobre `postgres:17-alpine`.
 - Job `docker`: monta a imagem e espera o `HEALTHCHECK` do container.
