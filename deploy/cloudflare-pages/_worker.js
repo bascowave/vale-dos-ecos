@@ -107,7 +107,7 @@ export function montarPedidoOrigem(request, env) {
     headers.delete('authorization');
     init.cf = {
       cacheEverything: true,
-      cacheTtlByStatus: { '200-299': 31536000, '400-599': 0 },
+      cacheTtlByStatus: { '200-299': 31536000, '400-599': -1 },
     };
   }
   if (request.method !== 'GET' && request.method !== 'HEAD' && request.body != null) {

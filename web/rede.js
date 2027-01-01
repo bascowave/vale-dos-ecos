@@ -426,6 +426,7 @@ export function criarRede(opts) {
   let mundoMemoriaMeta = null;
   let ultimoHelloMundo = null;
   let ultimoDadosMundo = null;
+  let ultimoMapaUrl = '';
 
   let euBase = null;
   let euColdRecebido = false;
@@ -1098,6 +1099,7 @@ export function criarRede(opts) {
     const dadosUrl = urlRelativaSegura(hello.dadosUrl, `/dados.${hello.versao}.json`);
     const mapaUrl = urlRelativaSegura(hello.mapaUrl, `/mapa.${hello.versao}.bin`);
     const blocosUrl = hello.mapaBlocosUrl ? urlRelativaSegura(hello.mapaBlocosUrl, '') : '';
+    ultimoMapaUrl = mapaUrl;
     let dados;
     let chao;
     let blocosIniciais = null;
@@ -1633,8 +1635,31 @@ export function criarRede(opts) {
     if (chao.length !== ultimoDadosMundo.lado * ultimoDadosMundo.lado) return;
     salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, empacotarMapa4Bit(chao));
     if (mundoMemoria) {
+      mundoMemoria.chao = chao;
       mundoMemoria.mapaBlocosUrl = '';
       mundoMemoria.blocosIniciais = null;
+    }
+  }
+
+  async function baixarMapaCompleto() {
+    if (!ultimoHelloMundo || !ultimoDadosMundo || !ultimoMapaUrl) return null;
+    const { signal, limpar } = criarTimeoutFetch(10_000);
+    try {
+      const resp = await fetch(ultimoMapaUrl, signal ? { signal } : undefined);
+      if (!resp.ok) return null;
+      const mapaBytes = new Uint8Array(await resp.arrayBuffer());
+      const chao = desempacotarMapa4Bit(mapaBytes, ultimoDadosMundo.lado);
+      salvarCacheMundo(ultimoHelloMundo, ultimoDadosMundo, mapaBytes);
+      if (mundoMemoria) {
+        mundoMemoria.chao = chao;
+        mundoMemoria.mapaBlocosUrl = '';
+        mundoMemoria.blocosIniciais = null;
+      }
+      return chao;
+    } catch {
+      return null;
+    } finally {
+      limpar();
     }
   }
 
@@ -1646,6 +1671,7 @@ export function criarRede(opts) {
     conectado,
     atualizarViewport: enviarViewportSeMudou,
     salvarMapaCompleto,
+    baixarMapaCompleto,
     inspetor,
   };
 }

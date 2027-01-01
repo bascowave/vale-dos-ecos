@@ -198,14 +198,14 @@ func TestMapaBlocosEndpointEParidade(t *testing.T) {
 		}
 	}
 
-	// 6b. Rate limit por IP (240/10min) com IP dedicado via X-Vale-Client-IP.
+	// 6b. Rate limit por IP (limiteBlocosPorIP/10min) com IP dedicado via X-Vale-Client-IP.
 	st.srv.cfg.ProxySegredo = "segredo-teste-blocos"
 	hdrRL := map[string]string{
 		"x-vale-client-ip":     "198.51.100.200",
 		"x-vale-proxy-segredo": "segredo-teste-blocos",
 	}
 	var status429 int
-	for i := 0; i < 245; i++ {
+	for i := 0; i < limiteBlocosPorIP+5; i++ {
 		r, _ := fazerReq(http.MethodGet, rota+"?b=0:0", hdrRL)
 		if r.StatusCode == http.StatusTooManyRequests {
 			status429 = r.StatusCode
@@ -297,5 +297,47 @@ func TestFatiarMapaBlocosBordasEVazio(t *testing.T) {
 	srv.servirMapaBlocos(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("sem blocos: status=%d, want 404", rec.Code)
+	}
+}
+
+func TestCalcularVersaoMudaComMapaEDados(t *testing.T) {
+	st := novoServidorTeste2Fases(t, &jogo.OpcoesMundo{
+		Agora: time.Now().UnixMilli(),
+	})
+	m := st.srv.mundo
+	base := calcularVersao(m)
+	if base != calcularVersao(m) {
+		t.Fatalf("calcularVersao não determinístico")
+	}
+
+	casasOrig := m.Mapa.Casas
+	m.Mapa.Casas = append([]jogo.Casa(nil), casasOrig...)
+	if len(m.Mapa.Casas) > 0 {
+		m.Mapa.Casas[0].X++
+	} else {
+		m.Mapa.Casas = append(m.Mapa.Casas, jogo.Casa{X: 1, Y: 1, L: 2, A: 2})
+	}
+	vCasas := calcularVersao(m)
+	m.Mapa.Casas = casasOrig
+	if vCasas == base {
+		t.Fatalf("mudar Casas não alterou calcularVersao (%q)", base)
+	}
+
+	chao0 := m.Mapa.Chao[0]
+	m.Mapa.Chao[0] = (chao0 + 1) % 15
+	vChao := calcularVersao(m)
+	m.Mapa.Chao[0] = chao0
+	if vChao == base {
+		t.Fatalf("mudar Chao[0] não alterou calcularVersao (%q)", base)
+	}
+
+	chave := jogo.OrdemItens()[0]
+	origItem := jogo.ITENS[chave]
+	modItem := origItem
+	modItem.Preco++
+	jogo.ITENS[chave] = modItem
+	defer func() { jogo.ITENS[chave] = origItem }()
+	if vItem := calcularVersao(m); vItem == base {
+		t.Fatalf("mudar preço de %s não alterou calcularVersao (%q)", chave, base)
 	}
 }

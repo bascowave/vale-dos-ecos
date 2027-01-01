@@ -33,11 +33,18 @@ export const J = {
   dentro: tinhaAntigo() || localStorage.getItem('vale.dentro') === '1', enviar, api: pedir, avisar, // dentro: só diz se vale mostrar o portal; quem decide é o servidor, pelo cookie
   lugarDe, minimapa: null, mapaBase: null, ent: new Map(),
 };
-let mapaTudoPedido = false;
+let mapaTudoEmCurso = false, mapaTudoEm = -Infinity;
 J.garantirMapaBase = () => {
-  if (!mapaTudoPedido && gerenciadorBlocos && !gerenciadorBlocos.stats().completo) {
-    mapaTudoPedido = true;
-    gerenciadorBlocos.garantirTudo();
+  if (!mapaTudoEmCurso && gerenciadorBlocos && !gerenciadorBlocos.stats().completo) {
+    const agora = performance.now();
+    if (agora - mapaTudoEm >= 1000) {
+      mapaTudoEmCurso = true;
+      mapaTudoEm = agora;
+      const gb = gerenciadorBlocos;
+      Promise.resolve(gb.garantirTudo()).finally(() => {
+        if (gerenciadorBlocos === gb) mapaTudoEmCurso = false;
+      });
+    }
   }
   return (J.mapaBase ??= J.minimapa ? decorarMapaBase(J.minimapa) : chao && J.mundo ? renderizarMapaBase(chao, J.mundo.lado, J.mundo.casas, J.mundo.estruturas, J.mundo.lugares, { cenario: J.mundo.cenario, ondeRecursos: J.mundo.ondeRecursos }) : null);
 };
@@ -274,7 +281,8 @@ function receber(m) {
         if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
         if (timerMinimapa !== null) { clearTimeout(timerMinimapa); timerMinimapa = null; }
         if (idleMinimapa && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleMinimapa); idleMinimapa = 0; }
-        mapaTudoPedido = false;
+        mapaTudoEmCurso = false;
+        mapaTudoEm = -Infinity;
         neveCasas = [];
         casas = [];
         gerenciadorBlocos = criarGerenciadorBlocos({
@@ -297,6 +305,24 @@ function receber(m) {
             atualizarDecoracaoMapa();
             fazerMinimapa();
             rede.salvarMapaCompleto?.(chao);
+          },
+          aoLimiteTaxa: () => {
+            const gb = gerenciadorBlocos;
+            rede.baixarMapaCompleto?.().then(novoChao => {
+              if (!novoChao || gerenciadorBlocos !== gb || !J.mundo) return;
+              chao = novoChao;
+              mapaTudoEmCurso = false;
+              mapaTudoEm = -Infinity;
+              if (timerAtualizaMapa !== null) { clearTimeout(timerAtualizaMapa); timerAtualizaMapa = null; }
+              if (timerMinimapa !== null) { clearTimeout(timerMinimapa); timerMinimapa = null; }
+              if (idleMinimapa && typeof cancelIdleCallback === 'function') { cancelIdleCallback(idleMinimapa); idleMinimapa = 0; }
+              gb?.destruir();
+              gerenciadorBlocos = null;
+              ultimoBlocoCam = -1;
+              blocos.clear();
+              atualizarDecoracaoMapa();
+              fazerMinimapa();
+            });
           },
         });
         ultimoBlocoCam = -1;

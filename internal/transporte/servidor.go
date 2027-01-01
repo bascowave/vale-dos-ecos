@@ -69,6 +69,7 @@ const (
 	limiteSenhaConta     = 10     // tentativas de troca de senha por conta a cada 10 min
 	TamanhoBlocoMapa     = 16     // lado de cada bloco X/Y servido sob demanda em /mapa-blocos.<ver>.bin
 	maxBlocosPorReq      = 36     // limite de blocos por requisição (grade 6×6)
+	limiteBlocosPorIP    = 1200   // requisições de blocos por IP a cada 10 min
 )
 
 // recursoCache guarda um recurso estático/derivado pré-comprimido em RAM com ETag SHA-256.
@@ -506,6 +507,8 @@ func calcularVersao(m *jogo.Mundo) string {
 		lado := 0
 		if m.Mapa != nil {
 			lado = m.Mapa.Lado
+			_, _ = h.Write(dadosMundoJSON(m, ""))
+			_, _ = h.Write(m.Mapa.Chao)
 		}
 		_, _ = fmt.Fprintf(h, "|ev=%t|cv=%t|cq=%t|fg=%t|lado=%d|nv=%d|xpmax=%d|pat=%d|alf=%d",
 			m.Eventos != nil, m.Masmorra != nil, m.Feitos != nil && m.Feitos.Mostra(), m.Folego,
@@ -712,7 +715,7 @@ func (s *Servidor) servirMapaBlocos(w http.ResponseWriter, req *http.Request) {
 		erroJSON(w, http.StatusNotFound, "Mapa em blocos indisponível.")
 		return
 	}
-	if s.excedeu(req, "blocos", 240) {
+	if s.excedeu(req, "blocos", limiteBlocosPorIP) {
 		erroJSON(w, http.StatusTooManyRequests, "Muitas requisições de blocos. Espere um pouco.", map[string]string{"retry-after": "60"})
 		return
 	}

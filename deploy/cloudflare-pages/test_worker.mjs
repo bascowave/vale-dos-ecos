@@ -291,7 +291,7 @@ async function testarWorkerFetch() {
       assert.equal(capturado.init.headers.get(HEADER_PROXY_SEGREDO), 'segredo-borda-muito-forte-1234');
       assert.equal(capturado.init.cf?.cacheEverything, true);
       assert.equal(capturado.init.cf?.cacheTtlByStatus?.['200-299'], 31536000);
-      assert.equal(capturado.init.cf?.cacheTtlByStatus?.['400-599'], 0);
+      assert.equal(capturado.init.cf?.cacheTtlByStatus?.['400-599'], -1);
     }
 
     // 4. Sem PROXY_SEGREDO no env, remove qualquer X-Vale-Client-IP/Segredo vindo do cliente.

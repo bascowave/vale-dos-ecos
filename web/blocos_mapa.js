@@ -104,6 +104,7 @@ export function criarGerenciadorBlocos({
   pintarFn,
   aoAtualizar,
   aoCompletar,
+  aoLimiteTaxa,
 }) {
   const nb = Math.ceil(lado / TAM_BLOCO_MAPA);
   const total = nb * nb;
@@ -125,6 +126,7 @@ export function criarGerenciadorBlocos({
   let lotesEmCurso = 0;
   let totalCarregados = 0;
   let completouNotificado = false;
+  let limiteTaxaNotificado = false;
   let emQuadro = false;
   let pinturasNoQuadro = 0;
   let idIdlePintura = null;
@@ -400,7 +402,13 @@ export function criarGerenciadorBlocos({
       const resp = await fetch(url, signal ? { signal } : undefined);
       if (!ativo) return;
       if (!resp.ok) {
-        if (resp.status === 429) retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+        if (resp.status === 429) {
+          retryAfterMs = parseRetryAfterMs(resp.headers?.get?.('retry-after'));
+          if (!limiteTaxaNotificado) {
+            limiteTaxaNotificado = true;
+            aoLimiteTaxa?.();
+          }
+        }
         throw new Error(`Falha ao baixar blocos (${resp.status}).`);
       }
       const buf = await resp.arrayBuffer();
