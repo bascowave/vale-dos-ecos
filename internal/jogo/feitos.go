@@ -1419,6 +1419,17 @@ func (f *Feitos) GravadasRapido(conta int64) map[string]LinhaConquista {
 	return out
 }
 
+// Saiu libera o estado em memória de um jogador que saiu do mundo quando não há conquista pendente para gravar.
+func (f *Feitos) Saiu(p *Jogador) {
+	if f == nil || p == nil {
+		return
+	}
+	delete(f.chegaram, p)
+	if !f.aGravar[p] {
+		delete(f.vivos, p)
+	}
+}
+
 // Fechar processa conferências de entrada e grava conquistas pendentes no fim do tick.
 func (f *Feitos) Fechar() {
 	for p := range f.chegaram {
@@ -1545,6 +1556,9 @@ func (f *Feitos) Fechar() {
 				listaC[i] = POR_ID[q.ID]
 			}
 			f.anunciar(p, listaC)
+		}
+		if f.mundo.Jogadores[p.D.ID] != p {
+			delete(f.vivos, p)
 		}
 	}
 	if totalNovas > 0 {

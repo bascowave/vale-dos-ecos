@@ -1347,6 +1347,7 @@ func (m *Mundo) Desconectar(p *Jogador) {
 	if p.Assumido || (p.D.Plano != nil && (p.D.Plano.Situacao == "pausado" || p.D.Plano.Pausar)) {
 		p.SoltaEm = m.Agora + voltaDoHumano
 	}
+	MarcarDBSujo(p)
 	if m.Banco.Salvar(p.D.ID, p.D) == nil {
 		p.DBSujo = false
 	}
@@ -1377,6 +1378,9 @@ func (m *Mundo) Retirar(id int64) {
 	m.tirar(p)
 	delete(m.Jogadores, id)
 	m.esquecer(p)
+	if m.Feitos != nil {
+		m.Feitos.Saiu(p)
+	}
 }
 
 func (m *Mundo) podeSair(p *Jogador) bool {
@@ -2964,6 +2968,7 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 		MarcarDBSujo(p)
 	}
 	p.D.Plano = nil
+	MarcarDBSujo(p)
 	if como != "parado" && fim.Situacao == "rodando" { // em pausa, é a pessoa quem conduz
 		p.EmGuarda = true // o plano acabou sozinho, talvez no meio de um bando: os instintos seguem até a próxima ordem
 	}
@@ -3521,12 +3526,17 @@ func (m *Mundo) Tick(agora int64) {
 		m.sala = SalaMundo
 		m.sincronizarEstadoJogador(p)
 		if m.podeSair(p) {
-			if m.Banco.Salvar(p.D.ID, p.D) == nil {
-				p.DBSujo = false
+			if p.DBSujo {
+				if m.Banco.Salvar(p.D.ID, p.D) == nil {
+					p.DBSujo = false
+				}
 			}
 			m.tirar(p)
 			delete(m.Jogadores, p.D.ID)
 			m.esquecer(p)
+			if m.Feitos != nil {
+				m.Feitos.Saiu(p)
+			}
 		}
 	}
 	for _, c := range m.Criaturas {

@@ -443,6 +443,7 @@ var esquema = []string{
 var indicesOfertas = []string{
 	`CREATE INDEX IF NOT EXISTS ofertas_item ON ofertas (item, lado, preco)`,
 	`CREATE INDEX IF NOT EXISTS ofertas_dono ON ofertas (vendedor)`,
+	`CREATE INDEX IF NOT EXISTS idx_ofertas_vence ON ofertas (vence)`,
 }
 
 // preparar aplica PRAGMAs, schema, a migração de bancos antigos e os índices.

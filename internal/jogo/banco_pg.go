@@ -204,9 +204,6 @@ var esquemaPostgres = []string{
 		lado TEXT NOT NULL DEFAULT 'venda',
 		vence BIGINT NOT NULL DEFAULT 0
 	)`,
-	`CREATE INDEX IF NOT EXISTS ofertas_item ON ofertas (item, lado, preco)`,
-	`CREATE INDEX IF NOT EXISTS ofertas_dono ON ofertas (vendedor)`,
-	`CREATE INDEX IF NOT EXISTS idx_ofertas_vence ON ofertas (vence)`,
 	`CREATE TABLE IF NOT EXISTS negocios (
 		id BIGSERIAL PRIMARY KEY,
 		item TEXT NOT NULL,

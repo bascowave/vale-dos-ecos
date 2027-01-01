@@ -602,18 +602,20 @@ func (m *Moradores) vendasAbertas(p *Jogador) map[string]int64 {
 
 // vender anuncia o que fabricou e as sobras da coleta, um item por vez.
 func (m *Moradores) vender(p *Jogador) {
+	ofertas, err := m.banco.OfertasDe(p.D.ID)
+	if err != nil {
+		return
+	}
 	vendaAberta := map[string]int64{}
-	if ofertas, err := m.banco.OfertasDe(p.D.ID); err == nil {
-		vendas := 0
-		for _, o := range ofertas {
-			if o.Lado == LadoVenda {
-				vendas++
-				vendaAberta[o.Item] += o.Quantidade
-			}
+	vendas := 0
+	for _, o := range ofertas {
+		if o.Lado == LadoVenda {
+			vendas++
+			vendaAberta[o.Item] += o.Quantidade
 		}
-		if vendas >= 3 {
-			return
-		}
+	}
+	if vendas >= 3 {
+		return
 	}
 	uso := map[string]bool{}
 	for _, rec := range m.receitas(p) {

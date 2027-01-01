@@ -31,7 +31,7 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 - `DATABASE_URL` (`postgres://...`) seleciona PostgreSQL 17; sem ela, `BANCO` seleciona SQLite. (`COVIL=1` ignora `DATABASE_URL` por segurança.)
 - Passe toda query por `b.q(...)` / métodos do `Banco` (`?` → `$1..$N`), use `ON CONFLICT` portável, `inserirRetornandoID` e `b.Transacao(fn)` (`BeginTx` unificado e reentrante).
 - Toda mudança persistente no jogador deve marcar `DBSujo`; o autosave de 15 s roda via `SalvarTudoAssincrono` fora de `m.mu` (no PG: multi-row upsert em blocos de 200 com `SET LOCAL synchronous_commit = off`, mantendo `on` em auth/mercado). Moradores ativos ficam isentos de `podeSair` e usam esse mesmo autosave.
-- Histórico de migrações em `schema_migrations` (`migracoes.go`, versões `1..8`, idempotente em SQLite e PG 17, consultável via `MigracoesAplicadas()`); fica fora de `tabelasImportar` de propósito pois `Abrir(dsn)` já a inicializa no destino.
+- Histórico de migrações em `schema_migrations` (`migracoes.go`, versões `1..9`: `1..8` legadas idempotentes, `9` `indices_limpeza_periodica` com `sempre: false` atômica em transação; consultável via `MigracoesAplicadas()`); fica fora de `tabelasImportar` de propósito pois `Abrir(dsn)` já a inicializa no destino.
 - Mantenha `ranking_resumo` e `personagens.plano_ativo` (índice parcial `idx_personagens_plano_ativo`) sempre atualizados atomicamente; `UsarCurva` (`FOLEGO=1`) converte XP + `ranking_resumo` na mesma transação antes de abrir o mundo.
 - `ContaDaSessaoRapida` usa `sessoesCache`: revogue sessões apenas via `EncerrarSessao`, `EncerrarSessoesDaConta`, `AlterarSenha` ou `RemoverConta`.
 

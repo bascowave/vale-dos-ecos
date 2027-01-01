@@ -157,7 +157,8 @@ func TestPostgresImportarConheceTodasAsColunas(t *testing.T) {
 			sabe[tab.nome+"."+c] = true
 		}
 	}
-	linhas, err := pg.query(`SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = current_schema()`)
+	// schema_migrations é inicializada por Abrir(dsn) no destino e fica de fora de tabelasImportar de propósito.
+	linhas, err := pg.query(`SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name <> 'schema_migrations'`)
 	if err != nil {
 		t.Fatal(err)
 	}

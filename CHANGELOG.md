@@ -12,8 +12,9 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 
 ### Adicionado
 - **Histórico versionado de migrações (`schema_migrations`):**
-  - Novo arquivo `internal/jogo/migracoes.go` registrando as 8 migrações estruturais do banco (`1..8`: `esquema_base`, `ofertas_lado_e_vence`, `contas_argon`, `contas_exclusao`, `mfa_totp_e_codigos`, `identidades_sociais_e_email`, `dispositivos_e_seguranca`, `personagens_plano_ativo_e_ranking_resumo`) com versão, nome e timestamp em SQLite e PostgreSQL 17.
-  - Método `Banco.MigracoesAplicadas()` para inspeção do histórico ordenado, com execução idempotente unificada entre `preparar` (SQLite) e `prepararPostgres` (PostgreSQL 17).
+  - Novo arquivo `internal/jogo/migracoes.go` registrando as 9 migrações estruturais do banco (`1..8` legadas idempotentes + `9` `indices_limpeza_periodica` com `sempre: false`, atômica em transação) em SQLite e PostgreSQL 17.
+  - Índices de limpeza periódica criados na migração 9: `idx_negocios_em`, `idx_oauth_tokens_expira` e `idx_contas_apagar_em` (parcial `WHERE apagar_em IS NOT NULL`), além de `idx_ofertas_vence` adicionado ao `indicesOfertas` do SQLite (e índices de `ofertas` no PG movidos para a migração 2).
+  - Método `Banco.MigracoesAplicadas()` via `comLeitura` para inspeção do histórico ordenado, com execução unificada entre `preparar` (SQLite) e `prepararPostgres` (PostgreSQL 17).
 - **Fatia 4 — Tingimento duplo, memória de cor, apelidos e link do visual (#140):**
   - 10º campo de aparência (`corDetalhe`) empacotado nos mesmos **5 bytes** do protocolo (`vep-v2.2`, zero bytes extras na rede).
   - Botão **Manter cores** no criador/perfil para sortear apenas formas preservando a paleta.
@@ -36,7 +37,10 @@ O formato segue a convenção [Keep a Changelog](https://keepachangelog.com/pt-B
 - **Ticks lentos e loop de expulsão dos moradores (GH#161):**
   - `Mundo.podeSair` agora isenta moradores (`m.Moradores[p.D.ID]`), eliminando o ciclo infinito de expulsão + 10 gravações síncronas no PostgreSQL a cada 2 s (~18.000 gravações/h inúteis) e os micro-engasgos no tick/healthcheck (`/api/estado`).
   - `NewMoradores` agora limita `quantos` ao intervalo `[0, len(nomesMoradores)]` e marca os excedentes como aposentados (`nomesMoradores[:quantos]`), fazendo `MORADORES=0` e reduções funcionarem mesmo em bancos já populados.
-  - `Moradores.vender` e `Moradores.fabricar` reaproveitam a leitura de ofertas abertas (`vendasAbertas`) e filtram itens elegíveis em memória antes de consultar `oferecido(item)`, evitando consultas repetidas ao banco.
+  - `Moradores.fabricar` reaproveita `vendasAbertas` e `Moradores.vender` faz uma única leitura de `OfertasDe` com falha fechada (abortando se o banco falhar) e filtra itens elegíveis em memória antes de consultar `oferecido(item)`.
+- **Vazamento de memória em `Feitos.vivos` e gravação dupla ao sair:**
+  - `Feitos.Saiu(p)` libera referências de jogadores que saem do mundo em `Retirar` e `podeSair` (aguardando `Feitos.Fechar()` se houver conquista pendente em `aGravar`).
+  - `podeSair` grava no banco apenas se `p.DBSujo` for `true` (`Desconectar` e `EncerrarPlano` garantem `MarcarDBSujo(p)`), eliminando a segunda gravação síncrona redundante 50 ms após desconectar.
 
 ### Infraestrutura
 - **Logs persistentes em `journald` (#158, refs #155):**

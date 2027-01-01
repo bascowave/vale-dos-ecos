@@ -3,11 +3,13 @@
 // Cada migração estrutural é registrada na tabela schema_migrations com versão,
 // nome e instante de aplicação (ms). As migrações legadas (1..8) mantêm sempre=true
 // para continuar idempotentes inclusive quando bancos antigos ou testes removem
-// uma coluna e reabrem o banco. Novas migrações devem usar sempre=false.
+// uma coluna e reabrem o banco. Novas migrações devem usar sempre=false (executam
+// uma única vez, dentro da mesma transação do INSERT em schema_migrations).
 package jogo
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 )
 
@@ -121,6 +123,24 @@ var migracoesBanco = []migracaoBanco{
 			return b.popularRankingResumo(ctx)
 		},
 	},
+	{
+		versao: 9,
+		nome:   "indices_limpeza_periodica",
+		sempre: false,
+		aplicar: func(b *Banco, _ context.Context) error {
+			stmts := []string{
+				`CREATE INDEX IF NOT EXISTS idx_negocios_em ON negocios (em)`,
+				`CREATE INDEX IF NOT EXISTS idx_oauth_tokens_expira ON oauth_tokens (expira)`,
+				`CREATE INDEX IF NOT EXISTS idx_contas_apagar_em ON contas (apagar_em) WHERE apagar_em IS NOT NULL`,
+			}
+			for _, stmt := range stmts {
+				if _, err := b.exec(stmt); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	},
 }
 
 func (b *Banco) garantirTabelaMigracoes(ctx context.Context) error {
@@ -140,6 +160,10 @@ func (b *Banco) garantirTabelaMigracoes(ctx context.Context) error {
 }
 
 func (b *Banco) aplicarMigracoes(ctx context.Context) error {
+	return b.aplicarListaMigracoes(ctx, migracoesBanco)
+}
+
+func (b *Banco) aplicarListaMigracoes(ctx context.Context, lista []migracaoBanco) error {
 	if err := b.garantirTabelaMigracoes(ctx); err != nil {
 		return err
 	}
@@ -163,8 +187,26 @@ func (b *Banco) aplicarMigracoes(ctx context.Context) error {
 	if err := linhas.Close(); err != nil {
 		return fmt.Errorf("banco: fechar cursor schema_migrations: %w", err)
 	}
-	for _, m := range migracoesBanco {
-		if !m.sempre && aplicadas[m.versao] {
+	for _, m := range lista {
+		if !m.sempre {
+			if aplicadas[m.versao] {
+				continue
+			}
+			if err := b.Transacao(func() error {
+				if m.aplicar != nil {
+					if err := m.aplicar(b, ctx); err != nil {
+						return err
+					}
+				}
+				_, err := b.exec(
+					`INSERT INTO schema_migrations (versao, nome, aplicada_em) VALUES (?, ?, ?) ON CONFLICT (versao) DO NOTHING`,
+					m.versao, m.nome, agora(),
+				)
+				return err
+			}); err != nil {
+				return fmt.Errorf("banco: migração %04d_%s: %w", m.versao, m.nome, err)
+			}
+			aplicadas[m.versao] = true
 			continue
 		}
 		if m.aplicar != nil {
@@ -187,21 +229,25 @@ func (b *Banco) aplicarMigracoes(ctx context.Context) error {
 
 // MigracoesAplicadas devolve o histórico de migrações gravado em schema_migrations, em ordem de versão.
 func (b *Banco) MigracoesAplicadas() ([]MigracaoAplicada, error) {
-	linhas, err := b.query(`SELECT versao, nome, aplicada_em FROM schema_migrations ORDER BY versao ASC`)
+	var out []MigracaoAplicada
+	err := b.comLeitura(func(db *sql.DB) error {
+		linhas, err := db.QueryContext(context.Background(), b.q(`SELECT versao, nome, aplicada_em FROM schema_migrations ORDER BY versao ASC`))
+		if err != nil {
+			return err
+		}
+		defer linhas.Close()
+		out = []MigracaoAplicada{}
+		for linhas.Next() {
+			var m MigracaoAplicada
+			if err := linhas.Scan(&m.Versao, &m.Nome, &m.AplicadaEm); err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return linhas.Err()
+	})
 	if err != nil {
 		return nil, fmt.Errorf("banco: listar schema_migrations: %w", err)
-	}
-	defer linhas.Close()
-	out := []MigracaoAplicada{}
-	for linhas.Next() {
-		var m MigracaoAplicada
-		if err := linhas.Scan(&m.Versao, &m.Nome, &m.AplicadaEm); err != nil {
-			return nil, fmt.Errorf("banco: ler migração aplicada: %w", err)
-		}
-		out = append(out, m)
-	}
-	if err := linhas.Err(); err != nil {
-		return nil, fmt.Errorf("banco: iterar migrações aplicadas: %w", err)
 	}
 	return out, nil
 }
