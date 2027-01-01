@@ -25,7 +25,7 @@ import (
 
 const (
 	VersaoProto      uint8  = 2
-	SchemaID                = "vep-v2.1"
+	SchemaID                = "vep-v2.2"
 	SubprotocoloV2          = "vale-v2"
 	SubprotocoloV1          = "vale-v1"
 	LimiarCompressao        = 1024
@@ -248,10 +248,10 @@ func FormatWireID(w uint32) string {
 	return pref + strconv.FormatUint(uint64(w>>3), 10)
 }
 
-// EmpacotarAparencia compacta 9 inteiros (0..15) em 5 bytes (nibbles LSB-first).
-func EmpacotarAparencia(a [9]uint8) ([5]byte, error) {
+// EmpacotarAparencia compacta 10 inteiros (0..15) em 5 bytes (nibbles LSB-first).
+func EmpacotarAparencia(a [10]uint8) ([5]byte, error) {
 	var out [5]byte
-	for i := 0; i < 9; i++ {
+	for i := 0; i < 10; i++ {
 		if a[i] > 15 {
 			return out, ErrAparencia
 		}
@@ -260,18 +260,18 @@ func EmpacotarAparencia(a [9]uint8) ([5]byte, error) {
 	out[1] = (a[2] & 0x0F) | ((a[3] & 0x0F) << 4)
 	out[2] = (a[4] & 0x0F) | ((a[5] & 0x0F) << 4)
 	out[3] = (a[6] & 0x0F) | ((a[7] & 0x0F) << 4)
-	out[4] = a[8] & 0x0F
+	out[4] = (a[8] & 0x0F) | ((a[9] & 0x0F) << 4)
 	return out, nil
 }
 
-// DesempacotarAparencia reconstrói os 9 inteiros (0..15) a partir de 5 bytes.
-func DesempacotarAparencia(b [5]byte) [9]uint8 {
-	return [9]uint8{
+// DesempacotarAparencia reconstrói os 10 inteiros (0..15) a partir de 5 bytes.
+func DesempacotarAparencia(b [5]byte) [10]uint8 {
+	return [10]uint8{
 		b[0] & 0x0F, (b[0] >> 4) & 0x0F,
 		b[1] & 0x0F, (b[1] >> 4) & 0x0F,
 		b[2] & 0x0F, (b[2] >> 4) & 0x0F,
 		b[3] & 0x0F, (b[3] >> 4) & 0x0F,
-		b[4] & 0x0F,
+		b[4] & 0x0F, (b[4] >> 4) & 0x0F,
 	}
 }
 
@@ -513,7 +513,7 @@ type PlayerMeta struct {
 	ID           uint32
 	LookVer      uint16
 	Nome         string
-	Aparencia    [9]uint8
+	Aparencia    [10]uint8
 	Arma         uint16
 	Armadura     uint16
 	Patente      uint8 // SemPatente (0xFF) = null

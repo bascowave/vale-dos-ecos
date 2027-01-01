@@ -1,6 +1,6 @@
 # Protocolo VEP-v2 (Vale Wire Protocol v2)
 
-Especificação técnica e guia de desenvolvimento do protocolo de rede **VEP-v2** (`schema_id: "vep-v2.1"`, subprotocolo WebSocket `vale-v2`), com fallback transparente para o protocolo legado JSON (`vale-v1`).
+Especificação técnica e guia de desenvolvimento do protocolo de rede **VEP-v2** (`schema_id: "vep-v2.2"`, subprotocolo WebSocket `vale-v2`), com fallback transparente para o protocolo legado JSON (`vale-v1`).
 
 - **SSOT (Single Source of Truth):** [`protocol/vep-v2.json`](../protocol/vep-v2.json)
 - **Codec Go (stdlib pura):** [`internal/protocolo/protocolo.go`](../internal/protocolo/protocolo.go)
@@ -108,16 +108,16 @@ wire_id = (kind3 & 0x07) | (num << 3)     // num ∈ [0 .. 536_870_911] (29 bits
 | `4` | `e` | Entidade de evento / covil | `e7` |
 | `5` | `s` | Monte de item no chão (`chao`) | `s3` |
 
-### 4.2 `aparencia[9]` em 5 Bytes (Nibbles LSB-first)
+### 4.2 `aparencia[10]` em 5 Bytes (Nibbles LSB-first)
 
-Os 9 índices inteiros (`0..15`) de visual do personagem são compactados em 5 bytes:
+Os 10 índices inteiros (`0..15`) de visual do personagem são compactados em 5 bytes:
 
 ```text
 b[0] = a[0] | (a[1] << 4)   // corpo (2)      | pele (8)
 b[1] = a[2] | (a[3] << 4)   // cabelo (13)    | corCabelo (12)
 b[2] = a[4] | (a[5] << 4)   // olhos (6)      | barba (5)
 b[3] = a[6] | (a[7] << 4)   // traje (3)      | corRoupa (10)
-b[4] = a[8] & 0x0F          // corCalca (6)   | bits 4..7 = 0
+b[4] = a[8] | (a[9] << 4)   // corCalca (6)   | corDetalhe (10)
 ```
 
 ### 4.3 Enums Fixos
@@ -128,7 +128,7 @@ b[4] = a[8] & 0x0F          // corCalca (6)   | bits 4..7 = 0
 
 ### 4.4 `Catalogo`, `SchemaHash` e `MundoHash`
 
-- **`SchemaHash`:** `FNV-1a 32-bit` de `"vep-v2.1"` (calculado em Go e em JS sem `BigInt`). Qualquer divergência no `OP_HELLO_S` força downgrade seguro para `vale-v1`.
+- **`SchemaHash`:** `FNV-1a 32-bit` de `"vep-v2.2"` (`0x3e0426bb`, calculado em Go e em JS sem `BigInt`). Qualquer divergência no `OP_HELLO_S` força downgrade seguro para `vale-v1`.
 - **`Catalogo`:** tabelas de interning deduplicadas e ordenadas deterministicamente por code point ASCII/UTF-8 crescente:
   1. `Itens` (`jogo.ITENS`)
   2. `Criaturas` (`jogo.CRIATURAS` + `jogo.CRIATURAS_DESAFIO` + `jogo.CRIATURAS_EVENTO` se `EVENTOS=1` + `jogo.CRIATURAS_COVIL` se `COVIL=1`)
@@ -215,7 +215,7 @@ O estado pessoal `eu` é dividido entre dados de alta frequência (binários) e 
    - Enviado no `OP_HELLO_C` e atualizado via `OP_VIEWPORT` com debounce de `250 ms`.
    - O servidor consulta apenas as células da grade espacial (`QuadroSnap.VizinhosNoBuffer`) dentro de `(rx, ry)` e recorta FX em `(rx + 2, ry + 2)`.
 2. **Cache de sessão `playerMeta`:**
-   - Nome, `aparencia[9]`, arma, armadura, patente, nível de combate e `vidaMax` são enviados via `SEC_PLAYER_META` somente quando o jogador entra em cena pela primeira vez ou quando `look_ver` muda (`seenLook` no servidor, poda acima de 1000 entradas fora de vista; `playerMeta` no cliente limitado a 4096 entradas).
+   - Nome, `aparencia[10]`, arma, armadura, patente, nível de combate e `vidaMax` são enviados via `SEC_PLAYER_META` somente quando o jogador entra em cena pela primeira vez ou quando `look_ver` muda (`seenLook` no servidor, poda acima de 1000 entradas fora de vista; `playerMeta` no cliente limitado a 4096 entradas).
    - `SEC_SPAWNS` de jogador e `SEC_DELTAS` carregam apenas estado dinâmico + `look_ver`.
 3. **Cadência adaptativa (10 → 5 → 1 Hz) + Flush urgente imediato:**
    - Simulação interna fixa em **20 Hz** (`TICK = 50 ms`).

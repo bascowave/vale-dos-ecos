@@ -87,13 +87,10 @@ func TestWireID(t *testing.T) {
 }
 
 func TestAparenciaNibbles(t *testing.T) {
-	in := [9]uint8{1, 7, 12, 11, 5, 4, 2, 9, 5}
+	in := [10]uint8{1, 7, 12, 11, 5, 4, 2, 9, 5, 8}
 	packed, err := EmpacotarAparencia(in)
 	if err != nil {
 		t.Fatalf("EmpacotarAparencia: %v", err)
-	}
-	if packed[4]&0xF0 != 0 {
-		t.Fatalf("nibble alto reservado nao zerado: %x", packed[4])
 	}
 	got := DesempacotarAparencia(packed)
 	if got != in {
@@ -102,7 +99,12 @@ func TestAparenciaNibbles(t *testing.T) {
 	invalido := in
 	invalido[2] = 16
 	if _, err := EmpacotarAparencia(invalido); err == nil {
-		t.Fatal("esperado erro para aparencia > 15")
+		t.Fatal("esperado erro para aparencia[2] > 15")
+	}
+	invalido9 := in
+	invalido9[9] = 16
+	if _, err := EmpacotarAparencia(invalido9); err == nil {
+		t.Fatal("esperado erro para aparencia[9] > 15")
 	}
 }
 
@@ -210,7 +212,7 @@ func TestVetoresOuro(t *testing.T) {
 					t.Fatalf("keyframe inesperado: %+v", tf)
 				}
 				pm := tf.PlayerMetas[0]
-				wantAp := [9]uint8{1, 2, 12, 11, 5, 4, 2, 9, 3}
+				wantAp := [10]uint8{1, 2, 12, 11, 5, 4, 2, 9, 3, 7}
 				if FormatWireID(pm.ID) != "j5" || pm.Nome != "Ana" || pm.Aparencia != wantAp || pm.Arma != 1 || pm.Armadura != SemIndice || pm.Patente != SemPatente || pm.NivelCombate != 12 || pm.VidaMax != 136 {
 					t.Fatalf("playerMeta inesperado: %+v", pm)
 				}

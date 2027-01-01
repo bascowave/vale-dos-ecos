@@ -1978,21 +1978,7 @@ func (s *Servidor) verificarSenhaVazada(ctx context.Context, senha string) strin
 
 // aparenciaDoJSON valida o esquemaAparencia (mesma regra de rede.go).
 func aparenciaDoJSON(v any) (*jogo.Aparencia, bool) {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return nil, false
-	}
-	var a []int
-	if err := json.Unmarshal(b, &a); err != nil || len(a) != len(jogo.CAMPOS) {
-		return nil, false
-	}
-	for i, n := range a {
-		if n < 0 || n >= jogo.CAMPOS[i].Opcoes {
-			return nil, false
-		}
-	}
-	ap := jogo.Aparencia(a)
-	return &ap, true
+	return aparenciaValida(v)
 }
 
 func modoExiste(modo string) bool {

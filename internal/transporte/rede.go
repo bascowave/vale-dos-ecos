@@ -846,18 +846,28 @@ func parseInstintosJSON(v any) (*jogo.Instintos, bool) {
 }
 
 func aparenciaValida(v any) (*jogo.Aparencia, bool) {
+	if m, ok := v.(map[string]any); ok {
+		ap, ok := jogo.ValidarAparenciaMapa(m)
+		if !ok {
+			return nil, false
+		}
+		return &ap, true
+	}
 	b, err := json.Marshal(v)
 	if err != nil {
 		return nil, false
 	}
 	var a []int
-	if err := json.Unmarshal(b, &a); err != nil || len(a) != len(jogo.CAMPOS) {
+	if err := json.Unmarshal(b, &a); err != nil || (len(a) != 9 && len(a) != len(jogo.CAMPOS)) {
 		return nil, false
 	}
 	for i, n := range a {
 		if n < 0 || n >= jogo.CAMPOS[i].Opcoes {
 			return nil, false
 		}
+	}
+	if len(a) == 9 {
+		a = append(a, 0)
 	}
 	ap := jogo.Aparencia(a)
 	return &ap, true
@@ -4040,8 +4050,8 @@ func montarPlayerMeta(wid uint32, lk *jogo.LookSnap, cat *protocolo.Catalogo) pr
 	if lk.Patente >= 0 {
 		pat = uint8(lk.Patente)
 	}
-	var ap [9]uint8
-	for i := 0; i < 9; i++ {
+	var ap [10]uint8
+	for i := 0; i < 10; i++ {
 		v := lk.Aparencia[i]
 		if v > 15 {
 			v = 15
@@ -4383,12 +4393,12 @@ func formatarPublicoSnap(e *jogo.EntidadeSnap, lk *jogo.LookSnap) string {
 		return string(b)
 	default:
 		nome := ""
-		var ap [9]int
+		var ap [10]int
 		var eq [2]string
 		var pat *int
 		if lk != nil {
 			nome = lk.Nome
-			for i := 0; i < 9; i++ {
+			for i := 0; i < 10; i++ {
 				ap[i] = int(lk.Aparencia[i])
 			}
 			eq = [2]string{lk.Arma, lk.Armadura}
@@ -4409,7 +4419,7 @@ func formatarPublicoSnap(e *jogo.EntidadeSnap, lk *jogo.LookSnap) string {
 			L int       `json:"l"`
 			R *int      `json:"r"`
 			C string    `json:"c"`
-			A [9]int    `json:"a"`
+			A [10]int   `json:"a"`
 			Q [2]string `json:"q"`
 			Z string    `json:"z"`
 		}{

@@ -1,6 +1,7 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
 import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco, tela as novaTela } from './pintura.js';
 import { animacao, atrasoContato, desenharQuadro, quadroDe, statsFolhas, vestirComo } from './animacao.js';
+import { decodificarVisualLink } from './aparencia.js';
 import { abrirCriador, abrirRegistro } from './criador.js';
 import { arDe } from './atmosfera.js';
 import { criarGerenciadorBlocos } from './blocos_mapa.js';
@@ -334,11 +335,14 @@ function receber(m) {
       break;
     }
     case 'entrou':
+      if (registro) { registro.tirar(); registro = null; }
       fecharPasseio(false); vitrine.encerrar(); document.body.classList.remove('partindo', 'chegando');
       quadroRanking.close();
       if (J.id !== m.id) paineis.novoPersonagem();
       semSessao = false; recemEntrou = false; guardarDentro(true); J.id = m.id; J.nome = m.nome; J.temChave = m.chave; J.ausencia = m.ausencia; cam.pronta = false; document.body.classList.remove('fora'); $('#jogo').hidden = false; if (!localStorage.getItem('vale.ensino')) paineis.ensinar(); faixa(); $('#f-nome').textContent = m.nome; $('#f-nome').classList.toggle('longo', m.nome.length > 11);
-      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica(); break;
+      paineis.limparConversa(); for (const e of m.eventos) paineis.diario(e); paineis.boasVindas(m.ausencia); paineis.conquistas.entrou(); sincronizarMusica();
+      if (visualDoLink) avisar('Visual do link carregado: abra Perfil → Mudar visual para experimentar.', 'bom');
+      break;
     case 'sessao_invalida': if (trocandoSenha) { sessaoCaiuNaTroca = true; break; } sessaoTerminou(); break;
     case 'eu': {
       const eq = m.equipado ?? {};
@@ -968,7 +972,7 @@ function desenharEstrutura(s, x, y, t) {
   g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
 
-const NICO = [0, 5, 4, 9, 1, 3, 1, 3, 1];
+const NICO = [0, 5, 4, 9, 1, 3, 1, 3, 1, 0];
 /** O que os invasores vieram buscar: os mourões e quem cuida da horta. */
 function desenharPonto(p, x, y, t) {
   const golpe = t - (apanhou.get(p.x + ',' + p.y) ?? -1e9), img = ESTRUTURA[p.v > 0 ? 'mourao' : 'mourao_caido']; sombra(x + 8 * Z, y + 14.5 * Z, 6); g.save(); if (golpe < 110) g.filter = 'brightness(1.9)';
@@ -1296,19 +1300,29 @@ J.excluirConta = async () => {
   });
 };
 function entrou() { $('#senha').value = $('#acesso-erro').textContent = ''; document.activeElement?.blur(); semSessao = false; guardarDentro(true); recemEntrou = true; reconectar(); }
-let registro = null, emailAtivoPortal = false;
-$('#criar').addEventListener('click', () => {
+let registro = null, emailAtivoPortal = false, visualDoLink = null;
+const lerVisualDaUrl = () => decodificarVisualLink(location.hash) ?? decodificarVisualLink(location.search);
+function limparHashVisual() {
+  try {
+    if (decodificarVisualLink(location.hash)) history.replaceState(null, '', location.pathname + location.search);
+  } catch { /* sandbox ou iframe restrito */ }
+}
+function abrirCadastroNovo(inicialVisualExplicito = null) {
+  if (registro) return;
   baixarIntroducao().catch(() => {}); // já vem vindo enquanto se escolhe o visual
   let antes = ''; const nome = $('#nome').value.trim(), senha = $('#senha').value; $('#acesso-erro').textContent = '';
+  const inicialVisual = inicialVisualExplicito ?? visualDoLink ?? lerVisualDaUrl();
   registro = abrirRegistro({
-    nome, senha, emailAtivo: emailAtivoPortal, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
+    nome, senha, emailAtivo: emailAtivoPortal, inicialVisual, criar: m => pedir('/api/registrar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
-    aoVoltar: () => { registro = null; vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
+    aoVoltar: () => { registro = null; visualDoLink = null; limparHashVisual(); vitrine.encerrar(); $('#criar').focus({ preventScroll: true }); },
     aoConcluir: chegar,
   });
-});
+}
+$('#criar').addEventListener('click', () => abrirCadastroNovo());
 /** A conta existe: a coluna sai, a praça comemora e só então se entra no jogo, com a introdução. */
 async function chegar(nome, resp = null) {
+  visualDoLink = null;
   aguardandoIntro = true; guardarDentro(true); document.activeElement?.blur(); document.body.classList.add('partindo', 'chegando');
   $('#chegada strong').textContent = nome; $('#dito').textContent = `${nome} chegou ao vale.`; som.marco('conquista_epica');
   await vitrine.festejar(); registro?.tirar(); registro = null; entrou(); assistir();
@@ -1345,13 +1359,29 @@ quadroRanking.addEventListener('close', () => {
   if (!J.id) $(passeando() ? '#voltar-entrada' : '.ir-ranking').focus({ preventScroll: true });
 });
 addEventListener('popstate', rankingPeloEndereco);
-addEventListener('hashchange', rankingPeloEndereco);
+addEventListener('hashchange', () => {
+  rankingPeloEndereco();
+  const v = decodificarVisualLink(location.hash);
+  if (v) visualDoLink = v;
+});
 $('#voltar-entrada').addEventListener('click', () => fecharPasseio());
 $('#rever').addEventListener('click', () => {
   const rolagem = $('#portal').scrollTop; // a introdução desmonta a página e a rolagem se perde
   assistir(() => { $('#portal').scrollTop = rolagem; });
 });
-J.mudarVisual = () => abrirCriador({ aparencia: J.eu.aparencia, equipado: J.eu.equipado, salvar: a => { if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.'); enviar({ t: 'personalizar', aparencia: a }); } });
+J.mudarVisual = () => {
+  const base = visualDoLink ?? J.eu.aparencia;
+  visualDoLink = null;
+  limparHashVisual();
+  abrirCriador({
+    aparencia: base,
+    equipado: J.eu.equipado,
+    salvar: a => {
+      if (!rede.conectado()) throw new Error('Sem conexão. Tente de novo em instantes.');
+      enviar({ t: 'personalizar', aparencia: a.length === 10 && a[9] === 0 ? a.slice(0, 9) : a });
+    },
+  });
+};
 const resetarAcesso = ligarAcesso(
   quem => pedir('/api/entrar', { ...quem, cookie: true }),
   async r => {
@@ -1418,8 +1448,10 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   baixarIntroducao().catch(() => {});
   fecharPasseio(false);
   let antes = ''; $('#acesso-erro').textContent = '';
+  const inicialVisual = visualDoLink ?? lerVisualDaUrl();
   registro = abrirRegistro({
     nome: nomeSugerido || '',
+    inicialVisual,
     social: { cadastro, provedor: provedor || 'google', email: email || '' },
     criar: m => pedir('/api/auth/social/completar', { ...m, cookie: true }),
     aoMudar: (a, n) => { if (antes && antes !== String(a)) som.ui('clique'); antes = String(a); vitrine.provar(a, n); },
@@ -1428,7 +1460,10 @@ function abrirCadastroSocial({ cadastro, provedor, email, nomeSugerido }) {
   });
 }
 async function iniciarPortalSocial() {
-  provedores().then(p => {
+  const linkVisual = lerVisualDaUrl();
+  if (linkVisual) visualDoLink = linkVisual;
+  const ret = lerRetornoSocial();
+  const promProvedores = provedores().then(p => {
     const box = $('#acesso-social');
     if (box && (p.google || p.apple)) {
       box.replaceChildren(...blocoSocial({
@@ -1445,8 +1480,17 @@ async function iniciarPortalSocial() {
     emailAtivoPortal = !!p.email;
     const recWrap = $('#link-recuperar-wrap');
     if (recWrap) recWrap.hidden = !p.email;
-  });
-  const ret = lerRetornoSocial();
+  }).catch(() => {});
+  if (linkVisual && !J.dentro && !ret && !registro && location.hash !== '#ranking') {
+    Promise.race([
+      promProvedores,
+      new Promise(res => { setTimeout(res, 3000); }),
+    ]).then(() => {
+      if (!J.id && !J.dentro && !registro && visualDoLink && location.hash !== '#ranking') {
+        abrirCadastroNovo(visualDoLink);
+      }
+    });
+  }
   if (!ret) return;
   if (ret.erro) {
     if (J.dentro) avisar(ret.erro, 'ruim');

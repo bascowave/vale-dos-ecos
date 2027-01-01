@@ -147,12 +147,57 @@ func TestServidorIntegracao(t *testing.T) {
 		if resp.StatusCode != 200 || m["token"] == nil {
 			t.Fatalf("entrar: %d %v", resp.StatusCode, m)
 		}
-		// aparência inválida
+		// aparência inválida (9 e 10 campos)
 		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
 			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{99, 0, 0, 0, 0, 0, 0, 0, 0},
 		}, "")
 		if resp.StatusCode != 400 {
 			t.Fatalf("aparência inválida: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{0, 0, 0, 0, 0, 0, 0, 0, 0, 99},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência 10 campos inválida (corDetalhe): %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": []int{0, 0, 0, 0, 0, 0, 0, 0},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência 8 campos deveria falhar: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{"detalhe": 1, "corDetalhe": 2},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com apelido duplicado deveria falhar: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{strings.Repeat("k", 49): 0},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com chave >48 deveria falhar: %d", resp.StatusCode)
+		}
+		resp, _ = st.jsonReq("POST", "/api/registrar", map[string]any{
+			"nome": "Bela", "senha": "senha-de-teste", "aparencia": map[string]any{"cor_detalhe": strings.Repeat("a", 49)},
+		}, "")
+		if resp.StatusCode != 400 {
+			t.Fatalf("aparência com valor >48 deveria falhar: %d", resp.StatusCode)
+		}
+		if _, ok := aparenciaDoJSON(map[string]any{"cor_detalhe": "turquesa"}); !ok {
+			t.Fatalf("apelido único válido deveria ser aceito")
+		}
+		if _, ok := aparenciaDoJSON(map[string]any{"-cor-detalhe-": "turquesa"}); ok {
+			t.Fatalf("chave com hífens externos não deve passar validação")
+		}
+		if ap, ok := aparenciaDoJSON(map[string]any{"traje": "tu\u0301nica"}); !ok || (*ap)[6] != 0 {
+			t.Fatalf("NFD válido deveria ser aceito: ok=%v ap=%v", ok, ap)
+		}
+		if _, ok := aparenciaDoJSON(map[string]any{"corDetalhe": 1e30}); ok {
+			t.Fatalf("float fora de faixa 1e30 deve ser rejeitado")
+		}
+		if ap, ok := aparenciaDoJSON([]any{1, 2, 3, 4, 5, 0, 1, 2, 3}); !ok || len(*ap) != len(jogo.CAMPOS) || (*ap)[9] != 0 {
+			t.Fatalf("array legado de 9 campos deveria ser aceito: ok=%v ap=%v", ok, ap)
 		}
 		// corpo inválido e método errado
 		req, _ := http.NewRequest("POST", st.http.URL+"/api/registrar", strings.NewReader("{x"))
