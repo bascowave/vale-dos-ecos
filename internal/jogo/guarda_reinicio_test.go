@@ -381,9 +381,9 @@ func TestGuardaJsonLegadoSaneamentoECurva(t *testing.T) {
 		m.tirar(pSan)
 		delete(m.Jogadores, idSan)
 
-		pl, okL := m.JogadorLeitura(idSan)
-		if !okL || pl.D.Fuga || pl.DBSujo {
-			t.Fatalf("JogadorLeitura não saneou fuga órfã sem sujar DB: ok=%v fuga=%v sujo=%v", okL, pl.D.Fuga, pl.DBSujo)
+		pl, online := m.JogadorLeitura(idSan)
+		if pl == nil || online || pl.D.Fuga || pl.DBSujo {
+			t.Fatalf("JogadorLeitura não saneou fuga órfã sem sujar DB: pl=%v online=%v fuga=%v sujo=%v", pl != nil, online, pl != nil && pl.D.Fuga, pl != nil && pl.DBSujo)
 		}
 		var salvo DadosPersonagem
 		if !m.Banco.Carregar(idSan, &salvo) || !salvo.Fuga {
