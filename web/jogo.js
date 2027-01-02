@@ -18,7 +18,7 @@ import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
 import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, limparCacheRender, poseDe, statsCache } from './personagem.js';
 import { getConfigGPU, setModoGPU } from './gpu_paleta.js';
-import { medidor } from './medidor.js';
+import { medidor, criarRelogioQuadros } from './medidor.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
 import { criarRede } from './rede.js';
 import { criarVitrine } from './vitrine.js';
@@ -57,7 +57,8 @@ const semMouse = matchMedia('(hover: none)');
 const dprNativo = () => devicePixelRatio || 1;
 const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 900) ? 2 : dprNativo());
 let dprEfetivo = dprTeto(), escalaTravada = false, cooldownDprAte = 0;
-let ultimoT = 0, ultimoP95 = 0, ultimoFps = 0, janelasLentas = 0, janelasLeves = 0, dtsSoma = 0;
+const relogioQuadros = criarRelogioQuadros();
+let ultimoP95 = 0, ultimoFps = 0, janelasLentas = 0, janelasLeves = 0, dtsSoma = 0;
 const dts = [], filaContato = [], relogioAcao = new Map(), tirosPend = new Map();
 let Z = 3, W = 0, H = 0, flutuantes = [], perigos = [], tiros = [], baloes = new Map(), sussurros = [], rato = { x: -1, y: -1 }, marca = null, relogioGolpe = new Map(), relogioAviso = new Map(), relogioComemorar = new Map();
 const paineis = criarPaineis(J);
@@ -199,11 +200,21 @@ function podarTransientes(t = performance.now()) {
   for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id);
   covil.podar(t);
 }
+function reiniciarRelogioQuadros() {
+  relogioQuadros.invalidar();
+  dts.length = 0;
+  dtsSoma = 0;
+}
 function onVisibilidade(oculto) {
+  reiniciarRelogioQuadros();
   podarTransientes(performance.now());
   if (oculto) { filaContato.length = 0; tirosPend.clear(); som.pararTudo(); return; }
   paineis.aoVoltarFoco(true);
 }
+addEventListener('pagehide', reiniciarRelogioQuadros);
+addEventListener('pageshow', (e) => { if (e?.persisted) reiniciarRelogioQuadros(); });
+document.addEventListener('freeze', reiniciarRelogioQuadros);
+document.addEventListener('resume', reiniciarRelogioQuadros);
 
 const rede = criarRede({
   onMensagem: receber,
@@ -777,11 +788,10 @@ let caido = 0, podadoEm = 0;
 function quadro(t) {
   requestAnimationFrame(quadro);
   if (!J.mundo) return;
-  const rawDt = ultimoT ? t - ultimoT : 16.67;
-  const dt = Math.min(250, Math.max(1, rawDt));
-  ultimoT = t;
-  if (!document.hidden && rawDt > 0 && rawDt <= 250) medidor.registrarQuadro(rawDt);
-  if (!document.hidden && rawDt > 0 && rawDt <= 250) {
+  const rawDt = relogioQuadros.passo(t, document.hidden);
+  const dt = Math.min(250, Math.max(1, rawDt ?? 16.67));
+  if (rawDt !== null) medidor.registrarQuadro(rawDt);
+  if (rawDt !== null && rawDt <= 250) {
     dts.push(rawDt);
     dtsSoma += rawDt;
     if (dts.length >= 90 || (dtsSoma >= 1500 && dts.length >= 12)) {

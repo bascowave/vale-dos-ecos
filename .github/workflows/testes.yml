@@ -36,6 +36,8 @@ jobs:
       - run: bun deploy/cloudflare-pages/test_worker.mjs
       - run: node scripts/test_personagem.mjs
       - run: bun scripts/test_personagem.mjs
+      - run: node scripts/test_medidor.mjs
+      - run: bun scripts/test_medidor.mjs
   jogo:
     runs-on: ubuntu-latest
     timeout-minutes: 10
