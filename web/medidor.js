@@ -545,6 +545,28 @@ function tratarVisibilidade() {
   }
 }
 
+export function criarRelogioQuadros() {
+  let ultimoT = null;
+  return {
+    passo(t, oculto = false) {
+      if (oculto || !Number.isFinite(t)) {
+        ultimoT = null;
+        return null;
+      }
+      if (ultimoT === null) {
+        ultimoT = t;
+        return null;
+      }
+      const dt = t - ultimoT;
+      ultimoT = t;
+      return dt > 0 ? dt : null;
+    },
+    invalidar() {
+      ultimoT = null;
+    },
+  };
+}
+
 export const medidor = {
   ativo,
   mostrar,
