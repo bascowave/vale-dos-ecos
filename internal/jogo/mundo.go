@@ -53,13 +53,14 @@ const (
 var limiteAusencia = envHoras("LIMITE_AUSENCIA_H", 12)
 
 const (
-	AGENTE_PRESENTE = 180_000
-	retomarChefe    = 60_000 // depois de reiniciar, tempo para voltar à luta antes de o chefe se recuperar
-	voltaDoHumano   = 60_000 // queda de rede ou página recarregada: o Eco espera isto antes de retomar o controle
-	vigia           = 9      // casas em volta da toca de uma criatura agressiva onde ela pode alcançar alguém
-	maxRecuos       = 3      // recuos da guarda até o plano ser dado como inviável
-	maxFugasFome    = 3      // fugas seguidas sem comida e sem avanço até o plano parar
-	semAlvoMax      = 5 * 60_000
+	AGENTE_PRESENTE   = 180_000
+	retomarChefe      = 60_000 // depois de reiniciar, tempo para voltar à luta antes de o chefe se recuperar
+	voltaDoHumano     = 60_000 // queda de rede ou página recarregada: o Eco espera isto antes de retomar o controle
+	vigia             = 9      // casas em volta da toca de uma criatura agressiva onde ela pode alcançar alguém
+	maxRecuos         = 3      // recuos da guarda até o plano ser dado como inviável
+	maxFugasFome      = 3      // fugas seguidas sem comida e sem avanço até o plano parar
+	semAlvoMax        = 5 * 60_000
+	tentarSaidaDeNovo = 5_000 // backoff de gravação síncrona quando podeSair falha
 )
 
 var ferramentaDaPericia = map[Pericia]Slot{
@@ -244,6 +245,7 @@ type Mundo struct {
 	saveWg        sync.WaitGroup
 	saveEmCurso   bool
 	saveFechado   bool
+	saveEmVoo     map[int64]bool
 	falhaSalvoIDs map[int64]bool
 	falhaCaixaDia map[string][2]int64
 
@@ -1347,8 +1349,11 @@ func (m *Mundo) Desconectar(p *Jogador) {
 	if p.Assumido || (p.D.Plano != nil && (p.D.Plano.Situacao == "pausado" || p.D.Plano.Pausar)) {
 		p.SoltaEm = m.Agora + voltaDoHumano
 	}
+	MarcarDBSujo(p)
 	if m.Banco.Salvar(p.D.ID, p.D) == nil {
 		p.DBSujo = false
+		p.salvarTentarEm = 0
+		m.limparFalhaSalvo(p.D.ID)
 	}
 }
 
@@ -1373,13 +1378,21 @@ func (m *Mundo) Retirar(id int64) {
 	m.EncerrarPlano(p, "parado", "Deixou a estrada.")
 	if m.Banco.Salvar(p.D.ID, p.D) == nil {
 		p.DBSujo = false
+		p.salvarTentarEm = 0
+		m.limparFalhaSalvo(p.D.ID)
 	}
 	m.tirar(p)
 	delete(m.Jogadores, id)
 	m.esquecer(p)
+	if m.Feitos != nil {
+		m.Feitos.Saiu(p)
+	}
 }
 
 func (m *Mundo) podeSair(p *Jogador) bool {
+	if m.Moradores[p.D.ID] {
+		return false
+	}
 	if p.Conexoes > 0 || p.SoltaEm != 0 || len(p.Ouvintes) > 0 || p.RenasceEm != 0 || p.Veneno != nil || m.Agora-p.AgenteEm < AGENTE_PRESENTE || m.Agora-p.CombateEm < 10_000 {
 		return false
 	}
@@ -1610,11 +1623,30 @@ func (m *Mundo) reaplicarFalhasSalvo() {
 	}
 }
 
-func (m *Mundo) registrarFalhaLote(lote *loteSalvamento) {
+func (m *Mundo) salvamentoEmVoo(id int64) bool {
+	m.saveMu.Lock()
+	emVoo := m.saveEmVoo[id]
+	m.saveMu.Unlock()
+	return emVoo
+}
+
+func (m *Mundo) falhouSalvamento(id int64) bool {
+	m.saveMu.Lock()
+	falhou := m.falhaSalvoIDs[id]
+	m.saveMu.Unlock()
+	return falhou
+}
+
+func (m *Mundo) limparFalhaSalvo(id int64) {
+	m.saveMu.Lock()
+	delete(m.falhaSalvoIDs, id)
+	m.saveMu.Unlock()
+}
+
+func (m *Mundo) registrarFalhaLoteTravado(lote *loteSalvamento) {
 	if lote == nil {
 		return
 	}
-	m.saveMu.Lock()
 	if len(lote.ids) > 0 {
 		if m.falhaSalvoIDs == nil {
 			m.falhaSalvoIDs = make(map[int64]bool, len(lote.ids))
@@ -1634,6 +1666,14 @@ func (m *Mundo) registrarFalhaLote(lote *loteSalvamento) {
 			m.falhaCaixaDia[k] = cur
 		}
 	}
+}
+
+func (m *Mundo) registrarFalhaLote(lote *loteSalvamento) {
+	if lote == nil {
+		return
+	}
+	m.saveMu.Lock()
+	m.registrarFalhaLoteTravado(lote)
 	m.saveMu.Unlock()
 }
 
@@ -1783,14 +1823,41 @@ func (m *Mundo) SalvarTudoAssincrono() {
 	m.saveMu.Unlock()
 
 	lote := m.montarLoteSalvamento(false, true)
+	if len(lote.ids) > 0 {
+		m.saveMu.Lock()
+		if m.saveEmVoo == nil {
+			m.saveEmVoo = make(map[int64]bool, len(lote.ids))
+		}
+		for _, id := range lote.ids {
+			m.saveEmVoo[id] = true
+		}
+		m.saveMu.Unlock()
+	}
 	go func() {
+		concluiu := false
 		defer func() {
 			m.saveMu.Lock()
+			if !concluiu && len(lote.ids) > 0 {
+				if m.falhaSalvoIDs == nil {
+					m.falhaSalvoIDs = make(map[int64]bool, len(lote.ids))
+				}
+				for _, id := range lote.ids {
+					m.falhaSalvoIDs[id] = true
+				}
+			}
+			for _, id := range lote.ids {
+				delete(m.saveEmVoo, id)
+			}
 			m.saveEmCurso = false
 			m.saveMu.Unlock()
 			m.saveWg.Done()
 		}()
-		m.registrarFalhaLote(m.persistirLote(lote))
+		resto := m.persistirLote(lote)
+		// Atualiza falhaSalvoIDs antes de limpar saveEmVoo sob a mesma trava folha.
+		m.saveMu.Lock()
+		m.registrarFalhaLoteTravado(resto)
+		concluiu = true
+		m.saveMu.Unlock()
 	}()
 }
 
@@ -1822,23 +1889,23 @@ func (m *Mundo) salvarMundo(todos bool) {
 }
 
 type retratoMundo struct {
-	p          *Jogador
-	ouro       int64
-	vida       float64
-	mochila    map[string]int
-	cofre      map[string]int
-	xp         map[Pericia]int
-	xpModo     XpPorModo
-	contratos  []Contrato
-	proxContr  int64
-	quadros    map[string]*Quadro
-	fragmentos int
-	titulos    []string
-	titulo     string
-	ausencia   *Balanco
-	historia   *HistoriaDeVida
-	feitos     *DadosFeitos
-	balanco    *Balanco
+	p            *Jogador
+	ouro         int64
+	vida         float64
+	mochila      map[string]int
+	cofre        map[string]int
+	xp           map[Pericia]int
+	xpModo       XpPorModo
+	contratos    []Contrato
+	proxContr    int64
+	quadros      map[string]*Quadro
+	fragmentos   int
+	titulos      []string
+	titulo       string
+	ausencia     *Balanco
+	historia     *HistoriaDeVida
+	feitos       *DadosFeitos
+	balanco      *Balanco
 	plano        *EstadoPlano
 	ganhos       *Balanco
 	sessao       *Sessao
@@ -2961,6 +3028,7 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 		MarcarDBSujo(p)
 	}
 	p.D.Plano = nil
+	MarcarDBSujo(p)
 	if como != "parado" && fim.Situacao == "rodando" { // em pausa, é a pessoa quem conduz
 		p.EmGuarda = true // o plano acabou sozinho, talvez no meio de um bando: os instintos seguem até a próxima ordem
 	}
@@ -3517,13 +3585,28 @@ func (m *Mundo) Tick(agora int64) {
 		m.isolar(p.ID, func() { m.passoJogador(p) })
 		m.sala = SalaMundo
 		m.sincronizarEstadoJogador(p)
-		if m.podeSair(p) {
-			if m.Banco.Salvar(p.D.ID, p.D) == nil {
+		if !m.salvamentoEmVoo(p.D.ID) && m.podeSair(p) {
+			if p.DBSujo || m.falhouSalvamento(p.D.ID) {
+				if agora < p.salvarTentarEm {
+					continue
+				}
+				if m.Banco.Salvar(p.D.ID, p.D) != nil {
+					p.DBSujo = true
+					p.salvarTentarEm = agora + tentarSaidaDeNovo
+					continue
+				}
 				p.DBSujo = false
+				p.salvarTentarEm = 0
+				m.limparFalhaSalvo(p.D.ID)
+			} else {
+				p.salvarTentarEm = 0
 			}
 			m.tirar(p)
 			delete(m.Jogadores, p.D.ID)
 			m.esquecer(p)
+			if m.Feitos != nil {
+				m.Feitos.Saiu(p)
+			}
 		}
 	}
 	for _, c := range m.Criaturas {

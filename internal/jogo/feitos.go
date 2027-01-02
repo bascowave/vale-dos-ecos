@@ -1419,8 +1419,48 @@ func (f *Feitos) GravadasRapido(conta int64) map[string]LinhaConquista {
 	return out
 }
 
+// Saiu libera o estado em memória de um jogador que saiu do mundo quando não há conquista pendente para gravar.
+func (f *Feitos) Saiu(p *Jogador) {
+	if f == nil || p == nil {
+		return
+	}
+	delete(f.chegaram, p)
+	if !f.aGravar[p] {
+		delete(f.vivos, p)
+	}
+}
+
+// reconciliarObsoletos migra pendências de instâncias antigas para a instância online atual
+// do mesmo jogador e remove ponteiros obsoletos de aGravar e vivos, inclusive durante backoff.
+func (f *Feitos) reconciliarObsoletos() {
+	if len(f.aGravar) == 0 {
+		return
+	}
+	for p := range f.aGravar {
+		atual := f.mundo.Jogadores[p.D.ID]
+		if atual == nil || atual == p {
+			continue
+		}
+		if vp := f.vivos[p]; vp != nil && len(vp.pendentes) > 0 {
+			va := f.vivo(atual)
+			for id, pend := range vp.pendentes {
+				if _, jaTem := va.tem[id]; jaTem {
+					continue
+				}
+				if existente, jaPend := va.pendentes[id]; !jaPend || pend.em < existente.em || (pend.em == existente.em && !pend.retro && existente.retro) {
+					va.pendentes[id] = pend
+				}
+			}
+			f.aGravar[atual] = true
+		}
+		delete(f.aGravar, p)
+		delete(f.vivos, p)
+	}
+}
+
 // Fechar processa conferências de entrada e grava conquistas pendentes no fim do tick.
 func (f *Feitos) Fechar() {
+	f.reconciliarObsoletos()
 	for p := range f.chegaram {
 		if f.mundo.Jogadores[p.D.ID] == p {
 			f.conferirTudo(p)
@@ -1454,7 +1494,11 @@ func (f *Feitos) Fechar() {
 				continue
 			}
 			var l []LinhaConquista
-			v := f.vivo(p)
+			v := f.vivos[p]
+			if v == nil {
+				novas[p] = nil
+				continue
+			}
 			ids := make([]string, 0, len(v.pendentes))
 			for id := range v.pendentes {
 				ids = append(ids, id)
@@ -1533,10 +1577,11 @@ func (f *Feitos) Fechar() {
 	f.aGravar = map[*Jogador]bool{}
 	f.ausentes = nil
 	for p, l := range novas {
-		v := f.vivo(p)
-		v.pendentes = map[string]pendenciaFeito{}
-		for _, q := range l {
-			v.tem[q.ID] = q
+		if v := f.vivos[p]; v != nil {
+			v.pendentes = map[string]pendenciaFeito{}
+			for _, q := range l {
+				v.tem[q.ID] = q
+			}
 		}
 		totalNovas += len(l)
 		if len(l) > 0 {
@@ -1545,6 +1590,9 @@ func (f *Feitos) Fechar() {
 				listaC[i] = POR_ID[q.ID]
 			}
 			f.anunciar(p, listaC)
+		}
+		if f.mundo.Jogadores[p.D.ID] != p {
+			delete(f.vivos, p)
 		}
 	}
 	if totalNovas > 0 {

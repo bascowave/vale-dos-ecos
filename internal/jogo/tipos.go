@@ -387,6 +387,7 @@ type Jogador struct {
 	ultimasFlags   uint8
 	sessaoVer      uint64 // veja VersaoSessao
 	jornadaVer     uint64 // sobe quando muda algo que o próximo objetivo leva em conta
+	salvarTentarEm int64  // backoff de gravação síncrona na saída por podeSair
 }
 
 // GrupoID devolve o ID do grupo atual do jogador (0 = solo), sem consultar mapa.

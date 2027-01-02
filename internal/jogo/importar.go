@@ -26,6 +26,8 @@ type tabelaImportar struct {
 }
 
 // Na ordem das chaves estrangeiras: quem é citado vem antes de quem cita.
+// schema_migrations fica de fora de propósito: o destino já é inicializado por Abrir(dsn),
+// que popula o histórico de migrações antes da cópia.
 var tabelasImportar = []tabelaImportar{
 	{"contas", "id, nome, senha, sal, argon, criado, apagar_em, tem_senha, email, email_verificado_em", true},
 	{"identidades_sociais", "provedor, sujeito, conta, email, criado, ultimo_uso", false},

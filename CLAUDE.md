@@ -8,7 +8,7 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 - **VPS alvo:** `2 vCPU / 12 GB RAM / 100 GB disco NVMe-SSD / 5 TB/mês egress` (`deploy/docker-compose.vps.yml`: PostgreSQL 17 + binário Go + Caddy 2).
 - **Mapa rápido:**
   - `cmd/vale-dos-ecos/`: entrypoint do servidor (e utilitários em `cmd/`).
-  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go` — 88 itens, 46 receitas, 18 criaturas, 22 recursos, mapa `192×192`, nível máx. `50`, Tier 5 Ecolita; `desafios.go` — 26 desafios; `conquistas.go` — 188 conquistas), banco SQLite/PG (`banco.go`, `banco_pg.go`, `curva.go`), cripto (`cripto.go`).
+  - `internal/jogo/`: simulação (`mundo.go`, `snapshot.go`), regras (`conteudo.go` — 88 itens, 46 receitas, 18 criaturas, 22 recursos, mapa `192×192`, nível máx. `50`, Tier 5 Ecolita; `desafios.go` — 26 desafios; `conquistas.go` — 188 conquistas), banco SQLite/PG (`banco.go`, `banco_pg.go`, `migracoes.go`, `curva.go`), cripto (`cripto.go`).
   - `internal/protocolo/`: codec binário VEP-v2.2 (`protocolo.go`, 10 campos de aparência em 5 bytes com `corDetalhe`).
   - `internal/transporte/`: HTTP/cache + `/mapa-blocos.<ver>.bin` (`servidor.go`), WebSocket 2 fases (`rede.go`), writer assíncrono G2 (`envio.go`), MCP (`mcp.go`), OAuth 2.1 (`oauth.go`), Google OIDC, Sign in with Apple e e-mail (Brevo/Resend/SMTP).
   - `protocol/`: SSOT `vep-v2.json` (`vep-v2.2`), vetores de ouro `vectors.json`, teste de paridade `test_parity.mjs`.
@@ -30,7 +30,8 @@ Referência concisa para trabalho diário no **Vale dos Ecos**. Para o manual co
 ### Banco de Dados (PostgreSQL 17 em produção + SQLite em testes)
 - `DATABASE_URL` (`postgres://...`) seleciona PostgreSQL 17; sem ela, `BANCO` seleciona SQLite. (`COVIL=1` ignora `DATABASE_URL` por segurança.)
 - Passe toda query por `b.q(...)` / métodos do `Banco` (`?` → `$1..$N`), use `ON CONFLICT` portável, `inserirRetornandoID` e `b.Transacao(fn)` (`BeginTx` unificado e reentrante).
-- Toda mudança persistente no jogador deve marcar `DBSujo`; o autosave de 15 s roda via `SalvarTudoAssincrono` fora de `m.mu` (no PG: multi-row upsert em blocos de 200 com `SET LOCAL synchronous_commit = off`, mantendo `on` em auth/mercado).
+- Toda mudança persistente no jogador deve marcar `DBSujo`; o autosave de 15 s roda via `SalvarTudoAssincrono` fora de `m.mu` (no PG: multi-row upsert em blocos de 200 com `SET LOCAL synchronous_commit = off`, mantendo `on` em auth/mercado). Moradores ativos ficam isentos de `podeSair` e usam esse mesmo autosave.
+- Histórico de migrações em `schema_migrations` (`migracoes.go`, versões `1..9`: `1..8` legadas idempotentes, `9` `indices_limpeza_periodica` com `sempre: false` atômica em transação; consultável via `MigracoesAplicadas()`); fica fora de `tabelasImportar` de propósito pois `Abrir(dsn)` já a inicializa no destino.
 - Mantenha `ranking_resumo` e `personagens.plano_ativo` (índice parcial `idx_personagens_plano_ativo`) sempre atualizados atomicamente; `UsarCurva` (`FOLEGO=1`) converte XP + `ranking_resumo` na mesma transação antes de abrir o mundo.
 - `ContaDaSessaoRapida` usa `sessoesCache`: revogue sessões apenas via `EncerrarSessao`, `EncerrarSessoesDaConta`, `AlterarSenha` ou `RemoverConta`.
 

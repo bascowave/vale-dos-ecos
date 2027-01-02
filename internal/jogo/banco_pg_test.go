@@ -166,6 +166,7 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 		"personagens", "ranking_resumo",
 		"ofertas", "negocios", "mundo",
 		"conquistas", "economia", "ocorrencias", "participacoes", "recompensas", "relatos",
+		"schema_migrations",
 	}
 	for _, tab := range tabelas {
 		var existe int
@@ -195,9 +196,13 @@ func TestPostgresEsquemaEIdempotencia(t *testing.T) {
 		"idx_ranking_resumo_soma",
 		"ofertas_item",
 		"ofertas_dono",
+		"idx_ofertas_vence",
 		"negocios_item",
 		"negocios_comprador",
+		"idx_negocios_em",
 		"oauth_tokens_da_autorizacao",
+		"idx_oauth_tokens_expira",
+		"idx_contas_apagar_em",
 		"ocorrencias_modelo",
 		"ocorrencias_abertas",
 		"ocorrencias_semana",
