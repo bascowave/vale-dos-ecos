@@ -162,6 +162,8 @@ type DadosPersonagem struct {
 	Plano                  *EstadoPlano       `json:"plano"`
 	Interrompido           *EstadoPlano       `json:"interrompido,omitempty"`
 	UltimoPlano            *Plano             `json:"ultimoPlano,omitempty"` // último encerrado: dá para guardar no grimório mesmo depois de sair da memória
+	EmGuarda               bool               `json:"emGuarda,omitempty"`    // parado pelo agente, ou com o plano terminado: os instintos seguem até alguém dar outra ordem
+	Fuga                   bool               `json:"fuga,omitempty"`        // recuando para a vila
 	Instintos              Instintos          `json:"instintos"`
 	AgentePermitido        bool               `json:"agentePermitido"`
 	AgenteMercadoBloqueado bool               `json:"agenteMercadoBloqueado,omitempty"` // true desliga o uso do mercado pelo agente no servidor
@@ -343,7 +345,6 @@ type Jogador struct {
 	OrdemEm     int64
 	Progresso   *Progresso
 	Agressor    *CriaturaViva
-	Fuga        bool
 	Descansando bool
 	Guardando   bool
 	EsperaAte   int64
@@ -352,7 +353,6 @@ type Jogador struct {
 	Conexoes    int
 	AgenteEm    int64
 	Assumido    bool
-	EmGuarda    bool  // parado pelo agente, ou com o plano terminado: os instintos seguem até alguém dar outra ordem
 	SoltaEm     int64 // quando o controle volta ao Eco se o humano não reconectar; 0 = não está contando
 	Relogio     int64 // última vez que o tempo do plano foi contado
 	Eventos     []Evento
@@ -407,7 +407,7 @@ func (p *Jogador) FlagsBitmask(agora int64) uint8 {
 	if p.Veneno != nil {
 		f |= FlagVeneno
 	}
-	if p.Fuga {
+	if p.D != nil && p.D.Fuga {
 		f |= FlagFuga
 	}
 	if p.Assumido {

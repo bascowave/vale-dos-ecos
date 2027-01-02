@@ -814,9 +814,9 @@ func (ds *Desafios) sair(l *lutaDesafio, p *Jogador, texto string) {
 		l.c.Alvo = nil
 	}
 	if ds.noPasso(p, l.d.ID) {
-		fuga := p.Fuga
+		fuga := p.D.Fuga
 		ds.mundo.EncerrarPlano(p, "falhou", texto)
-		p.Fuga = fuga // quem recuava com pouca vida continua recuando
+		ds.mundo.definirFuga(p, fuga) // quem recuava com pouca vida continua recuando
 	} else {
 		ds.mundo.Evento(p, "luta", texto)
 	}
@@ -855,7 +855,7 @@ func (ds *Desafios) Tick() {
 
 func (ds *Desafios) chegou(p *Jogador) {
 	m := ds.mundo
-	if p.RenasceEm != 0 || p.Fuga || p.Conexoes == 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
+	if p.RenasceEm != 0 || p.D.Fuga || p.Conexoes == 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
 		return
 	}
 	for _, d := range ds.atuais(p) {
