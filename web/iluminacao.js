@@ -36,20 +36,20 @@ export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
     goldenFactor = Math.min(1, sunsetG + sunriseG);
 
     const twilight = Math.max(0, (0.10 - u) / 0.10) ** 1.4 + Math.max(0, (u - 0.90) / 0.10) ** 1.4;
-    nightFactor = Math.min(1, twilight * 0.72);
+    nightFactor = Math.min(1, twilight);
 
-    // Suaviza entrada/saída no horizonte para não dar salto às 05:30 / 19:30
-    const horizonte = smooth(0, 0.07, u) * smooth(0, 0.07, 1 - u);
+    // Sombra chega exatamente a 0 no horizonte para a troca Sol <-> Lua nunca saltar
+    const horizonte = smooth(0, 0.08, u) * smooth(0, 0.08, 1 - u);
 
-    const dr = lerp(255, 255, goldenFactor), dg = lerp(253, 214, goldenFactor), db = lerp(248, 174, goldenFactor);
-    ambR = lerp(dr, 108, nightFactor);
+    const dr = 255, dg = lerp(253, 214, goldenFactor), db = lerp(248, 174, goldenFactor);
+    ambR = lerp(dr, 106, nightFactor);
     ambG = lerp(dg, 112, nightFactor);
-    ambB = lerp(db, 172, nightFactor);
+    ambB = lerp(db, 168, nightFactor);
 
     shR = lerp(0.46, 0.34, goldenFactor);
     shG = lerp(0.42, 0.24, goldenFactor);
     shB = lerp(0.65, 0.54, goldenFactor);
-    shadowAlpha = (0.50 + 0.14 * goldenFactor) * (1 - nightFactor * 0.48) * (0.32 + 0.68 * horizonte);
+    shadowAlpha = (0.50 + 0.14 * goldenFactor) * (1 - nightFactor * 0.48) * horizonte;
 
     windowOn = Math.min(1, Math.max(nightFactor, sunsetG * 0.76 + sunriseG * 0.35));
     cloudStrength = (0.85 - 0.35 * goldenFactor) * (1 - nightFactor);
@@ -66,7 +66,7 @@ export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
     goldenFactor = 0;
     ambR = 106; ambG = 112; ambB = 168;
     shR = 0.42; shG = 0.36; shB = 0.58;
-    shadowAlpha = 0.26 * (0.5 + 0.5 * luaFade);
+    shadowAlpha = 0.26 * luaFade;
     windowOn = 1;
     cloudStrength = 0;
     rotulo = 'Noite';
@@ -137,26 +137,56 @@ function forcaLuz(corKey, janela, sol, arBrilho) {
   return Math.max(sol.nightFactor, arBrilho * 0.4);
 }
 
-// Cache WeakMap de silhuetas tintadas (coleta lixo automática com ImageBitmap/Canvas).
-const cacheSilhuetas = new WeakMap();
-function obterSilhueta(img) {
-  if (!img) return null;
-  const cached = cacheSilhuetas.get(img);
+// Sprites pré-assados para as 13 famílias de luz (elimina createRadialGradient por quadro).
+const TAM_LUZ = 64;
+const spritesLuz = Object.create(null);
+const spritesBloom = Object.create(null);
+function obterSpriteLuz(corKey) {
+  const cached = spritesLuz[corKey];
   if (cached) return cached;
-  const w = img.naturalWidth || img.width || 0;
-  const h = img.naturalHeight || img.height || 0;
-  if (!(w > 0 && h > 0)) return null;
-  const c = novaTela(w, h), g = c.getContext('2d');
-  g.drawImage(img, 0, 0);
-  g.globalCompositeOperation = 'source-in';
-  g.fillStyle = '#2a1b33';
-  g.fillRect(0, 0, w, h);
-  g.globalCompositeOperation = 'source-over';
-  cacheSilhuetas.set(img, c);
+  const [cIn, cOut] = CORES_LUZ[corKey] ?? CORES_LUZ.fogo_vila;
+  const c = novaTela(TAM_LUZ, TAM_LUZ), ctx = c.getContext('2d');
+  const r = TAM_LUZ * 0.5;
+  const grad = ctx.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0, `rgba(${cIn[0]},${cIn[1]},${cIn[2]},1)`);
+  grad.addColorStop(0.55, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},0.42)`);
+  grad.addColorStop(1, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, TAM_LUZ, TAM_LUZ);
+  spritesLuz[corKey] = c;
+  return c;
+}
+function obterSpriteBloom(corKey) {
+  const cached = spritesBloom[corKey];
+  if (cached) return cached;
+  const [cIn, cOut] = CORES_LUZ[corKey] ?? CORES_LUZ.fogo_vila;
+  const c = novaTela(TAM_LUZ, TAM_LUZ), ctx = c.getContext('2d');
+  const r = TAM_LUZ * 0.5;
+  const grad = ctx.createRadialGradient(r, r, 0, r, r, r);
+  grad.addColorStop(0, `rgba(${cIn[0]},${cIn[1]},${cIn[2]},1)`);
+  grad.addColorStop(1, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, TAM_LUZ, TAM_LUZ);
+  spritesBloom[corKey] = c;
   return c;
 }
 
-// Tile periódico de sombras de nuvens (256×256 sem emendas), gerado uma única vez.
+// Faixa vertical 1×64 pré-assada para raios solares no fim de tarde (zero createLinearGradient por quadro).
+let spriteRaio = null;
+function obterSpriteRaio() {
+  if (spriteRaio) return spriteRaio;
+  const c = novaTela(1, 64), ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, 'rgba(255,198,124,0)');
+  grad.addColorStop(0.5, 'rgba(255,198,124,1)');
+  grad.addColorStop(1, 'rgba(255,198,124,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1, 64);
+  spriteRaio = c;
+  return c;
+}
+
+// Tile periódico de sombras de nuvens (128×128 sem emendas), gerado uma única vez.
 let tileNuvens = null;
 function obterTileNuvens() {
   if (tileNuvens) return tileNuvens;
@@ -190,20 +220,29 @@ const VAGALUMES_BREJO = Array.from({ length: 12 }, (_, i) => {
   return { x: 80 + Math.cos(ang) * rad, y: 128 + Math.sin(ang) * rad * 0.8, fase: i * 1.7 };
 });
 
-// Qualidade visual inicial conforme hardware (permite override em __VALE_RENDER__)
+// Qualidade visual inicial conforme hardware/navegador (Chrome, Edge, Firefox, Safari, Samsung, Brave).
 function qualidadeInicial() {
-  if (typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 2) return 'media';
+  if (typeof navigator === 'undefined') return 'alta';
+  const mem = navigator.deviceMemory || 0;
+  const cores = navigator.hardwareConcurrency || 0;
+  if (mem > 0 && mem <= 2 && cores > 0 && cores <= 2) return 'baixa';
+  const calmo = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const toque = typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+  const telaPequena = typeof innerWidth === 'number' && innerWidth <= 900;
+  const mobile = toque || (navigator.maxTouchPoints > 0 && telaPequena);
+  if ((mem > 0 && mem <= 4) || (cores > 0 && cores <= 4) || mobile || calmo) return 'media';
   return 'alta';
 }
 
 export function criarMotorIluminacao() {
   // Buffer de sombras em escala 1× pixel-art (W/Z × H/Z)
   const sc = novaTela(1, 1), gs = sc.getContext('2d');
-  // Lightmap em baixa resolução (W/6 × H/6) e bloom emissivo (W/8 × H/8)
-  const lc = novaTela(1, 1), gl = lc.getContext('2d');
+  // Lightmap opaco em baixa resolução (W/6 × H/6) e bloom emissivo (W/8 × H/8)
+  const lc = novaTela(1, 1), gl = lc.getContext('2d', { alpha: false }) || lc.getContext('2d');
   const bc = novaTela(1, 1), gb = bc.getContext('2d');
 
-  let qualidade = qualidadeInicial(); // 'alta' | 'media' | 'baixa'
+  const qualidadePadrao = qualidadeInicial(); // 'alta' | 'media' | 'baixa'
+  let qualidade = qualidadePadrao;
   let horaFixa = null;
   let sw = 1, sh = 1, oxW = 0, oyW = 0, curZ = 3, curSol = null, curMasmorra = false, desenhouSombra = false;
 
@@ -224,6 +263,11 @@ export function criarMotorIluminacao() {
   function iniciarSombras(W, H, Z, ox, oy, sol, emMasmorra) {
     curZ = Z; curSol = sol; curMasmorra = emMasmorra; desenhouSombra = false;
     oxW = ox / Z; oyW = oy / Z;
+    if (qualidade === 'baixa' || emMasmorra) {
+      if (sc.width > 1 || sc.height > 1) { sc.width = 1; sc.height = 1; }
+      sw = 1; sh = 1;
+      return;
+    }
     const nw = Math.max(1, Math.ceil(W / Z)), nh = Math.max(1, Math.ceil(H / Z));
     if (sc.width !== nw || sc.height !== nh) { sc.width = nw; sc.height = nh; }
     sw = nw; sh = nh;
@@ -238,14 +282,15 @@ export function criarMotorIluminacao() {
   /** Projeta sombras de penhascos (6) e muros (8) visíveis na direção do Sol, sem escurecer o topo de outros penhascos. */
   function sombrearPenhascos(chao, lado, x0, y0, x1, y1, blocoCarregado) {
     if (curMasmorra || qualidade === 'baixa' || !chao || !curSol) return;
+    if (curSol.shadowAlpha <= 0.01) return;
     const em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? 4 : chao[y * lado + x]);
     const ehAlto = t => t === 6 || t === 8;
     const ax0 = Math.max(0, Math.floor(x0) - 3), ay0 = Math.max(0, Math.floor(y0) - 3);
     const ax1 = Math.min(lado - 1, Math.ceil(x1) + 3), ay1 = Math.min(lado - 1, Math.ceil(y1) + 3);
     const sx = curSol.sx, sy = curSol.sy;
 
-    // 1) Extrusão direcional dos penhascos/muros de borda
-    const passos = 5;
+    // 1) Extrusão direcional adaptativa dos penhascos/muros de borda
+    const passos = Math.max(2, Math.min(4, Math.ceil(Math.hypot(sx, sy) * 2.4)));
     let algum = false;
     for (let ty = ay0; ty <= ay1; ty++) {
       for (let tx = ax0; tx <= ax1; tx++) {
@@ -265,12 +310,22 @@ export function criarMotorIluminacao() {
     if (!algum) return;
     desenhouSombra = true;
 
-    // 2) Recorta os topos dos próprios penhascos/muros para não se auto-escurecerem
+    // 2) Recorta os topos dos próprios penhascos/muros agrupando corridas horizontais
     gs.globalCompositeOperation = 'destination-out';
     for (let ty = ay0; ty <= ay1; ty++) {
+      const py = Math.round(oyW + ty * 16);
+      const row = ty * lado;
+      let runStart = -1;
       for (let tx = ax0; tx <= ax1; tx++) {
-        const t = chao[ty * lado + tx];
-        if (ehAlto(t)) gs.fillRect(Math.round(oxW + tx * 16), Math.round(oyW + ty * 16), 16, 16);
+        if (ehAlto(chao[row + tx])) {
+          if (runStart < 0) runStart = tx;
+        } else if (runStart >= 0) {
+          gs.fillRect(Math.round(oxW + runStart * 16), py, (tx - runStart) * 16, 16);
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0) {
+        gs.fillRect(Math.round(oxW + runStart * 16), py, (ax1 - runStart + 1) * 16, 16);
       }
     }
     gs.globalCompositeOperation = 'source-over';
@@ -278,6 +333,7 @@ export function criarMotorIluminacao() {
 
   /** Sombra de contato AO oval no chão (em pixels de tela do jogo 1×, já somados a oxW/oyW). */
   function sombrearContato(cx, cy, rx, ry = rx * 0.36) {
+    if (curMasmorra || qualidade === 'baixa') return;
     if (cx + rx < -8 || cx - rx > sw + 8 || cy + ry < -8 || cy - ry > sh + 8) return;
     gs.beginPath();
     gs.ellipse(cx, cy, rx, Math.max(1.8, ry), 0, 0, Math.PI * 2);
@@ -287,15 +343,22 @@ export function criarMotorIluminacao() {
 
   /**
    * Projeta a silhueta real de um sprite acompanhando o vetor solar (sx, sy).
-   * destX, destY, baseY em pixels de mundo 1× relativos à tela (oxW + wx, oyW + wy).
+   * Desenha img direto no buffer sc (finalizarSombras faz source-in em lote): zero canvas extra e zero WeakMap.
    */
   function sombrearSprite(img, sx, sy, w, h, destX, destY, baseY, vira = false, escalaH = 1.0, contatoRx = 0) {
+    if (curMasmorra || qualidade === 'baixa') return;
     if (contatoRx > 0) sombrearContato(destX + w * 0.5, baseY, contatoRx, Math.min(6.5, contatoRx * 0.34));
-    if (curMasmorra || qualidade === 'baixa' || !curSol) return;
-    const sil = obterSilhueta(img);
-    if (!sil) return;
+    if (!curSol || curSol.shadowAlpha <= 0.01) return;
+    if (!img || img.complete === false) return;
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    if (!(iw > 0 && ih > 0)) return;
+    const sxC = Math.max(0, Math.min(iw - 1, sx));
+    const syC = Math.max(0, Math.min(ih - 1, sy));
+    const wC = Math.min(w, iw - sxC);
+    const vBase = Math.max(1, Math.min(h, ih - syC, Math.round(baseY - destY)));
+    if (!(wC > 0 && vBase > 0)) return;
 
-    const vBase = Math.max(1, Math.min(h, Math.round(baseY - destY)));
     const projX = curSol.sx * escalaH, projY = curSol.sy * escalaH;
     const alcX = Math.abs(projX) * vBase + w + 8;
     const alcY = Math.abs(projY) * vBase + h + 8;
@@ -305,18 +368,18 @@ export function criarMotorIluminacao() {
     gs.translate(destX + w * 0.5, baseY);
     gs.transform(1, 0, -projX, -projY, 0, 0);
     if (vira) gs.scale(-1, 1);
-    gs.drawImage(sil, sx, sy, w, vBase, -w * 0.5, -vBase, w, vBase);
+    gs.drawImage(img, sxC, syC, wC, vBase, -w * 0.5, -vBase, wC, vBase);
     gs.restore();
     desenhouSombra = true;
   }
 
   /** Aplica o buffer unificado de sombras sobre o terreno usando multiply roxo-ameixa (sem sobreposição dupla). */
   function finalizarSombras(g, W, H) {
-    if (!desenhouSombra || !curSol) return;
-    const alfa = curMasmorra ? 0.32 : curSol.shadowAlpha;
+    if (curMasmorra || qualidade === 'baixa' || !desenhouSombra || !curSol) return;
+    const alfa = curSol.shadowAlpha;
     if (alfa <= 0.01) return;
     gs.globalCompositeOperation = 'source-in';
-    gs.fillStyle = curMasmorra ? 'rgb(96,82,134)' : curSol.shadowTintCss;
+    gs.fillStyle = curSol.shadowTintCss;
     gs.fillRect(0, 0, sw, sh);
     gs.globalCompositeOperation = 'source-over';
 
@@ -328,7 +391,7 @@ export function criarMotorIluminacao() {
     g.restore();
   }
 
-  /** Sombras suaves de nuvens cruzando os campos abertos durante o dia. */
+  /** Sombras suaves de nuvens cruzando os campos abertos durante o dia (API mantida para compatibilidade). */
   function desenharNuvens(g, t, ox, oy, W, H, Z, sol, calmo) {
     if (curMasmorra || qualidade === 'baixa' || sol.cloudStrength <= 0.02) return;
     const tile = obterTileNuvens();
@@ -355,38 +418,40 @@ export function criarMotorIluminacao() {
     const ang = Math.atan2(sol.sy, sol.sx);
     const diag = Math.hypot(W, H);
     const desl = Math.sin(t / 7000) * 32;
+    const raioImg = obterSpriteRaio();
     g.save();
     g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = alfa;
     g.translate(W * 0.5, H * 0.5);
     g.rotate(ang);
     for (let i = -2; i <= 2; i++) {
       const y = i * (diag * 0.19) + desl;
       const larg = diag * (i % 2 === 0 ? 0.085 : 0.055);
-      const grad = g.createLinearGradient(0, y - larg, 0, y + larg);
-      grad.addColorStop(0, 'rgba(255,198,124,0)');
-      grad.addColorStop(0.5, `rgba(255,198,124,${alfa.toFixed(3)})`);
-      grad.addColorStop(1, 'rgba(255,198,124,0)');
-      g.fillStyle = grad;
-      g.fillRect(-diag * 0.6, y - larg, diag * 1.2, larg * 2);
+      g.drawImage(raioImg, -diag * 0.6, y - larg, diag * 1.2, larg * 2);
     }
     g.restore();
   }
 
   /**
-   * Iluminação atmosférica em 3 climas + luzes regionais coloridas + bloom emissivo sutil.
+   * Iluminação atmosférica em 3 climas + nuvens fundidas + luzes regionais coloridas + bloom emissivo sutil.
    * Mantém o dourado do jogador e o verde-água do Eco livres (desenhados depois desta etapa).
    */
-  function desenharLuz(g, { t, W, H, Z, X, Y, ar, sol, mundo, casas, galerias, marcasVistas, luzesEnfeites = [], ent, pecaDaHistoria, luzesCenario, quadros, emMasmorra, calmo }) {
+  function desenharLuz(g, { t, W, H, Z, ox = 0, oy = 0, X, Y, ar, sol, mundo, casas, galerias, marcasVistas, luzesEnfeites = [], ent, pecaDaHistoria, luzesCenario, quadros, emMasmorra, calmo }) {
     const forca = ar?.forca ?? 0;
     const arBrilho = (ar?.brilho ?? 0) * forca;
-    const precisaClima = sol.nightFactor > 0.02 || sol.goldenFactor > 0.04 || forca > 0.02 || sol.windowOn > 0.05;
+    const temNuvens = !emMasmorra && qualidade !== 'baixa' && sol.cloudStrength > 0.02;
+    const precisaClima = temNuvens || sol.nightFactor > 0.02 || sol.goldenFactor > 0.04 || forca > 0.02 || sol.windowOn > 0.05;
     if (!precisaClima && emMasmorra) return;
 
     const k = 6, w = Math.max(1, Math.ceil(W / k)), h = Math.max(1, Math.ceil(H / k));
     if (lc.width !== w || lc.height !== h) { lc.width = w; lc.height = h; }
     const usaBloom = qualidade === 'alta';
     const kb = 8, wb = Math.max(1, Math.ceil(W / kb)), hb = Math.max(1, Math.ceil(H / kb));
-    if (usaBloom && (bc.width !== wb || bc.height !== hb)) { bc.width = wb; bc.height = hb; }
+    if (usaBloom) {
+      if (bc.width !== wb || bc.height !== hb) { bc.width = wb; bc.height = hb; }
+    } else if (bc.width > 1 || bc.height > 1) {
+      bc.width = 1; bc.height = 1;
+    }
 
     // Cor ambiente do momento (Dia / Fim de Tarde / Noite) combinada ao ar da região
     const amb = emMasmorra ? [232, 224, 240] : sol.ambient;
@@ -395,13 +460,34 @@ export function criarMotorIluminacao() {
     const mb = Math.round(clamp(amb[2] * (1 + ((ar?.luz[2] ?? 255) / 255 - 1) * forca * 0.85), 0, 255));
 
     gl.globalCompositeOperation = 'source-over';
+    gl.globalAlpha = 1;
     gl.fillStyle = `rgb(${mr},${mg},${mb})`;
     gl.fillRect(0, 0, w, h);
+
+    // Sombras de nuvens fundidas no lightmap 1/36 px (elimina 1 passe multiply em tela cheia)
+    if (temNuvens) {
+      const tile = obterTileNuvens();
+      const esc = Math.max(2, Math.round(Z * 3.4));
+      const step = (tile.width * esc) / k;
+      const drift = calmo ? 0 : (t / 1000);
+      const px = ((((ox + drift * 7 * Z) / k) % step) + step) % step - step;
+      const py = ((((oy + drift * 2.5 * Z) / k) % step) + step) % step - step;
+      gl.globalCompositeOperation = 'multiply';
+      gl.globalAlpha = Math.min(0.22, 0.19 * sol.cloudStrength);
+      gl.imageSmoothingEnabled = true;
+      for (let y = py; y < h; y += step) {
+        for (let x = px; x < w; x += step) gl.drawImage(tile, x, y, step, step);
+      }
+      gl.globalAlpha = 1;
+    }
+
     gl.globalCompositeOperation = 'lighter';
 
+    let temLuz = false;
     let temBloom = false;
     if (usaBloom) {
       gb.globalCompositeOperation = 'source-over';
+      gb.globalAlpha = 1;
       gb.clearRect(0, 0, wb, hb);
       gb.globalCompositeOperation = 'lighter';
     }
@@ -411,26 +497,19 @@ export function criarMotorIluminacao() {
       if (ac <= 0.02) return;
       const sx = X(x), sy = Y(y), R = r * 16 * Z;
       if (sx + R < 0 || sy + R < 0 || sx - R > W || sy - R > H) return;
-      const [cIn, cOut] = CORES_LUZ[corKey] ?? CORES_LUZ.fogo_vila;
-      const cx = sx / k, cy = sy / k, rl = R / k;
-      const ql = gl.createRadialGradient(cx, cy, 0, cx, cy, rl);
       const aIn = Math.min(1, a * ac * 0.92);
-      ql.addColorStop(0, `rgba(${cIn[0]},${cIn[1]},${cIn[2]},${aIn.toFixed(3)})`);
-      ql.addColorStop(0.55, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},${(aIn * 0.42).toFixed(3)})`);
-      ql.addColorStop(1, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},0)`);
-      gl.fillStyle = ql;
-      gl.fillRect(cx - rl, cy - rl, rl * 2, rl * 2);
+      const cx = sx / k, cy = sy / k, rl = R / k;
+      gl.globalAlpha = aIn;
+      gl.drawImage(obterSpriteLuz(corKey), cx - rl, cy - rl, rl * 2, rl * 2);
+      temLuz = true;
 
       // Bloom emissivo sutil nos núcleos mais brilhantes (sem lavar armaduras nem o combate)
       if (usaBloom && corKey !== 'jogador' && a * ac > 0.18) {
         const bMult = corKey === 'gelo_chefe' ? 0.11 : corKey === 'janela' ? 0.15 : 0.19;
         const ab = Math.min(0.28, a * ac * bMult);
         const bx = sx / kb, by = sy / kb, rb = (R * 0.52) / kb;
-        const qb = gb.createRadialGradient(bx, by, 0, bx, by, rb);
-        qb.addColorStop(0, `rgba(${cIn[0]},${cIn[1]},${cIn[2]},${ab.toFixed(3)})`);
-        qb.addColorStop(1, `rgba(${cOut[0]},${cOut[1]},${cOut[2]},0)`);
-        gb.fillStyle = qb;
-        gb.fillRect(bx - rb, by - rb, rb * 2, rb * 2);
+        gb.globalAlpha = ab;
+        gb.drawImage(obterSpriteBloom(corKey), bx - rb, by - rb, rb * 2, rb * 2);
         temBloom = true;
       }
     };
@@ -529,16 +608,24 @@ export function criarMotorIluminacao() {
       }
     }
 
-    // Aplica lightmap (multiply) e bloom emissivo (lighter)
-    g.save();
-    g.globalCompositeOperation = 'multiply';
-    g.imageSmoothingEnabled = true;
-    g.drawImage(lc, 0, 0, W, H);
-    if (temBloom) {
-      g.globalCompositeOperation = 'lighter';
-      g.drawImage(bc, 0, 0, W, H);
+    gl.globalAlpha = 1;
+    if (usaBloom) gb.globalAlpha = 1;
+
+    // Pula passe multiply em tela cheia quando ambiente é neutro e não há nuvens nem luzes
+    const precisaMultiply = temNuvens || temLuz || mr < 254 || mg < 254 || mb < 254;
+    if (precisaMultiply || temBloom) {
+      g.save();
+      if (precisaMultiply) {
+        g.globalCompositeOperation = 'multiply';
+        g.imageSmoothingEnabled = true;
+        g.drawImage(lc, 0, 0, W, H);
+      }
+      if (temBloom) {
+        g.globalCompositeOperation = 'lighter';
+        g.drawImage(bc, 0, 0, W, H);
+      }
+      g.restore();
     }
-    g.restore();
 
     desenharRaiosSolares(g, t, W, H, sol, calmo);
   }
@@ -552,7 +639,10 @@ export function criarMotorIluminacao() {
     finalizarSombras,
     desenharNuvens,
     desenharLuz,
+    usaSombrasVolumetricas: () => !curMasmorra && qualidade !== 'baixa',
+    usaBufferSombras: () => qualidade !== 'baixa',
     getQualidade: () => qualidade,
+    getQualidadePadrao: () => qualidadePadrao,
     setQualidade: q => { if (q === 'alta' || q === 'media' || q === 'baixa') qualidade = q; return qualidade; },
     fixarHora: h => { horaFixa = h === null || h === undefined ? null : Number(h); return horaFixa; },
     getHoraFixa: () => horaFixa,

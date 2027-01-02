@@ -607,6 +607,8 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
   const tPx = (x, y) => (x < 0 || y < 0 || x >= W || y >= W ? 4 : T640[y * W + x]);
   const da = distAgua(ch, n);
 
+const OFF_RASO = [[2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]];
+
   // 2) Pintura fiel dos 14 tipos reais da paleta CHAO
   for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
     const idx = py * W + px, p = idx * 4, t = T640[idx];
@@ -625,7 +627,7 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
       }
       const dB = mh(tx - 80, ty - 128), wB = dB < 26 ? mm((26 - dB) / 10, 0, 1) : 0;
       let raso = 0;
-      for (const [ax, ay] of [[2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) if (tPx(px + ax, py + ay) !== 4) raso++;
+      for (let oi = 0; oi < OFF_RASO.length; oi++) if (tPx(px + OFF_RASO[oi][0], py + OFF_RASO[oi][1]) !== 4) raso++;
       if (raso) [r, v, b] = raso > 2 || grao > 0.58 ? [186, 228, 232] : [92, 180, 194];
       else {
         const dA = da[ty * n + tx];

@@ -1235,29 +1235,34 @@ export const TAM_BLOCO = 16;
 const BLOCO_PX = TAM_BLOCO * 16;
 const PAD_X = 24, PAD_N = 40, PAD_S = 24;
 const PW = BLOCO_PX + PAD_X * 2, PH = BLOCO_PX + PAD_N + PAD_S;
+const DIST_ESCALA = 16, INV_DIST_ESCALA = 1 / 16, DIST_DIAG = 23;
 const bufTipo = new Uint8Array(PW * PH);
-const bufDistAgua = new Float32Array(PW * PH);
-const bufDistTerra = new Float32Array(PW * PH);
-const bufDistEstrada = new Float32Array(PW * PH);
-const bufDistPraca = new Float32Array(PW * PH);
-const bufRgb = new Float32Array(BLOCO_PX * (BLOCO_PX + PAD_N) * 3);
+const bufDistAgua = new Uint16Array(PW * PH);
+const bufDistTerra = new Uint16Array(PW * PH);
+const bufDistEstrada = new Uint16Array(PW * PH);
+const bufDistPraca = new Uint16Array(PW * PH);
+const bufRgb = new Uint8Array(BLOCO_PX * (BLOCO_PX + PAD_N) * 3);
+const bufTileMisto = new Uint8Array(24 * 24);
 const NW = (BLOCO_PX >> 2) + 2, NH = ((BLOCO_PX + PAD_N) >> 2) + 2;
 const bufMacro = new Float32Array(NW * NH);
 const bufMid = new Float32Array(NW * NH);
+const FW = (BLOCO_PX >> 1) + 2, FH = ((BLOCO_PX + PAD_N) >> 1) + 2;
+const bufFine = new Float32Array(FW * FH);
 
-/** Distância chamfer 2-passadas (O(N), erro < 3%) dentro de uma máscara de tipo. */
+/** Distância chamfer 2-passadas em ponto fixo ×16 (O(N), erro < 3%) dentro de uma máscara de tipo. */
 function calcularDistancia(dist, tipoAlvo, igual, maxDist) {
   const N = PW * PH;
-  for (let i = 0; i < N; i++) dist[i] = ((bufTipo[i] === tipoAlvo) === igual) ? maxDist : 0;
+  const maxFix = maxDist * DIST_ESCALA;
+  for (let i = 0; i < N; i++) dist[i] = ((bufTipo[i] === tipoAlvo) === igual) ? maxFix : 0;
   for (let y = 0; y < PH; y++) {
     const row = y * PW, prev = row - PW;
     for (let x = 0; x < PW; x++) {
       let d = dist[row + x]; if (d === 0) continue;
-      if (x > 0) { const v = dist[row + x - 1] + 1; if (v < d) d = v; }
+      if (x > 0) { const v = dist[row + x - 1] + DIST_ESCALA; if (v < d) d = v; }
       if (y > 0) {
-        let v = dist[prev + x] + 1; if (v < d) d = v;
-        if (x > 0) { v = dist[prev + x - 1] + 1.4142; if (v < d) d = v; }
-        if (x + 1 < PW) { v = dist[prev + x + 1] + 1.4142; if (v < d) d = v; }
+        let v = dist[prev + x] + DIST_ESCALA; if (v < d) d = v;
+        if (x > 0) { v = dist[prev + x - 1] + DIST_DIAG; if (v < d) d = v; }
+        if (x + 1 < PW) { v = dist[prev + x + 1] + DIST_DIAG; if (v < d) d = v; }
       }
       dist[row + x] = d;
     }
@@ -1266,11 +1271,11 @@ function calcularDistancia(dist, tipoAlvo, igual, maxDist) {
     const row = y * PW, next = row + PW;
     for (let x = PW - 1; x >= 0; x--) {
       let d = dist[row + x]; if (d === 0) continue;
-      if (x + 1 < PW) { const v = dist[row + x + 1] + 1; if (v < d) d = v; }
+      if (x + 1 < PW) { const v = dist[row + x + 1] + DIST_ESCALA; if (v < d) d = v; }
       if (y + 1 < PH) {
-        let v = dist[next + x] + 1; if (v < d) d = v;
-        if (x + 1 < PW) { v = dist[next + x + 1] + 1.4142; if (v < d) d = v; }
-        if (x > 0) { v = dist[next + x - 1] + 1.4142; if (v < d) d = v; }
+        let v = dist[next + x] + DIST_ESCALA; if (v < d) d = v;
+        if (x + 1 < PW) { v = dist[next + x + 1] + DIST_DIAG; if (v < d) d = v; }
+        if (x > 0) { v = dist[next + x - 1] + DIST_DIAG; if (v < d) d = v; }
       }
       dist[row + x] = d;
     }
@@ -1282,7 +1287,7 @@ const ehPenhasco = t => t === T.penhasco || t === T.muro;
 const clampByte = v => (v < 0 ? 0 : v > 255 ? 255 : v);
 
 export function pintarBloco(chao, lado, bx, by, op = null) {
-  const n = BLOCO_PX, c = tela(n, n), g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
+  const n = BLOCO_PX, c = tela(n, n), g = c.getContext('2d', { alpha: false }) || c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
   const em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? T.agua : chao[y * lado + x]);
   const baseX = bx * n, baseY = by * n;
   const salas = op?.salas ?? null;
@@ -1293,19 +1298,19 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
   const txMin = (baseX - PAD_X) >> 4, tyMin = (baseY - PAD_N) >> 4;
   const twGrid = ((baseX + n + PAD_X) >> 4) - txMin + 1;
   const thGrid = ((baseY + n + PAD_S) >> 4) - tyMin + 1;
-  const tileMisto = new Uint8Array(twGrid * thGrid);
+  const tileMisto = twGrid * thGrid <= bufTileMisto.length ? bufTileMisto : new Uint8Array(twGrid * thGrid);
   for (let gy = 0; gy < thGrid; gy++) {
     const ty = tyMin + gy;
     for (let gx = 0; gx < twGrid; gx++) {
-      const tx = txMin + gx, t0 = em(tx, ty);
-      if (duroTerreno(t0)) continue;
+      const tx = txMin + gx, t0 = em(tx, ty), gIdx = gy * twGrid + gx;
+      if (duroTerreno(t0)) { tileMisto[gIdx] = 0; continue; }
       let misto = 0;
       for (let dy = -1; dy <= 1 && !misto; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           if (em(tx + dx, ty + dy) !== t0) { misto = 1; break; }
         }
       }
-      tileMisto[gy * twGrid + gx] = misto;
+      tileMisto[gIdx] = misto;
     }
   }
   for (let py = 0; py < PH; py++) {
@@ -1336,7 +1341,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
   if (temPraca) calcularDistancia(bufDistPraca, T.praca, true, 6);
 
   // 3) Pintura pixel a pixel (inclui PAD_N linhas acima do bloco para reflexo planar contínuo na água).
-  // Pré-amostra ruídos de baixa frequência (macro/mid) em grade 4×4px para manter <15ms mesmo em celular modesto.
+  // Pré-amostra ruídos macro/mid em grade 4×4px e fine em 2×2px para reduzir chamadas em ~4×.
   const totalLinhas = n + PAD_N;
   const yIni = temAgua ? 0 : PAD_N;
   const gyIni = yIni >> 2, gyFim = (totalLinhas >> 2) + 1;
@@ -1348,17 +1353,34 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
       bufMid[rowN + gx] = ruido(X / 18, Y / 18, 5);
     }
   }
+  const fyIni = yIni >> 1, fyFim = (totalLinhas >> 1) + 1;
+  for (let fyIdx = fyIni; fyIdx <= fyFim; fyIdx++) {
+    const Y = baseY + (fyIdx << 1) - PAD_N, rowF = fyIdx * FW;
+    for (let fxIdx = 0; fxIdx < FW; fxIdx++) {
+      const X = baseX + (fxIdx << 1);
+      bufFine[rowF + fxIdx] = ruido(X / 6, Y / 6, 53);
+    }
+  }
   for (let lyBuf = yIni; lyBuf < totalLinhas; lyBuf++) {
     const py = lyBuf, Y = baseY + py - PAD_N, ty = Y >> 4, ly = Y & 15, tyf = Y / 16;
     const rowP = py * PW, rowRgb = lyBuf * n * 3;
     const gy = lyBuf >> 2, fy = (lyBuf & 3) * 0.25, gRow0 = gy * NW, gRow1 = gRow0 + NW;
+    const fRow0 = (lyBuf >> 1) * FW, fRow1 = fRow0 + FW, fOddY = (lyBuf & 1) !== 0;
     for (let i = 0; i < n; i++) {
       const px = i + PAD_X, X = baseX + i, tx = X >> 4, lx = X & 15, txf = X / 16;
       const idx = rowP + px, t = bufTipo[idx];
       const gx = i >> 2, fx = (i & 3) * 0.25, i0 = gRow0 + gx, i1 = gRow1 + gx;
       const macro = (bufMacro[i0] + (bufMacro[i0 + 1] - bufMacro[i0]) * fx) * (1 - fy) + (bufMacro[i1] + (bufMacro[i1 + 1] - bufMacro[i1]) * fx) * fy;
       const mid = (bufMid[i0] + (bufMid[i0 + 1] - bufMid[i0]) * fx) * (1 - fy) + (bufMid[i1] + (bufMid[i1 + 1] - bufMid[i1]) * fx) * fy;
-      const fine = ruido(X / 6, Y / 6, 53);
+      const fxIdx = i >> 1, fi0 = fRow0 + fxIdx, fi1 = fRow1 + fxIdx;
+      let fine;
+      if ((i & 1) === 0) {
+        fine = fOddY ? (bufFine[fi0] + bufFine[fi1]) * 0.5 : bufFine[fi0];
+      } else {
+        fine = fOddY
+          ? (bufFine[fi0] + bufFine[fi0 + 1] + bufFine[fi1] + bufFine[fi1 + 1]) * 0.25
+          : (bufFine[fi0] + bufFine[fi0 + 1]) * 0.5;
+      }
       const grao = azar(X, Y, 7);
       const bayer = (((X & 1) * 2 + (Y & 1)) * 0.25 - 0.375) * 0.14;
       const pal = CHAO[t] ?? CHAO[0];
@@ -1372,7 +1394,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
       else if (fine < 0.28 && grao < 0.12) { r -= 10; v -= 10; b -= 10; }
 
       if (t === T.agua) {
-        const dA = bufDistAgua[idx];
+        const dA = bufDistAgua[idx] * INV_DIST_ESCALA;
         const onda = Math.sin(X * 0.16 + Y * 0.09 + mid * 4.2) * 0.9;
         const dw = dA + onda * 0.65 + bayer * 3;
         const dBrejo = Math.hypot(txf - 80, tyf - 128);
@@ -1405,7 +1427,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
         }
         r = wr; v = wv; b = wb;
       } else if (t === T.terra) {
-        const dE = bufDistEstrada[idx];
+        const dE = bufDistEstrada[idx] * INV_DIST_ESCALA;
         if (dE <= 3.5) { r *= 0.89; v *= 0.88; b *= 0.84; }
         else if (dE >= 5.5) { r *= 0.94; v *= 0.92; b *= 0.9; }
         if (grao > 0.975 && dE > 2) { r = r * 0.5 + 109; v = v * 0.5 + 99; b = b * 0.5 + 81; }
@@ -1419,7 +1441,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
         else if (dy === 1) { r += 10; v += 9; b += 7; }
         const dCamp = Math.hypot(X - 80.5 * 16, Y - 79.5 * 16);
         if (Math.abs(dCamp - 28) < 2.2 || Math.abs(dCamp - 54) < 2) { r = r * 0.55 + 224 * 0.45; v = v * 0.55 + 198 * 0.45; b = b * 0.55 + 146 * 0.45; }
-        const dPr = bufDistPraca[idx];
+        const dPr = bufDistPraca[idx] * INV_DIST_ESCALA;
         if (dPr <= 2.2) { r *= 0.82; v *= 0.80; b *= 0.85; }
         else if (dPr <= 4.5 && seam && fine > 0.55) { r = 104; v = 138; b = 86; }
       } else if (t === T.tabua) {
@@ -1490,7 +1512,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
 
       // Margem úmida na terra que encosta na água
       if (temAgua && t !== T.agua && !ehPenhasco(t) && t !== T.tabua) {
-        const dL = bufDistTerra[idx];
+        const dL = bufDistTerra[idx] * INV_DIST_ESCALA;
         if (dL > 0 && dL <= 4.2) {
           const wf = Math.min(1, (4.5 - dL) / 4.5) * 0.16;
           r *= 1 - wf * 1.05; v *= 1 - wf * 0.98; b *= 1 - wf * 0.82;
@@ -1519,7 +1541,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
       }
 
       const o = rowRgb + i * 3;
-      bufRgb[o] = r; bufRgb[o + 1] = v; bufRgb[o + 2] = b;
+      bufRgb[o] = clampByte(r); bufRgb[o + 1] = clampByte(v); bufRgb[o + 2] = clampByte(b);
     }
   }
 
@@ -1532,7 +1554,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
       if (temAgua) {
         const idx = rowP + i + PAD_X;
         if (bufTipo[idx] === T.agua) {
-          const dA = bufDistAgua[idx];
+          const dA = bufDistAgua[idx] * INV_DIST_ESCALA;
           if (dA >= 2 && dA < 19.2) {
             const dyRef = Math.max(3, Math.min(18, Math.round(dA)));
             const srcPy = py - dyRef * 2;

@@ -109,7 +109,7 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casa
   // Quebra campos vazios longe das vilas com vegetação rasteira em bolsões orgânicos (sem bloquear rotas).
   for (let y = 3; y < lado - 3; y++) for (let x = 3; x < lado - 3; x++) {
     const c = em(x, y);
-    if ((c !== T.relva && c !== T.mata) || lugarEm(x, y) || [-1, 0, 1].some(k => em(x + k, y + 1) === T.casa)) continue;
+    if ((c !== T.relva && c !== T.mata) || lugarEm(x, y) || em(x - 1, y + 1) === T.casa || em(x, y + 1) === T.casa || em(x + 1, y + 1) === T.casa) continue;
     const bolso = Math.sin(x * 0.27 + y * 0.19) * 0.5 + Math.cos(x * 0.13 - y * 0.31) * 0.5;
     if (bolso < 0.18 || azar(x, y, 47) >= 0.085 || !serve(x, y, c) || perto(x, y, 1, (a, b) => postos.has(b * lado + a) || em(a, b) === T.terra)) continue;
     postos.set(y * lado + x, c === T.mata ? (azar(x, y, 48) < 0.65 ? 'samambaia' : 'cogumelos') : (azar(x, y, 48) < 0.55 ? 'moita_flores' : 'samambaia'));
@@ -282,11 +282,15 @@ export function desenharEnfeite(g, nome, x, y, Z, sombra) {
   const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) { garantirFolhaCenario(folha); return; }
   sombra?.(x + 8 * Z, y + 14.5 * Z, 6); g.drawImage(img, col * 16, lin * 16, 16, 16, x, y, 16 * Z, 16 * Z);
 }
-/** Metadados do recorte de um enfeite pequeno já carregado (para projeção de sombra volumétrica). */
+const _infoEnfeite = { img: null, sx: 0, sy: 0, w: 16, h: 16 };
+/** Metadados do recorte de um enfeite pequeno já carregado (objeto reutilizado; use antes da próxima chamada). */
 export function spriteEnfeiteInfo(nome) {
   const p = PECAS[nome]; if (!p) return null;
   const img = FOLHAS[p[0]]; if (!img) return null;
-  return { img, sx: p[1] * 16, sy: p[2] * 16, w: 16, h: 16 };
+  _infoEnfeite.img = img;
+  _infoEnfeite.sx = p[1] * 16;
+  _infoEnfeite.sy = p[2] * 16;
+  return _infoEnfeite;
 }
 /** Desenha uma peça grande com o pé na casa em (x, y), no `quadro` dado; com -1, ou sem a folha animada, parada. As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
 export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
@@ -296,21 +300,21 @@ export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
   const viva = quadro >= 0 && FOLHAS.animado;
   g.drawImage(viva || img, viva ? quadro * l : sx, viva ? ANIMADAS[nome].y : sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
 }
-/** Metadados do recorte de uma peça grande já carregada (para projeção de sombra volumétrica). */
+const _infoGrande = { img: null, sx: 0, sy: 0, w: 0, h: 0, dx: 0, dy: 0, contatoRx: 0 };
+/** Metadados do recorte de uma peça grande já carregada (objeto reutilizado; use antes da próxima chamada). */
 export function spriteGrandeInfo(nome, quadro = -1) {
   const spec = GRANDES[nome]; if (!spec) return null;
   const [folha, sx, sy, l, a] = spec, img = FOLHAS[folha]; if (!img) return null;
   const larga = ocupaDuas(l, a), viva = quadro >= 0 && FOLHAS.animado;
-  return {
-    img: viva || img,
-    sx: viva ? quadro * l : sx,
-    sy: viva ? ANIMADAS[nome].y : sy,
-    w: l,
-    h: a,
-    dx: larga ? 0 : (16 - l) / 2,
-    dy: 16 - a,
-    contatoRx: larga ? 15 : l === 32 ? 9 : 7,
-  };
+  _infoGrande.img = viva || img;
+  _infoGrande.sx = viva ? quadro * l : sx;
+  _infoGrande.sy = viva ? ANIMADAS[nome].y : sy;
+  _infoGrande.w = l;
+  _infoGrande.h = a;
+  _infoGrande.dx = larga ? 0 : (16 - l) / 2;
+  _infoGrande.dy = 16 - a;
+  _infoGrande.contatoRx = larga ? 15 : l === 32 ? 9 : 7;
+  return _infoGrande;
 }
 /** Contagem das folhas de cenário já carregadas. */
 export function statsCenario() {
