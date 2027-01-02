@@ -1,5 +1,6 @@
 // Painéis da interface. Todo texto entra por textContent: nada vindo de jogadores vira HTML.
 import { ESTRUTURA, iconeUrl } from './pintura.js';
+import { parametrosSol } from './iluminacao.js';
 import { desenharSobreposicaoMapa, faixaNivel, iconeMapaUrl, INFO_LUGARES } from './mapa_arte.js';
 import { criarConquistas } from './conquistas.js';
 import { busto, pintarRetrato } from './personagem.js';
@@ -403,7 +404,7 @@ export function criarPaineis(J) {
   }
 
   /** Atualização periódica (200 ms): lugar/ciclo dia-noite/coordenadas, Target Frame, Boss Bar e botão contextual Agir. */
-  function pintarHud(euEnt, t, lugarOverride = null) {
+  function pintarHud(euEnt, t, lugarOverride = null, sol = null) {
     if (!J.mundo || !J.eu) return;
     atualizarBarraXp(J.eu, euEnt);
     ev.cartao();
@@ -411,7 +412,8 @@ export function criarPaineis(J) {
     const fl = $('#f-lugar');
     if (euEnt) {
       const l = lugarOverride ?? J.lugarDe(euEnt.x, euEnt.y), seguro = !lugarOverride && !!l && (l.id === 'vila' || l.vilarejo);
-      const fase = ((Date.now() + (J.relogio || 0)) / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4 >= 0.25;
+      const s = sol ?? parametrosSol(Date.now() + (J.relogio || 0));
+      const noite = s.nightFactor >= 0.5;
       const nomeL = l?.nome ?? 'Campo aberto', faixaL = lugarOverride ? 'Masmorra' : seguro ? 'Seguro' : l?.nivel ? `Nv. ${l.nivel}` : 'Aberto';
       const sig = `${nomeL}|${faixaL}|${noite ? 1 : 0}|${euEnt.x},${euEnt.y}`;
       if (sig !== lugarSig) {

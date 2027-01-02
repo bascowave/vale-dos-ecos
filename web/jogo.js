@@ -859,7 +859,7 @@ function quadro(t) {
     }
   }
   medidor.inicio('terreno');
-  const sol = iluminacao.solAtual();
+  const sol = iluminacao.solAtual(Date.now() + (J.relogio || 0));
   g.fillStyle = '#3c86a4'; g.fillRect(0, 0, W, H);
   let novos = 0;
   for (let by = Math.floor(-oy / B); by * B + oy < H; by++) for (let bx = Math.floor(-ox / B); bx * B + ox < W; bx++) {
@@ -1107,7 +1107,7 @@ function quadro(t) {
     g.globalAlpha = 1;
   }
   if (entrada) { vitrine.noAr(g, t, X, Y, Z, (s, x, y, cor) => contorno(s, x, y, cor, 13)); vitrine.cortina(g, W, H); }
-  if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
+  if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null, sol); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
   gerenciadorBlocos?.encerrarQuadro();
   encerrarQuadroRender();
   if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, rg] of relogioGolpe) if (t - rg.t > 5000) relogioGolpe.delete(id); for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
@@ -1700,7 +1700,7 @@ medidor.registrarFonte('personagens', () => {
   };
 });
 medidor.registrarFonte('render', () => {
-  const sol = iluminacao.solAtual();
+  const sol = iluminacao.solAtual(Date.now() + (J.relogio || 0));
   return {
     escala: `DPR ${dprEfetivo} · Z${Z}`,
     clima: `${sol.rotulo} (${sol.hora.toFixed(1)}h) · ${iluminacao.getQualidade()}`,
@@ -1729,10 +1729,10 @@ medidor.registrarFonte('rede', () => {
   };
 });
 window.__VALE_RENDER__ = {
-  stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1), qualidade: iluminacao.getQualidade(), clima: iluminacao.solAtual().rotulo }),
+  stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1), qualidade: iluminacao.getQualidade(), clima: iluminacao.solAtual(Date.now() + (J.relogio || 0)).rotulo }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },
   setQualidade: q => { qualidadeTravada = q != null; return iluminacao.setQualidade(q ?? iluminacao.getQualidadePadrao()); },
   fixarHora: h => iluminacao.fixarHora(h),
-  sol: () => iluminacao.solAtual(),
+  sol: () => iluminacao.solAtual(Date.now() + (J.relogio || 0)),
 };
 

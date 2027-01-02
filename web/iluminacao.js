@@ -24,28 +24,28 @@ export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
   let sx, sy, shadowAlpha, ambR, ambG, ambB, shR, shG, shB;
   let nightFactor, goldenFactor, windowOn, cloudStrength, rotulo;
 
-  if (h >= 5.5 && h <= 19.5) {
-    const u = (h - 5.5) / 14; // 0 amanhecer (Leste) -> 0.5 meio-dia -> 1 pôr do sol (Oeste)
+  if (h >= 3.0 && h <= 21.0) {
+    const u = (h - 3.0) / 18; // 0 amanhecer (Leste) -> 0.5 meio-dia -> 1 pôr do sol (Oeste)
     const elevRad = (15 + 52 * Math.sin(u * Math.PI)) * (Math.PI / 180);
     const az = (u - 0.42) * Math.PI * 0.96;
     const lenScale = Math.min(1.85, 0.72 / Math.max(0.32, Math.tan(elevRad)));
     sx = Math.sin(az) * lenScale * 1.25;
     sy = (0.34 + 0.24 * Math.abs(Math.sin(az))) * Math.min(1.25, lenScale * 0.78 + 0.35);
 
-    const twilight = Math.max(0, (0.10 - u) / 0.10) ** 1.4 + Math.max(0, (u - 0.90) / 0.10) ** 1.4;
+    const twilight = Math.max(0, (0.075 - u) / 0.075) ** 1.5 + Math.max(0, (u - 0.925) / 0.075) ** 1.5;
     nightFactor = Math.min(1, twilight);
 
     // Sombra e dourado chegam exatamente a 0 no horizonte para a troca Sol <-> Lua nunca saltar
-    const horizonte = smooth(0, 0.08, u) * smooth(0, 0.08, 1 - u);
+    const horizonte = smooth(0, 0.06, u) * smooth(0, 0.06, 1 - u);
 
-    const sunsetG = Math.exp(-(((u - 0.87) / 0.11) ** 2));
-    const sunriseG = Math.exp(-(((u - 0.11) / 0.09) ** 2)) * 0.65;
+    const sunsetG = Math.exp(-(((u - 0.833) / 0.095) ** 2));
+    const sunriseG = Math.exp(-(((u - 0.14) / 0.08) ** 2)) * 0.65;
     goldenFactor = Math.min(1, sunsetG + sunriseG) * (1 - nightFactor) * horizonte;
 
     const dr = 255, dg = lerp(253, 214, goldenFactor), db = lerp(248, 174, goldenFactor);
-    ambR = lerp(dr, 106, nightFactor);
-    ambG = lerp(dg, 112, nightFactor);
-    ambB = lerp(db, 168, nightFactor);
+    ambR = lerp(dr, 142, nightFactor);
+    ambG = lerp(dg, 144, nightFactor);
+    ambB = lerp(db, 196, nightFactor);
 
     shR = lerp(0.46, 0.34, goldenFactor);
     shG = lerp(0.42, 0.24, goldenFactor);
@@ -54,20 +54,20 @@ export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
 
     windowOn = Math.min(1, Math.max(nightFactor, sunsetG * 0.76 + sunriseG * 0.35));
     cloudStrength = (0.85 - 0.35 * goldenFactor) * (1 - nightFactor);
-    rotulo = h < 10.5 ? 'Manhã' : h < 15.8 ? 'Dia' : h < 19.0 ? 'Fim de tarde' : 'Anoitecer';
+    rotulo = h < 9.5 ? 'Manhã' : h < 16.0 ? 'Dia' : h < 19.6 ? 'Fim de tarde' : 'Anoitecer';
   } else {
-    const nh = ((h - 19.5) % 24 + 24) % 24;
-    const nu = nh / 10;
-    const luaFade = smooth(0, 0.08, nu) * smooth(0, 0.08, 1 - nu);
+    const nh = ((h - 21.0) % 24 + 24) % 24;
+    const nu = nh / 6;
+    const luaFade = smooth(0, 0.10, nu) * smooth(0, 0.10, 1 - nu);
     const moonAz = (nu - 0.5) * 1.1;
     sx = -Math.sin(moonAz) * 0.55 - 0.28;
     sy = 0.36;
 
     nightFactor = 1;
     goldenFactor = 0;
-    ambR = 106; ambG = 112; ambB = 168;
+    ambR = 142; ambG = 144; ambB = 196;
     shR = 0.42; shG = 0.36; shB = 0.58;
-    shadowAlpha = 0.26 * luaFade;
+    shadowAlpha = 0.22 * luaFade;
     windowOn = 1;
     cloudStrength = 0;
     rotulo = 'Noite';

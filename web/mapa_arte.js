@@ -672,7 +672,7 @@ const OFF_RASO = [[2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]];
           const fendaZ = tx > 142 && ty > 136;
           const ruinaZ = tx > 116 && ty > 95 && !fendaZ && !neveZ;
           const rochaZ = tx > 68 && tx < 138 && ty < 60;
-          [r, v, b] = neveZ ? [220, 232, 242] : fendaZ ? [86, 66, 104] : ruinaZ ? [116, 104, 108] : rochaZ ? [136, 128, 144] : [106, 140, 88];
+          [r, v, b] = neveZ ? [100, 116, 142] : fendaZ ? [86, 66, 104] : ruinaZ ? [116, 104, 108] : rochaZ ? [136, 128, 144] : [106, 140, 88];
         } else if (bS && sy === 1) {
           [r, v, b] = pal[2];
         }

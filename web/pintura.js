@@ -1482,7 +1482,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
             const estrato = (ruido(X / 4.5, Y / 10, 19) - 0.5) * (naNeveZona ? 28 : 34);
             const fendaP = ruido(X / 2.6, Y / 14, 29);
             if (t === T.muro) { r = 74 + estrato; v = 64 + estrato; b = 82 + estrato; }
-            else if (naNeveZona) { r = 96 + estrato; v = 114 + estrato; b = 146 + estrato; }
+            else if (naNeveZona) { r = 76 + estrato; v = 92 + estrato; b = 122 + estrato; }
             else { r = 86 + estrato; v = 74 + estrato; b = 98 + estrato; }
             const racha = fendaP < 0.24 || (Y % 5 === 0 && fine > 0.45) || (t === T.muro && ((Y % 5 === 0) || ((X + ((Y / 5) | 0) * 5) % 9 === 0)));
             if (racha) { r *= 0.74; v *= 0.70; b *= 0.78; }
@@ -1491,7 +1491,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
           // Topo por bioma
           const tex = (mid - 0.5) * 26 + bayer * 14;
           if (t === T.muro) { r = 96 + tex; v = 84 + tex; b = 98 + tex; }
-          else if (naNeveZona) { r = 222 + tex; v = 234 + tex; b = 244 + tex; }
+          else if (naNeveZona) { r = 100 + tex; v = 116 + tex; b = 142 + tex; }
           else if (naFendaZona) { r = 86 + tex; v = 66 + tex; b = 104 + tex; }
           else if (naRuinaZona) { r = 116 + tex; v = 104 + tex; b = 108 + tex; }
           else if (naRochaZona) { r = 138 + tex; v = 130 + tex; b = 146 + tex; }
@@ -1532,7 +1532,7 @@ export function pintarBloco(chao, lado, bx, by, op = null) {
           if (tx >= s.X && tx < s.X + s.L && ty >= s.Y && ty < s.Y + s.A) {
             const dc = Math.hypot(txf - (s.X + s.L * 0.5), tyf - (s.Y + s.A * 0.5));
             if (Math.abs(dc - 4.2) < 0.25 || Math.abs(dc - 1.8) < 0.22) {
-              const cor = s.id === 'cofre_cinzas' ? [196, 128, 82] : s.id === 'mina_congelada' ? [128, 198, 236] : [124, 162, 102];
+              const cor = s.id === 'cofre_cinzas' ? [158, 146, 144] : s.id === 'mina_congelada' ? [128, 198, 236] : [124, 162, 102];
               r = r * 0.55 + cor[0] * 0.45; v = v * 0.55 + cor[1] * 0.45; b = b * 0.55 + cor[2] * 0.45;
             }
             break;
