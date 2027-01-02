@@ -909,8 +909,8 @@ function quadro(t) {
   const extS = 2;
   const extEO = somVol && qualAlta && sol.sx > 0 ? 3 : 1;
   const extEL = somVol && qualAlta && sol.sx < 0 ? 3 : 1;
+  iluminacao.iniciarSombras(W, H, Z, ox, oy, sol, !!sala);
   if (somVol) {
-    iluminacao.iniciarSombras(W, H, Z, ox, oy, sol, false);
     iluminacao.sombrearPenhascos(chaoVisto ?? chao, n, x0, y0, x1, y1, gerenciadorBlocos ? (bx, by) => gerenciadorBlocos.blocoCarregado(bx, by) : null);
   }
 
@@ -1731,7 +1731,7 @@ medidor.registrarFonte('rede', () => {
 window.__VALE_RENDER__ = {
   stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1), qualidade: iluminacao.getQualidade(), clima: iluminacao.solAtual().rotulo }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },
-  setQualidade: q => { qualidadeTravada = q != null; return iluminacao.setQualidade(q ?? 'alta'); },
+  setQualidade: q => { qualidadeTravada = q != null; return iluminacao.setQualidade(q ?? iluminacao.getQualidadePadrao()); },
   fixarHora: h => iluminacao.fixarHora(h),
   sol: () => iluminacao.solAtual(),
 };

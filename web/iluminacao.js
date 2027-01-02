@@ -16,9 +16,10 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
  * sx, sy: vetor de projeção de sombra no chão por pixel de altura.
  */
 export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
+  const ms = Number.isFinite(agoraMs) ? agoraMs : Date.now();
   const h = Number.isFinite(horaFixa)
     ? ((horaFixa % 24) + 24) % 24
-    : (((agoraMs / CICLO_DIA_MS) % 1) + 1) % 1 * 24;
+    : (((ms / CICLO_DIA_MS) % 1) + 1) % 1 * 24;
 
   let sx, sy, shadowAlpha, ambR, ambG, ambB, shR, shG, shB;
   let nightFactor, goldenFactor, windowOn, cloudStrength, rotulo;
@@ -31,15 +32,15 @@ export function parametrosSol(agoraMs = Date.now(), horaFixa = null) {
     sx = Math.sin(az) * lenScale * 1.25;
     sy = (0.34 + 0.24 * Math.abs(Math.sin(az))) * Math.min(1.25, lenScale * 0.78 + 0.35);
 
-    const sunsetG = Math.exp(-(((u - 0.87) / 0.11) ** 2));
-    const sunriseG = Math.exp(-(((u - 0.11) / 0.09) ** 2)) * 0.65;
-    goldenFactor = Math.min(1, sunsetG + sunriseG);
-
     const twilight = Math.max(0, (0.10 - u) / 0.10) ** 1.4 + Math.max(0, (u - 0.90) / 0.10) ** 1.4;
     nightFactor = Math.min(1, twilight);
 
-    // Sombra chega exatamente a 0 no horizonte para a troca Sol <-> Lua nunca saltar
+    // Sombra e dourado chegam exatamente a 0 no horizonte para a troca Sol <-> Lua nunca saltar
     const horizonte = smooth(0, 0.08, u) * smooth(0, 0.08, 1 - u);
+
+    const sunsetG = Math.exp(-(((u - 0.87) / 0.11) ** 2));
+    const sunriseG = Math.exp(-(((u - 0.11) / 0.09) ** 2)) * 0.65;
+    goldenFactor = Math.min(1, sunsetG + sunriseG) * (1 - nightFactor) * horizonte;
 
     const dr = 255, dg = lerp(253, 214, goldenFactor), db = lerp(248, 174, goldenFactor);
     ambR = lerp(dr, 106, nightFactor);
@@ -333,7 +334,7 @@ export function criarMotorIluminacao() {
 
   /** Sombra de contato AO oval no chão (em pixels de tela do jogo 1×, já somados a oxW/oyW). */
   function sombrearContato(cx, cy, rx, ry = rx * 0.36) {
-    if (curMasmorra || qualidade === 'baixa') return;
+    if (curMasmorra || qualidade === 'baixa' || !curSol || curSol.shadowAlpha <= 0.01) return;
     if (cx + rx < -8 || cx - rx > sw + 8 || cy + ry < -8 || cy - ry > sh + 8) return;
     gs.beginPath();
     gs.ellipse(cx, cy, rx, Math.max(1.8, ry), 0, 0, Math.PI * 2);
@@ -412,14 +413,15 @@ export function criarMotorIluminacao() {
   }
 
   /** Raios solares diagonais discretos no Fim de Tarde, alinhados ao vetor do Sol. */
-  function desenharRaiosSolares(g, t, W, H, sol, calmo) {
-    if (curMasmorra || qualidade !== 'alta' || calmo || sol.goldenFactor <= 0.15) return;
+  function desenharRaiosSolares(g, t, W, H, sol, calmo, emMasmorra = curMasmorra) {
+    if (emMasmorra || curMasmorra || qualidade !== 'alta' || calmo || sol.goldenFactor <= 0.15) return;
     const alfa = 0.075 * sol.goldenFactor;
     const ang = Math.atan2(sol.sy, sol.sx);
     const diag = Math.hypot(W, H);
     const desl = Math.sin(t / 7000) * 32;
     const raioImg = obterSpriteRaio();
     g.save();
+    g.imageSmoothingEnabled = true;
     g.globalCompositeOperation = 'lighter';
     g.globalAlpha = alfa;
     g.translate(W * 0.5, H * 0.5);
@@ -440,12 +442,10 @@ export function criarMotorIluminacao() {
     const forca = ar?.forca ?? 0;
     const arBrilho = (ar?.brilho ?? 0) * forca;
     const temNuvens = !emMasmorra && qualidade !== 'baixa' && sol.cloudStrength > 0.02;
-    const precisaClima = temNuvens || sol.nightFactor > 0.02 || sol.goldenFactor > 0.04 || forca > 0.02 || sol.windowOn > 0.05;
-    if (!precisaClima && emMasmorra) return;
 
     const k = 6, w = Math.max(1, Math.ceil(W / k)), h = Math.max(1, Math.ceil(H / k));
     if (lc.width !== w || lc.height !== h) { lc.width = w; lc.height = h; }
-    const usaBloom = qualidade === 'alta';
+    const usaBloom = qualidade === 'alta' && (emMasmorra || sol.nightFactor > 0.05 || sol.goldenFactor > 0.08 || arBrilho > 0.25);
     const kb = 8, wb = Math.max(1, Math.ceil(W / kb)), hb = Math.max(1, Math.ceil(H / kb));
     if (usaBloom) {
       if (bc.width !== wb || bc.height !== hb) { bc.width = wb; bc.height = hb; }
@@ -627,7 +627,7 @@ export function criarMotorIluminacao() {
       g.restore();
     }
 
-    desenharRaiosSolares(g, t, W, H, sol, calmo);
+    desenharRaiosSolares(g, t, W, H, sol, calmo, !!emMasmorra);
   }
 
   return {
@@ -643,8 +643,24 @@ export function criarMotorIluminacao() {
     usaBufferSombras: () => qualidade !== 'baixa',
     getQualidade: () => qualidade,
     getQualidadePadrao: () => qualidadePadrao,
-    setQualidade: q => { if (q === 'alta' || q === 'media' || q === 'baixa') qualidade = q; return qualidade; },
-    fixarHora: h => { horaFixa = h === null || h === undefined ? null : Number(h); return horaFixa; },
+    setQualidade: q => {
+      if (q === 'alta' || q === 'media' || q === 'baixa') {
+        qualidade = q;
+        if (qualidade === 'baixa' && (sc.width > 1 || sc.height > 1)) {
+          sc.width = 1; sc.height = 1; sw = 1; sh = 1;
+        }
+        if (qualidade !== 'alta' && (bc.width > 1 || bc.height > 1)) {
+          bc.width = 1; bc.height = 1;
+        }
+      }
+      return qualidade;
+    },
+    fixarHora: h => {
+      if (h === null || h === undefined || h === '') { horaFixa = null; return horaFixa; }
+      const n = Number(h);
+      horaFixa = Number.isFinite(n) ? n : null;
+      return horaFixa;
+    },
     getHoraFixa: () => horaFixa,
   };
 }
