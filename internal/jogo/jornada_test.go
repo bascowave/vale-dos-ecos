@@ -365,8 +365,8 @@ func TestPausaEmLutaMantemRecuoECura(t *testing.T) {
 	antes := p.D.Mochila["lambari_assado"]
 	p.LivreEm = 0 // sem a recarga do golpe, para o instinto responder já no próximo tique
 	w.avancar(float64(TICK) / 1000)
-	if !p.Fuga {
-		t.Fatalf("recuo por vida baixa não disparou durante a pausa: vida=%.0f fuga=%v", p.D.Vida, p.Fuga)
+	if !p.D.Fuga {
+		t.Fatalf("recuo por vida baixa não disparou durante a pausa: vida=%.0f fuga=%v", p.D.Vida, p.D.Fuga)
 	}
 	if p.D.Mochila["lambari_assado"] >= antes {
 		t.Fatalf("cura não aconteceu durante a pausa: %d -> %d", antes, p.D.Mochila["lambari_assado"])

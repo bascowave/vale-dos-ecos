@@ -126,7 +126,7 @@ func TestSoComPocoesBebe(t *testing.T) {
 	w, p := noLimite(t, 40, map[string]int{"pocao_vida": 16})
 	p.D.Instintos = InstintosPadrao
 	w.avancar(0.05)
-	exigir(t, p.D.Mochila["pocao_vida"] == 15 && p.D.Vida > 160 && !p.Fuga, p.D.Mochila, p.D.Vida, p.Fuga)
+	exigir(t, p.D.Mochila["pocao_vida"] == 15 && p.D.Vida > 160 && !p.D.Fuga, p.D.Mochila, p.D.Vida, p.D.Fuga)
 	exigir(t, ultimo(p, "fuga") == "", ultimo(p, "fuga"))
 }
 
@@ -181,7 +181,7 @@ func TestRecuoRepetidoNoEventoAvisaCuraFraca(t *testing.T) {
 	p.D.Plano.FugasNoEvento, p.D.Plano.CuraFracaDita = 0, false
 	atacado(w, p)
 	for i := 0; i < 2; i++ {
-		p.D.Vida, p.Fuga, p.ComerEm = 60, false, w.mundo.Agora+2000
+		p.D.Vida, p.D.Fuga, p.ComerEm = 60, false, w.mundo.Agora+2000
 		w.mundo.instintos(p)
 	}
 	exigir(t, p.D.Plano.FugasNoEvento == 2 && avisos() == 3, "o recuo de verdade também conta", p.D.Plano.FugasNoEvento, avisos())

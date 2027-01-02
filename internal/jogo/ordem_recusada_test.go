@@ -54,20 +54,20 @@ func TestOrdemRecusadaNaoDesligaAGuarda(t *testing.T) {
 	} {
 		w, p := pararNaLuta(t, "lobo", 0.4, func(m *Mundo, p *Jogador) {
 			m.PararPeloAgente(p)
-			p.Fuga = true
+			p.D.Fuga = true
 			ordem(m, p)
 		})
-		if !p.EmGuarda || !p.Fuga {
-			t.Errorf("%s: guarda=%v fuga=%v", nome, p.EmGuarda, p.Fuga)
+		if !p.D.EmGuarda || !p.D.Fuga {
+			t.Errorf("%s: guarda=%v fuga=%v", nome, p.D.EmGuarda, p.D.Fuga)
 		}
 		w.avancar(float64(TICK) / 1000)
 		if p.D.Mochila["dourado_assado"] != 9 {
 			t.Errorf("%s: não se curou", nome)
 		}
-		p.EmGuarda, p.Fuga = false, true
+		p.D.EmGuarda, p.D.Fuga = false, true
 		ordem(w.mundo, p)
-		if p.EmGuarda || p.Fuga {
-			t.Errorf("%s: sem guarda, a recusa não liga nada: guarda=%v fuga=%v", nome, p.EmGuarda, p.Fuga)
+		if p.D.EmGuarda || p.D.Fuga {
+			t.Errorf("%s: sem guarda, a recusa não liga nada: guarda=%v fuga=%v", nome, p.D.EmGuarda, p.D.Fuga)
 		}
 	}
 }
@@ -77,8 +77,8 @@ func TestOrdemAceitaDesligaAGuarda(t *testing.T) {
 		m.PararPeloAgente(p)
 		m.IrPara(p, m.Mapa.Nascimento.X, m.Mapa.Nascimento.Y)
 	})
-	if p.EmGuarda || len(p.Rota) == 0 {
-		t.Errorf("guarda=%v rota=%d", p.EmGuarda, len(p.Rota))
+	if p.D.EmGuarda || len(p.Rota) == 0 {
+		t.Errorf("guarda=%v rota=%d", p.D.EmGuarda, len(p.Rota))
 	}
 }
 

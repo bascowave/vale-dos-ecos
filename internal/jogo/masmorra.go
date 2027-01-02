@@ -434,7 +434,8 @@ func (mm *Masmorra) Tick() {
 
 func (mm *Masmorra) levar(p *Jogador, x, y int) {
 	p.X, p.Y, p.D.X, p.D.Y = x, y, x, y
-	p.Dur, p.Rota, p.Direcao, p.Foco, p.Agressor, p.Fuga = 0, nil, nil, nil, nil, false
+	p.Dur, p.Rota, p.Direcao, p.Foco, p.Agressor = 0, nil, nil, nil, nil
+	mm.mundo.definirFuga(p, false)
 	MarcarEuSujo(p, EuAlvo|EuFlags)
 	MarcarDBSujo(p)
 	mm.mundo.reposicionar(p)

@@ -1071,6 +1071,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 			d.Desgaste[k] = DESGASTE_CRITICO
 		}
 	}
+	realocado := d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) || m.Masmorra.Saida(d.X, d.Y) != nil
 	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
 		d.X = m.Mapa.Nascimento.X
 		d.Y = m.Mapa.Nascimento.Y
@@ -1110,6 +1111,7 @@ func (m *Mundo) Entrar(conta int64, aparencia ...*Aparencia) *Jogador {
 	if d.Vida <= 0 {
 		d.Vida = float64(m.VidaMaxima(p))
 	}
+	m.sanearGuardaFuga(p, realocado)
 	if m.Grupos != nil {
 		p.grupoID = m.Grupos.GrupoID(conta)
 	}
@@ -1177,6 +1179,7 @@ func (m *Mundo) JogadorLeitura(conta int64) (*Jogador, bool) {
 		d.Historia = &HistoriaDeVida{Balanco: *novoBalanco(m.Agora)}
 	}
 	d.Instintos = juntarInstintos(InstintosPadrao, d.Instintos)
+	realocado := d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) || m.Masmorra.Saida(d.X, d.Y) != nil
 	if d.Vida <= 0 || !m.Mapa.Livre(d.X, d.Y) {
 		d.X = m.Mapa.Nascimento.X
 		d.Y = m.Mapa.Nascimento.Y
@@ -1197,6 +1200,7 @@ func (m *Mundo) JogadorLeitura(conta int64) (*Jogador, bool) {
 	if d.Vida <= 0 {
 		d.Vida = float64(m.VidaMaxima(p))
 	}
+	m.sanearGuardaFuga(p, realocado)
 	if m.Grupos != nil {
 		p.grupoID = m.Grupos.GrupoID(conta)
 	}
@@ -2406,8 +2410,8 @@ func (m *Mundo) assumir(p *Jogador) {
 	}
 	p.Foco = nil
 	p.Rota = nil
-	p.Fuga = false
-	p.EmGuarda = false
+	m.definirFuga(p, false)
+	m.definirGuarda(p, false)
 	p.Guardando = false
 	p.EsperaAte = 0
 	m.largar(p)
@@ -2433,12 +2437,13 @@ func (m *Mundo) mochilaCheia(p *Jogador) bool {
 // ordenar assume para cumprir um clique e devolve o que chamar se o jogo recusar a ordem: sem nada para fazer,
 // quem estava em guarda continua nela, e quem recuava continua recuando.
 func (m *Mundo) ordenar(p *Jogador) (recusada func()) {
-	guarda, recuava := p.EmGuarda, p.Fuga
+	guarda, recuava := p.D.EmGuarda, p.D.Fuga
 	m.assumir(p)
 	p.Direcao = nil
 	return func() {
 		if guarda {
-			p.EmGuarda, p.Fuga = true, recuava
+			m.definirGuarda(p, true)
+			m.definirFuga(p, recuava)
 		}
 	}
 }
@@ -2966,11 +2971,11 @@ func (m *Mundo) iniciarPlano(p *Jogador, bruto Plano, origem string, novos *Inst
 	p.Direcao = nil
 	p.Foco = nil
 	p.Rota = nil
-	p.Fuga = false
+	m.definirFuga(p, false)
 	p.Guardando = false
 	p.EsperaAte = 0
 	p.Evitar = map[string]int64{}
-	p.EmGuarda = false
+	m.definirGuarda(p, false)
 	m.largar(p)
 	p.D.Plano = &EstadoPlano{
 		Plano:    plano,
@@ -3030,12 +3035,12 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	p.D.Plano = nil
 	MarcarDBSujo(p)
 	if como != "parado" && fim.Situacao == "rodando" { // em pausa, é a pessoa quem conduz
-		p.EmGuarda = true // o plano acabou sozinho, talvez no meio de um bando: os instintos seguem até a próxima ordem
+		m.definirGuarda(p, true) // o plano acabou sozinho, talvez no meio de um bando: os instintos seguem até a próxima ordem
 	}
 	p.Foco = nil
 	p.Rota = nil
 	p.Guardando = false
-	p.Fuga = false
+	m.definirFuga(p, false)
 	p.EsperaAte = 0
 	m.largar(p)
 	MarcarEuSujo(p, EuPlano|EuFlags|EuAlvo)
@@ -3067,7 +3072,7 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 		volta.Situacao = "pausado"
 	}
 	if volta.Situacao == "rodando" {
-		p.EmGuarda = false // quem cuida é o plano que voltou
+		m.definirGuarda(p, false) // quem cuida é o plano que voltou
 		quem := "à rotina"
 		if volta.Origem == "agente" {
 			quem = "ao plano do agente"
@@ -3082,27 +3087,74 @@ func (m *Mundo) EncerrarPlano(p *Jogador, como, texto string) {
 	}
 }
 
-// Parar interrompe o que estiver em curso.
-func (m *Mundo) Parar(p *Jogador) {
-	p.EmGuarda = false
-	p.Fuga = false
+func (m *Mundo) definirGuarda(p *Jogador, sim bool) {
+	if p == nil || p.D == nil || p.D.EmGuarda == sim {
+		return
+	}
+	p.D.EmGuarda = sim
+	MarcarDBSujo(p)
+	MarcarEuSujo(p, EuFlags)
+}
+
+func (m *Mundo) definirFuga(p *Jogador, sim bool) {
+	if p == nil || p.D == nil || p.D.Fuga == sim {
+		return
+	}
+	p.D.Fuga = sim
+	MarcarDBSujo(p)
+	MarcarEuSujo(p, EuFlags)
+}
+
+// sanearGuardaFuga corrige combinações impossíveis ao carregar uma ficha sem marcar sujeira de banco/rede.
+func (m *Mundo) sanearGuardaFuga(p *Jogador, realocado bool) {
+	if p == nil || p.D == nil {
+		return
+	}
+	d := p.D
+	rodando := d.Plano != nil && d.Plano.Situacao == "rodando"
+	if rodando {
+		d.EmGuarda = false
+	}
+	if realocado || (!d.EmGuarda && !rodando) || (m.Mapa.Seguro(p.X, p.Y) && d.Vida >= float64(m.VidaMaxima(p))*0.85) {
+		d.Fuga = false
+	}
+}
+
+func (m *Mundo) parar(p *Jogador, ativarGuarda bool) {
+	recuava := p.D.Fuga && p.RenasceEm == 0
+	tinhaFoco := p.Foco != nil
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil
 	m.largar(p)
+	if !ativarGuarda {
+		m.definirGuarda(p, false)
+		m.definirFuga(p, false)
+	}
 	m.EncerrarPlano(p, "parado", "Plano interrompido.")
+	if ativarGuarda {
+		if e := p.D.Plano; e == nil || e.Situacao != "rodando" { // senão o plano que esperava voltou, e quem cuida é ele
+			m.definirGuarda(p, true)
+		}
+		if recuava {
+			m.definirFuga(p, true)
+		}
+	}
+	if tinhaFoco {
+		MarcarEuSujo(p, EuAlvo)
+	}
+}
+
+// Parar interrompe o que estiver em curso.
+func (m *Mundo) Parar(p *Jogador) {
+	m.parar(p, false)
 }
 
 // PararPeloAgente encerra o plano e deixa o personagem em guarda. O agente responde em segundos, tarde demais para uma
 // luta: o Eco continua se curando, se defendendo e recuando sozinho. Diz se havia perigo na hora.
 func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
-	emPerigo = p.RenasceEm == 0 && (p.Agressor != nil || p.Fuga)
-	recuava := p.Fuga
-	m.Parar(p)
-	if e := p.D.Plano; e == nil || e.Situacao != "rodando" { // senão o plano que esperava voltou, e quem cuida é ele
-		p.EmGuarda = true
-		p.Fuga = recuava
-	}
+	emPerigo = p.RenasceEm == 0 && (p.Agressor != nil || p.D.Fuga)
+	m.parar(p, true)
 	return emPerigo
 }
 
@@ -3110,11 +3162,11 @@ func (m *Mundo) PararPeloAgente(p *Jogador) (emPerigo bool) {
 // que num bando pode estar longe enquanto outros batem de perto: aqui vale quem está ao alcance. De quem ele não
 // enfrenta, ou atira de longe, recua.
 func (m *Mundo) guardar(p *Jogador) bool {
-	if !p.Fuga && p.Veneno == nil && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
+	if !p.D.Fuga && p.Veneno == nil && p.SalaID == SalaMundo && m.Mapa.Seguro(p.X, p.Y) {
 		return false // em lugar seguro e sem veneno, a vida volta sozinha, sem gastar comida
 	}
 	perigo := false
-	if p.SalaID == SalaMundo && !p.Fuga {
+	if p.SalaID == SalaMundo && !p.D.Fuga {
 		perto, dist := p.Agressor, 3
 		if perto != nil {
 			dist = cheb(p.X, p.Y, perto.X, perto.Y)
@@ -3147,7 +3199,7 @@ func (m *Mundo) guardar(p *Jogador) bool {
 	if !perigo {
 		return false
 	}
-	p.Fuga = true
+	m.definirFuga(p, true)
 	p.Foco = nil
 	p.Rota = nil
 	m.largar(p)
@@ -3158,7 +3210,7 @@ func (m *Mundo) guardar(p *Jogador) bool {
 
 // SeDefende diz se a guarda está valendo agora: sem plano rodando, de pé e fora de lugar seguro.
 func (m *Mundo) SeDefende(p *Jogador) bool {
-	if !p.EmGuarda || p.RenasceEm != 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
+	if p == nil || p.D == nil || !p.D.EmGuarda || p.RenasceEm != 0 || (p.D.Plano != nil && p.D.Plano.Situacao == "rodando") {
 		return false
 	}
 	return p.SalaID != SalaMundo || !m.Mapa.Seguro(p.X, p.Y)
@@ -3186,7 +3238,7 @@ func (m *Mundo) Retomar(p *Jogador) {
 	p.Rota = nil
 	p.Foco = nil
 	if p.D.Plano != nil {
-		p.EmGuarda = false // sem plano para assumir, a guarda continua: soltar passa por aqui sozinho
+		m.definirGuarda(p, false) // sem plano para assumir, a guarda continua: soltar passa por aqui sozinho
 		p.D.Plano.Situacao = "rodando"
 		p.D.Plano.Pausar = false
 	}
@@ -3758,7 +3810,7 @@ func (m *Mundo) Atividade(p *Jogador) Atividade {
 		return AtividadeCaido
 	}
 	e := p.D.Plano
-	if p.Fuga || (e != nil && e.Recolher != "") {
+	if p.D.Fuga || (e != nil && e.Recolher != "") {
 		return AtividadeRecuando
 	}
 	if p.Progresso != nil {
@@ -3966,7 +4018,7 @@ func (m *Mundo) passoJogador(p *Jogador) {
 	if rodando && m.instintos(p) {
 		return
 	}
-	if p.EmGuarda && !rodando && m.guardar(p) {
+	if p.D.EmGuarda && !rodando && m.guardar(p) {
 		return
 	}
 	if p.Foco != nil {
@@ -4676,7 +4728,7 @@ func (m *Mundo) derrubar(p *Jogador, tipo string) {
 	p.Foco = nil
 	p.Rota = nil
 	p.Direcao = nil
-	p.Fuga = false
+	m.definirFuga(p, false)
 	p.Agressor = nil
 	p.Guardando = false
 	p.Progresso = nil
@@ -5010,12 +5062,12 @@ func (m *Mundo) instintos(p *Jogador) bool {
 	if i.Esquivar && len(m.avisos) > 0 && m.esquivar(p) {
 		return true
 	}
-	if g := m.guardaAtiva(p); g != nil && p.Agressor != nil && p.Agressor.Evento == "" && !p.Fuga && CRIATURAS[p.Agressor.Tipo].Nivel > m.tetoDa(p, g) && !m.Mapa.Seguro(p.X, p.Y) {
+	if g := m.guardaAtiva(p); g != nil && p.Agressor != nil && p.Agressor.Evento == "" && !p.D.Fuga && CRIATURAS[p.Agressor.Tipo].Nivel > m.tetoDa(p, g) && !m.Mapa.Seguro(p.X, p.Y) {
 		e := p.D.Plano
 		if p.Foco != nil {
 			p.Evitar[p.Foco.ID] = m.Agora + 10*60_000
 		}
-		p.Fuga = true
+		m.definirFuga(p, true)
 		p.Foco = nil
 		p.Rota = nil
 		m.largar(p)
@@ -5025,9 +5077,9 @@ func (m *Mundo) instintos(p *Jogador) bool {
 			e.Recolher = fmt.Sprintf("%d recuos por criaturas acima do limite da guarda.", maxRecuos)
 		}
 	}
-	if !p.Fuga && p.D.Vida/float64(max)*100 < float64(i.FugirAbaixo) {
+	if !p.D.Fuga && p.D.Vida/float64(max)*100 < float64(i.FugirAbaixo) {
 		dano := m.danoProvavel(p, RECARGA_COMIDA)
-		p.Fuga = true
+		m.definirFuga(p, true)
 		p.Foco = nil
 		p.Rota = nil
 		m.largar(p)
@@ -5035,11 +5087,11 @@ func (m *Mundo) instintos(p *Jogador) bool {
 		m.avisarCuraFraca(p, dano)
 		m.fugiuSemComida(p)
 	}
-	if p.Fuga {
+	if p.D.Fuga {
 		if m.Mapa.Seguro(p.X, p.Y) {
 			p.Rota = nil
 			if p.D.Vida >= float64(max)*0.85 {
-				p.Fuga = false
+				m.definirFuga(p, false)
 			} else {
 				return true
 			}

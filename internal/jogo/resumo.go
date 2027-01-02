@@ -130,7 +130,7 @@ func ResumirPlano(p *Jogador) string {
 		}
 	}
 	extra := ""
-	if p.Fuga {
+	if p.D.Fuga {
 		extra = " — recuando para se curar"
 	} else if p.Guardando {
 		extra = " — esvaziando a mochila"

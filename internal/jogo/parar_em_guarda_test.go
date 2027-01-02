@@ -46,8 +46,8 @@ func TestPararPeloAgenteMantemCuraEDefesa(t *testing.T) {
 	if p.D.Mochila["dourado_assado"] != 9 || p.D.Vida <= vida {
 		t.Errorf("não se curou: vida %.0f -> %.0f, comida %d", vida, p.D.Vida, p.D.Mochila["dourado_assado"])
 	}
-	if p.Fuga || p.Foco == nil || p.Foco.Tipo != "atacar" {
-		t.Errorf("deveria se defender de um lobo: fuga=%v foco=%+v", p.Fuga, p.Foco)
+	if p.D.Fuga || p.Foco == nil || p.Foco.Tipo != "atacar" {
+		t.Errorf("deveria se defender de um lobo: fuga=%v foco=%+v", p.D.Fuga, p.Foco)
 	}
 }
 
@@ -57,7 +57,7 @@ func TestPararPeloAgenteRecuaComVidaBaixa(t *testing.T) {
 		m.PararPeloAgente(p)
 	})
 	w.avancar(float64(TICK) / 1000)
-	if !p.Fuga {
+	if !p.D.Fuga {
 		t.Fatal("não recuou com a vida baixa")
 	}
 }
@@ -72,8 +72,8 @@ func TestPararPeloAgenteRecuaDeQuemNaoEnfrenta(t *testing.T) {
 			m.PararPeloAgente(p)
 		})
 		w.avancar(float64(TICK) / 1000)
-		if !p.Fuga || p.Foco != nil {
-			t.Errorf("revidar=%v: deveria recuar, fuga=%v foco=%+v", revidar, p.Fuga, p.Foco)
+		if !p.D.Fuga || p.Foco != nil {
+			t.Errorf("revidar=%v: deveria recuar, fuga=%v foco=%+v", revidar, p.D.Fuga, p.Foco)
 		}
 	}
 }
@@ -81,17 +81,17 @@ func TestPararPeloAgenteRecuaDeQuemNaoEnfrenta(t *testing.T) {
 // Quem já recuava não pode parar no meio do caminho. Chegando, fica parado de verdade.
 func TestPararPeloAgenteNaoInterrompeORecuo(t *testing.T) {
 	w, p := pararNaLuta(t, "lobo", 0.6, func(m *Mundo, p *Jogador) {
-		p.Fuga = true
+		p.D.Fuga = true
 		m.PararPeloAgente(p)
 	})
 	p.Agressor.Alvo = nil
 	p.Agressor = nil
 	w.avancar(300, func() bool {
 		p.AgenteEm = w.mundo.Agora // o agente continua por perto
-		return !p.Fuga
+		return !p.D.Fuga
 	})
-	if p.Fuga || !w.mundo.Mapa.Seguro(p.X, p.Y) {
-		t.Fatalf("não chegou a lugar seguro: %d,%d fuga=%v", p.X, p.Y, p.Fuga)
+	if p.D.Fuga || !w.mundo.Mapa.Seguro(p.X, p.Y) {
+		t.Fatalf("não chegou a lugar seguro: %d,%d fuga=%v", p.X, p.Y, p.D.Fuga)
 	}
 	x, y := p.X, p.Y
 	w.avancar(30)
@@ -111,8 +111,8 @@ func TestPararPeloHumanoContinuaIgual(t *testing.T) {
 	} {
 		w, p := pararNaLuta(t, "lobo", 0.4, parar)
 		w.avancar(float64(TICK) / 1000)
-		if p.EmGuarda || p.Fuga || p.D.Mochila["dourado_assado"] != 10 {
-			t.Errorf("%s: instintos agiram sem plano (guarda=%v fuga=%v comida=%d)", nome, p.EmGuarda, p.Fuga, p.D.Mochila["dourado_assado"])
+		if p.D.EmGuarda || p.D.Fuga || p.D.Mochila["dourado_assado"] != 10 {
+			t.Errorf("%s: instintos agiram sem plano (guarda=%v fuga=%v comida=%d)", nome, p.D.EmGuarda, p.D.Fuga, p.D.Mochila["dourado_assado"])
 		}
 	}
 }
@@ -130,7 +130,7 @@ func TestPararPeloAgenteSemPerigoFicaParado(t *testing.T) {
 		t.Error("saiu do lugar sem motivo")
 	}
 	w.mundo.IniciarPlano(p, plano([]Passo{{Acao: "esperar", Segundos: ptrInt(1)}}), "agente")
-	if p.EmGuarda {
+	if p.D.EmGuarda {
 		t.Error("um plano novo encerra a guarda")
 	}
 }
@@ -175,7 +175,7 @@ func TestPararPeloAgenteCercadoRevidaQuemEstaPerto(t *testing.T) {
 	})
 	w.avancar(float64(TICK) / 1000)
 	if p.Foco == nil || p.Foco.Tipo != "atacar" {
-		t.Fatalf("não revidou quem estava ao lado: foco=%+v fuga=%v", p.Foco, p.Fuga)
+		t.Fatalf("não revidou quem estava ao lado: foco=%+v fuga=%v", p.Foco, p.D.Fuga)
 	}
 	alvo := w.mundo.Entidades[p.Foco.ID].GetCorpo()
 	if d := cheb(p.X, p.Y, alvo.X, alvo.Y); d > 1 {
@@ -195,15 +195,15 @@ func TestPararPeloAgenteComPlanoEmPausa(t *testing.T) {
 	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.4
 	p.ComerEm, p.LivreEm = 0, 0
 	w.mundo.PararPeloAgente(p)
-	if p.D.Plano == nil || p.D.Plano.Situacao != "pausado" || !p.EmGuarda {
-		t.Fatalf("esperava o plano em pausa e a guarda ligada: %+v guarda=%v", p.D.Plano, p.EmGuarda)
+	if p.D.Plano == nil || p.D.Plano.Situacao != "pausado" || !p.D.EmGuarda {
+		t.Fatalf("esperava o plano em pausa e a guarda ligada: %+v guarda=%v", p.D.Plano, p.D.EmGuarda)
 	}
 	w.avancar(float64(TICK) / 1000)
 	if p.D.Mochila["dourado_assado"] != 4 {
 		t.Error("não se curou com o plano em pausa")
 	}
 	w.mundo.Tomar(p)
-	if p.EmGuarda {
+	if p.D.EmGuarda {
 		t.Error("assumir encerra a guarda")
 	}
 }
@@ -211,10 +211,10 @@ func TestPararPeloAgenteComPlanoEmPausa(t *testing.T) {
 // Parar pela tela durante um recuo não deixa a fuga marcada.
 func TestPararPeloHumanoLimpaARetirada(t *testing.T) {
 	w, p := pararNaLuta(t, "lobo", 0.6, pararAgente)
-	p.Fuga = true
+	p.D.Fuga = true
 	w.mundo.Parar(p)
-	if p.Fuga || p.EmGuarda {
-		t.Errorf("fuga=%v guarda=%v", p.Fuga, p.EmGuarda)
+	if p.D.Fuga || p.D.EmGuarda {
+		t.Errorf("fuga=%v guarda=%v", p.D.Fuga, p.D.EmGuarda)
 	}
 }
 
@@ -262,7 +262,7 @@ func TestPararPeloAgenteRecuaDoArqueiro(t *testing.T) {
 		m.PararPeloAgente(p)
 	})
 	w.avancar(float64(TICK) / 1000)
-	if !p.Fuga {
+	if !p.D.Fuga {
 		t.Error("ficou parado levando flecha")
 	}
 }
@@ -277,8 +277,8 @@ func TestPararPeloAgenteEmLugarSeguroNaoGastaComida(t *testing.T) {
 	vida := p.D.Vida
 	p.AgenteEm = w.mundo.Agora // sem agente por perto ele sairia do vale
 	w.avancar(20)
-	if p.D.Mochila["dourado_assado"] != 5 || p.D.Vida <= vida || p.Fuga {
-		t.Errorf("comida %d, vida %.0f -> %.0f, fuga=%v", p.D.Mochila["dourado_assado"], vida, p.D.Vida, p.Fuga)
+	if p.D.Mochila["dourado_assado"] != 5 || p.D.Vida <= vida || p.D.Fuga {
+		t.Errorf("comida %d, vida %.0f -> %.0f, fuga=%v", p.D.Mochila["dourado_assado"], vida, p.D.Vida, p.D.Fuga)
 	}
 	p.D.Vida = float64(w.mundo.VidaMaxima(p)) * 0.35
 	p.Veneno = &VenenoAtivo{Em: w.mundo.Agora + 60_000, Restam: 5, Dano: 5}
@@ -300,13 +300,13 @@ func TestPararPeloAgenteGuardaSobreviveAoPrazoDaPausa(t *testing.T) {
 	}
 	w.mundo.PararPeloAgente(p)
 	w.mundo.soltar(p)
-	if !p.EmGuarda {
+	if !p.D.EmGuarda {
 		t.Error("a guarda se desligou sozinha")
 	}
 	w.mundo.IniciarPlano(p, plano([]Passo{{Acao: "esperar", Segundos: ptrInt(5)}}), "agente")
-	p.EmGuarda = true
+	p.D.EmGuarda = true
 	w.mundo.Retomar(p)
-	if p.EmGuarda {
+	if p.D.EmGuarda {
 		t.Error("devolver com um plano encerra a guarda")
 	}
 }

@@ -63,7 +63,7 @@ func (m *Mundo) escolherCura(p *Jogador) (item string, emergencia bool) {
 		}
 	}
 	piso := max * float64(p.D.Instintos.FugirAbaixo) / 100
-	if p.Fuga || piso <= 0 || m.Mapa.Seguro(p.X, p.Y) {
+	if p.D.Fuga || piso <= 0 || m.Mapa.Seguro(p.X, p.Y) {
 		return normal, false
 	}
 	golpes := m.danoProvavel(p, RECARGA_COMIDA)

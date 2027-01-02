@@ -16,8 +16,8 @@ func TestFimDoPlanoMantemCuraEDefesa(t *testing.T) {
 		if p.D.Mochila["dourado_assado"] != 9 || p.D.Vida <= vida {
 			t.Errorf("%s: não se curou: vida %.0f -> %.0f, comida %d", como, vida, p.D.Vida, p.D.Mochila["dourado_assado"])
 		}
-		if p.Fuga || p.Foco == nil || p.Foco.Tipo != "atacar" {
-			t.Errorf("%s: deveria se defender de um lobo: fuga=%v foco=%+v", como, p.Fuga, p.Foco)
+		if p.D.Fuga || p.Foco == nil || p.Foco.Tipo != "atacar" {
+			t.Errorf("%s: deveria se defender de um lobo: fuga=%v foco=%+v", como, p.D.Fuga, p.Foco)
 		}
 	}
 }
@@ -56,8 +56,8 @@ func TestFimDoPlanoComHumanoNoComando(t *testing.T) {
 	} {
 		w, p := pararNaLuta(t, "lobo", 0.4, fim)
 		w.avancar(float64(TICK) / 1000)
-		if p.EmGuarda || p.D.Mochila["dourado_assado"] != 10 {
-			t.Errorf("%s: instintos agiram: guarda=%v comida=%d", nome, p.EmGuarda, p.D.Mochila["dourado_assado"])
+		if p.D.EmGuarda || p.D.Mochila["dourado_assado"] != 10 {
+			t.Errorf("%s: instintos agiram: guarda=%v comida=%d", nome, p.D.EmGuarda, p.D.Mochila["dourado_assado"])
 		}
 	}
 }
@@ -73,8 +73,8 @@ func TestFimDoPedidoBreve(t *testing.T) {
 		}
 		p.D.Plano.Breve = true
 		w.mundo.EncerrarPlano(p, "concluido", "Fim.")
-		if p.D.Plano == nil || p.EmGuarda != (p.D.Plano.Situacao != "rodando") || p.EmGuarda != emPausa {
-			t.Errorf("pausa=%v: plano %+v guarda=%v", emPausa, p.D.Plano, p.EmGuarda)
+		if p.D.Plano == nil || p.D.EmGuarda != (p.D.Plano.Situacao != "rodando") || p.D.EmGuarda != emPausa {
+			t.Errorf("pausa=%v: plano %+v guarda=%v", emPausa, p.D.Plano, p.D.EmGuarda)
 		}
 	}
 }
@@ -104,8 +104,8 @@ func TestFimDoPlanoDepoisDeAssumir(t *testing.T) {
 		p.ComerEm, p.LivreEm = 0, 0
 		w.mundo.EncerrarPlano(p, "concluido", "Fim.")
 		w.avancar(float64(TICK) / 1000)
-		if !p.EmGuarda || p.D.Mochila["dourado_assado"] != 4 {
-			t.Errorf("breve=%v: guarda=%v comida=%d", breve, p.EmGuarda, p.D.Mochila["dourado_assado"])
+		if !p.D.EmGuarda || p.D.Mochila["dourado_assado"] != 4 {
+			t.Errorf("breve=%v: guarda=%v comida=%d", breve, p.D.EmGuarda, p.D.Mochila["dourado_assado"])
 		}
 	}
 }

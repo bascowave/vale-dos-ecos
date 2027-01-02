@@ -78,7 +78,7 @@ func TestCuraDeEmergencia(t *testing.T) {
 				}
 				exigir(t, p.D.Mochila[k] == quer, k, "ficou com", p.D.Mochila[k], "esperado", quer)
 			}
-			exigir(t, p.Fuga == tc.foge, "fuga", p.Fuga, "vida", p.D.Vida)
+			exigir(t, p.D.Fuga == tc.foge, "fuga", p.D.Fuga, "vida", p.D.Vida)
 			if tc.foge {
 				matchRE(t, ultimo(p, "fuga"), `^Vida baixa: recuando para a vila\. Vida \d+ de 240, limite 132; `)
 			}
@@ -121,12 +121,12 @@ func TestCuraContaOVeneno(t *testing.T) {
 func TestCuraForaDePerigoEconomiza(t *testing.T) {
 	w, p := noLimite(t, 100, map[string]int{"tucunare_assado": 5, "elixir": 2})
 	p.D.Vida = 20
-	p.Fuga = true
+	p.D.Fuga = true
 	item, emergencia := w.mundo.escolherCura(p)
 	exigir(t, item == "elixir" && !emergencia, item) // faltam 220: a de sempre já era o elixir
 	p.D.Vida = 100
 	p.D.Mochila = map[string]int{"pao": 5, "elixir": 2}
-	p.Fuga = false
+	p.D.Fuga = false
 	_, emergencia = w.mundo.escolherCura(p)
 	exigir(t, emergencia, "fora da vila é emergência")
 	porEntidade(w.mundo, p, 80, 82)
