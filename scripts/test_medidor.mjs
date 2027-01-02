@@ -59,7 +59,8 @@ for (const t0 of [0, 100]) {
   assert.equal(medidor.snapshot().quadros.amostra, 1);
   assert.equal(medidor.snapshot().quadros.engasgosTotal, 0);
   assert.equal(medidor.snapshot().quadros.maxMs, 16.67);
-  assert.equal(rodarPasso(relogio, 61516.67, false), 500, 'freeze subsequente visível é registrado');
+  const dtFreeze = rodarPasso(relogio, 61516.67, false);
+  assert.ok(dtFreeze !== null && Math.abs(dtFreeze - 500) < 1e-6, 'freeze subsequente visível é registrado');
   assert.equal(medidor.snapshot().quadros.amostra, 2);
   assert.equal(medidor.snapshot().quadros.maxMs, 500);
   assert.equal(medidor.snapshot().quadros.engasgosTotal, 1);
@@ -87,7 +88,8 @@ for (const t0 of [0, 100]) {
   rodarPasso(relogio, 1000, false);
   rodarPasso(relogio, 1016.67, false);
   medidor.resetar();
-  assert.equal(rodarPasso(relogio, 1516.67, false), 500, 'travamento logo após resetar() visível é capturado');
+  const dtPosReset = rodarPasso(relogio, 1516.67, false);
+  assert.ok(dtPosReset !== null && Math.abs(dtPosReset - 500) < 1e-6, 'travamento logo após resetar() visível é capturado');
   assert.equal(medidor.snapshot().quadros.maxMs, 500);
   assert.equal(medidor.snapshot().quadros.engasgosTotal, 1);
 
