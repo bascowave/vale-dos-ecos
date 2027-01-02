@@ -1,13 +1,14 @@
 // Cliente: conexão, desenho e entrada. As regras vivem no servidor; aqui só se mostra e se pede.
-import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco, tela as novaTela } from './pintura.js';
+import { CRIATURA, CORES_MINIMAPA, ESTRUTURA, RECURSO, TAM_BLOCO, azar, casa, desenharCardume, desenharFogueira, desenharVolta, icone, pintarBloco } from './pintura.js';
 import { animacao, atrasoContato, desenharQuadro, quadroDe, statsFolhas, vestirComo } from './animacao.js';
 import { decodificarVisualLink } from './aparencia.js';
 import { abrirCriador, abrirRegistro } from './criador.js';
 import { arDe } from './atmosfera.js';
+import { criarMotorIluminacao } from './iluminacao.js';
 import { criarGerenciadorBlocos } from './blocos_mapa.js';
-import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, desenharSulco, espalharEnfeites, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, statsCenario, tapa, temSulco } from './cenario.js';
+import { GALERIAS, LUZES, carregarFolhas, desenharEnfeite, desenharGrande, desenharSulco, espalharEnfeites, espalharMoldura, marcasDaHistoria, pecaDaHistoria, quadroGrande, rasa, spriteEnfeiteInfo, spriteGrandeInfo, statsCenario, tapa, temSulco } from './cenario.js';
 import { PORTEIRA, desenharPorteira, porteiraAberta } from './porteira.js';
-import { carregarObras, chaoSobObras, desenharCasa, encobre, naNeve } from './construcoes.js';
+import { OBRAS, carregarObras, chaoSobObras, desenharCasa, encobre, folhaObras, naNeve } from './construcoes.js';
 import { criarAudio } from './audio.js';
 import { criarCena } from './cena.js';
 import { criarCovil } from './covil.js';
@@ -16,7 +17,8 @@ import { abrirConfirmacaoExclusao, abrirDesafioExclusaoMfa, abrirExclusao } from
 import { criarMusica } from './musica.js';
 import { criarPaineis } from './paineis.js';
 import { decorarMapaBase, desenharMinimapaHud, renderizarMapaBase } from './mapa_arte.js';
-import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, limparCacheRender, poseDe, statsCache } from './personagem.js';
+import { LADO as PESSOA_LADO, SOLA as PESSOA_SOLA } from './corpo.js';
+import { ACIMA, ATRASO_GOLPE_PESSOA, CICLO_BATIDA, CICLO_COLETA, CONTATO_BATIDA, CONTATO_COLETA, desenharPessoa, encerrarQuadroRender, enfileirarPreAquecimento, iniciarQuadroRender, limparCacheRender, pessoa, pessoaEmCache, poseDe, statsCache } from './personagem.js';
 import { getConfigGPU, setModoGPU } from './gpu_paleta.js';
 import { medidor, criarRelogioQuadros } from './medidor.js';
 import { atrasoDe, desenharReflexos, lembrar, noLago } from './reflexo.js';
@@ -27,7 +29,8 @@ import { abrirSeguranca, garantirStepUp } from './seguranca.js';
 import { blocoSocial, concluirSocial, iniciarApple, iniciarGoogle, lerRetornoSocial, nomeProvedor, provedores } from './social.js';
 
 const $ = s => document.querySelector(s);
-const cv = $('#tela'), g = cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
+const cv = $('#tela'), g = cv.getContext('2d', { alpha: false }) || cv.getContext('2d'), mini = $('#mini'), gm = mini.getContext('2d');
+const SEM_SOMBRA = () => {};
 const HUMANO = '#ffd27a', ECO = '#7fe3c4';
 export const J = {
   mundo: null, eu: null, id: null, nome: '', temChave: false, ausencia: null, mercado: null, chaveNova: '', acesso: null, acessoErro: false, mfa: null, grupo: { membros: [], convites: [], lider: null },
@@ -52,7 +55,9 @@ J.garantirMapaBase = () => {
 let doGrupo = new Set();
 const apanhou = new Map(); // último golpe em cada ponto defendido de um evento
 const comRecurso = new Map(); // (y * lado + x) -> quantidade de nós de recurso na casa
-let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, timerMinimapa = null, idleMinimapa = 0, ultimoBlocoCam = -1, casas = [], neveCasas = [], enfeites = new Map(), cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+let chao = null, chaoVisto = null, blocos = new Map(), gerenciadorBlocos = null, timerAtualizaMapa = null, timerMinimapa = null, idleMinimapa = 0, ultimoBlocoCam = -1, casas = [], neveCasas = [], enfeites = new Map(), molduraMapa = [], cenarioComMoldura = [], salasCache = [], luzesEnfeites = [], cam = { x: 80 * 16, y: 80 * 16, pronta: false }, alvoCam = null;
+const iluminacao = criarMotorIluminacao();
+let qualidadeTravada = false;
 const semMouse = matchMedia('(hover: none)');
 const dprNativo = () => devicePixelRatio || 1;
 const dprTeto = () => Math.min(dprNativo(), (semMouse.matches || innerWidth <= 900) ? 2 : dprNativo());
@@ -268,9 +273,11 @@ function receber(m) {
           chaoVisto = chaoSobObras(chao, J.mundo.lado, J.mundo.casas);
           gerenciadorBlocos?.definirChaoPintura(chaoVisto);
         };
+        const pintarBlocoComSalas = (c, l, bx, by) => pintarBloco(c, l, bx, by, { salas: salasCache });
         const atualizarDecoracaoMapa = () => {
           if (!J.mundo || !chao) return;
           atualizarChaoVisto();
+          salasCache = (J.mundo?.covil?.masmorras ?? []).filter(q => q.sala).map(q => ({ id: q.id, ...q.sala }));
           casas = J.mundo.casas.map((k, i) => {
             const neve = naNeve(chao, J.mundo.lado, k);
             if (casas[i] && neveCasas[i] === neve && casas[i].x === k.x && casas[i].y === k.y && casas[i].l === k.l && casas[i].a === k.a) return casas[i];
@@ -278,6 +285,10 @@ function receber(m) {
             return { ...k, img: casa(k.l, k.a, k.cor, neve) };
           });
           enfeites = espalharEnfeites(J.mundo, chao, azar);
+          molduraMapa = espalharMoldura(J.mundo, chao, azar);
+          cenarioComMoldura = [...(J.mundo.cenario ?? []), ...molduraMapa];
+          luzesEnfeites = [];
+          for (const [idx, nome] of enfeites) if (LUZES[nome]) luzesEnfeites.push([idx, nome]);
         };
         const agendarMinimapa = () => {
           if (timerMinimapa !== null) return;
@@ -303,7 +314,7 @@ function receber(m) {
           urlBlocos: m.mapaBlocosUrl || '',
           chao,
           blocosIniciais: m.blocosIniciais || null,
-          pintarFn: pintarBloco,
+          pintarFn: pintarBlocoComSalas,
           aoAtualizar: () => {
             atualizarChaoVisto();
             if (timerAtualizaMapa === null) {
@@ -716,7 +727,11 @@ function anunciarArea(eu, t) {
 function esquecerArea() { area.atual = area.vista = null; area.ditas.clear(); $('#area').hidden = true; }
 function bloco(bx, by) {
   const k = by * 100 + bx; let c = blocos.get(k);
-  if (!c) { c = pintarBloco(chaoVisto, J.mundo.lado, bx, by); blocos.set(k, c); if (blocos.size > 60) blocos.delete(blocos.keys().next().value); }
+  if (!c) {
+    c = pintarBloco(chaoVisto, J.mundo.lado, bx, by, { salas: salasCache });
+    blocos.set(k, c);
+    if (blocos.size > 60) blocos.delete(blocos.keys().next().value);
+  }
   return c;
 }
 
@@ -803,10 +818,27 @@ function quadro(t) {
         const teto = dprTeto();
         if (ultimoP95 > 33.4) {
           janelasLentas++; janelasLeves = 0;
-          if (janelasLentas >= (ultimoP95 > 55 ? 1 : 2) && dprEfetivo > 1) { dprEfetivo = 1; janelasLentas = 0; cooldownDprAte = t + 10_000; medir(); rede.atualizarViewport?.(); }
+          if (janelasLentas >= (ultimoP95 > 55 ? 1 : 2)) {
+            if (dprEfetivo > 1) { dprEfetivo = 1; janelasLentas = 0; cooldownDprAte = t + 10_000; medir(); rede.atualizarViewport?.(); }
+            else if (!qualidadeTravada && iluminacao.getQualidade() !== 'baixa') {
+              iluminacao.setQualidade(iluminacao.getQualidade() === 'alta' ? 'media' : 'baixa');
+              janelasLentas = 0; cooldownDprAte = t + 10_000;
+            }
+          }
         } else if (ultimoP95 < 20.0) {
           janelasLeves++; janelasLentas = 0;
           if (janelasLeves >= 6 && dprEfetivo < teto) { dprEfetivo = teto; janelasLeves = 0; cooldownDprAte = t + 10_000; medir(); rede.atualizarViewport?.(); }
+          else if (janelasLeves >= 8 && !qualidadeTravada && dprEfetivo >= teto) {
+            const qAtual = iluminacao.getQualidade();
+            const qPadrao = iluminacao.getQualidadePadrao();
+            if (qAtual === 'baixa' && qPadrao !== 'baixa') {
+              iluminacao.setQualidade('media');
+              janelasLeves = 0; cooldownDprAte = t + 15_000;
+            } else if (qAtual === 'media' && qPadrao === 'alta') {
+              iluminacao.setQualidade('alta');
+              janelasLeves = 0; cooldownDprAte = t + 15_000;
+            }
+          }
         } else { janelasLentas = 0; janelasLeves = 0; }
       }
     }
@@ -837,7 +869,8 @@ function quadro(t) {
     }
   }
   medidor.inicio('terreno');
-  g.fillStyle = '#4a97b0'; g.fillRect(0, 0, W, H);
+  const sol = iluminacao.solAtual(Date.now() + (J.relogio || 0));
+  g.fillStyle = '#3c86a4'; g.fillRect(0, 0, W, H);
   let novos = 0;
   for (let by = Math.floor(-oy / B); by * B + oy < H; by++) for (let bx = Math.floor(-ox / B); bx * B + ox < W; bx++) {
     if (bx < 0 || by < 0 || bx >= nb || by >= nb) continue;
@@ -850,9 +883,9 @@ function quadro(t) {
     if (!blocos.has(by * 100 + bx) && novos++ > 1) continue; // no máximo dois blocos novos por quadro
     g.drawImage(bloco(bx, by), bx * B + ox, by * B + oy, B, B);
   }
-  // brilhos na água
+  // brilhos na água (tom acompanha o horário do sol)
   const x0 = Math.floor(-ox / 16 / Z), y0 = Math.floor(-oy / 16 / Z), x1 = x0 + W / 16 / Z + 2, y1 = y0 + H / 16 / Z + 2, n = J.mundo.lado;
-  g.fillStyle = '#d8f3f0b0';
+  g.fillStyle = sol.nightFactor > 0.55 ? '#b8d4f488' : sol.goldenFactor > 0.3 ? '#ffe0a8b0' : '#d8f3f0b0';
   for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
     if (gerenciadorBlocos && !gerenciadorBlocos.blocoCarregado(x >> 4, y >> 4)) continue;
     if (chao[y * n + x] !== 4) continue; const parada = noLago(J.mundo.lugares, x, y), f = (t / (parada ? 7000 : 2600) + azar(x, y, 21) * (parada ? 9 : 5)) % (parada ? 9 : 5); if (f > 1) continue;
@@ -874,13 +907,58 @@ function quadro(t) {
   medidor.inicio('entidades');
   // Enfeites: os deitados vão já para o chão; os de pé entram na cena, atrás de quem pisa na mesma casa. Onde nasce um recurso, ele é que vale.
   const pilha = [], marcas = marcasVistas = marcasDaHistoria(J.eu?.quadros, n);
-  for (let y = Math.max(0, y0); y < Math.min(n, y1); y++) for (let x = Math.max(0, x0); x < Math.min(n, x1); x++) {
-    const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
-    if (rasa(nome)) desenharEnfeite(g, nome, X(x), Y(y), Z); else pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, nome === 'fogueira_goblin' && !calmo && Math.floor(t / 220) % 2 ? 'fogueira_goblin_alta' : nome, X(x), Y(y), Z, sombra) });
+  const sala = covil.dentro() ? 1000 : 0;
+  const oxW = ox / Z, oyW = oy / Z;
+  const qIlum = iluminacao.getQualidade();
+  const somVol = !sala && qIlum !== 'baixa';
+  const qualAlta = qIlum === 'alta';
+  const sombraEnt = somVol ? SEM_SOMBRA : sombra;
+  const extO = somVol && sol.sx > 0 ? Math.min(10, Math.ceil(sol.sx * 4.2) + 1) : 1;
+  const extL = somVol && sol.sx < 0 ? Math.min(10, Math.ceil(-sol.sx * 4.2) + 1) : 1;
+  const extN = somVol ? Math.min(8, Math.ceil(Math.abs(sol.sy) * 4.2) + 2) : 2;
+  const extS = 2;
+  const extEO = somVol && qualAlta && sol.sx > 0 ? 3 : 1;
+  const extEL = somVol && qualAlta && sol.sx < 0 ? 3 : 1;
+  iluminacao.iniciarSombras(W, H, Z, ox, oy, sol, !!sala);
+  if (somVol) {
+    iluminacao.sombrearPenhascos(chaoVisto ?? chao, n, x0, y0, x1, y1, gerenciadorBlocos ? (bx, by) => gerenciadorBlocos.blocoCarregado(bx, by) : null);
   }
-  if (!covil.dentro()) for (const q of GALERIAS) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, () => {}) });
-  for (const q of J.mundo.cenario ?? []) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => { g.globalAlpha = eu && tapa(q, eu.px, eu.py) ? 0.5 : 1; desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, sombra, calmo ? -1 : quadroGrande(q.p, t, q.x, q.y)); g.globalAlpha = 1; } });
-  if (!covil.dentro() && PORTEIRA.x + 4 > x0 && PORTEIRA.x < x1 && PORTEIRA.y > y0 - 1 && PORTEIRA.y - 2 < y1) pilha.push({ z: PORTEIRA.y + 0.05, f: () => desenharPorteira(g, X(PORTEIRA.x), Y(PORTEIRA.y), Z, porteiraAberta(J.ent.values()), J.eu?.quadros) });
+
+  for (let y = Math.max(0, y0 - 2); y < Math.min(n, y1 + 2); y++) for (let x = Math.max(0, x0 - extO); x < Math.min(n, x1 + extL); x++) {
+    const nome = marcas.get(y * n + x) ?? enfeites.get(y * n + x); if (!nome || comRecurso.has(y * n + x)) continue;
+    const naVisao = x >= x0 - 1 && x <= x1 + 1 && y >= y0 - 1 && y <= y1 + 1;
+    if (rasa(nome)) {
+      if (naVisao) desenharEnfeite(g, nome, X(x), Y(y), Z);
+    } else {
+      const desenho = nome === 'fogueira_goblin' && !calmo && Math.floor(t / 220) % 2 ? 'fogueira_goblin_alta' : nome;
+      if (somVol && !desenho.startsWith('fogueira_goblin')) {
+        if (qualAlta) {
+          if (x >= x0 - extEO && x <= x1 + extEL) {
+            const info = spriteEnfeiteInfo(desenho);
+            if (info) iluminacao.sombrearSprite(info.img, info.sx, info.sy, info.w, info.h, oxW + x * 16, oyW + y * 16, oyW + y * 16 + 15, false, 0.85, 5.5);
+          }
+        } else if (naVisao) {
+          iluminacao.sombrearContato(oxW + x * 16 + 8, oyW + y * 16 + 15, 5.5, 2.2);
+        }
+      }
+      if (naVisao) pilha.push({ z: y - 0.5, f: () => desenharEnfeite(g, desenho, X(x), Y(y), Z, sombraEnt) });
+    }
+  }
+  if (!sala) for (const q of GALERIAS) if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) pilha.push({ z: q.y, f: () => desenharGrande(g, pecaDaHistoria(q.p, J.eu?.quadros), X(q.x), Y(q.y), Z, SEM_SOMBRA) });
+  const cenarioVis = sala ? (J.mundo.cenario ?? []) : cenarioComMoldura;
+  for (let ci = 0; ci < cenarioVis.length; ci++) {
+    const q = cenarioVis[ci];
+    if (q.x <= x0 - extO - 3 || q.x >= x1 + extL + 2 || q.y <= y0 - extN - 1 || q.y >= y1 + extS + 1) continue;
+    const peca = pecaDaHistoria(q.p, J.eu?.quadros), qAnim = calmo ? -1 : quadroGrande(q.p, t, q.x, q.y);
+    if (somVol) {
+      const info = spriteGrandeInfo(peca, qAnim);
+      if (info) iluminacao.sombrearSprite(info.img, info.sx, info.sy, info.w, info.h, oxW + q.x * 16 + info.dx, oyW + q.y * 16 + info.dy, oyW + q.y * 16 + 14.5, false, info.h >= 40 ? 1.08 : 0.94, info.contatoRx);
+    }
+    if (q.x > x0 - 3 && q.x < x1 + 1 && q.y > y0 - 1 && q.y < y1 + 2) {
+      pilha.push({ z: q.y, f: () => { g.globalAlpha = eu && tapa(q, eu.px, eu.py) ? 0.5 : 1; desenharGrande(g, peca, X(q.x), Y(q.y), Z, sombraEnt, qAnim); g.globalAlpha = 1; } });
+    }
+  }
+  if (!sala && PORTEIRA.x + 4 > x0 && PORTEIRA.x < x1 && PORTEIRA.y > y0 - 1 && PORTEIRA.y - 2 < y1) pilha.push({ z: PORTEIRA.y + 0.05, f: () => desenharPorteira(g, X(PORTEIRA.x), Y(PORTEIRA.y), Z, porteiraAberta(J.ent.values()), J.eu?.quadros) });
   if (marca && t - marca.t < 500) { const r = (6 - ((t - marca.t) / 500) * 5) * Z; g.strokeStyle = HUMANO; g.lineWidth = Z; g.strokeRect(X(marca.x) + 8 * Z - r, Y(marca.y) + 8 * Z - r, r * 2, r * 2); }
 
   // Golpe anunciado: a área enche de dentro para fora e estoura quando completa.
@@ -899,21 +977,95 @@ function quadro(t) {
     const m = paineis.ev.modelo(o), l = (m.raio * 2 + 1) * 16 * Z; g.save(); g.setLineDash([6 * Z, 5 * Z]); g.lineWidth = Z; g.strokeStyle = '#ffd27a90'; g.strokeRect(X(m.x - m.raio), Y(m.y - m.raio), l, l); g.restore();
   }
 
-  for (const k of casas) if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, J.eu?.quadros, calmo ? 0 : t); g.globalAlpha = 1; } });
-  for (const s of J.mundo.estruturas) if (s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1) pilha.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t) });
+  const folhaObra = folhaObras();
+  for (const k of casas) {
+    if (k.x + k.l <= x0 - extO - 1 || k.x >= x1 + extL + 1 || k.y + k.a <= y0 - extN - 2 || k.y - 5 >= y1 + extS + 2) continue;
+    if (somVol) {
+      const o = folhaObra && OBRAS[k.obra];
+      if (o) {
+        const [sx, sy, l, a] = o;
+        iluminacao.sombrearSprite(folhaObra, sx, sy, l, a, oxW + k.x * 16 + (k.l * 16 - l) / 2, oyW + k.y * 16 + (k.a * 16 - a), oyW + (k.y + k.a) * 16 - 1, false, 1.04, Math.min(28, l * 0.44));
+      } else if (k.img) {
+        iluminacao.sombrearSprite(k.img, 0, 0, k.img.width, k.img.height, oxW + k.x * 16, oyW + k.y * 16 - 10, oyW + (k.y + k.a) * 16 - 1, false, 1.02, Math.min(24, k.img.width * 0.44));
+      }
+    }
+    if (k.x + k.l > x0 - 1 && k.x < x1 && k.y + k.a > y0 - 1 && k.y - 4 < y1) {
+      pilha.push({ z: k.y + k.a - 0.6, f: () => { const eu = J.ent.get(J.id); g.globalAlpha = eu && encobre(k, eu.px, eu.py) ? 0.5 : 1; desenharCasa(g, k, X(k.x), Y(k.y), Z, J.eu?.quadros, calmo ? 0 : t); g.globalAlpha = 1; } });
+    }
+  }
+  for (const s of J.mundo.estruturas) {
+    if (s.x <= x0 - extO - 2 || s.x >= x1 + extL + 2 || s.y <= y0 - extN - 1 || s.y >= y1 + extS + 1) continue;
+    const vis = s.x > x0 - 2 && s.x < x1 && s.y > y0 - 2 && s.y < y1;
+    let poseNpc = null;
+    if (s.tipo !== 'fogueira') {
+      if (s.aparencia) {
+        if (somVol || vis) poseNpc = poseDe(t, { fase: s.x + s.y, calmo });
+        if (somVol) {
+          const imgNpc = vis ? pessoa(s.aparencia, {}, poseNpc.q) : pessoaEmCache(s.aparencia, {}, poseNpc.q);
+          if (imgNpc) iluminacao.sombrearSprite(imgNpc, 0, 0, PESSOA_LADO, PESSOA_LADO, oxW + s.x * 16 + (8 - PESSOA_LADO / 2), oyW + s.y * 16 + (16 - PESSOA_LADO + PESSOA_SOLA), oyW + s.y * 16 + 15, false, 0.96, 6);
+        }
+      } else if (somVol) {
+        const img = ESTRUTURA[s.tipo];
+        if (img) {
+          const dx = s.papel === 'Masmorra' ? -4 : 0, dy = s.papel === 'Masmorra' ? -8 : -(16 - Math.min(16, img.height));
+          iluminacao.sombrearSprite(img, 0, 0, img.width, img.height, oxW + s.x * 16 + dx, oyW + s.y * 16 + dy, oyW + s.y * 16 + 15, false, 0.95, 8);
+        }
+      }
+    }
+    if (vis) pilha.push({ z: s.y, f: () => desenharEstrutura(s, X(s.x), Y(s.y), t, sombraEnt, poseNpc) });
+  }
   const pontos = J.ocorrencias.filter(paineis.ev.emCurso).flatMap(o => o.pontos).filter(p => p.x > x0 - 2 && p.x < x1 && p.y > y0 - 2 && p.y < y1);
   for (const p of pontos) pilha.push({ z: p.y, f: () => desenharPonto(p, X(p.x), Y(p.y), t) });
   for (const s of montes()) pilha.push({ z: s.y - 0.3, f: () => desenharMonte(s, X(s.x), Y(s.y), t) });
   const naTela = e => !(entrada && vitrine.esconde(e)) && e.px >= x0 - 2 && e.px <= x1 + 2 && e.py >= y0 - 2 && e.py <= y1 + 3;
-  const sala = covil.dentro() ? 1000 : 0; if (sala) pilha.push({ z: 999, f: () => covil.escurecer(g, X, Y) }); // na masmorra: o cenário, o escuro e só então quem está nela
+  const naSombra = e => somVol && !(entrada && vitrine.esconde(e)) && e.px >= x0 - extO - 2 && e.px <= x1 + extL + 2 && e.py >= y0 - extN - 2 && e.py <= y1 + extS + 2;
+  if (sala) pilha.push({ z: 999, f: () => covil.escurecer(g, X, Y) }); // na masmorra: o cenário, o escuro e só então quem está nela
   const chega = intro?.quemChega(t); if (chega) pilha.push({ z: chega.z, f: () => chega.f(g, X, Y, Z, sombra) }); // na introdução, no lugar do personagem parado
-  for (const e of J.ent.values()) if (naTela(e) && !chega?.esconde(e)) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t) });
+  for (const e of J.ent.values()) {
+    const vis = naTela(e);
+    if ((!vis && !naSombra(e)) || chega?.esconde(e)) continue;
+    let poseCache = null, quadroCache = -1;
+    if (somVol) {
+      if (e.k === 'r') {
+        if (!e.t.startsWith('cardume')) {
+          const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
+          iluminacao.sombrearSprite(img, 0, 0, img.width, img.height, oxW + e.px * 16 + Math.round((16 - img.width) / 2), oyW + e.py * 16 + (16 - img.height), oyW + e.py * 16 + 14.5, false, grande ? 1.06 : 0.86, grande ? 9 : 6);
+        }
+      } else if (e.k === 'j') {
+        if (!(covil.dentro() && covil.guardado(e))) {
+          const rg = relogioGolpe.get(e.i), anda = t < e.ate, golpe = rg ? t - rg.t : Infinity, combo = rg?.n ?? 0;
+          const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
+          const emCombate = e.i === J.id && J.ent.get(J.eu?.alvo)?.k === 'c';
+          const comemorando = t - (relogioComemorar.get(e.i) ?? -1e9) < 1500;
+          poseCache = poseDe(t, { anda, golpe, combo, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando });
+          const uso = poseCache.ferramenta ? { armadura: e.q[1], arma: e.q[0], ferramenta: poseCache.ferramenta } : { arma: e.q[0], armadura: e.q[1] };
+          const imgPessoa = vis ? pessoa(e.a, uso, poseCache.q) : pessoaEmCache(e.a, uso, poseCache.q);
+          if (imgPessoa) iluminacao.sombrearSprite(imgPessoa, 0, 0, PESSOA_LADO, PESSOA_LADO, oxW + e.px * 16 + (8 - PESSOA_LADO / 2), oyW + e.py * 16 + (16 - PESSOA_LADO + PESSOA_SOLA), oyW + e.py * 16 + 15, e.dir < 0, morto ? 0.25 : 0.96, morto ? 11 : 6);
+        }
+      } else {
+        const rg = relogioGolpe.get(e.i), anda = t < e.ate, golpe = rg ? t - rg.t : Infinity;
+        const folha = animacao(e.t);
+        if (folha) {
+          const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
+          quadroCache = cena.pose(e, t) ?? covil.quadro(e, t, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }));
+          iluminacao.sombrearSprite(folha.img, quadroCache * folha.lado, 0, folha.lado, folha.lado, oxW + e.px * 16 + (8 - folha.lado / 2), oyW + e.py * 16 + (16 - folha.lado + folha.sola), oyW + e.py * 16 + 15, e.dir < 0, folha.lado >= 96 ? 1.04 : 0.96, folha.sombra);
+        } else {
+          const img = CRIATURA[e.t] ?? CRIATURA.lobo;
+          iluminacao.sombrearSprite(img, 0, 0, img.width, img.height, oxW + e.px * 16 + (8 - img.width / 2), oyW + e.py * 16 + (16 - img.height), oyW + e.py * 16 + 15, e.dir < 0, 0.92, img.width * 0.36);
+        }
+      }
+    }
+    if (vis) pilha.push({ z: sala + e.py + covil.frente(e) + (e.k === 'j' ? 0.01 : 0) + (e.i === J.id ? 0.01 : 0), f: () => desenharEntidade(e, X(e.px), Y(e.py), t, poseCache, quadroCache, sombraEnt) });
+  }
   const atores = entrada ? vitrine.atores(t) : []; for (const a of atores) pilha.push({ z: a.z, f: () => a.f(g, X, Y, Z, sombra) });
+  // Aplica a camada única de sombras volumétricas solares sob todos os sprites em pé
+  if (somVol) iluminacao.finalizarSombras(g, W, H);
   pilha.sort((a, b) => a.z - b.z); for (const c of pilha) c.f(); covil.noAr(g, t, X, Y, Z);
   medidor.fim('entidades');
   medidor.inicio('luz');
   const ar = sala ? null : arDe(J.mundo.lugares, (cam.x - 8) / 16, (cam.y - 4) / 16, J.eu?.quadros);
-  luz(t, X, Y, ar); ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
+  iluminacao.desenharLuz(g, { t, W, H, Z, ox, oy, X, Y, ar, sol, mundo: J.mundo, casas, galerias: GALERIAS, marcasVistas, luzesEnfeites, ent: J.ent, pecaDaHistoria, luzesCenario: LUZES, quadros: J.eu?.quadros, emMasmorra: !!sala, calmo });
+  ar?.ar(g, calmo ? 0 : t, ox, oy, W, H, Z, ar.forca); intro?.noAr(g, t, X, Y, Z);
   medidor.fim('luz');
   for (const e of J.ent.values()) if (e.k === 'j' && e.c === 'a' && e.v > 0 && naTela(e)) ondas(X(e.px), Y(e.py), t);
   for (const a of atores) if (a.eco) ondas(X(a.x), Y(a.y), t);
@@ -965,19 +1117,19 @@ function quadro(t) {
     g.globalAlpha = 1;
   }
   if (entrada) { vitrine.noAr(g, t, X, Y, Z, (s, x, y, cor) => contorno(s, x, y, cor, 13)); vitrine.cortina(g, W, H); }
-  if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
+  if (t - caido > 200) { medidor.inicio('hud'); caido = t; abrirEspaco(); encontrar(eu); rumar(eu, t); desenharMini(eu); paineis.pintarMapa(); paineis.pintarHud(eu, t, covil.dentro() ? { nome: covil.nome() } : null, sol); anunciarArea(eu, t); paineis.seguirMissao(covil.dentro() ? null : eu); medidor.fim('hud'); }
   gerenciadorBlocos?.encerrarQuadro();
   encerrarQuadroRender();
   if (t - podadoEm > 5000) { podadoEm = t; podarTirosPend(t); for (const [id] of relogioAcao) if (!J.ent.has(id)) relogioAcao.delete(id); for (const [id, rg] of relogioGolpe) if (t - rg.t > 5000) relogioGolpe.delete(id); for (const [id, em] of relogioComemorar) if (t - em > 2000) relogioComemorar.delete(id); for (const [k, em] of apanhou) if (t - em > 5000) apanhou.delete(k); for (const [id, a] of relogioAviso) if (t - a.t > Math.max(5000, (a.dura ?? 0) + 1000)) relogioAviso.delete(id); }
 }
 const vida = (cx, y, e, l) => { const w = l * Z, x = Math.round(cx - w / 2); g.fillStyle = '#2a1b33'; g.fillRect(x - Z, y - Z, w + 2 * Z, 4 * Z); g.fillStyle = e.k === 'j' ? '#7cc46a' : '#e0506a'; g.fillRect(x, y, Math.max(0, w * e.v / e.m), 2 * Z); };
 
-function desenharEstrutura(s, x, y, t) {
-  sombra(x + 8 * Z, y + 14 * Z, 8);
+function desenharEstrutura(s, x, y, t, sombraFn = SEM_SOMBRA, poseCache = null) {
+  sombraFn(x + 8 * Z, y + 14 * Z, 8);
   if (s.tipo === 'fogueira') {
     desenharFogueira(g, x, y, Z, t); return;
   }
-  if (s.aparencia) { desenharPessoa(g, s.aparencia, {}, poseDe(t, { fase: s.x + s.y, calmo }), x, y, Z); return; }
+  if (s.aparencia) { desenharPessoa(g, s.aparencia, {}, poseCache ?? poseDe(t, { fase: s.x + s.y, calmo }), x, y, Z); return; }
   const img = ESTRUTURA[s.tipo]; if (s.papel === 'Masmorra') { g.drawImage(img, x - 4 * Z, y - 8 * Z, img.width * Z, img.height * Z); return; } // a boca da masmorra é maior que uma casa
   g.drawImage(img, x, y - (16 - Math.min(16, img.height)) * Z, img.width * Z, img.height * Z);
 }
@@ -1013,7 +1165,7 @@ function moldura(e, x, y, t) {
   const x0 = x + ((16 - l) / 2 - p) * Z, y0 = y + (16 - h - p - (e.k === 'c' ? 4 : 0)) * Z, x1 = x + ((16 + l) / 2 + p) * Z, y1 = y + (16 + p) * Z;
   for (const [cor, o] of [['#2a1b33', Z], [paineis.agenteJoga() ? ECO : HUMANO, 0]]) { g.fillStyle = cor; for (const [cx, sx] of [[x0, 1], [x1, -1]]) for (const [cy, sy] of [[y0, 1], [y1, -1]]) { g.fillRect(Math.min(cx, cx + sx * b) - o, Math.min(cy, cy + sy * Z) - o, b + 2 * o, Z + 2 * o); g.fillRect(Math.min(cx, cx + sx * Z) - o, Math.min(cy, cy + sy * b) - o, Z + 2 * o, b + 2 * o); } }
 }
-function desenharEntidade(e, x, y, t) {
+function desenharEntidade(e, x, y, t, poseCache = null, quadroCache = -1, sombraFn = SEM_SOMBRA) {
   if (e.k === 'r') {
     const volta = e.g && e.voltou !== undefined ? t - e.voltou : -1;
     if (e.t.startsWith('cardume')) {
@@ -1021,28 +1173,33 @@ function desenharEntidade(e, x, y, t) {
       if (e.g) desenharCardume(g, e.t, x, y, Z, t, e.x, e.y); return;
     }
     const img = RECURSO[e.t][e.g ? 0 : 1], grande = img.height > 16;
-    sombra(x + 8 * Z, y + 14 * Z, grande ? 9 : 6); if (desenharVolta(g, e, x, y, Z, t, volta, calmo)) return; g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
+    sombraFn(x + 8 * Z, y + 14 * Z, grande ? 9 : 6);
+    if (desenharVolta(g, e, x, y, Z, t, volta, calmo)) return; g.drawImage(img, x + Math.round((16 - img.width) / 2) * Z, y + (16 - img.height) * Z, img.width * Z, img.height * Z); return;
   }
   const rg = relogioGolpe.get(e.i);
   const anda = t < e.ate, golpe = rg ? t - rg.t : Infinity, combo = rg?.n ?? 0;
   const folha = e.k === 'c' && animacao(e.t);
   if (folha) {
     const a = relogioAviso.get(e.i), passou = a && t - a.t; if (passou > a?.dura + 1000) relogioAviso.delete(e.i);
-    sombra(x + 8 * Z, y + 14.5 * Z, folha.sombra); g.save(); if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
-    desenharQuadro(g, folha, cena.pose(e, t) ?? covil.quadro(e, t, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo })), x, y, Z, e.dir < 0); g.restore(); return;
+    const q = quadroCache >= 0 ? quadroCache : cena.pose(e, t) ?? covil.quadro(e, t, quadroDe(folha, t, { anda, golpe, ferido: t - (e.ferido ?? -1e9), aviso: a && { passou, dura: a.dura }, fase: Number(e.i.slice(1)) || 0, calmo }));
+    sombraFn(x + 8 * Z, y + 14.5 * Z, folha.sombra);
+    g.save(); if (t - (e.ferido ?? -1e9) < 110) g.filter = 'brightness(1.9)';
+    desenharQuadro(g, folha, q, x, y, Z, e.dir < 0); g.restore(); return;
   }
   if (e.k === 'j') {
     if (covil.dentro() && covil.guardado(e)) return; // dentro do casulo
     const morto = e.v <= 0, ferido = t - (e.ferido ?? -1e9);
     const emCombate = e.i === J.id && J.ent.get(J.eu?.alvo)?.k === 'c';
     const comemorando = t - (relogioComemorar.get(e.i) ?? -1e9) < 1500;
-    sombra(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6); g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
-    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, poseDe(t, { anda, golpe, combo, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando }), x, y, Z, e.dir < 0); g.restore();
+    const pose = poseCache ?? poseDe(t, { anda, golpe, combo, ferido, acao: e.z, tAcao: e._tAcao, morto, fase: Number(e.i.slice(1)) || 0, calmo, emCombate, comemorando });
+    sombraFn(x + 8 * Z, y + 14.5 * Z, morto ? 11 : 6);
+    g.save(); if (morto) g.globalAlpha = 0.75; if (ferido < 110) g.filter = 'brightness(1.9)';
+    desenharPessoa(g, e.a, { arma: e.q[0], armadura: e.q[1] }, pose, x, y, Z, e.dir < 0); g.restore();
     if (e.i === J.id && J.eu?.veneno && !morto) for (let k = 0; k < 3; k++) { const f = (t / 900 + k / 3) % 1; g.fillStyle = `rgba(182,227,106,${1 - f})`; g.fillRect(x + (3 + k * 4) * Z, y + (2 - f * 9) * Z, 2 * Z, 2 * Z); }
     return;
   }
   const img = CRIATURA[e.t] ?? CRIATURA.lobo; let pulo = 0; // as de evento só têm folha: sem ela, um lobo parado
-  sombra(x + 8 * Z, y + 14.5 * Z, img.width * 0.36);
+  sombraFn(x + 8 * Z, y + 14.5 * Z, img.width * 0.36);
   pulo = e.t === 'gosma' ? Math.round(Math.abs(Math.sin(t / (anda ? 120 : 420) + e.x)) * (anda ? 4 : 1)) : anda ? Math.floor(t / 100) % 2 : 0;
   const inv = golpe < 160 ? 3 * e.dir : 0, l = img.width * Z, h = img.height * Z, px = x + (8 - img.width / 2 + inv) * Z, py = y + (16 - img.height - pulo) * Z;
   g.save();
@@ -1051,22 +1208,7 @@ function desenharEntidade(e, x, y, t) {
   g.restore();
 }
 
-// ciclo de 20 minutos: a noite tinge a cena e as fogueiras a abrem. O ar da região entra na mesma conta.
 let marcasVistas = new Map();
-const lc = novaTela(1, 1), gl = lc.getContext('2d');
-function luz(t, X, Y, ar) {
-  const fase = (Date.now() / 1_200_000) % 1, noite = Math.max(0, Math.cos(fase * Math.PI * 2)) ** 1.4, forca = ar?.forca ?? 0; if (noite < 0.03 && !forca) return;
-  const k = 6, w = Math.ceil(W / k), h = Math.ceil(H / k); if (lc.width !== w || lc.height !== h) { lc.width = w; lc.height = h; }
-  const m = (i, b) => Math.round((255 + (b - 255) * noite) * (1 + ((ar?.luz[i] ?? 255) / 255 - 1) * forca)), acesa = Math.max(noite, (ar?.brilho ?? 0) * forca); gl.globalCompositeOperation = 'source-over'; gl.fillStyle = `rgb(${m(0, 136)},${m(1, 130)},${m(2, 192)})`; gl.fillRect(0, 0, w, h); gl.globalCompositeOperation = 'lighter';
-  const foco = (x, y, r, a) => { const cx = X(x) / k, cy = Y(y) / k, R = r * 16 * Z / k; if (cx < -R || cy < -R || cx > w + R || cy > h + R) return; const q = gl.createRadialGradient(cx, cy, 0, cx, cy, R); q.addColorStop(0, `rgba(255,190,110,${a * acesa})`); q.addColorStop(1, 'rgba(255,150,80,0)'); gl.fillStyle = q; gl.fillRect(cx - R, cy - R, R * 2, R * 2); };
-  for (const s of J.mundo.estruturas) if (s.tipo === 'fogueira' || s.tipo === 'forja') foco(s.x + 0.5, s.y + 0.5, s.tipo === 'fogueira' ? 7 + Math.sin(t / 140) * 0.15 : 4, 0.75);
-  for (const q of J.mundo.cenario ?? []) { const l = LUZES[q.p]; if (l) foco(q.x + l[0], q.y + l[1], l[2] + (q.p === 'tocha' && !calmo ? Math.sin(t / 120 + q.x) * 0.12 : 0), 0.65); }
-  if (!covil.dentro()) for (const q of GALERIAS) { const l = LUZES[pecaDaHistoria(q.p, J.eu?.quadros)]; if (l) foco(q.x + l[0], q.y + l[1], l[2], 0.65); }
-  for (const [k, p] of marcasVistas) { const l = LUZES[p]; if (l) foco(k % J.mundo.lado + l[0], Math.floor(k / J.mundo.lado) + l[1], l[2], 0.65); }
-  for (const c of casas) { if (c.obra === 'boca_mina') { foco(c.x + 1, c.y + c.a - 1.6, 3, 0.7); foco(c.x + 3, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'estalagem') { for (const f of [0.8, 2, 4.1, 5.2]) foco(c.x + f, c.y + c.a - 0.8, 2.4, 0.6); continue; } if (c.obra === 'galpao') { foco(c.x + 3.4, c.y + c.a - 1.6, 3, 0.7); continue; } if (c.obra === 'torre') { foco(c.x + 2.45, c.y + c.a - 4, 3.4, 0.7); continue; } if (c.obra === 'casa_aberta') { foco(c.x + 2, c.y + c.a + 0.2, 5 + (calmo ? 0 : Math.sin(t / 150) * 0.15), 0.8); continue; } foco(c.x + 1, c.y + c.a - 0.6, 2.4, 0.6); foco(c.x + c.l - 1, c.y + c.a - 0.6, 2.4, 0.6); if (c.obra === 'ferraria') foco(c.x + 2.8, c.y + c.a - 0.6, 3 + Math.sin(t / 160) * 0.1, 0.6); }
-  for (const e of J.ent.values()) if (e.k === 'j') foco(e.px + 0.5, e.py + 0.5, 3.4, 0.3); else if (J.mundo.criaturas[e.t]?.chefe) foco(e.px + 0.5, e.py, 5, 0.8);
-  g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(lc, 0, 0, W, H); g.imageSmoothingEnabled = false; g.globalCompositeOperation = 'source-over';
-}
 function desenharMini(eu) {
   if (!J.minimapa || !J.mundo) return;
   desenharMinimapaHud(gm, J.minimapa, {
@@ -1567,11 +1709,15 @@ medidor.registrarFonte('personagens', () => {
     fila: s.filaPendente,
   };
 });
-medidor.registrarFonte('render', () => ({
-  escala: `DPR ${dprEfetivo} · Z${Z}`,
-  entidades: J.ent.size,
-  blocosPintados: gerenciadorBlocos?.stats().pintados ?? blocos.size,
-}));
+medidor.registrarFonte('render', () => {
+  const sol = iluminacao.solAtual(Date.now() + (J.relogio || 0));
+  return {
+    escala: `DPR ${dprEfetivo} · Z${Z}`,
+    clima: `${sol.rotulo} (${sol.hora.toFixed(1)}h) · ${iluminacao.getQualidade()}`,
+    entidades: J.ent.size,
+    blocosPintados: gerenciadorBlocos?.stats().pintados ?? blocos.size,
+  };
+});
 medidor.registrarFonte('mapa', () => {
   const sb = gerenciadorBlocos?.stats();
   const sf = statsFolhas();
@@ -1593,7 +1739,10 @@ medidor.registrarFonte('rede', () => {
   };
 });
 window.__VALE_RENDER__ = {
-  stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1) }),
+  stats: () => ({ dprNat: dprNativo(), dprEfetivo, W, H, Z, p95Ms: +ultimoP95.toFixed(2), fps: +ultimoFps.toFixed(1), qualidade: iluminacao.getQualidade(), clima: iluminacao.solAtual(Date.now() + (J.relogio || 0)).rotulo }),
   fixarDpr: v => { escalaTravada = v != null; dprEfetivo = v ?? dprTeto(); medir(); rede.atualizarViewport?.(); },
+  setQualidade: q => { qualidadeTravada = q != null; return iluminacao.setQualidade(q ?? iluminacao.getQualidadePadrao()); },
+  fixarHora: h => iluminacao.fixarHora(h),
+  sol: () => iluminacao.solAtual(Date.now() + (J.relogio || 0)),
 };
 

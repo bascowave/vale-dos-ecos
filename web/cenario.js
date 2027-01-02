@@ -48,7 +48,7 @@ export function quadroGrande(nome, t, x, y) {
   const n = (Math.floor(t / a.ms) + x * 5 + y * 11) % (QUADROS + a.pausa); return n < QUADROS ? n : -1;
 }
 /** Altura da chama, em casas acima da base, das peças que iluminam a noite: [x, y, raio]. */
-export const LUZES = { tocha: [0.5, -0.6, 4], lampiao: [0.7, -0.3, 4.5], lamparina: [0.5, 0.3, 2.8], escora_brotada: [1, -0.2, 2.6], fogueira_goblin: [0.5, 0.4, 5], galeria_torta_acesa: [0.4, 0.4, 3.4], galeria_remendada_acesa: [1.6, 0.4, 3.4] };
+export const LUZES = { tocha: [0.5, -0.6, 4.8], lampiao: [0.7, -0.3, 5.4], lamparina: [0.5, 0.3, 3.8], escora_brotada: [1, -0.2, 3.4], fogueira_goblin: [0.5, 0.4, 6.2], fogueira_goblin_alta: [0.5, 0.4, 6.4], galeria_torta_acesa: [0.4, 0.4, 4.4], galeria_remendada_acesa: [1.6, 0.4, 4.4], cristais_estelita: [1, 0.3, 5.4] };
 
 // Por região: em que chão, com que chance por casa e o quê. Repetir uma peça a deixa mais comum.
 // A placa fica de fora: no vale, placa é coisa que se lê, e esta não diz nada.
@@ -59,19 +59,19 @@ const REGIOES = {
   ladeira: [{ chao: [T.rocha], chance: 0.3, l: ['caixote', 'balde', 'carrinho_mina', 'barril'], casa: true }, { chao: [T.rocha], chance: 0.03, l: ['carrinho_mina', 'balde', 'caixote'] }],
   porteira: [{ chao: [T.relva, T.mata], chance: 0.35, l: ['pilha_lenha', 'pilha_lenha', 'toco_machado', 'barril'], casa: true }, { chao: [T.relva, T.mata], chance: 0.05, l: ['toco_machado', 'pilha_lenha', 'samambaia', 'moita_flores'] }],
   pouso: [{ chao: [T.terra], chance: 0.3, l: ['saco_graos', 'saco_graos', 'barril', 'caixote', 'balde'], casa: true }, { chao: [T.terra], chance: 0.03, l: ['saco_graos', 'fogueira_apagada', 'balde', 'feixe_trigo'] }],
-  prado: [{ chao: [T.relva], chance: 0.06, l: ['moita_flores', 'moita_flores', 'feixe_trigo', 'cerca_quebrada', 'abobora', 'colmeia'] }],
-  lago: [{ chao: [T.relva], chance: 0.035, l: ['moita_flores', 'samambaia'] }, { chao: [T.agua], chance: 0.06, l: ['vitoria_regia'] }],
-  pinheiral: [{ chao: [T.mata], chance: 0.05, l: ['pilha_lenha', 'toco_machado', 'samambaia', 'samambaia', 'fogueira_apagada'] }],
-  bosque: [{ chao: [T.mata], chance: 0.07, l: ['cogumelos', 'cogumelos', 'samambaia', 'samambaia', 'toco_machado'] }],
-  grota: [{ chao: [T.mata], chance: 0.07, l: ['cogumelos', 'samambaia', 'samambaia'] }, { chao: [T.rocha], chance: 0.06, l: ['raiz_brasa', 'raiz_brasa', 'samambaia'] }],
-  brejo: [{ chao: [T.agua], chance: 0.18, l: ['vitoria_regia'] }, { chao: [T.brejo], chance: 0.03, l: ['samambaia', 'cogumelos'] }],
+  prado: [{ chao: [T.relva], chance: 0.065, l: ['moita_flores', 'moita_flores', 'feixe_trigo', 'cerca_quebrada', 'abobora', 'colmeia'] }],
+  lago: [{ chao: [T.relva], chance: 0.05, l: ['moita_flores', 'samambaia'] }, { chao: [T.agua], chance: 0.09, l: ['vitoria_regia'] }],
+  pinheiral: [{ chao: [T.mata], chance: 0.06, l: ['pilha_lenha', 'toco_machado', 'samambaia', 'samambaia', 'fogueira_apagada'] }],
+  bosque: [{ chao: [T.mata], chance: 0.085, l: ['cogumelos', 'cogumelos', 'samambaia', 'samambaia', 'toco_machado'] }],
+  grota: [{ chao: [T.mata], chance: 0.11, l: ['cogumelos', 'samambaia', 'samambaia'] }, { chao: [T.rocha], chance: 0.06, l: ['raiz_brasa', 'raiz_brasa', 'samambaia'] }],
+  brejo: [{ chao: [T.agua], chance: 0.22, l: ['vitoria_regia'] }, { chao: [T.brejo], chance: 0.06, l: ['samambaia', 'cogumelos'] }],
   acampamento: [{ chao: [T.terra], chance: 0.03, l: ['tralha_goblin', 'tralha_goblin', 'fogueira_apagada', 'caixote', 'saco_graos', 'barril'] }],
   pedreira: [{ chao: [T.rocha], chance: 0.02, l: ['carrinho_mina', 'balde', 'caixote'] }],
   minas: [{ chao: [T.rocha], chance: 0.045, l: ['trilho_mina', 'trilho_mina', 'carrinho_mina', 'balde', 'caixote'] }],
   ruinas: [{ chao: [T.ruina], chance: 0.05, l: ['monte_cinza', 'monte_cinza', 'monte_cinza', 'viga_queimada', 'viga_queimada', 'vaso_quebrado', 'lapide'] }],
-  costa: [{ chao: [T.areia], chance: 0.05, l: ['estrela_mar', 'estrela_mar', 'ancora', 'caixote', 'barril'] }],
+  costa: [{ chao: [T.areia], chance: 0.055, l: ['estrela_mar', 'estrela_mar', 'ancora', 'caixote', 'barril'] }],
   picos: [{ chao: [T.neve], chance: 0.05, l: ['arbusto_nevado'] }],
-  fenda: [{ chao: [T.fenda], chance: 0.04, l: ['monte_cinza', 'monte_cinza', 'viga_queimada'] }],
+  fenda: [{ chao: [T.fenda], chance: 0.03, l: ['monte_cinza', 'monte_cinza', 'viga_queimada'] }],
   fundicao_velha: [{ chao: [T.rocha], chance: 0.3, l: ['barril', 'caixote', 'balde', 'carrinho_mina'], casa: true }, { chao: [T.rocha], chance: 0.04, l: ['pilha_lenha', 'barril', 'balde'] }],
 };
 
@@ -106,7 +106,67 @@ export function espalharEnfeites({ lado, lugares, estruturas, cenario = [], casa
       const trecho = [0, 1, 2]; if (trecho.every(k => serve(x + k, y, c))) for (const k of trecho) postos.set(y * lado + x + k, nome);
     } else postos.set(y * lado + x, nome);
   }
+  // Quebra campos vazios longe das vilas com vegetação rasteira em bolsões orgânicos (sem bloquear rotas).
+  for (let y = 3; y < lado - 3; y++) for (let x = 3; x < lado - 3; x++) {
+    const c = em(x, y);
+    if ((c !== T.relva && c !== T.mata) || lugarEm(x, y) || em(x - 1, y + 1) === T.casa || em(x, y + 1) === T.casa || em(x + 1, y + 1) === T.casa) continue;
+    const bolso = Math.sin(x * 0.27 + y * 0.19) * 0.5 + Math.cos(x * 0.13 - y * 0.31) * 0.5;
+    if (bolso < 0.18 || azar(x, y, 47) >= 0.085 || !serve(x, y, c) || perto(x, y, 1, (a, b) => postos.has(b * lado + a) || em(a, b) === T.terra)) continue;
+    postos.set(y * lado + x, c === T.mata ? (azar(x, y, 48) < 0.65 ? 'samambaia' : 'cogumelos') : (azar(x, y, 48) < 0.55 ? 'moita_flores' : 'samambaia'));
+  }
+  // Marcos acesos de longe em longe nas beiradas das estradas entre vilas (fora do leito da trilha).
+  const marcos = [];
+  for (let gy = 18; gy < lado - 18; gy += 14) for (let gx = 18; gx < lado - 18; gx += 14) {
+    let rx = -1, ry = -1;
+    for (let dy = 0; dy < 14 && rx < 0; dy++) for (let dx = 0; dx < 14; dx++) if (em(gx + dx, gy + dy) === T.terra) { rx = gx + dx; ry = gy + dy; break; }
+    if (rx < 0 || Math.hypot(rx - 80, ry - 80) < 13 || Math.hypot(rx - 38, ry - 126) < 14) continue;
+    if (marcos.some(([mx, my]) => Math.hypot(rx - mx, ry - my) < 17)) continue;
+    for (const [ox, oy] of [[0, -1], [1, 0], [-1, 0], [0, 1], [1, -1], [-1, -1]]) {
+      const nx = rx + ox, ny = ry + oy, ct = em(nx, ny);
+      if (nx < 3 || ny < 3 || nx >= lado - 3 || ny >= lado - 3) continue;
+      if ((ct === T.relva || ct === T.mata || ct === T.neve || ct === T.rocha || ct === T.areia || ct === T.brejo) && serve(nx, ny, ct)) {
+        postos.set(ny * lado + nx, 'lamparina');
+        marcos.push([nx, ny]);
+        break;
+      }
+    }
+  }
   return postos;
+}
+
+/**
+ * Moldura natural sobre os cantos externos de penhasco das 3 salas de masmorra (tiles já bloqueados no servidor),
+ * suavizando o contorno quadrado das caixas sem nunca criar colisão fantasma em terreno andável.
+ */
+export function espalharMoldura(mundo, chao, azar) {
+  const out = [], masmorras = mundo?.covil?.masmorras ?? [], lado = mundo?.lado ?? 0;
+  if (!masmorras.length || !chao || !lado) return out;
+  const em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? -1 : chao[y * lado + x]);
+  const usados = new Set();
+  for (const m of masmorras) {
+    const s = m.sala; if (!s) continue;
+    const x0 = s.X - 3, y0 = s.Y - 3, x1 = s.X + s.L + 2, y1 = s.Y + s.A + 2;
+    const neve = m.id === 'mina_congelada';
+    const cantos = [
+      [x0, y0], [x0 + 1, y0], [x0, y0 + 2],
+      [x1, y0], [x1 - 1, y0], [x1, y0 + 2],
+      [x0, y1], [x0 + 1, y1], [x0, y1 - 2],
+      [x1, y1], [x1 - 1, y1], [x1, y1 - 2],
+      [Math.round((x0 + x1) / 2), y0], [Math.round((x0 + x1) / 2), y1],
+    ];
+    for (const [cx, cy] of cantos) {
+      if (cx < 2 || cy < 2 || cx >= lado - 2 || cy >= lado - 2) continue;
+      if (em(cx, cy) !== T.penhasco || usados.has(cy * lado + cx)) continue;
+      const r = azar(cx, cy, 317);
+      const p = neve
+        ? (r < 0.65 ? 'pinheiro_nevado' : 'pedregulho')
+        : (r < 0.45 ? 'carvalho_anciao' : r < 0.8 ? 'pinheiro_alto' : 'pedregulho');
+      if (p === 'pedregulho' && em(cx + 1, cy) !== T.penhasco) continue;
+      usados.add(cy * lado + cx);
+      out.push({ p, x: cx, y: cy });
+    }
+  }
+  return out;
 }
 
 // As pedras da guarda, ao sul da Atalaia, em três fileiras. Quantas há, e quais têm nome, depende de até onde cada pessoa foi na história do lugar.
@@ -222,13 +282,39 @@ export function desenharEnfeite(g, nome, x, y, Z, sombra) {
   const [folha, col, lin] = PECAS[nome], img = FOLHAS[folha]; if (!img) { garantirFolhaCenario(folha); return; }
   sombra?.(x + 8 * Z, y + 14.5 * Z, 6); g.drawImage(img, col * 16, lin * 16, 16, 16, x, y, 16 * Z, 16 * Z);
 }
+const _infoEnfeite = { img: null, sx: 0, sy: 0, w: 16, h: 16 };
+/** Metadados do recorte de um enfeite pequeno já carregado (objeto reutilizado; use antes da próxima chamada). */
+export function spriteEnfeiteInfo(nome) {
+  const p = PECAS[nome]; if (!p) return null;
+  const img = FOLHAS[p[0]]; if (!img) return null;
+  _infoEnfeite.img = img;
+  _infoEnfeite.sx = p[1] * 16;
+  _infoEnfeite.sy = p[2] * 16;
+  return _infoEnfeite;
+}
 /** Desenha uma peça grande com o pé na casa em (x, y), no `quadro` dado; com -1, ou sem a folha animada, parada. As de uma casa só ficam centradas nela, mesmo quando a copa é mais larga. */
 export function desenharGrande(g, nome, x, y, Z, sombra, quadro = -1) {
   const [folha, sx, sy, l, a] = GRANDES[nome] ?? [], img = FOLHAS[folha]; if (!img) { garantirFolhaCenario(folha); return; }
-  const larga = ocupaDuas(l, a); sombra(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
+  const larga = ocupaDuas(l, a); sombra?.(x + (larga ? 16 : 8) * Z, y + 14 * Z, larga ? 15 : l === 32 ? 9 : 7);
   if (quadro >= 0 && !FOLHAS.animado) garantirFolhaCenario('animado');
   const viva = quadro >= 0 && FOLHAS.animado;
   g.drawImage(viva || img, viva ? quadro * l : sx, viva ? ANIMADAS[nome].y : sy, l, a, x + (larga ? 0 : (16 - l) / 2) * Z, y + (16 - a) * Z, l * Z, a * Z);
+}
+const _infoGrande = { img: null, sx: 0, sy: 0, w: 0, h: 0, dx: 0, dy: 0, contatoRx: 0 };
+/** Metadados do recorte de uma peça grande já carregada (objeto reutilizado; use antes da próxima chamada). */
+export function spriteGrandeInfo(nome, quadro = -1) {
+  const spec = GRANDES[nome]; if (!spec) return null;
+  const [folha, sx, sy, l, a] = spec, img = FOLHAS[folha]; if (!img) return null;
+  const larga = ocupaDuas(l, a), viva = quadro >= 0 && FOLHAS.animado;
+  _infoGrande.img = viva || img;
+  _infoGrande.sx = viva ? quadro * l : sx;
+  _infoGrande.sy = viva ? ANIMADAS[nome].y : sy;
+  _infoGrande.w = l;
+  _infoGrande.h = a;
+  _infoGrande.dx = larga ? 0 : (16 - l) / 2;
+  _infoGrande.dy = 16 - a;
+  _infoGrande.contatoRx = larga ? 15 : l === 32 ? 9 : 7;
+  return _infoGrande;
 }
 /** Contagem das folhas de cenário já carregadas. */
 export function statsCenario() {

@@ -183,6 +183,12 @@ function obterBonecoSimples() {
   return bonecoSimples;
 }
 
+/** Consulta pura do cache de personagem: nunca dispara montagem síncrona nem rouba o orçamento do quadro. */
+export function pessoaEmCache(aparencia, eq = {}, q = 0) {
+  if (!pronto() || !aparencia) return null;
+  return buscarCache(chaveDe(aparencia, eq, q)) ?? (q !== 0 ? buscarCache(chaveDe(aparencia, eq, 0)) : null);
+}
+
 /** Um quadro de 48×48. `eq`: { armadura, arma, ferramenta }. O resultado é guardado: não desenhe por cima dele. */
 export function pessoa(aparencia, eq = {}, q = 0) {
   if (!pronto()) return obterBonecoSimples();

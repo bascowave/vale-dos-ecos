@@ -28,19 +28,19 @@ const C = {
   AS2: [122, 108, 132],// #7a6c84
   AS3: [160, 146, 168],// #a092a8
   AS4: [198, 186, 202],// #c6baca
-  // Bronze antigo do Sino partido
-  BR0: [98, 56, 40],   // #623828
-  BR1: [142, 82, 46],  // #8e522e
-  BR2: [188, 118, 54], // #bc7636
-  BR3: [228, 164, 72], // #e4a448
-  BR4: [248, 208, 118],// #f8d076
-  BR5: [255, 236, 180],// #ffecb4
-  // Ecolita cristalina (roxo luminoso)
-  EC0: [92, 44, 138],  // #5c2c8a
-  EC1: [134, 64, 184], // #8640b8
-  EC2: [184, 104, 224],// #b868e0
-  EC3: [222, 158, 248],// #de9ef8
-  EC4: [244, 210, 254],// #f4d2fe
+  // Bronze antigo do Sino partido (com contraste mais profundo no lado da sombra)
+  BR0: [76, 42, 38],   // #4c2a26 bronze-ameixa fundo
+  BR1: [118, 66, 44],  // #76422c bronze escuro
+  BR2: [164, 98, 48],  // #a46230 bronze médio
+  BR3: [208, 142, 62], // #d08e3e bronze quente
+  BR4: [236, 188, 96], // #ecbc60 ouro-bronze luz
+  BR5: [252, 224, 152],// #fce098 especular nítido
+  // Ecolita cristalina (ametista real mais profunda)
+  EC0: [78, 34, 128],  // #4e2280
+  EC1: [118, 52, 178], // #7634b2
+  EC2: [168, 86, 226], // #a856e2
+  EC3: [210, 142, 250],// #d28efa
+  EC4: [240, 202, 255],// #f0caff
   // Brasa / âmbar ressonante
   EM0: [176, 62, 48],  // #b03e30
   EM1: [224, 98, 52],  // #e06234
@@ -468,20 +468,23 @@ function quadroEcoSino(q) {
   t.ret(cx - 2, cy + 14, 4, 8, C.EM3);
 
   // Carapaça monumental do SINO PARTIDO (torso + ombros)
-  // Forma trapezoidal/campanular clássica de um grande sino de bronze rachado
+  // Forma trapezoidal/campanular clássica de um grande sino de bronze rachado, com frisos horizontais martelados
   t.poli([
     [cx - 15, cy - 22], [cx + 15, cy - 22],
     [cx + 24, cy + 4], [cx + 27, cy + 11],
     [cx - 27, cy + 11], [cx - 24, cy + 4],
   ], (x, y) => {
     const nx = (x - cx) / 26, ny = (y - (cy - 6)) / 18;
-    const brilho = 0.62 - nx * 0.42 - ny * 0.25 + Math.cos(nx * 4.5) * 0.14;
+    const friso = (y % 6 === 0) ? -0.14 : (y % 6 === 1) ? 0.08 : 0;
+    const brilho = 0.54 - nx * 0.46 - ny * 0.24 + Math.cos(nx * 4.5) * 0.11 + friso;
     return rampa(R_BELL, brilho);
   });
-  // Aro reforçado na boca do sino (cintura)
-  t.ret(cx - 26, cy + 6, 52, 4, C.BR4);
+  // Aro reforçado na boca do sino (cintura) com sombreamento direcional
+  t.ret(cx - 26, cy + 6, 30, 4, C.BR4);
+  t.ret(cx + 4, cy + 6, 22, 4, C.BR2);
   t.ret(cx - 27, cy + 10, 54, 2, C.BR0);
-  t.ret(cx - 21, cy - 14, 42, 2, C.BR4);
+  t.ret(cx - 21, cy - 14, 26, 2, C.BR4);
+  t.ret(cx + 5, cy - 14, 16, 2, C.BR1);
 
   // RACHADURA ICÔNICA DO SINO (fenda brilhante roxo-âmbar cortando o peito!)
   const fendaPts = [

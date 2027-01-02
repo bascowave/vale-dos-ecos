@@ -15,6 +15,8 @@ const SEDA = { x: 336, y: 96, l: 16, dx: 5, dy: 43 };
 let folha = null;
 /** Carrega a folha no navegador. Enquanto não chega, ou se falhar, aparece a casa comum. */
 export function carregarObras() { const img = new Image(); img.src = '/arte/construcoes.png'; return img.decode().then(() => { folha = img; }, () => { /* casa comum */ }); }
+/** Devolve a folha de construções quando pronta, para projeção exata de sombras volumétricas. */
+export const folhaObras = () => folha;
 
 /** Desenha a casa `k`, com o canto do chão dela em (x, y). `quadros` é o progresso de quem joga, que muda o sino da capela e a janela da estalagem. `t` move o fogo e a fumaça; com 0, ficam parados. */
 export function desenharCasa(g, k, x, y, Z, quadros = null, t = 0) {
