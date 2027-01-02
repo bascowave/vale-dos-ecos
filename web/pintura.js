@@ -1171,13 +1171,24 @@ function ruido(x, y, s) {
   return (azar(xi, yi, s) * (1 - u) + azar(xi + 1, yi, s) * u) * (1 - v) + (azar(xi, yi + 1, s) * (1 - u) + azar(xi + 1, yi + 1, s) * u) * v;
 }
 const rgb = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-const CHAO = [ // [sombra, base, luz]
-  ['#7fab55', '#8dba5c', '#a2ca68'], ['#4f8354', '#5b915a', '#6da262'], ['#b98a56', '#cb9c62', '#dbb074'], ['#dcc283', '#ead397', '#f5e3b1'],
-  ['#3f86a3', '#4a97b0', '#5ba9bd'], ['#8b8390', '#9a929d', '#aba3ab'], ['#6f6579', '#81778a', '#968c9c'], ['#6f6461', '#82756f', '#958880'],
-  ['#4d4148', '#5f5157', '#77686a'], ['#5d7355', '#6b8159', '#7c9263'], ['#bfa788', '#cfb897', '#dcc8a8'], ['#8dba5c', '#8dba5c', '#8dba5c'], ['#8d5c39', '#a26d43', '#b58052'],
-  ['#cddbe6', '#e2ecf3', '#f6fafc'], ['#43344f', '#544162', '#6d5377'],
+const CHAO = [ // [sombra, base, luz] — paleta mais calma para destacar personagens, chefes e avisos de golpe
+  ['#6c9252', '#7ca45c', '#90b666'], // 0 relva
+  ['#447052', '#50805a', '#629262'], // 1 mata
+  ['#a87c52', '#bc8e5e', '#d0a26e'], // 2 terra
+  ['#ceb47c', '#e0c68e', '#eed8a6'], // 3 areia
+  ['#2e6c8a', '#3e88a2', '#56a6b8'], // 4 água
+  ['#7c7486', '#8c8494', '#9e96a4'], // 5 rocha
+  ['#5c526a', '#72667e', '#8a7e94'], // 6 penhasco
+  ['#5c5258', '#6c6064', '#7e7272'], // 7 ruína (mais calma)
+  ['#443848', '#544656', '#685866'], // 8 muro
+  ['#4e624c', '#5e7254', '#70845e'], // 9 brejo
+  ['#b09a82', '#c2ae94', '#d4c2a8'], // 10 praça
+  ['#7ca45c', '#7ca45c', '#7ca45c'], // 11 casa
+  ['#825436', '#986642', '#ac7850'], // 12 tábua
+  ['#bccee0', '#d6e2ee', '#eef6fc'], // 13 neve
+  ['#342642', '#403050', '#523e64'], // 14 fenda (basalto obsidiana calmo)
 ].map(l => l.map(rgb));
-const T = { agua: 4, penhasco: 6, muro: 8, praca: 10, tabua: 12, casa: 11, fenda: 14 };
+const T = { relva: 0, mata: 1, terra: 2, areia: 3, agua: 4, rocha: 5, penhasco: 6, ruina: 7, muro: 8, brejo: 9, praca: 10, casa: 11, tabua: 12, neve: 13, fenda: 14 };
 const tufo = (a, b) => sprite(`
 a...a..
 .a.a..a
@@ -1187,92 +1198,368 @@ const florzinha = (c, y) => sprite(`
 .c..
 cyc.
 .c.g
-.gg.`, { c, y, g: '#5d9148' });
+.gg.`, { c, y, g: '#4f7f44' });
 const seixo = (l, m, e) => sprite(`
 .ll...
 lmmm.l
 .eee.e`, { l, m, e });
 const DETALHES = {
-  0: { chance: 0.34, l: [tufo('#74a24d', '#639044'), tufo('#74a24d', '#639044'), tufo('#a6cd6e', '#74a24d'), florzinha('#fff6e0', '#f2b63d'), florzinha('#f3a7a0', '#fff6e0')] },
-  1: { chance: 0.36, l: [tufo('#477a4e', '#3d6b47'), tufo('#70a666', '#477a4e'), sprite(`
+  0: { chance: 0.3, l: [tufo('#689248', '#557d3e'), tufo('#689248', '#557d3e'), tufo('#90b662', '#689248'), florzinha('#fff6e0', '#f2b63d'), florzinha('#f3a7a0', '#fff6e0')] },
+  1: { chance: 0.34, l: [tufo('#3d6a49', '#325a41'), tufo('#60925c', '#3d6a49'), sprite(`
 .rrr.
 rwrrr
 .sss.
 ..s..`, { s: '#f0dcb8' })] },
-  2: { chance: 0.1, l: [seixo('#dfba80', '#b98a56', '#a4774a')] }, 3: { chance: 0.12, l: [seixo('#fbeec6', '#d3b878', '#c0a566')] },
-  5: { chance: 0.24, l: [seixo('#b9b1b9', '#857c8a', '#746b7b'), sprite(`
+  2: { chance: 0.08, l: [seixo('#cfa874', '#a87c52', '#8e6642')] }, 3: { chance: 0.11, l: [seixo('#f5e5ba', '#c8ac72', '#b0945a')] },
+  5: { chance: 0.22, l: [seixo('#a8a0ae', '#7a7282', '#665e70'), sprite(`
 a....
 .a.a.
 ..a..
-...aa`, { a: '#857c8a' })] },
-  7: { chance: 0.24, l: [seixo('#a3958c', '#665a58', '#574b4c'), seixo('#6f6461', '#5b4f4f', '#4a3f43'), tufo('#8f8468', '#6c6252')] },
-  13: { chance: 0.16, l: [seixo('#ffffff', '#b9cbd8', '#a3b7c6'), tufo('#c3d3de', '#a9bdcb')] },
-  14: { chance: 0.24, l: [seixo('#886a96', '#544162', '#3c2c48'), sprite(`
+...aa`, { a: '#7a7282' })] },
+  7: { chance: 0.16, l: [seixo('#887c78', '#5e5254', '#4d4348'), seixo('#62585c', '#4e454a', '#3f363e'), tufo('#7c7660', '#5e5a4a')] },
+  13: { chance: 0.14, l: [seixo('#f6fafc', '#b4c6d6', '#9ab0c2'), tufo('#bcced8', '#a1b6c6')] },
+  14: { chance: 0.13, l: [seixo('#6e5680', '#483758', '#342642'), sprite(`
 ..a..
 .aAa.
-..a..`, { a: '#b868e0', A: '#ffd46c' }), sprite(`
-a....
-.b.a.
-..b..
-...aa`, { a: '#9e5b8a', b: '#e4a448' })] },
-  9: { chance: 0.36, l: [tufo('#8aa36a', '#566b4c'), tufo('#4f6448', '#43563f'), sprite(`
+..a..`, { a: '#8c56b0', A: '#c89464' })] },
+  9: { chance: 0.34, l: [tufo('#7c9460', '#4c6044'), tufo('#465a40', '#3a4c38'), sprite(`
 ..b..
 ..b.b
 g.g.b
 .gg.g
-..gg.`, { b: '#8a5a3a', g: '#8aa36a' })] },
+..gg.`, { b: '#7c5238', g: '#7c9460' })] },
 };
 export const TAM_BLOCO = 16;
-export function pintarBloco(chao, lado, bx, by) {
-  const n = TAM_BLOCO * 16, c = tela(n, n), g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
+
+// Buffers reutilizáveis para pintarBloco (256×256 + bordas de segurança sem costura entre blocos).
+const BLOCO_PX = TAM_BLOCO * 16;
+const PAD_X = 24, PAD_N = 40, PAD_S = 24;
+const PW = BLOCO_PX + PAD_X * 2, PH = BLOCO_PX + PAD_N + PAD_S;
+const bufTipo = new Uint8Array(PW * PH);
+const bufDistAgua = new Float32Array(PW * PH);
+const bufDistTerra = new Float32Array(PW * PH);
+const bufDistEstrada = new Float32Array(PW * PH);
+const bufDistPraca = new Float32Array(PW * PH);
+const bufRgb = new Float32Array(BLOCO_PX * (BLOCO_PX + PAD_N) * 3);
+const NW = (BLOCO_PX >> 2) + 2, NH = ((BLOCO_PX + PAD_N) >> 2) + 2;
+const bufMacro = new Float32Array(NW * NH);
+const bufMid = new Float32Array(NW * NH);
+
+/** Distância chamfer 2-passadas (O(N), erro < 3%) dentro de uma máscara de tipo. */
+function calcularDistancia(dist, tipoAlvo, igual, maxDist) {
+  const N = PW * PH;
+  for (let i = 0; i < N; i++) dist[i] = ((bufTipo[i] === tipoAlvo) === igual) ? maxDist : 0;
+  for (let y = 0; y < PH; y++) {
+    const row = y * PW, prev = row - PW;
+    for (let x = 0; x < PW; x++) {
+      let d = dist[row + x]; if (d === 0) continue;
+      if (x > 0) { const v = dist[row + x - 1] + 1; if (v < d) d = v; }
+      if (y > 0) {
+        let v = dist[prev + x] + 1; if (v < d) d = v;
+        if (x > 0) { v = dist[prev + x - 1] + 1.4142; if (v < d) d = v; }
+        if (x + 1 < PW) { v = dist[prev + x + 1] + 1.4142; if (v < d) d = v; }
+      }
+      dist[row + x] = d;
+    }
+  }
+  for (let y = PH - 1; y >= 0; y--) {
+    const row = y * PW, next = row + PW;
+    for (let x = PW - 1; x >= 0; x--) {
+      let d = dist[row + x]; if (d === 0) continue;
+      if (x + 1 < PW) { const v = dist[row + x + 1] + 1; if (v < d) d = v; }
+      if (y + 1 < PH) {
+        let v = dist[next + x] + 1; if (v < d) d = v;
+        if (x + 1 < PW) { v = dist[next + x + 1] + 1.4142; if (v < d) d = v; }
+        if (x > 0) { v = dist[next + x - 1] + 1.4142; if (v < d) d = v; }
+      }
+      dist[row + x] = d;
+    }
+  }
+}
+
+const duroTerreno = t => t === T.praca || t === T.tabua || t === T.muro || t === T.casa || t === T.penhasco;
+const ehPenhasco = t => t === T.penhasco || t === T.muro;
+const clampByte = v => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+export function pintarBloco(chao, lado, bx, by, op = null) {
+  const n = BLOCO_PX, c = tela(n, n), g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
   const em = (x, y) => (x < 0 || y < 0 || x >= lado || y >= lado ? T.agua : chao[y * lado + x]);
-  const duro = t => t === T.praca || t === T.tabua || t === T.muro || t === T.casa || t === T.penhasco;
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const X = bx * n + i, Y = by * n + j, tx = X >> 4, ty = Y >> 4;
-    let t = em(tx, ty);
-    if (!duro(t)) {
-      const q = em(Math.floor((X + (ruido(X / 5, Y / 5, 1) - 0.5) * 11) / 16), Math.floor((Y + (ruido(X / 5, Y / 5, 2) - 0.5) * 11) / 16));
-      if (!duro(q)) t = q;
+  const baseX = bx * n, baseY = by * n;
+  const salas = op?.salas ?? null;
+
+  // 1) Tipo de terreno com 2 oitavas de ruído orgânico na área expandida (zero costura entre blocos).
+  // Tiles cercados pelo mesmo terreno nos 8 vizinhos nunca cruzam fronteira com deslocamento <= 12px: pula ruído!
+  let temAgua = false, temTerra = false, temPraca = false;
+  const txMin = (baseX - PAD_X) >> 4, tyMin = (baseY - PAD_N) >> 4;
+  const twGrid = ((baseX + n + PAD_X) >> 4) - txMin + 1;
+  const thGrid = ((baseY + n + PAD_S) >> 4) - tyMin + 1;
+  const tileMisto = new Uint8Array(twGrid * thGrid);
+  for (let gy = 0; gy < thGrid; gy++) {
+    const ty = tyMin + gy;
+    for (let gx = 0; gx < twGrid; gx++) {
+      const tx = txMin + gx, t0 = em(tx, ty);
+      if (duroTerreno(t0)) continue;
+      let misto = 0;
+      for (let dy = -1; dy <= 1 && !misto; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (em(tx + dx, ty + dy) !== t0) { misto = 1; break; }
+        }
+      }
+      tileMisto[gy * twGrid + gx] = misto;
     }
-    if (t === T.casa) t = 0;
-    const mancha = ruido(X / 22, Y / 22, 5), grao = azar(X, Y, 7);
-    // Manchas suaves, com a borda pontilhada em xadrez; o grão só aparece de vez em quando.
-    const pontilha = ((X + Y) & 1) * 0.045, k = mancha + pontilha > 0.66 ? 2 : mancha - pontilha < 0.3 ? 0 : 1;
-    const mescla = k === 1 ? 0 : t === 4 ? 0.6 : 0.42;
-    let [r, v, b] = CHAO[t][1].map((q, z) => q + (CHAO[t][k][z] - q) * mescla), luz = grao > 0.985 ? 9 : grao < 0.015 ? -9 : 0;
-    const lx = X & 15, ly = Y & 15;
-    if (t === T.agua) {
-      let raso = 0; for (const [a, o] of [[5, 0], [-5, 0], [0, 5], [0, -7]]) if (em((X + a) >> 4, (Y + o) >> 4) !== T.agua) raso++;
-      if (raso) { [r, v, b] = raso > 1 || grao > 0.6 ? [132, 200, 203] : [104, 180, 191]; }
-      if (em(tx, (Y - 6) >> 4) !== T.agua) { r -= 22; v -= 26; b -= 18; }
-    } else if (t === T.praca) { // lajotas
-      const f = ty * 2 + (ly >> 3), dx = (X + (f % 2) * 6) % 12, dy = Y % 8; if (dx === 0 || dy === 0) luz = -26; else if (dy === 1) luz = 10;
-      luz += (azar(Math.floor((X + (f % 2) * 6) / 12), Y >> 3, 17) - 0.5) * 18;
-    } else if (t === T.tabua) { if (lx % 5 === 0) luz = -30; if (ly === 0 || ly === 15) luz = -14; }
-    else if (t === 7) { if ((lx === 0 || ly === 0) && grao > 0.25) luz = -20; }
-    else if (t === T.fenda) { // basalto vitrificado com veios roxo-âmbar
-      const veio = Math.abs(ruido(X / 13 + 7, Y / 13 - 3, 23) - 0.5);
-      if (veio < 0.022) { [r, v, b] = [232, 166, 76]; luz = 8; }
-      else if (veio < 0.048) { [r, v, b] = [148, 86, 188]; luz = 4; }
-      else if ((lx === 0 || ly === 0) && grao > 0.65) luz = -14;
+  }
+  for (let py = 0; py < PH; py++) {
+    const Y = baseY + py - PAD_N, ty = Y >> 4, row = py * PW, gRow = (ty - tyMin) * twGrid;
+    for (let px = 0; px < PW; px++) {
+      const X = baseX + px - PAD_X, tx = X >> 4;
+      let t = em(tx, ty);
+      if (tileMisto[gRow + (tx - txMin)]) {
+        const n1 = (ruido(X / 7.5, Y / 7.5, 1) - 0.5) + (ruido(X / 3.2, Y / 3.2, 11) - 0.5) * 0.38;
+        const n2 = (ruido(X / 7.5, Y / 7.5, 2) - 0.5) + (ruido(X / 3.2, Y / 3.2, 12) - 0.5) * 0.38;
+        const q = em(Math.floor((X + n1 * 12) / 16), Math.floor((Y + n2 * 12) / 16));
+        if (!duroTerreno(q)) t = q;
+      }
+      if (t === T.casa) t = T.relva;
+      bufTipo[row + px] = t;
+      if (t === T.agua) temAgua = true;
+      else if (t === T.terra) temTerra = true;
+      else if (t === T.praca) temPraca = true;
     }
-    else if (t === T.penhasco || t === T.muro) { // topo claro e face escura voltada para baixo
-      const abaixo = em(tx, ty + 1) !== em(tx, ty);
-      if (abaixo && ly > 5) { luz = -34 - (ly - 5) * 2 + (ruido(X / 3, Y / 9, 19) - 0.5) * 34; if (t === T.muro && ((ly - 6) % 5 === 0 || (X + ((ly - 6) / 5 | 0) * 5) % 9 === 0)) luz -= 16; }
-      else { if (abaixo && ly === 5) luz = 30; if (em(tx, ty - 1) !== em(tx, ty) && ly < 2) luz = 26; if (em(tx - 1, ty) !== em(tx, ty) && lx < 1) luz = 16; if (em(tx + 1, ty) !== em(tx, ty) && lx > 14) luz = -24; }
+  }
+
+  // 2) Campos de distância locais (só calcula o que o bloco usa).
+  if (temAgua) {
+    calcularDistancia(bufDistAgua, T.agua, true, 34);
+    calcularDistancia(bufDistTerra, T.agua, false, 8);
+  }
+  if (temTerra) calcularDistancia(bufDistEstrada, T.terra, true, 12);
+  if (temPraca) calcularDistancia(bufDistPraca, T.praca, true, 6);
+
+  // 3) Pintura pixel a pixel (inclui PAD_N linhas acima do bloco para reflexo planar contínuo na água).
+  // Pré-amostra ruídos de baixa frequência (macro/mid) em grade 4×4px para manter <15ms mesmo em celular modesto.
+  const totalLinhas = n + PAD_N;
+  const yIni = temAgua ? 0 : PAD_N;
+  const gyIni = yIni >> 2, gyFim = (totalLinhas >> 2) + 1;
+  for (let gy = gyIni; gy <= gyFim; gy++) {
+    const Y = baseY + (gy << 2) - PAD_N, rowN = gy * NW;
+    for (let gx = 0; gx < NW; gx++) {
+      const X = baseX + (gx << 2);
+      bufMacro[rowN + gx] = ruido(X / 46, Y / 46, 51);
+      bufMid[rowN + gx] = ruido(X / 18, Y / 18, 5);
     }
-    if (t !== T.penhasco && t !== T.muro && t !== T.agua) { const s = em(tx, ty - 1); if ((s === T.penhasco || s === T.muro) && ly < 5) luz -= 30 - ly * 4; }
-    const p = (j * n + i) * 4; d[p] = r + luz; d[p + 1] = v + luz; d[p + 2] = b + luz; d[p + 3] = 255;
+  }
+  for (let lyBuf = yIni; lyBuf < totalLinhas; lyBuf++) {
+    const py = lyBuf, Y = baseY + py - PAD_N, ty = Y >> 4, ly = Y & 15, tyf = Y / 16;
+    const rowP = py * PW, rowRgb = lyBuf * n * 3;
+    const gy = lyBuf >> 2, fy = (lyBuf & 3) * 0.25, gRow0 = gy * NW, gRow1 = gRow0 + NW;
+    for (let i = 0; i < n; i++) {
+      const px = i + PAD_X, X = baseX + i, tx = X >> 4, lx = X & 15, txf = X / 16;
+      const idx = rowP + px, t = bufTipo[idx];
+      const gx = i >> 2, fx = (i & 3) * 0.25, i0 = gRow0 + gx, i1 = gRow1 + gx;
+      const macro = (bufMacro[i0] + (bufMacro[i0 + 1] - bufMacro[i0]) * fx) * (1 - fy) + (bufMacro[i1] + (bufMacro[i1 + 1] - bufMacro[i1]) * fx) * fy;
+      const mid = (bufMid[i0] + (bufMid[i0 + 1] - bufMid[i0]) * fx) * (1 - fy) + (bufMid[i1] + (bufMid[i1 + 1] - bufMid[i1]) * fx) * fy;
+      const fine = ruido(X / 6, Y / 6, 53);
+      const grao = azar(X, Y, 7);
+      const bayer = (((X & 1) * 2 + (Y & 1)) * 0.25 - 0.375) * 0.14;
+      const pal = CHAO[t] ?? CHAO[0];
+
+      // 3 tons da família com dither ordenado 2×2
+      const mixV = mid * 0.65 + macro * 0.35 + bayer;
+      let r = pal[1][0], v = pal[1][1], b = pal[1][2];
+      if (mixV > 0.60) { r = r * 0.38 + pal[2][0] * 0.62; v = v * 0.38 + pal[2][1] * 0.62; b = b * 0.38 + pal[2][2] * 0.62; }
+      else if (mixV < 0.37) { r = r * 0.38 + pal[0][0] * 0.62; v = v * 0.38 + pal[0][1] * 0.62; b = b * 0.38 + pal[0][2] * 0.62; }
+      if (fine > 0.72 && grao > 0.88) { r += 9; v += 9; b += 9; }
+      else if (fine < 0.28 && grao < 0.12) { r -= 10; v -= 10; b -= 10; }
+
+      if (t === T.agua) {
+        const dA = bufDistAgua[idx];
+        const onda = Math.sin(X * 0.16 + Y * 0.09 + mid * 4.2) * 0.9;
+        const dw = dA + onda * 0.65 + bayer * 3;
+        const dBrejo = Math.hypot(txf - 80, tyf - 128);
+        const wBrejo = dBrejo < 26 ? Math.min(1, (26 - dBrejo) / 10) : 0;
+
+        // Faixas de profundidade (Sea of Stars)
+        let wr = 34, wv = 68, wb = 108;
+        if (dw < 7.5) { wr = 92; wv = 180; wb = 194; }
+        else if (dw < 15) { wr = 60; wv = 134; wb = 164; }
+        else if (dw < 26) { wr = 42; wv = 92; wb = 132; }
+        const espuma = dA > 0 && dA <= 2.3 + Math.max(0, onda) * 0.8 && fine > 0.25;
+        if (espuma) { wr = 218; wv = 244; wb = 242; }
+
+        if (wBrejo > 0) {
+          let br = 40, bv = 72, bb = 76;
+          if (espuma) { br = 170; bv = 204; bb = 178; }
+          else if (dw < 6.5) { br = 76; bv = 128; bb = 112; }
+          else if (dw < 13) { br = 54; bv = 96; bb = 92; }
+          wr = wr * (1 - wBrejo) + br * wBrejo;
+          wv = wv * (1 - wBrejo) + bv * wBrejo;
+          wb = wb * (1 - wBrejo) + bb * wBrejo;
+        }
+        // Sombra suave da margem norte
+        if (dA < 8 && py >= 6 && bufTipo[(py - 6) * PW + px] !== T.agua) {
+          wr *= 0.74; wv *= 0.72; wb *= 0.84;
+        }
+        // Brilho horizontal discreto na água
+        if (dA > 3.5 && fine > 0.56 && Math.sin(Y * 0.45 + Math.sin(X * 0.09) * 3) > 0.96) {
+          wr = wr * 0.45 + 218 * 0.55; wv = wv * 0.45 + 245 * 0.55; wb = wb * 0.45 + 244 * 0.55;
+        }
+        r = wr; v = wv; b = wb;
+      } else if (t === T.terra) {
+        const dE = bufDistEstrada[idx];
+        if (dE <= 3.5) { r *= 0.89; v *= 0.88; b *= 0.84; }
+        else if (dE >= 5.5) { r *= 0.94; v *= 0.92; b *= 0.9; }
+        if (grao > 0.975 && dE > 2) { r = r * 0.5 + 109; v = v * 0.5 + 99; b = b * 0.5 + 81; }
+      } else if (t === T.praca) {
+        const f = Y >> 3, stag = (f & 1) * 6, dx = (X + stag) % 12, dy = Y & 7;
+        const sidX = Math.floor((X + stag) / 12);
+        const stVar = (azar(sidX, f, 17) - 0.5) * 18, stWarm = (azar(sidX, f, 18) - 0.5) * 8;
+        r += stVar + stWarm; v += stVar + stWarm * 0.4; b += stVar - stWarm * 0.6;
+        const seam = dx === 0 || dy === 0;
+        if (seam) { r *= 0.74; v *= 0.70; b *= 0.78; }
+        else if (dy === 1) { r += 10; v += 9; b += 7; }
+        const dCamp = Math.hypot(X - 80.5 * 16, Y - 79.5 * 16);
+        if (Math.abs(dCamp - 28) < 2.2 || Math.abs(dCamp - 54) < 2) { r = r * 0.55 + 224 * 0.45; v = v * 0.55 + 198 * 0.45; b = b * 0.55 + 146 * 0.45; }
+        const dPr = bufDistPraca[idx];
+        if (dPr <= 2.2) { r *= 0.82; v *= 0.80; b *= 0.85; }
+        else if (dPr <= 4.5 && seam && fine > 0.55) { r = 104; v = 138; b = 86; }
+      } else if (t === T.tabua) {
+        if (lx % 5 === 0 || ly === 0 || ly === 15) { r *= 0.66; v *= 0.62; b *= 0.68; }
+        else if (lx % 5 === 1) { r += 10; v += 10; b += 10; }
+      } else if (t === T.ruina) {
+        const rf = Y >> 4, rStag = (rf & 1) * 8, rx = (X + rStag) & 15;
+        if ((rx === 0 || ly === 0) && fine > 0.42) { r *= 0.84; v *= 0.81; b *= 0.86; }
+        if (macro > 0.64) { r = r * 0.88 + 138 * 0.12; v = v * 0.88 + 130 * 0.12; b = b * 0.88 + 134 * 0.12; }
+      } else if (t === T.fenda) {
+        // Basalto calmo na arena do Eco do Sino
+        const dSino = Math.hypot(txf - 165, tyf - 161.5);
+        const calma = Math.max(0.22, Math.min(1, (dSino - 3.5) / 9));
+        if ((lx === 0 || ly === 0) && grao > 0.55) { r *= 0.86; v *= 0.86; b *= 0.86; }
+        const veio = Math.abs(ruido(X / 15 + 7, Y / 15 - 3, 23) - 0.5);
+        if (veio < 0.011 && fine > 0.45 && dSino > 5) {
+          const w = 0.52 * calma;
+          r = r * (1 - w) + 186 * w; v = v * (1 - w) + 132 * w; b = b * (1 - w) + 92 * w;
+        } else if (veio < 0.032 && fine > 0.32) {
+          const w = 0.45 * calma;
+          r = r * (1 - w) + 116 * w; v = v * (1 - w) + 76 * w; b = b * (1 - w) + 152 * w;
+        }
+      } else if (ehPenhasco(t)) {
+        // Penhasco/Muro esculpido com topo por bioma e face sul sedimentar
+        const sulAberto = py + 11 < PH && !ehPenhasco(bufTipo[(py + 11) * PW + px]);
+        const sulImm = py + 1 < PH && !ehPenhasco(bufTipo[(py + 1) * PW + px]);
+        const norteAberto = py >= 3 && !ehPenhasco(bufTipo[(py - 3) * PW + px]);
+        const oesteAberto = px >= 2 && !ehPenhasco(bufTipo[rowP + px - 2]);
+        const lesteAberto = px + 2 < PW && !ehPenhasco(bufTipo[rowP + px + 2]);
+        const naNeveZona = (txf < 78 && tyf < 44) || (txf > 110 && txf < 144 && tyf > 168);
+        const naFendaZona = txf > 142 && tyf > 136;
+        const naRuinaZona = txf > 116 && tyf > 95 && !naFendaZona && !naNeveZona;
+        const naRochaZona = txf > 68 && txf < 138 && tyf < 60;
+
+        if (sulAberto) {
+          if (sulImm) { r = 42; v = 27; b = 51; }
+          else {
+            const estrato = (ruido(X / 4.5, Y / 10, 19) - 0.5) * (naNeveZona ? 28 : 34);
+            const fendaP = ruido(X / 2.6, Y / 14, 29);
+            if (t === T.muro) { r = 74 + estrato; v = 64 + estrato; b = 82 + estrato; }
+            else if (naNeveZona) { r = 96 + estrato; v = 114 + estrato; b = 146 + estrato; }
+            else { r = 86 + estrato; v = 74 + estrato; b = 98 + estrato; }
+            const racha = fendaP < 0.24 || (Y % 5 === 0 && fine > 0.45) || (t === T.muro && ((Y % 5 === 0) || ((X + ((Y / 5) | 0) * 5) % 9 === 0)));
+            if (racha) { r *= 0.74; v *= 0.70; b *= 0.78; }
+          }
+        } else {
+          // Topo por bioma
+          const tex = (mid - 0.5) * 26 + bayer * 14;
+          if (t === T.muro) { r = 96 + tex; v = 84 + tex; b = 98 + tex; }
+          else if (naNeveZona) { r = 222 + tex; v = 234 + tex; b = 244 + tex; }
+          else if (naFendaZona) { r = 86 + tex; v = 66 + tex; b = 104 + tex; }
+          else if (naRuinaZona) { r = 116 + tex; v = 104 + tex; b = 108 + tex; }
+          else if (naRochaZona) { r = 138 + tex; v = 130 + tex; b = 146 + tex; }
+          else { r = 106 + tex; v = 140 + tex; b = 88 + tex; }
+          // Borda iluminada no beiral superior da face sul
+          if (py + 13 < PH && !ehPenhasco(bufTipo[(py + 13) * PW + px])) { r += 22; v += 20; b += 16; }
+          if (norteAberto || oesteAberto || lesteAberto) { r = r * 0.72 + 42 * 0.28; v = v * 0.72 + 27 * 0.28; b = b * 0.72 + 51 * 0.28; }
+        }
+      } else if (t === T.neve) {
+        const ondaN = Math.sin(X * 0.06 + Y * 0.14 + macro * 4.5);
+        if (ondaN > 0.55) { r += 8; v += 8; b += 10; }
+        else if (ondaN < -0.55) { r -= 12; v -= 8; b -= 2; }
+      } else if (t === T.relva) {
+        if (grao > 0.968 && mid > 0.42) { r *= 0.82; v *= 0.88; b *= 0.80; }
+        else if (grao > 0.9965 && macro > 0.45) { r = 255; v = 246; b = 224; }
+        else if (grao < 0.0028 && macro > 0.52) { r = 242; v = 198; b = 92; }
+      }
+
+      // Margem úmida na terra que encosta na água
+      if (temAgua && t !== T.agua && !ehPenhasco(t) && t !== T.tabua) {
+        const dL = bufDistTerra[idx];
+        if (dL > 0 && dL <= 4.2) {
+          const wf = Math.min(1, (4.5 - dL) / 4.5) * 0.16;
+          r *= 1 - wf * 1.05; v *= 1 - wf * 0.98; b *= 1 - wf * 0.82;
+        }
+      }
+
+      // Contato AO suave logo abaixo de penhasco/muro (a sombra projetada longa acompanha o Sol em iluminacao.js)
+      if (!ehPenhasco(t) && t !== T.agua && ly < 3 && ehPenhasco(em(tx, ty - 1))) {
+        const ao = (3 - ly) * 0.07;
+        r = r * (1 - ao) + 42 * ao; v = v * (1 - ao) + 27 * ao; b = b * (1 - ao) + 51 * ao;
+      }
+
+      // Anéis de santuário gravados no piso interno das salas de masmorra
+      if (salas && !ehPenhasco(t)) {
+        for (let sIdx = 0; sIdx < salas.length; sIdx++) {
+          const s = salas[sIdx];
+          if (tx >= s.X && tx < s.X + s.L && ty >= s.Y && ty < s.Y + s.A) {
+            const dc = Math.hypot(txf - (s.X + s.L * 0.5), tyf - (s.Y + s.A * 0.5));
+            if (Math.abs(dc - 4.2) < 0.25 || Math.abs(dc - 1.8) < 0.22) {
+              const cor = s.id === 'cofre_cinzas' ? [196, 128, 82] : s.id === 'mina_congelada' ? [128, 198, 236] : [124, 162, 102];
+              r = r * 0.55 + cor[0] * 0.45; v = v * 0.55 + cor[1] * 0.45; b = b * 0.55 + cor[2] * 0.45;
+            }
+            break;
+          }
+        }
+      }
+
+      const o = rowRgb + i * 3;
+      bufRgb[o] = r; bufRgb[o + 1] = v; bufRgb[o + 2] = b;
+    }
+  }
+
+  // 4) Reflexo planar da margem na água + saída final no ImageData
+  for (let j = 0; j < n; j++) {
+    const py = j + PAD_N, rowP = py * PW, rowRgb = py * n * 3, rowOut = j * n * 4;
+    for (let i = 0; i < n; i++) {
+      const o = rowRgb + i * 3;
+      let r = bufRgb[o], v = bufRgb[o + 1], b = bufRgb[o + 2];
+      if (temAgua) {
+        const idx = rowP + i + PAD_X;
+        if (bufTipo[idx] === T.agua) {
+          const dA = bufDistAgua[idx];
+          if (dA >= 2 && dA < 19.2) {
+            const dyRef = Math.max(3, Math.min(18, Math.round(dA)));
+            const srcPy = py - dyRef * 2;
+            if (srcPy >= 0 && bufTipo[srcPy * PW + i + PAD_X] !== T.agua) {
+              const fade = Math.max(0, 0.28 * (1 - dyRef / 19));
+              const so = srcPy * n * 3 + i * 3;
+              r = r * (1 - fade) + bufRgb[so] * fade;
+              v = v * (1 - fade) + bufRgb[so + 1] * fade;
+              b = b * (1 - fade) + bufRgb[so + 2] * fade;
+            }
+          }
+        }
+      }
+      const p = rowOut + i * 4;
+      d[p] = clampByte(r); d[p + 1] = clampByte(v); d[p + 2] = clampByte(b); d[p + 3] = 255;
+    }
   }
   g.putImageData(img, 0, 0);
-  // Detalhes soltos, sorteados por casa: sempre os mesmos para todo mundo.
+
+  // 5) Detalhes soltos, sorteados por casa: sempre os mesmos para todo mundo.
   for (let y = 0; y < TAM_BLOCO; y++) for (let x = 0; x < TAM_BLOCO; x++) {
     const tx = bx * TAM_BLOCO + x, ty = by * TAM_BLOCO + y, t = em(tx, ty), q = azar(tx, ty, 31), ops = DETALHES[t];
     if (!ops || q > ops.chance || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, o]) => em(tx + a, ty + o) !== t)) continue;
-    const d = ops.l[Math.floor(azar(tx, ty, 32) * ops.l.length)];
-    g.drawImage(d, x * 16 + Math.floor(azar(tx, ty, 33) * (16 - d.width)), y * 16 + Math.floor(azar(tx, ty, 34) * (16 - d.height)));
+    const det = ops.l[Math.floor(azar(tx, ty, 32) * ops.l.length)];
+    g.drawImage(det, x * 16 + Math.floor(azar(tx, ty, 33) * (16 - det.width)), y * 16 + Math.floor(azar(tx, ty, 34) * (16 - det.height)));
   }
   return c;
 }
 export const CORES_MINIMAPA = CHAO.map(c => c[1]);
-export { azar, tela };
+export { azar, ruido, tela };

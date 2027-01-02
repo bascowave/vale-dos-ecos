@@ -35,22 +35,22 @@ function ruido(x, y, s) {
   return (azar(xi, yi, s) * (1 - u) + azar(xi + 1, yi, s) * u) * (1 - v) + (azar(xi, yi + 1, s) * (1 - u) + azar(xi + 1, yi + 1, s) * u) * v;
 }
 
-const CHAO = [ // [sombra, base, luz] — 15 tipos reais do terreno
-  ['#7fab55', '#8dba5c', '#a2ca68'], // 0 Relva
-  ['#4f8354', '#5b915a', '#6da262'], // 1 Mata
-  ['#b98a56', '#cb9c62', '#dbb074'], // 2 Terra
-  ['#dcc283', '#ead397', '#f5e3b1'], // 3 Areia
-  ['#3f86a3', '#4a97b0', '#5ba9bd'], // 4 Água
-  ['#8b8390', '#9a929d', '#aba3ab'], // 5 Rocha
-  ['#6f6579', '#81778a', '#968c9c'], // 6 Penhasco
-  ['#80768a', '#918798', '#a298a6'], // 7 Ruína
-  ['#5c5167', '#6d6178', '#837690'], // 8 Muro
-  ['#5d7355', '#6b8159', '#7c9263'], // 9 Brejo
-  ['#bfa788', '#cfb897', '#dcc8a8'], // 10 Praça
-  ['#8dba5c', '#8dba5c', '#8dba5c'], // 11 Casa (chão sob casa comum = relva base)
-  ['#8d5c39', '#a26d43', '#b58052'], // 12 Tábua
-  ['#cddbe6', '#e2ecf3', '#f6fafc'], // 13 Neve
-  ['#43344f', '#544162', '#6d5377'], // 14 Fenda (basalto vitrificado roxo-âmbar)
+const CHAO = [ // [sombra, base, luz] — 15 tipos reais do terreno (alinhados à paleta remasterizada de pintura.js)
+  ['#6c9252', '#7ca45c', '#90b666'], // 0 Relva
+  ['#447052', '#50805a', '#629262'], // 1 Mata
+  ['#a87c52', '#bc8e5e', '#d0a26e'], // 2 Terra
+  ['#ceb47c', '#e0c68e', '#eed8a6'], // 3 Areia
+  ['#2e6c8a', '#3e88a2', '#56a6b8'], // 4 Água
+  ['#7c7486', '#8c8494', '#9e96a4'], // 5 Rocha
+  ['#5c526a', '#72667e', '#8a7e94'], // 6 Penhasco
+  ['#5c5258', '#6c6064', '#7e7272'], // 7 Ruína
+  ['#443848', '#544656', '#685866'], // 8 Muro
+  ['#4e624c', '#5e7254', '#70845e'], // 9 Brejo
+  ['#b09a82', '#c2ae94', '#d4c2a8'], // 10 Praça
+  ['#7ca45c', '#7ca45c', '#7ca45c'], // 11 Casa (chão sob casa comum = relva base)
+  ['#825436', '#986642', '#ac7850'], // 12 Tábua
+  ['#bccee0', '#d6e2ee', '#eef6fc'], // 13 Neve
+  ['#342642', '#403050', '#523e64'], // 14 Fenda (basalto obsidiana calmo)
 ].map(l => l.map(rgb));
 
 const TELHADOS = [
@@ -605,6 +605,7 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
     T640[py * W + px] = t;
   }
   const tPx = (x, y) => (x < 0 || y < 0 || x >= W || y >= W ? 4 : T640[y * W + x]);
+  const da = distAgua(ch, n);
 
   // 2) Pintura fiel dos 14 tipos reais da paleta CHAO
   for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
@@ -618,33 +619,43 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
     let b = pal[1][2] + (pal[k][2] - pal[1][2]) * mescla;
     let luz = grao > 0.98 ? 9 : grao < 0.02 ? -9 : 0;
 
-    if (t === 4) { // Água: contorno #2a1b33 1px + faixa rasa real [132,200,203]/[104,180,191]
+    if (t === 4) { // Água em camadas de profundidade + espuma + tom jade no Brejo
       if (tPx(px - 1, py) !== 4 || tPx(px + 1, py) !== 4 || tPx(px, py - 1) !== 4 || tPx(px, py + 1) !== 4) {
         d[p] = TR[0]; d[p + 1] = TR[1]; d[p + 2] = TR[2]; d[p + 3] = 255; continue;
       }
+      const dB = mh(tx - 80, ty - 128), wB = dB < 26 ? mm((26 - dB) / 10, 0, 1) : 0;
       let raso = 0;
       for (const [ax, ay] of [[2, 0], [-2, 0], [0, 2], [0, -3], [3, 0], [-3, 0], [0, 3]]) if (tPx(px + ax, py + ay) !== 4) raso++;
-      if (raso) [r, v, b] = raso > 2 || grao > 0.58 ? [132, 200, 203] : [104, 180, 191];
-      if (tPx(px, py - 2) !== 4) { r -= 20; v -= 24; b -= 16; }
+      if (raso) [r, v, b] = raso > 2 || grao > 0.58 ? [186, 228, 232] : [92, 180, 194];
+      else {
+        const dA = da[ty * n + tx];
+        [r, v, b] = dA <= 2 ? [60, 134, 164] : dA <= 4 ? [42, 92, 132] : [34, 68, 108];
+      }
+      if (wB > 0) {
+        const [br, bv, bb] = raso ? [116, 164, 140] : [48, 86, 84];
+        r = r * (1 - wB) + br * wB; v = v * (1 - wB) + bv * wB; b = b * (1 - wB) + bb * wB;
+      }
+      if (tPx(px, py - 2) !== 4) { r *= 0.76; v *= 0.74; b *= 0.85; }
     } else if (t === 2) { // Terra: leve debrum para estradas/trilhas nítidas
       const bdr = [tPx(px - 1, py), tPx(px + 1, py), tPx(px, py - 1), tPx(px, py + 1)].some(q => q !== 2 && q !== 10 && q !== 12 && q !== 4);
-      if (bdr) { [r, v, b] = CHAO[2][0]; luz -= 10; }
+      if (bdr) { [r, v, b] = CHAO[2][0]; luz -= 8; }
     } else if (t === 10) { // Praça: lajotas
       const f = ty * 2 + (sy >> 1), dx = (px + (f & 1) * 2) % 4, dy = py & 1;
-      if (dx === 0 || dy === 0) luz = -18; else luz = 7;
+      if (dx === 0 || dy === 0) luz = -16; else luz = 7;
       luz += (azar((px + (f & 1) * 2) >> 2, py >> 1, 17) - 0.5) * 14;
     } else if (t === 12) { // Tábua: pontes reais com ripas e borda #2a1b33 sobre água/brejo
       const ag = q => q === 4 || q === 9;
       const naAgua = (ag(em(tx, ty - 1)) && sy === 0) || (ag(em(tx, ty + 1)) && sy === 3) || (ag(em(tx - 1, ty)) && sx === 0) || (ag(em(tx + 1, ty)) && sx === 3);
       if (naAgua) { d[p] = TR[0]; d[p + 1] = TR[1]; d[p + 2] = TR[2]; d[p + 3] = 255; continue; }
       if (sx % 2 === 0) luz -= 18;
-    } else if (t === 7) { // Ruína: juntas de lajes antigas
-      if ((sx === 0 || sy === 0) && grao > 0.32) luz -= 18;
-    } else if (t === 14) { // Fenda: basalto vitrificado com veios roxo-âmbar
-      const veio = Math.abs(ruido(X / 14 + 7, Y / 14 - 3, 23) - 0.5);
-      if (veio < 0.025) { [r, v, b] = [232, 166, 76]; luz = 8; }
-      else if (veio < 0.055) { [r, v, b] = [148, 86, 188]; luz = 4; }
-    } else if (t === 6 || t === 8) { // Penhasco e Muro: topo claro + face sul escura + fiadas + contorno #2a1b33
+    } else if (t === 7) { // Ruína: juntas suaves de lajes antigas
+      if ((sx === 0 || sy === 0) && grao > 0.42) luz -= 12;
+    } else if (t === 14) { // Fenda: basalto obsidiana mais calmo com veios violeta/âmbar contidos
+      const dSino = mh(tx - 165, ty - 161.5), calma = mm((dSino - 3.5) / 9, 0.25, 1);
+      const veio = Math.abs(ruido(X / 15 + 7, Y / 15 - 3, 23) - 0.5);
+      if (veio < 0.015 && dSino > 5) { const w = 0.5 * calma; r = r * (1 - w) + 186 * w; v = v * (1 - w) + 132 * w; b = b * (1 - w) + 92 * w; }
+      else if (veio < 0.036) { const w = 0.45 * calma; r = r * (1 - w) + 116 * w; v = v * (1 - w) + 76 * w; b = b * (1 - w) + 152 * w; }
+    } else if (t === 6 || t === 8) { // Penhasco com topo por bioma e Muro: face sul escura + contorno #2a1b33
       const bN = em(tx, ty - 1) !== t, bS = em(tx, ty + 1) !== t, bO = em(tx - 1, ty) !== t, bL = em(tx + 1, ty) !== t;
       if ((bS && sy === 3) || (bN && sy === 0) || (bO && sx === 0) || (bL && sx === 3)) {
         d[p] = TR[0]; d[p + 1] = TR[1]; d[p + 2] = TR[2]; d[p + 3] = 255; continue;
@@ -652,13 +663,19 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
       if (bS && sy === 2) {
         [r, v, b] = pal[0];
         luz = -20 + (ruido(X / 4, Y / 8, 19) - 0.5) * 18;
-        if (t === 8 && ((px + ty * 2) % 3 === 0)) luz -= 14; // junta vertical de fiada no muro
-      } else if (bS && sy === 1) {
-        [r, v, b] = pal[2];
-        luz = bN ? 12 : 18;
-        if (t === 8 && ((px + ty) % 4 === 0)) luz -= 12;
+        if (t === 8 && ((px + ty * 2) % 3 === 0)) luz -= 14;
       } else {
-        if (bN && sy === 1) luz += 14;
+        if (t === 6) {
+          const neveZ = (tx < 78 && ty < 44) || (tx > 110 && tx < 144 && ty > 168);
+          const fendaZ = tx > 142 && ty > 136;
+          const ruinaZ = tx > 116 && ty > 95 && !fendaZ && !neveZ;
+          const rochaZ = tx > 68 && tx < 138 && ty < 60;
+          [r, v, b] = neveZ ? [220, 232, 242] : fendaZ ? [86, 66, 104] : ruinaZ ? [116, 104, 108] : rochaZ ? [136, 128, 144] : [106, 140, 88];
+        } else if (bS && sy === 1) {
+          [r, v, b] = pal[2];
+        }
+        if (bS && sy === 1) luz = bN ? 12 : 18;
+        else if (bN && sy === 1) luz += 12;
         if (t === 8 && (sy === 2 || (px + sy * 2) % 4 === 0)) luz -= 10;
       }
     }
@@ -676,7 +693,6 @@ export function renderizarMapaBase(chao, n, casas = [], estruturas = [], lugares
 
   // Brilhos esparsos na água aberta e micro-grãos sutis compatíveis com DETALHES de pintura.js
   const sp = (x, y, co) => { if (x < 0 || y < 0 || x >= W || y >= W) return; const p = (y * W + x) * 4; d[p] = co[0]; d[p + 1] = co[1]; d[p + 2] = co[2]; d[p + 3] = 255; };
-  const da = distAgua(ch, n);
   for (let ty = 1; ty < n - 1; ty++) for (let tx = 1; tx < n - 1; tx++) {
     const i = ty * n + tx, t = ch[i];
     if (t === 4 && da[i] >= 2 && azar(tx, ty, 29) > 0.85) {

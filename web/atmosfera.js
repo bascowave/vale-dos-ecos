@@ -4,24 +4,24 @@ import { azar } from './pintura.js';
 
 /** `luz` multiplica as cores da cena, em 0 a 255. `brilho` é quanto das luzes da noite aparece de dia. */
 const AR = {
-  ruinas: { luz: [230, 213, 206], brilho: 0.4, ar: cinzas },
-  ladeira: { luz: [244, 226, 194], brilho: 0.5, ar: poeira, raio: 9 },
-  porteira: { luz: [240, 240, 206], brilho: 0.25, ar: folhas, raio: 10 },
+  ruinas: { luz: [236, 220, 216], brilho: 0.34, ar: cinzas },
+  ladeira: { luz: [248, 234, 208], brilho: 0.38, ar: poeira, raio: 9 },
+  porteira: { luz: [244, 244, 216], brilho: 0.22, ar: folhas, raio: 10 },
   // A bruma vem do brejo e some para quem entregou o recado: o brejo continua lá, só que agora é brejo.
-  pouso: { luz: [218, 226, 214], brilho: 0.5, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 236, 212], brilho: 0.35, ar: poeira } : null) },
-  grota: { luz: [204, 218, 220], brilho: 0.6, ar: brumaNasBordas },
-  acampamento: { luz: [252, 226, 200], brilho: 0.35, ar: fagulhas },
-  minas: { luz: [190, 184, 204], brilho: 0.8, ar: poeira },
-  prado: { luz: [255, 246, 222], ar: polen },
+  pouso: { luz: [228, 234, 224], brilho: 0.4, ar: bruma, raio: 10, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [248, 238, 216], brilho: 0.3, ar: poeira } : null) },
+  grota: { luz: [208, 224, 228], brilho: 0.56, ar: brumaNasBordas },
+  acampamento: { luz: [252, 230, 208], brilho: 0.35, ar: fagulhas },
+  minas: { luz: [204, 198, 222], brilho: 0.72, ar: poeira },
+  prado: { luz: [255, 248, 228], ar: polen },
   // O lago é claro e parado: nada flutua. O que se mexe nele é o reflexo, em reflexo.js.
-  lago: { luz: [240, 250, 252], ar: () => {} },
+  lago: { luz: [242, 252, 255], ar: () => {} },
   // O brejo é abafado e baixo. Para quem entregou o recado, a névoa abre e ficam só os vaga-lumes.
-  brejo: { luz: [200, 216, 188], brilho: 0.6, ar: abafado, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [226, 234, 208], ar: vagalumes } : null) },
+  brejo: { luz: [206, 224, 198], brilho: 0.58, ar: abafado, depois: q => ((q?.pouso?.missao ?? 0) >= 5 ? { luz: [226, 236, 212], ar: vagalumes } : null) },
   // O vento dos picos amansa para quem subiu, a pedido de Quirina, e voltou para contar.
-  picos: { luz: [196, 212, 242], brilho: 0.6, ar: nevasca, depois: q => ((q?.abrigo?.missao ?? 0) >= 4 ? { luz: [210, 222, 244], ar: neve } : null) },
-  abrigo: { luz: [212, 224, 246], brilho: 0.55, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
-  fenda: { luz: [224, 198, 228], brilho: 0.72, ar: ressonancia },
-  fundicao_velha: { luz: [246, 222, 198], brilho: 0.52, ar: fagulhas, raio: 9 },
+  picos: { luz: [206, 222, 248], brilho: 0.55, ar: nevasca, depois: q => ((q?.abrigo?.missao ?? 0) >= 4 ? { luz: [216, 228, 248], ar: neve } : null) },
+  abrigo: { luz: [218, 230, 248], brilho: 0.5, ar: neve, raio: 10 }, // o raio da neve no chão, maior que o do lugar
+  fenda: { luz: [222, 198, 234], brilho: 0.68, ar: ressonancia },
+  fundicao_velha: { luz: [248, 226, 204], brilho: 0.48, ar: fagulhas, raio: 9 },
 };
 
 /** O ar em (x, y), com a força de 0 a 1: cresce aos poucos, da borda do lugar até 30% para dentro. */
